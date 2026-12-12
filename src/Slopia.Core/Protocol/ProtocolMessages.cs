@@ -16,6 +16,7 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(UnlockSkillNodeIntent), "unlock_skill")]
 [JsonDerivedType(typeof(EquipItemIntent), "equip_item")]
 [JsonDerivedType(typeof(UnequipSlotIntent), "unequip_slot")]
+[JsonDerivedType(typeof(IdentifyItemIntent), "identify_item")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
@@ -28,6 +29,7 @@ public sealed record AllocateStatIntent(StatKind Stat) : ClientMessage;
 public sealed record UnlockSkillNodeIntent(string NodeId) : ClientMessage;
 public sealed record EquipItemIntent(string ItemId, EquipmentSlot? TargetSlot = null) : ClientMessage;
 public sealed record UnequipSlotIntent(EquipmentSlot Slot) : ClientMessage;
+public sealed record IdentifyItemIntent(string ItemId) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]

@@ -5,6 +5,7 @@ using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
+using Slopia.Server.AI;
 using Slopia.Server.Persistence;
 
 namespace Slopia.Server.World;
@@ -14,6 +15,7 @@ public sealed class ConnectedPlayer
     public required PlayerRecord Record { get; init; }
     public DerivedStats Derived { get; set; } = StatsCalculator.CalculateDerived(1, PrimaryStats.CreateDefaultLevel1());
     public PrimaryStats TotalStats { get; set; } = PrimaryStats.CreateDefaultLevel1();
+    public List<SkillTreeNode> CustomTreeNodes { get; } = [];
     public string? InBattleId { get; set; }
     public ZoneType LastZoneType { get; set; } = ZoneType.SafeTown;
     public BiomeType LastBiome { get; set; } = BiomeType.Town;
@@ -79,6 +81,7 @@ public sealed class WorldSimulation
 
     private readonly WorldDatabase _database;
     private readonly ClassCatalog _classes;
+    private readonly AiJobDispatcher? _aiDispatcher;
     private readonly Random _rng;
     private readonly ConcurrentQueue<(string PlayerId, ClientMessage Message)> _incomingCommands = new();
     private readonly Dictionary<string, ConnectedPlayer> _players = new(StringComparer.Ordinal);
@@ -93,10 +96,16 @@ public sealed class WorldSimulation
     public ClassCatalog Classes => _classes;
     public long CurrentTick { get; private set; }
 
-    public WorldSimulation(WorldDatabase database, ClassCatalog classes, int mapSeed = 1337, int? rngSeed = null)
+    public WorldSimulation(
+        WorldDatabase database,
+        ClassCatalog classes,
+        AiJobDispatcher? aiDispatcher = null,
+        int mapSeed = 1337,
+        int? rngSeed = null)
     {
         _database = database;
         _classes = classes;
+        _aiDispatcher = aiDispatcher;
         Map = new ProceduralMapGenerator(mapSeed);
         _rng = rngSeed.HasValue ? new Random(rngSeed.Value) : new Random();
 
@@ -140,12 +149,14 @@ public sealed class WorldSimulation
                 LastZoneType = Map.GetZoneType(record.X, record.Y),
                 LastBiome = Map.GetBiome(record.X, record.Y)
             };
+            player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
 
             RecalculatePlayerStats(player, clampVitals: true);
             if (player.Record.Hp <= 0)
                 player.Record.Hp = player.Derived.MaxHp;
 
             _players[record.Id] = player;
+            EnsureUpcomingSkillTreeTiersQueuedLocked(player);
 
             var birthName = _classes.GetRequired(record.BirthClassId).Name;
             var specName = _classes.GetRequired(record.SpecializedClassId).Name;
@@ -217,6 +228,15 @@ public sealed class WorldSimulation
             while (_incomingCommands.TryDequeue(out var item))
             {
                 ProcessClientCommandLocked(item.PlayerId, item.Message, outbox);
+            }
+
+            // Integra resultados prontos da fila assíncrona de IA (zero bloqueio no tick loop!)
+            if (_aiDispatcher is not null)
+            {
+                foreach (var completed in _aiDispatcher.DrainCompleted())
+                {
+                    ApplyAiCompletedEventLocked(completed, outbox);
+                }
             }
 
             if (CurrentTick % TownRegenIntervalTicks == 0)
@@ -305,6 +325,120 @@ public sealed class WorldSimulation
 
             case UnequipSlotIntent unequip:
                 HandleUnequipSlotLocked(player, unequip.Slot, outbox);
+                break;
+
+            case IdentifyItemIntent identify:
+                HandleIdentifyItemLocked(player, identify.ItemId, outbox);
+                break;
+        }
+    }
+
+    private void HandleIdentifyItemLocked(ConnectedPlayer player, string itemId, List<OutboundMessage> outbox)
+    {
+        var item = player.Record.Inventory.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+        if (item is null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Item não encontrado no inventário.")));
+            return;
+        }
+
+        if (item.IsIdentified)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Este item já está identificado.")));
+            return;
+        }
+
+        if (_aiDispatcher is null)
+        {
+            item.IsIdentified = true;
+            _database.SavePlayer(player.Record);
+            outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+            return;
+        }
+
+        var job = new IdentifyItemJob(
+            player.Record.Id,
+            item.Id,
+            item.Slot,
+            item.Rarity,
+            Math.Max(1, item.RequiredLevel),
+            player.Record.BirthClassId,
+            player.Record.SpecializedClassId);
+
+        if (_aiDispatcher.TryEnqueue(job, $"id:{player.Record.Id}:{item.Id}"))
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Canalizando identificação arcana em [{item.Name}]... Aguarde!")));
+        }
+    }
+
+    private void ApplyAiCompletedEventLocked(AiJobCompletedEvent evt, List<OutboundMessage> outbox)
+    {
+        switch (evt)
+        {
+            case ItemIdentifiedEvent identified:
+                if (_players.TryGetValue(identified.PlayerId, out var player))
+                {
+                    var idx = player.Record.Inventory.FindIndex(i => i.Id.Equals(identified.ItemId, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0)
+                    {
+                        var old = player.Record.Inventory[idx];
+                        var revealed = new ItemInstance
+                        {
+                            Id = old.Id,
+                            Name = identified.NewName,
+                            Description = identified.NewDescription,
+                            Slot = old.Slot,
+                            HandRule = old.HandRule,
+                            Rarity = old.Rarity,
+                            RequiredLevel = old.RequiredLevel,
+                            BonusAtk = old.BonusAtk,
+                            BonusDef = old.BonusDef,
+                            BonusMatk = old.BonusMatk,
+                            BonusMdef = old.BonusMdef,
+                            BonusHp = old.BonusHp,
+                            BonusMp = old.BonusMp,
+                            BonusStats = old.BonusStats,
+                            GrantedSkill = identified.GrantedSkill,
+                            IsIdentified = true
+                        };
+
+                        player.Record.Inventory[idx] = revealed;
+                        _database.SavePlayer(player.Record);
+
+                        var originTag = identified.GeneratedByLlm ? "IA" : "Arcano";
+                        outbox.Add(new OutboundMessage(
+                            player.Record.Id,
+                            new LogMessage("combat", $"[{originTag}] RELIQUIA IDENTIFICADA: [{revealed.Rarity}] {revealed.Name} (Efeito: {revealed.GrantedSkill.Name})!")));
+                        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+                    }
+                }
+                break;
+
+            case SkillTreeTierGeneratedEvent treeEvt:
+                if (_players.TryGetValue(treeEvt.PlayerId, out var treePlayer))
+                {
+                    foreach (var node in treeEvt.Nodes)
+                    {
+                        if (!treePlayer.CustomTreeNodes.Any(n => n.NodeId.Equals(node.NodeId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            treePlayer.CustomTreeNodes.Add(node);
+                        }
+                    }
+
+                    var clsName = _classes.GetRequired(treeEvt.TargetClassId).Name;
+                    var tag = treeEvt.GeneratedByLlm ? "IA" : "Mestre";
+                    outbox.Add(new OutboundMessage(
+                        treePlayer.Record.Id,
+                        new LogMessage("system", $"[{tag}] Novo Patamar (Tier {treeEvt.Tier}) adicionado à árvore de {clsName}! Abra [K].")));
+                    outbox.Add(new OutboundMessage(treePlayer.Record.Id, BuildCharacterSheetLocked(treePlayer)));
+                }
+                break;
+
+            case BestiaryEnrichedEvent bestiaryEvt:
+                BroadcastLogLocked(
+                    outbox,
+                    "system",
+                    $"[Bestiário] Nova técnica catalogada para {bestiaryEvt.MonsterName}: [{bestiaryEvt.Skill.Name}].");
                 break;
         }
     }
@@ -698,14 +832,16 @@ public sealed class WorldSimulation
                 var xpGain = Math.Max(15, totalXp / Math.Max(1, allyPlayers.Count));
                 var levelsGained = GrantXpLocked(player, xpGain);
 
-                // Chance de drop de item procedural (65% base + bônus de LCK)
+                // Chance de drop de item procedural / pool IA / Relíquia Não Identificada
                 string dropNote = string.Empty;
                 var dropChance = Math.Min(0.95, 0.65 + (player.TotalStats.Lck * 0.004));
                 if (_rng.NextDouble() <= dropChance && player.Record.Inventory.Count < 40)
                 {
-                    var loot = ProceduralItemGenerator.RollLootDrop(maxEnemyLevel, _rng);
+                    var loot = AcquireDropItemLocked(maxEnemyLevel);
                     player.Record.Inventory.Add(loot);
-                    dropNote = $" | Drop: [{loot.Rarity}] {loot.Name}!";
+                    dropNote = loot.IsIdentified
+                        ? $" | Drop: [{loot.Rarity}] {loot.Name}!"
+                        : $" | Drop: [{loot.Rarity}] {loot.Name} (use [I] -> [R] Identificar)!";
                 }
 
                 summary = levelsGained > 0
@@ -757,9 +893,92 @@ public sealed class WorldSimulation
             RecalculatePlayerStats(player, clampVitals: false);
             player.Record.Hp = player.Derived.MaxHp;
             player.Record.Mp = player.Derived.MaxMp;
+            EnsureUpcomingSkillTreeTiersQueuedLocked(player);
         }
 
         return levelsGained;
+    }
+
+    private ItemInstance AcquireDropItemLocked(int enemyLevel)
+    {
+        var bracket = Math.Max(1, ((enemyLevel - 1) / 5) * 5 + 1);
+        var rolled = ProceduralItemGenerator.RollLootDrop(enemyLevel, _rng);
+
+        if (rolled.Rarity >= ItemRarity.Epico)
+        {
+            // Épico/Lendário nasce como Relíquia Não Identificada para a mecânica [R] Identificar com IA!
+            return new ItemInstance
+            {
+                Id = rolled.Id,
+                Name = $"Reliquia Nao Identificada ({rolled.Rarity})",
+                Description = "Pressione [R] no inventario para canalizar a identificacao arcana.",
+                Slot = rolled.Slot,
+                HandRule = rolled.HandRule,
+                Rarity = rolled.Rarity,
+                RequiredLevel = rolled.RequiredLevel,
+                BonusAtk = rolled.BonusAtk,
+                BonusDef = rolled.BonusDef,
+                BonusMatk = rolled.BonusMatk,
+                BonusMdef = rolled.BonusMdef,
+                BonusHp = rolled.BonusHp,
+                BonusMp = rolled.BonusMp,
+                BonusStats = rolled.BonusStats,
+                GrantedSkill = null,
+                IsIdentified = false
+            };
+        }
+
+        if (rolled.Rarity == ItemRarity.Raro)
+        {
+            var pooled = _database.TryPopPooledItem(bracket, ItemRarity.Raro);
+            _aiDispatcher?.TryEnqueue(new RefillItemPoolJob(bracket, ItemRarity.Raro), $"pool:{bracket}:Raro");
+            if (pooled is not null)
+                return pooled;
+        }
+
+        return rolled;
+    }
+
+    private void EnsureUpcomingSkillTreeTiersQueuedLocked(ConnectedPlayer player)
+    {
+        if (_aiDispatcher is null)
+            return;
+
+        // Pré-gera Tier 2 no Lv 16 (e Tier 3 Lv 36, Tier 4 Lv 56, Tier 5 Lv 76)
+        int[] thresholds = [16, 36, 56, 76];
+        for (var i = 0; i < thresholds.Length; i++)
+        {
+            var tier = i + 2;
+            if (player.Record.Level < thresholds[i])
+                break;
+
+            QueueTierIfMissingLocked(player, player.Record.BirthClassId, tier);
+            if (!player.Record.BirthClassId.Equals(player.Record.SpecializedClassId, StringComparison.OrdinalIgnoreCase))
+            {
+                QueueTierIfMissingLocked(player, player.Record.SpecializedClassId, tier);
+            }
+        }
+    }
+
+    private void QueueTierIfMissingLocked(ConnectedPlayer player, string classId, int tier)
+    {
+        if (player.CustomTreeNodes.Any(n => n.ClassId.Equals(classId, StringComparison.OrdinalIgnoreCase) && n.Tier == tier))
+            return;
+
+        var cls = _classes.GetRequired(classId);
+        var prevTierNodes = player.CustomTreeNodes
+            .Where(n => n.ClassId.Equals(classId, StringComparison.OrdinalIgnoreCase) && n.Tier == tier - 1)
+            .ToList();
+        var parentId = prevTierNodes.FirstOrDefault()?.NodeId ?? cls.StarterTree.FirstOrDefault()?.NodeId;
+
+        var job = new GenerateSkillTreeTierJob(
+            player.Record.Id,
+            classId,
+            player.Record.BirthClassId,
+            player.Record.SpecializedClassId,
+            tier,
+            parentId);
+        _aiDispatcher?.TryEnqueue(job, $"tree:{player.Record.Id}:{classId}:t{tier}");
     }
 
     private static void RecalculatePlayerStats(ConnectedPlayer player, bool clampVitals)
@@ -786,7 +1005,15 @@ public sealed class WorldSimulation
             nodes.AddRange(spec.StarterTree);
         }
 
-        return nodes;
+        foreach (var custom in player.CustomTreeNodes)
+        {
+            if (!nodes.Any(n => n.NodeId.Equals(custom.NodeId, StringComparison.OrdinalIgnoreCase)))
+            {
+                nodes.Add(custom);
+            }
+        }
+
+        return nodes.OrderBy(n => n.Tier).ThenBy(n => n.RequiredLevel).ToList();
     }
 
     private List<SkillDefinition> ResolveActiveAndPassiveSkills(ConnectedPlayer player)
@@ -845,6 +1072,20 @@ public sealed class WorldSimulation
         var biome = Map.GetBiome(pos.X, pos.Y);
 
         var (name, glyph, color, level, stats, skills) = RollMonsterForBiome(biome);
+        var levelBracket = Math.Max(1, ((level - 1) / 5) * 5 + 1);
+        var templateKey = $"{biome}:{name}:lv{levelBracket}".ToLowerInvariant();
+        var cachedSkills = _database.TryGetBestiarySkills(templateKey);
+        if (cachedSkills is { Count: > 0 })
+        {
+            skills = [.. skills, .. cachedSkills];
+        }
+        else
+        {
+            _aiDispatcher?.TryEnqueue(
+                new EnrichBestiaryJob(templateKey, name, biome, levelBracket),
+                $"bestiary:{templateKey}");
+        }
+
         var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: 3 + level, armorDef: 1 + (level / 2));
 
         var monster = new WorldMonster

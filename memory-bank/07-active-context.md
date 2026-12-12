@@ -1,35 +1,33 @@
 # 07 — Contexto Ativo (Estado Atual do Projeto)
 
-> **Fase Atual:** Fase 2 Concluída → Pronto para Iniciar **Fase 3 (Camada de IA Local: Ollama/Qwen2.5-14B, Prompts, Power Budget Gate, Skill Trees, Itens e Bestiário)**  
+> **Fase Atual:** Fase 3 Concluída → Pronto para Iniciar **Fase 4 (Mundo Vivo: NPCs Reativos, Economia Determinística, Eventos de Mapa, Troca Segura, Party e PvP Estilo Tibia)**  
 > **Última atualização:** 2026-12-12
 
 ## 1. O Que Foi Concluído Recentemente
-- **Fase 0 (`6993d1a`):** Memory Bank (`00`–`07`), `AGENTS.md`, `.gitignore` e fechamento das 5 decisões estruturais.
-- **Fase 1 (`2470bd9`):** Vertical Slice jogável (Servidor 20 Hz + WebSockets + SQLite WAL + Cliente SadConsole + BTA cooperativo).
-- **Fase 2 (Núcleo RPG Completo):**
-  - **Catálogo Data-Driven (`data/classes/classes.json`):** 8 classes base em PT-BR (*Guerreiro, Ladino, Mago Arcano, Clérigo, Guardião, Caçador, Necromante, Cronomante*) com lore, afinidades, restrições temáticas (para contexto da IA na Fase 3) e árvores iniciais na Effect DSL v1.
-  - **Classe Dupla & Progressão Lv 1–100:** Criação sorteando 15 pontos aleatórios + Classe de Nascença aleatória + Classe Especializada escolhida (com suporte a *Sangue Puro* ou *Híbrida*); cada nível concede `+1` ponto de Stat (`[C]`) e `+1` ponto de Skill (`[K]`).
-  - **9 Slots de Equipamento & Raridades:** `MainHand`, `OffHand` (regras 1H/2H/Escudo/Dual-Wield `+2 DEX`), `Helmet`, `Armor`, `Pants`, `Boots`, `Ring1`, `Ring2`, `Amulet`; drops procedurais com raridades (`Comum`..`Mítico`) e efeitos DSL em itens Raros+.
-  - **Effect DSL v1 + Status FF7 no `BtaEngine`:** Execução determinística de `Damage`, `Heal`, `RestoreMp`, `ApplyStatus`, `Dispel`, `Lifesteal`, `AtbShift`, `Shield`, `StatMod`, `ThreatMod` e `PassiveTrigger` (`OnHit`, `OnCrit`, `OnDamaged`, `OnKill`, `OnTurnStart`) + todos os status clássicos FF7 (`Haste`, `Slow`, `Stop`, `Poison`, `Burn`, `Regen`, `Barrier`, `MBarrier`, `Silence`, `Blind`, `Stun`).
-  - **Overworld Procedural Multi-Bioma (`96×54`):** Vila Segura, Planícies, Floresta, Pântano, Deserto, Fronteira PvP e 3 Portais de Masmorra, com monstros escalados por bioma usando skills DSL.
-  - **Cliente SadConsole:** Seletor de Classe Especializada no login, câmera centrada no jogador, painéis `[I]` Equipamentos/Inventário, `[C]` Ficha/Stats, `[K]` Árvores de Skills e atalhos `[4]..[9]` para conjurar skills DSL no combate BTA.
-  - **Qualidade:** **11/11 testes xUnit aprovados** em `0,58s` (**0 avisos, 0 erros**).
+- **Fase 0 (`6993d1a`):** Memory Bank (`00`–`07`), `AGENTS.md`, `.gitignore` e decisões estruturais.
+- **Fase 1 (`2470bd9`):** Vertical Slice jogável (Servidor 20 Hz + WebSockets + SQLite WAL + SadConsole + BTA cooperativo).
+- **Fase 2 (`d2b2db0`):** Núcleo RPG completo (8 classes base PT-BR, Classe Dupla, 9 slots de equipamento, raridades, Effect DSL v1 + status FF7, Overworld multi-bioma `96×54`).
+- **Fase 3 (Camada de IA Local Completa):**
+  - **Sistema de Prompts em 6 Camadas (`data/ai-prompts/`):** `00-system-core`, `01-effect-dsl-spec`, `02-skill-tree-contract`, `03-item-effect-contract`, `04-monster-skill-contract`, `05-npc-dialogue-contract` + `PromptRegistry` com sanitização anti-prompt-injection (`<player_utterance>`).
+  - **Power Budget Gate (`PowerBudgetValidator`):** Calcula `PowerScore`, limita parâmetros individuais, normaliza multiplicadores, remove efeitos excedentes/AoE em nível baixo e garante que nenhuma skill gerada por LLM quebre o balanceamento.
+  - **Runtime Local (`OpenAiCompatibleLlmClient` + `LocalAiContentService`):** Conecta a `Ollama` / `llama.cpp` (`http://127.0.0.1:11434`, baseline `qwen2.5:14b` para RTX 5060 Ti 16 GB) com retry e fallback determinístico automático se o Ollama estiver offline.
+  - **Fila Assíncrona Priorizada (`AiJobDispatcher` + `AiWorkerHostedService`):** Processa jobs fora do tick loop de 20 Hz:
+    - **Prioridade Alta:** `[R] Identificar Item` para relíquias Épicas/Lendárias seladas;
+    - **Prioridade Média:** Skill Trees por Tier (`T2..T5` pré-gerados nos níveis `16, 36, 56, 76`) e **Bestiário Evolutivo** (`bestiary_templates`);
+    - **Prioridade Baixa:** Reabastecimento do pool pré-gerado de itens (`ai_item_pool`).
+  - **Persistência SQLite WAL v3:** Novas tabelas `bestiary_templates`, `ai_item_pool` e `player_skill_trees`, expostas também no `/health`.
+  - **Qualidade:** **16/16 testes xUnit aprovados** em `0,71s` (**0 avisos, 0 erros**).
 
-## 2. Decisões Estruturais Fechadas
+## 2. Variáveis de Ambiente do Servidor (IA Local)
+- `SLOPIA_AI_ENABLED` (`true` padrão | `false` força modo fallback)
+- `SLOPIA_AI_URL` (`http://127.0.0.1:11434` padrão — Ollama ou `llama.cpp server`)
+- `SLOPIA_AI_MODEL` (`qwen2.5:14b` padrão — ideal para RTX 5060 Ti 16 GB)
+- `SLOPIA_AI_TIMEOUT` (`30` segundos padrão)
 
-| # | Decisão | Escolha Definitiva |
-| :--- | :--- | :--- |
-| 1 | **Stack / Linguagem** | **C# / .NET 10** (`Slopia.sln`) |
-| 2 | **Renderização ASCII** | **SadConsole 10.10.1 + MonoGame.Framework.DesktopGL** (60 FPS Windows/Linux) |
-| 3 | **Hardware-alvo da IA Local** | **RTX 5060 Ti 16 GB VRAM** (`Ollama` + `Qwen2.5-14B-Instruct` `Q4_K_M`) |
-| 4 | **Regras de PvP** | **Duelos consensuais** + **Zonas de PvP aberto** com drop parcial de itens + Combat Lock (estilo Tibia) |
-| 5 | **Idioma** | **Apenas Português (PT-BR)** |
-
-## 3. Próximos Passos Imediatos (Fase 3 — Camada de IA Local)
-1. Implementar o cliente HTTP local em `Slopia.AI` compatível com OpenAI (`/v1/chat/completions` + JSON Schema) para `Ollama` / `llama.cpp` (com fallback limpo se Ollama estiver offline).
-2. Criar o sistema de prompts em camadas em `data/ai-prompts/` (`system-core`, `skill-tree`, `item-effect`, `monster-skill`, `npc-dialogue`) + `PromptContextBuilder`.
-3. Implementar o **`PowerBudgetValidator`** (validação estrutural, cálculo de `PowerScore`, clamping automático e fallback procedural) com suíte completa de testes unitários.
-4. Implementar a **fila assíncrona priorizada** no `Slopia.Server`:
-   - Geração de Skill Trees por Tier (`T1`..`T5`) considerando Classe de Nascença + Classe Especializada;
-   - Pool assíncrono pré-gerado de itens Raros/Épicos + mecânica **"Identificar Item"** para itens Lendários/Míticos;
-   - Bestiário persistente em SQLite com monstros procedurais e skills de IA cacheadas.
+## 3. Próximos Passos Imediatos (Fase 4 — Mundo Vivo, NPCs, Economia, Social & PvP Tibia)
+1. **Sistemas Sociais:** Chat segmentado (Local/Party/Global/Whisper), sistema de **Party** (grupo) e **Troca Segura em 2 Etapas** (transação atômica SQLite).
+2. **PvP Estilo Tibia:** Duelos consensuais (sem perda) + **Zonas de PvP Aberto** com **Combat Lock (`30s`)** e **drop parcial de itens ao morrer** em `Corpse Container` saqueável no mapa (transação atômica SQLite).
+3. **NPCs Reativos + Economia Viva:**
+   - NPCs posicionados na Vila Segura (Mercador, Ferreiro/Identificador, Capitão da Guarda, Guia de Missões) com memória e reputação por jogador (`-100..+100`) usando `GenerateNpcReplyAsync` + whitelist estrita de ações permitidas.
+   - Motor econômico determinístico (`Preço = Base * OfertaDemanda * EventoRegional * Reputação`) + compra/venda transacional.
+4. **World Director (Eventos de Mapa):** *Invasão de Cidade*, *Queda de Meteoro* e *NPC em Perigo* alterando spawns, preços locais e recompensas em tempo real!

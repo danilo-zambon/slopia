@@ -35,14 +35,14 @@ flowchart LR
 - [x] Gerador procedural de Overworld multi-bioma (`96×54`: Vila Segura, Planícies, Floresta, Pântano, Deserto, Fronteira PvP, 3 Portais de Masmorra) com câmera no cliente SadConsole.
 - [x] Executor determinístico da **Effect DSL v1** no `BtaEngine` (todas as 11 operações atômicas, status FF7 e passivas reativas) + casting direto em combate (`[4]..[9]`).
 
-## Fase 3 — Camada de IA Local (Prompts + Power Budget + Geração Controlada)
+## Fase 3 — Camada de IA Local (Prompts + Power Budget + Geração Controlada) *(Concluída)*
 **Critério de Pronto:** Servidor conectado ao `Ollama` / `llama.cpp` local gerando Skill Trees por Tier, monstros no Bestiário e efeitos de itens raros+ sem travar o tick loop de 20 Hz e sempre passando pelo Power Budget Gate.
-- [ ] Cliente HTTP para API local compatível com OpenAI (`/v1/chat/completions` + JSON Schema).
-- [ ] Sistema de prompts em camadas (`data/ai-prompts/`) + `ContextBuilder`.
-- [ ] `BalanceValidator` / Power Budget Gate + retry + fallback procedural.
-- [ ] Fila assíncrona de jobs de IA + Pool pré-gerado de itens e mecânica de *Identificar Item*.
-- [ ] Geração de Skill Trees por Tier (T1 na criação; T2–T5 pré-gerados em background).
-- [ ] Geração procedural de monstros + skills de IA salvas no Bestiário do mundo.
+- [x] Cliente HTTP para API local compatível com OpenAI (`/v1/chat/completions` + JSON mode) em `Slopia.AI` (`OpenAiCompatibleLlmClient`).
+- [x] Sistema de prompts em 6 camadas (`data/ai-prompts/00..05`) + `PromptRegistry` com sanitização anti-prompt-injection.
+- [x] `PowerBudgetValidator` / Power Budget Gate (clamping, remoção de efeitos excedentes, redução de AoE, retry + fallback procedural).
+- [x] Fila assíncrona priorizada (`AiJobDispatcher` + `AiWorkerHostedService`) + Pool pré-gerado de itens (`ai_item_pool`) + mecânica **`[R] Identificar Item`** para relíquias Épicas/Lendárias.
+- [x] Geração de Skill Trees por Tier (`T2..T5` pré-gerados em background nos níveis `16, 36, 56, 76` e persistidos em `player_skill_trees`).
+- [x] Bestiário Evolutivo do mundo (`bestiary_templates`) salvando skills de IA por espécie/bioma/faixa de nível no SQLite.
 
 ## Fase 4 — Mundo Vivo, NPCs, Economia e Social
 **Critério de Pronto:** Jogadores conversam com NPCs reativos (com streaming de diálogo e ações válidas), preços reagem a eventos mundiais e reputação, jogadores trocam itens com segurança, usam chat/party e participam de PvP.

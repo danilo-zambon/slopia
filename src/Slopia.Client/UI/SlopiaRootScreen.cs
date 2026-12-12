@@ -350,6 +350,14 @@ public sealed class SlopiaRootScreen : SadConsoleCanvas
                     var selectedItem = sheet.Inventory[_inventoryCursor];
                     _network.EnqueueSend(new EquipItemIntent(selectedItem.Id));
                 }
+                else if (keyboard.IsKeyPressed(Keys.R))
+                {
+                    var selectedItem = sheet.Inventory[_inventoryCursor];
+                    if (!selectedItem.IsIdentified)
+                    {
+                        _network.EnqueueSend(new IdentifyItemIntent(selectedItem.Id));
+                    }
+                }
             }
             return true;
         }
@@ -604,8 +612,12 @@ public sealed class SlopiaRootScreen : SadConsoleCanvas
                 var selected = !_inventoryFocusSlots && idx == _inventoryCursor;
                 var marker = selected ? ">" : " ";
                 var slotShort = EquipmentLoadout.GetSlotLabelPtBr(item.Slot);
-                var line = $"{marker} [{item.Rarity}] {item.Name} ({slotShort})";
-                this.Print(2, 16 + i, AsciiUiHelpers.Truncate(line, 62), selected ? Color.Yellow : GetRarityColor(item.Rarity));
+                var identTag = item.IsIdentified ? "" : " [? IDENTIFICAR]";
+                var line = $"{marker} [{item.Rarity}] {item.Name} ({slotShort}){identTag}";
+                var itemColor = selected
+                    ? Color.Yellow
+                    : (!item.IsIdentified ? Color.Magenta : GetRarityColor(item.Rarity));
+                this.Print(2, 16 + i, AsciiUiHelpers.Truncate(line, 62), itemColor);
             }
 
             // Detalhes do item selecionado
@@ -614,13 +626,17 @@ public sealed class SlopiaRootScreen : SadConsoleCanvas
             this.Print(2, 30, AsciiUiHelpers.Truncate($"Detalhes: {sel.Name} (Lv.{sel.RequiredLevel}) | ATK+{sel.BonusAtk} DEF+{sel.BonusDef} MATK+{sel.BonusMatk} MDEF+{sel.BonusMdef}", 62), GetRarityColor(sel.Rarity));
             var st = sel.BonusStats;
             this.Print(2, 31, $"Stats: STR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} SPR+{st.Spr} DEX+{st.Dex} LCK+{st.Lck}", Color.White);
-            if (sel.GrantedSkill is not null)
+            if (!sel.IsIdentified)
+            {
+                this.Print(2, 32, "Item selado! Pressione [R] para revelar nome, lore e efeito com IA!", Color.Magenta);
+            }
+            else if (sel.GrantedSkill is not null)
             {
                 this.Print(2, 32, AsciiUiHelpers.Truncate($"Efeito DSL: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", 62), Color.Cyan);
             }
         }
 
-        this.Print(2, 34, "[TAB] Alternar Slots/Mochila  [ENTER] Equipar/Desequipar  [ESC] Voltar", Color.Gray);
+        this.Print(2, 34, "[TAB] Slots/Mochila [ENTER] Equipar [R] Identificar [ESC] Voltar", Color.Gray);
     }
 
     private void RenderCharacterOverlay(CharacterSheetMessage sheet)
@@ -675,26 +691,29 @@ public sealed class SlopiaRootScreen : SadConsoleCanvas
         if (nodes.Count > 0)
         {
             _skillCursor = Math.Clamp(_skillCursor, 0, nodes.Count - 1);
+            var start = Math.Max(0, _skillCursor - 5);
+            var visible = Math.Min(11, nodes.Count - start);
             var row = 5;
-            for (var i = 0; i < nodes.Count && row < 27; i++)
+            for (var i = 0; i < visible && row < 27; i++)
             {
-                var node = nodes[i];
+                var idx = start + i;
+                var node = nodes[idx];
                 var unlocked = sheet.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase);
                 var parentOk = string.IsNullOrWhiteSpace(node.ParentNodeId) || sheet.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase);
                 var canUnlock = !unlocked && parentOk && sheet.Level >= node.RequiredLevel && sheet.UnspentSkillPoints > 0;
 
                 var statusTag = unlocked ? "[OK]" : (canUnlock ? "[LIBERAR]" : $"[Lv.{node.RequiredLevel}]");
                 var kindTag = node.Skill.Kind == SkillKind.Passive ? "Passiva" : $"MP:{node.Skill.MpCost}";
-                var color = i == _skillCursor ? Color.Yellow : (unlocked ? Color.LimeGreen : (canUnlock ? Color.Cyan : Color.DarkGray));
-                var marker = i == _skillCursor ? ">" : " ";
+                var color = idx == _skillCursor ? Color.Yellow : (unlocked ? Color.LimeGreen : (canUnlock ? Color.Cyan : Color.DarkGray));
+                var marker = idx == _skillCursor ? ">" : " ";
 
-                this.Print(2, row, AsciiUiHelpers.Truncate($"{marker} {statusTag,-9} [{node.ClassId[..3].ToUpperInvariant()}] {node.Skill.Name} ({kindTag})", 62), color);
+                this.Print(2, row, AsciiUiHelpers.Truncate($"{marker} T{node.Tier} {statusTag,-9} [{node.ClassId[..3].ToUpperInvariant()}] {node.Skill.Name} ({kindTag})", 62), color);
                 row += 2;
             }
 
             var sel = nodes[_skillCursor];
             this.Print(2, 28, new string('-', 62), Color.DarkGray);
-            this.Print(2, 29, AsciiUiHelpers.Truncate($"Habilidade: {sel.Skill.Name} ({sel.Skill.Kind} | Alvo: {sel.Skill.Target})", 62), Color.Yellow);
+            this.Print(2, 29, AsciiUiHelpers.Truncate($"Tier {sel.Tier} | {sel.Skill.Name} ({sel.Skill.Kind} | Alvo: {sel.Skill.Target})", 62), Color.Yellow);
             this.Print(2, 30, AsciiUiHelpers.Truncate(sel.Skill.Description, 62), Color.White);
             this.Print(2, 31, $"Nivel minimo: {sel.RequiredLevel} | Custo MP: {sel.Skill.MpCost} | Efeitos DSL: {sel.Skill.Effects.Count}", Color.LightGray);
         }

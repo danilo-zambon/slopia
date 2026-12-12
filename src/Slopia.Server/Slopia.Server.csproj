@@ -8,6 +8,7 @@
     <ProjectReference Include="..\Slopia.Core\Slopia.Core.csproj" />
     <ProjectReference Include="..\Slopia.AI\Slopia.AI.csproj" />
     <Content Include="..\..\data\classes\classes.json" Link="data\classes\classes.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\data\ai-prompts\*.md" Link="data\ai-prompts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />

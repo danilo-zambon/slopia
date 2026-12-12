@@ -1,6 +1,7 @@
 using Slopia.AI;
 using Slopia.Core.Classes;
 using Slopia.Server;
+using Slopia.Server.AI;
 using Slopia.Server.Networking;
 using Slopia.Server.Persistence;
 using Slopia.Server.World;
@@ -13,12 +14,19 @@ var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH")
 
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
-builder.Services.AddSingleton<IAiContentService, NullAiContentService>();
+var aiOptions = AiOptions.FromEnvironment();
+builder.Services.AddSingleton(aiOptions);
+builder.Services.AddSingleton(_ => PromptRegistry.LoadDefault());
+builder.Services.AddHttpClient<ILocalLlmClient, OpenAiCompatibleLlmClient>();
+builder.Services.AddSingleton<IAiContentService, LocalAiContentService>();
+builder.Services.AddSingleton<AiJobDispatcher>();
+
 builder.Services.AddSingleton(_ => ClassCatalog.LoadDefault());
 builder.Services.AddSingleton(_ => new WorldDatabase(dbPath));
 builder.Services.AddSingleton<WorldSimulation>();
 builder.Services.AddSingleton<WebSocketSessionManager>();
 builder.Services.AddHostedService<GameLoopHostedService>();
+builder.Services.AddHostedService<AiWorkerHostedService>();
 
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions
@@ -26,7 +34,12 @@ app.UseWebSockets(new WebSocketOptions
     KeepAliveInterval = TimeSpan.FromSeconds(20)
 });
 
-app.MapGet("/health", async (WorldSimulation world, IAiContentService ai, CancellationToken ct) =>
+app.MapGet("/health", async (
+    WorldSimulation world,
+    WorldDatabase db,
+    IAiContentService ai,
+    AiJobDispatcher aiQueue,
+    CancellationToken ct) =>
 {
     var aiStatus = await ai.HealthCheckAsync(ct);
     return Results.Ok(new
@@ -37,7 +50,10 @@ app.MapGet("/health", async (WorldSimulation world, IAiContentService ai, Cancel
         onlinePlayers = world.OnlinePlayerCount,
         activeBattles = world.ActiveBattleCount,
         zone = world.Map.ZoneName,
-        ai = aiStatus
+        ai = aiStatus,
+        aiPendingJobs = aiQueue.PendingCount,
+        bestiaryTemplates = db.GetBestiaryCount(),
+        aiItemPoolCount = db.GetPooledItemCount()
     });
 });
 
@@ -56,5 +72,6 @@ app.Map("/ws", async (HttpContext context, WebSocketSessionManager sessions, Can
 
 app.Logger.LogInformation("Slopia Dedicated Server ouvindo em http://0.0.0.0:{Port} (WS: /ws | Health: /health)", port);
 app.Logger.LogInformation("Banco SQLite (WAL): {DbPath}", dbPath);
+app.Logger.LogInformation("IA Local configurada: {Url} (Modelo: {Model} | Enabled: {Enabled})", aiOptions.BaseUrl, aiOptions.Model, aiOptions.Enabled);
 
 app.Run();

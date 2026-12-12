@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Slopia.Core.Classes;
+using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
 
@@ -98,6 +99,31 @@ public sealed class WorldDatabase
                         inventory_json TEXT NOT NULL DEFAULT '[]',
                         unlocked_nodes_json TEXT NOT NULL DEFAULT '[]',
                         updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS bestiary_templates (
+                        template_key TEXT PRIMARY KEY,
+                        monster_name TEXT NOT NULL,
+                        biome TEXT NOT NULL,
+                        level_bracket INTEGER NOT NULL,
+                        skills_json TEXT NOT NULL,
+                        generated_by_llm INTEGER NOT NULL DEFAULT 0,
+                        updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS ai_item_pool (
+                        id TEXT PRIMARY KEY,
+                        level_bracket INTEGER NOT NULL,
+                        rarity INTEGER NOT NULL,
+                        item_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS player_skill_trees (
+                        player_id TEXT NOT NULL,
+                        node_id TEXT NOT NULL,
+                        node_json TEXT NOT NULL,
+                        PRIMARY KEY (player_id, node_id)
                     );
                     """;
                 cmd.ExecuteNonQuery();
@@ -257,6 +283,186 @@ public sealed class WorldDatabase
             using var conn = new SqliteConnection(_connectionString);
             conn.Open();
             SavePlayerInternal(conn, record);
+        }
+    }
+
+    public List<SkillDefinition>? TryGetBestiarySkills(string templateKey)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT skills_json FROM bestiary_templates WHERE template_key = $key LIMIT 1;";
+            cmd.Parameters.AddWithValue("$key", templateKey);
+            var raw = cmd.ExecuteScalar() as string;
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+            return DeserializeOrDefault<List<SkillDefinition>?>(raw, null);
+        }
+    }
+
+    public void SaveBestiarySkills(string templateKey, string monsterName, BiomeType biome, int levelBracket, List<SkillDefinition> skills, bool generatedByLlm)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO bestiary_templates (template_key, monster_name, biome, level_bracket, skills_json, generated_by_llm, updated_at)
+                VALUES ($key, $name, $biome, $bracket, $skills, $llm, $updatedAt)
+                ON CONFLICT(template_key) DO UPDATE SET
+                    skills_json = excluded.skills_json,
+                    generated_by_llm = excluded.generated_by_llm,
+                    updated_at = excluded.updated_at;
+                """;
+            cmd.Parameters.AddWithValue("$key", templateKey);
+            cmd.Parameters.AddWithValue("$name", monsterName);
+            cmd.Parameters.AddWithValue("$biome", biome.ToString());
+            cmd.Parameters.AddWithValue("$bracket", levelBracket);
+            cmd.Parameters.AddWithValue("$skills", JsonSerializer.Serialize(skills, JsonOptions));
+            cmd.Parameters.AddWithValue("$llm", generatedByLlm ? 1 : 0);
+            cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public int GetBestiaryCount()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM bestiary_templates;";
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+    }
+
+    public void PushPooledItem(int levelBracket, ItemInstance item)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT OR REPLACE INTO ai_item_pool (id, level_bracket, rarity, item_json, created_at)
+                VALUES ($id, $bracket, $rarity, $json, $createdAt);
+                """;
+            cmd.Parameters.AddWithValue("$id", item.Id);
+            cmd.Parameters.AddWithValue("$bracket", levelBracket);
+            cmd.Parameters.AddWithValue("$rarity", (int)item.Rarity);
+            cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(item, JsonOptions));
+            cmd.Parameters.AddWithValue("$createdAt", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public ItemInstance? TryPopPooledItem(int levelBracket, ItemRarity minRarity)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            string? id = null;
+            string? json = null;
+            using (var select = conn.CreateCommand())
+            {
+                select.Transaction = tx;
+                select.CommandText = """
+                    SELECT id, item_json FROM ai_item_pool
+                    WHERE level_bracket = $bracket AND rarity >= $minRarity
+                    ORDER BY created_at ASC
+                    LIMIT 1;
+                    """;
+                select.Parameters.AddWithValue("$bracket", levelBracket);
+                select.Parameters.AddWithValue("$minRarity", (int)minRarity);
+                using var reader = select.ExecuteReader();
+                if (reader.Read())
+                {
+                    id = reader.GetString(0);
+                    json = reader.GetString(1);
+                }
+            }
+
+            if (id is null || json is null)
+            {
+                tx.Rollback();
+                return null;
+            }
+
+            using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = "DELETE FROM ai_item_pool WHERE id = $id;";
+                del.Parameters.AddWithValue("$id", id);
+                del.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+            return DeserializeOrDefault<ItemInstance?>(json, null);
+        }
+    }
+
+    public int GetPooledItemCount()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM ai_item_pool;";
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+    }
+
+    public List<SkillTreeNode> LoadPlayerCustomTreeNodes(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT node_json FROM player_skill_trees WHERE player_id = $pid;";
+            cmd.Parameters.AddWithValue("$pid", playerId);
+
+            var list = new List<SkillTreeNode>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var node = DeserializeOrDefault<SkillTreeNode?>(reader.GetString(0), null);
+                if (node is not null)
+                    list.Add(node);
+            }
+            return list;
+        }
+    }
+
+    public void SavePlayerCustomTreeNodes(string playerId, IEnumerable<SkillTreeNode> nodes)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            foreach (var node in nodes)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT OR REPLACE INTO player_skill_trees (player_id, node_id, node_json)
+                    VALUES ($pid, $nid, $json);
+                    """;
+                cmd.Parameters.AddWithValue("$pid", playerId);
+                cmd.Parameters.AddWithValue("$nid", node.NodeId);
+                cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(node, JsonOptions));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
         }
     }
 

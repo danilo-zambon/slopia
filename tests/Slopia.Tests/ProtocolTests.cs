@@ -21,7 +21,8 @@ public sealed class ProtocolTests
             new AllocateStatIntent(StatKind.Mag),
             new UnlockSkillNodeIntent("mag_t1_tempestade_arcana"),
             new EquipItemIntent("itm_123", EquipmentSlot.MainHand),
-            new UnequipSlotIntent(EquipmentSlot.OffHand)
+            new UnequipSlotIntent(EquipmentSlot.OffHand),
+            new IdentifyItemIntent("itm_relic_01")
         ];
 
         foreach (var original in messages)
