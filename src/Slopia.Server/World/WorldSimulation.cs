@@ -183,58 +183,91 @@ public sealed partial class WorldSimulation
         string rawName,
         string? specializedClassId = null)
     {
+        var (player, outbox, error, _) = ConnectPlayerCore(rawName, password: null, specializedClassId, requirePassword: false);
+        if (player is null)
+            throw new InvalidOperationException(error ?? "Falha ao conectar jogador.");
+        return (player, outbox);
+    }
+
+    /// <summary>
+    /// Autentica login unico (usuario + senha) e conecta ou transfere a sessao do personagem de qualquer cliente.
+    /// </summary>
+    public (ConnectedPlayer? Player, List<OutboundMessage> InitialMessages, string? Error, bool ReplacedExistingSession) TryAuthenticateAndConnectPlayer(
+        string rawName,
+        string? password,
+        string? specializedClassId = null) =>
+        ConnectPlayerCore(rawName, password, specializedClassId, requirePassword: true);
+
+    private (ConnectedPlayer? Player, List<OutboundMessage> InitialMessages, string? Error, bool ReplacedExistingSession) ConnectPlayerCore(
+        string rawName,
+        string? password,
+        string? specializedClassId,
+        bool requirePassword)
+    {
         var safeName = SanitizeName(rawName);
         var outbox = new List<OutboundMessage>();
 
         lock (_simLock)
         {
-            // Se o personagem ainda está no mundo sob Combat Lock (desconectado), reconecta à sessão viva!
-            var lingering = _players.Values.FirstOrDefault(p =>
-                p.IsDisconnected && p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase));
+            // Autentica ou cria o personagem unico vinculado ao login (usuario + senha)
+            var (authRecord, authError, isNewCharacter) = _database.AuthenticateOrCreatePlayer(
+                safeName,
+                password,
+                Map.TownSpawn,
+                _classes,
+                specializedClassId,
+                _rng,
+                requirePassword);
+
+            if (authRecord is null)
+            {
+                return (null, outbox, authError ?? "Credenciais invalidas.", false);
+            }
+
+            // Verifica se este personagem unico ja esta vivo no mundo (em outro cliente ou sob Combat Lock)
+            var existingLive = _players.Values.FirstOrDefault(p =>
+                p.Record.Id.Equals(authRecord.Id, StringComparison.Ordinal) ||
+                p.Record.Name.Equals(authRecord.Name, StringComparison.OrdinalIgnoreCase));
 
             ConnectedPlayer player;
             PlayerRecord record;
-            if (lingering is not null)
+            var replacedExisting = false;
+
+            if (existingLive is not null)
             {
-                lingering.IsDisconnected = false;
-                player = lingering;
-                record = lingering.Record;
+                if (!requirePassword && !existingLive.IsDisconnected)
+                {
+                    // Modo legado sem senha (testes locais): evita colisao de nome automatico
+                    safeName = $"{safeName}_{_rng.Next(10, 99)}";
+                    var (fallbackRec, fbErr, _) = _database.AuthenticateOrCreatePlayer(
+                        safeName, null, Map.TownSpawn, _classes, specializedClassId, _rng, requirePassword: false);
+                    if (fallbackRec is null)
+                        return (null, outbox, fbErr ?? "Falha ao criar personagem.", false);
+
+                    record = fallbackRec;
+                    player = CreateConnectedPlayerLocked(record);
+                }
+                else
+                {
+                    // Conta autenticada: reconecta/transfere a sessao ativa do mesmo personagem de qualquer cliente!
+                    replacedExisting = !existingLive.IsDisconnected;
+                    existingLive.IsDisconnected = false;
+                    player = existingLive;
+                    record = existingLive.Record;
+                }
             }
             else
             {
-                if (_players.Values.Any(p => p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase)))
-                {
-                    safeName = $"{safeName}_{_rng.Next(10, 99)}";
-                }
-
-                record = _database.LoadOrCreatePlayer(safeName, Map.TownSpawn, _classes, specializedClassId, _rng);
-                if (!Map.IsWalkable(record.X, record.Y))
-                {
-                    record.X = Map.TownSpawn.X;
-                    record.Y = Map.TownSpawn.Y;
-                }
-
-                player = new ConnectedPlayer
-                {
-                    Record = record,
-                    LastZoneType = Map.GetZoneType(record.X, record.Y),
-                    LastBiome = Map.GetBiome(record.X, record.Y)
-                };
-                player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
-
-                RecalculatePlayerStats(player, clampVitals: true);
-                if (player.Record.Hp <= 0)
-                    player.Record.Hp = player.Derived.MaxHp;
-
-                _players[record.Id] = player;
-                EnsureUpcomingSkillTreeTiersQueuedLocked(player);
+                record = authRecord;
+                player = CreateConnectedPlayerLocked(record);
             }
 
             var birthName = _classes.GetRequired(record.BirthClassId).Name;
             var specName = _classes.GetRequired(record.SpecializedClassId).Name;
-            var synergyLabel = record.BirthClassId.Equals(record.SpecializedClassId, StringComparison.OrdinalIgnoreCase)
-                ? $"Sangue Puro ({birthName})"
-                : $"{birthName} (Nascenca) + {specName} (Especializada)";
+            var synergyLabel = $"{birthName} (Nascenca) + {specName} (Especializada)";
+            var accountHint = isNewCharacter
+                ? "Nova conta criada! Seu personagem e unico e acessivel de qualquer cliente com seu usuario e senha."
+                : (replacedExisting ? "Sessao transferida com sucesso para este cliente!" : "Bem-vindo de volta!");
 
             outbox.Add(new OutboundMessage(
                 record.Id,
@@ -249,7 +282,7 @@ public sealed partial class WorldSimulation
 
             outbox.Add(new OutboundMessage(
                 record.Id,
-                new LogMessage("system", $"Bem-vindo, {record.Name}! Classes: {synergyLabel}. [E] Interagir/NPC/Portal, [I] Itens, [C] Stats, [K] Skills, [P] Social/PvP, [T] Troca, [M] Masmorras/Raids.")));
+                new LogMessage("system", $"{accountHint} {record.Name} | Classes: {synergyLabel}. [E] Interagir, [I] Itens, [C] Ficha, [K] Skills, [P] Social, [M] Masmorras, [H] Chat, [F9] Som.")));
 
             var raidProgress = _database.LoadPlayerRaidProgress(record.Id);
             outbox.Add(new OutboundMessage(record.Id, new InstanceStateMessage(null, Map.Width, Map.Height, null, raidProgress)));
@@ -268,8 +301,33 @@ public sealed partial class WorldSimulation
                 outbox.Add(new OutboundMessage(record.Id, new BattleStateMessage(ongoing.ToSnapshot())));
             }
 
-            return (player, outbox);
+            return (player, outbox, null, replacedExisting);
         }
+    }
+
+    private ConnectedPlayer CreateConnectedPlayerLocked(PlayerRecord record)
+    {
+        if (!Map.IsWalkable(record.X, record.Y))
+        {
+            record.X = Map.TownSpawn.X;
+            record.Y = Map.TownSpawn.Y;
+        }
+
+        var player = new ConnectedPlayer
+        {
+            Record = record,
+            LastZoneType = Map.GetZoneType(record.X, record.Y),
+            LastBiome = Map.GetBiome(record.X, record.Y)
+        };
+        player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
+
+        RecalculatePlayerStats(player, clampVitals: true);
+        if (player.Record.Hp <= 0)
+            player.Record.Hp = player.Derived.MaxHp;
+
+        _players[record.Id] = player;
+        EnsureUpcomingSkillTreeTiersQueuedLocked(player);
+        return player;
     }
 
     public List<OutboundMessage> DisconnectPlayer(string playerId)

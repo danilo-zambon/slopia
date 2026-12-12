@@ -2,6 +2,8 @@ name: Release — Build, Test & Publish
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*.*.*'
   workflow_dispatch:
@@ -48,12 +50,14 @@ jobs:
     name: Resolve & Validate SemVer
     runs-on: ubuntu-latest
     outputs:
+      should_release: ${{ steps.semver.outputs.should_release }}
       tag: ${{ steps.semver.outputs.tag }}
       version: ${{ steps.semver.outputs.version }}
       assembly_version: ${{ steps.semver.outputs.assembly_version }}
       informational_version: ${{ steps.semver.outputs.informational_version }}
       is_prerelease: ${{ steps.semver.outputs.is_prerelease }}
       is_draft: ${{ steps.semver.outputs.is_draft }}
+      needs_target: ${{ steps.semver.outputs.needs_target }}
 
     steps:
       - name: Checkout repository (full git history for tags)
@@ -66,6 +70,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_VERSION: ${{ inputs.version }}
@@ -74,13 +79,87 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "${EVENT_NAME}" == "push" ]]; then
+          SHOULD_RELEASE="true"
+          NEEDS_TARGET="false"
+          IS_DRAFT="false"
+          FORCE_PRERELEASE="false"
+
+          compute_next_tag() {
+            local bump_kind="$1"
+            local latest_tag
+            latest_tag="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1 || true)"
+            local major=0 minor=0 patch=0
+            if [[ -n "${latest_tag}" ]]; then
+              local base="${latest_tag#v}"
+              IFS='.' read -r major minor patch <<< "${base}"
+            fi
+
+            case "${bump_kind}" in
+              major)
+                major=$((major + 1))
+                minor=0
+                patch=0
+                ;;
+              minor)
+                minor=$((minor + 1))
+                patch=0
+                ;;
+              patch)
+                patch=$((patch + 1))
+                ;;
+              *)
+                echo "::error::Tipo de bump inválido: ${bump_kind}"
+                exit 1
+                ;;
+            esac
+
+            echo "v${major}.${minor}.${patch}"
+          }
+
+          if [[ "${EVENT_NAME}" == "push" && "${REF_TYPE}" == "tag" ]]; then
+            # Disparo explícito por tag SemVer (ex: git push origin v2.2.0)
             TAG="${REF_NAME}"
-            IS_DRAFT="false"
-            FORCE_PRERELEASE="false"
+            NEEDS_TARGET="false"
+          elif [[ "${EVENT_NAME}" == "push" && "${REF_TYPE}" == "branch" ]]; then
+            # Disparo automático ao dar push na branch main!
+            HEAD_MSG="$(git log -1 --pretty=%B)"
+            if [[ "${HEAD_MSG}" == *"[skip release]"* ]]; then
+              echo "Commit contém [skip release]; ignorando criação de release."
+              echo "should_release=false" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+
+            EXISTING_HEAD_TAG="$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | head -n 1 || true)"
+            if [[ -n "${EXISTING_HEAD_TAG}" ]]; then
+              echo "HEAD já possui tag SemVer '${EXISTING_HEAD_TAG}'; usando esta tag para garantir a GitHub Release."
+              TAG="${EXISTING_HEAD_TAG}"
+              NEEDS_TARGET="false"
+            else
+              LATEST_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1 || true)"
+              if [[ -n "${LATEST_TAG}" ]]; then
+                COMMIT_RANGE="${LATEST_TAG}..HEAD"
+              else
+                COMMIT_RANGE="HEAD"
+              fi
+
+              COMMITS_LOG="$(git log "${COMMIT_RANGE}" --pretty=%B || true)"
+              if echo "${COMMITS_LOG}" | grep -Eq 'BREAKING CHANGE:|^[a-z]+(\([^)]+\))?!:'; then
+                AUTO_BUMP="major"
+              elif echo "${COMMITS_LOG}" | grep -Eq '^feat(\([^)]+\))?:'; then
+                AUTO_BUMP="minor"
+              else
+                AUTO_BUMP="patch"
+              fi
+
+              TAG="$(compute_next_tag "${AUTO_BUMP}")"
+              NEEDS_TARGET="true"
+              echo "Auto-SemVer na main (${AUTO_BUMP}) -> ${TAG}"
+            fi
           else
+            # Disparo manual via workflow_dispatch
             IS_DRAFT="${INPUT_DRAFT:-false}"
             FORCE_PRERELEASE="${INPUT_PRERELEASE:-false}"
+            NEEDS_TARGET="true"
 
             if [[ "${INPUT_BUMP}" == "custom" ]]; then
               RAW_VERSION="${INPUT_VERSION//[[:space:]]/}"
@@ -90,36 +169,7 @@ jobs:
               fi
               TAG="v${RAW_VERSION#v}"
             else
-              LATEST_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | head -n 1 || true)"
-              if [[ -z "${LATEST_TAG}" ]]; then
-                MAJOR=0
-                MINOR=0
-                PATCH=0
-              else
-                BASE="${LATEST_TAG#v}"
-                IFS='.' read -r MAJOR MINOR PATCH <<< "${BASE}"
-              fi
-
-              case "${INPUT_BUMP}" in
-                major)
-                  MAJOR=$((MAJOR + 1))
-                  MINOR=0
-                  PATCH=0
-                  ;;
-                minor)
-                  MINOR=$((MINOR + 1))
-                  PATCH=0
-                  ;;
-                patch)
-                  PATCH=$((PATCH + 1))
-                  ;;
-                *)
-                  echo "::error::Tipo de bump inválido: ${INPUT_BUMP}"
-                  exit 1
-                  ;;
-              esac
-
-              TAG="v${MAJOR}.${MINOR}.${PATCH}"
+              TAG="$(compute_next_tag "${INPUT_BUMP}")"
             fi
 
             if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
@@ -157,12 +207,14 @@ jobs:
           fi
 
           {
+            echo "should_release=${SHOULD_RELEASE}"
             echo "tag=${TAG}"
             echo "version=${VERSION}"
             echo "assembly_version=${ASSEMBLY_VERSION}"
             echo "informational_version=${INFORMATIONAL_VERSION}"
             echo "is_prerelease=${IS_PRERELEASE}"
             echo "is_draft=${IS_DRAFT}"
+            echo "needs_target=${NEEDS_TARGET}"
           } >> "${GITHUB_OUTPUT}"
 
           {
@@ -178,6 +230,7 @@ jobs:
   test:
     name: Build & Test (${{ matrix.os }})
     needs: version
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -243,6 +296,7 @@ jobs:
     needs:
       - version
       - test
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -391,6 +445,7 @@ jobs:
     needs:
       - version
       - publish
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -416,7 +471,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
+          NEEDS_TARGET: ${{ needs.version.outputs.needs_target }}
           TARGET_SHA: ${{ github.sha }}
           REL_TAG: ${{ needs.version.outputs.tag }}
           REL_VERSION: ${{ needs.version.outputs.version }}
@@ -458,7 +513,7 @@ jobs:
               --generate-notes
             )
 
-            if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if [[ "${NEEDS_TARGET}" == "true" ]]; then
               ARGS+=(--target "${TARGET_SHA}")
             fi
             if [[ "${IS_PRERELEASE}" == "true" ]]; then

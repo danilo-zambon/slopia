@@ -62,6 +62,8 @@ public sealed class BattleStageAnimator
     private Color _domainFlashColor = new(34, 14, 52);
     private double _elapsed;
 
+    public Action<BattleVisualEventDto>? OnVisualEvent { get; set; }
+
     // 6 posições aliadas (4 jogadores + até 2 invocações) e 4 posições inimigas
     private static readonly (int X, int Y)[] AllySlots = [(6, 5), (4, 3), (4, 8), (8, 7), (10, 4), (10, 8)];
     private static readonly (int X, int Y)[] EnemySlots = [(24, 5), (26, 3), (26, 8), (22, 7)];
@@ -121,6 +123,7 @@ public sealed class BattleStageAnimator
             {
                 _lastProcessedVisualSeq = ev.Seq;
                 TriggerVisualEvent(ev, slotPositions);
+                OnVisualEvent?.Invoke(ev);
             }
         }
     }

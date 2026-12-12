@@ -79,12 +79,18 @@ public sealed partial class SlopiaRootScreen
             return true;
         }
 
-        if (keyboard.IsKeyPressed(Keys.C) || keyboard.IsKeyPressed(Keys.Home))
+        if (keyboard.IsKeyPressed(Keys.Home) || keyboard.IsKeyPressed(Keys.D0))
         {
             _heroTreeBranch = MassiveSkillTreeBuilder.OriginCol;
             _heroTreeRow = MassiveSkillTreeBuilder.OriginRow;
             _heroTreeScrollCol = 2;
             _heroTreeScrollRow = 2;
+            return true;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.N))
+        {
+            JumpToNextAvailableSkillNode(sheet);
             return true;
         }
 
@@ -108,7 +114,30 @@ public sealed partial class SlopiaRootScreen
             return true;
         }
 
-        return true;
+        return false;
+    }
+
+    private void JumpToNextAvailableSkillNode(CharacterSheetMessage sheet)
+    {
+        var tabNodes = sheet.AvailableTreeNodes
+            .Where(n => n.TreeSlot == _heroTreeTab)
+            .OrderBy(n => n.RowIndex * 10 + n.BranchIndex)
+            .ToList();
+
+        var unlockable = tabNodes.Where(n =>
+        {
+            var r = GetNodeRank(sheet, n.NodeId);
+            return r < n.MaxRank && IsNodeParentSatisfied(sheet, n) && sheet.Level >= n.RequiredLevel;
+        }).ToList();
+
+        if (unlockable.Count == 0)
+            return;
+
+        var curKey = _heroTreeRow * 10 + _heroTreeBranch;
+        var next = unlockable.FirstOrDefault(n => (n.RowIndex * 10 + n.BranchIndex) > curKey) ?? unlockable[0];
+        _heroTreeBranch = next.BranchIndex;
+        _heroTreeRow = next.RowIndex;
+        EnsureHeroTreeScrollVisible();
     }
 
     private void ScrollHeroSiegeTree(int deltaRow)
@@ -186,21 +215,21 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderHeroSiegeSkillTreeOverlay(CharacterSheetMessage sheet)
     {
+        const int ox = MainPanelX;
         var canvasBg = new Color(10, 14, 22);
-        AsciiUiHelpers.DrawBox(this, 0, 0, 68, 36, "TEIA DE HABILIDADES (200 NOS | 10x10 RAMIFICADA)", QudTheme.BorderGold, canvasBg);
+        AsciiUiHelpers.DrawBox(this, ox, 0, 68, 36, "TEIA DE HABILIDADES (200 NOS | 10x10 RAMIFICADA)", QudTheme.BorderGold, canvasBg);
+        RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.SkillTree);
 
-        // Barra superior: Abas das 2 Classes + Pontos + Ativas Equipadas (X/10) — SEM títulos de colunas!
-        var tab0Title = $"[1] {AsciiUiHelpers.Truncate(sheet.BirthClassName, 11)} (100)";
-        var tab1Title = sheet.IsPureblood
-            ? $"[2] Maestria {AsciiUiHelpers.Truncate(sheet.SpecializedClassName, 7)}"
-            : $"[2] {AsciiUiHelpers.Truncate(sheet.SpecializedClassName, 11)} (100)";
+        // Barra superior: Abas das 2 Classes + Pontos + Ativas Equipadas (X/10)
+        var tab0Title = $"[1] {AsciiUiHelpers.Truncate(sheet.BirthClassName, 11)}";
+        var tab1Title = $"[2] {AsciiUiHelpers.Truncate(sheet.SpecializedClassName, 11)}";
 
-        AddButton(2, 2, tab0Title, _heroTreeTab == 0 ? QudTheme.AccentGold : QudTheme.TextMuted, () => _heroTreeTab = 0, isActive: _heroTreeTab == 0, fixedWidth: 21);
-        AddButton(24, 2, tab1Title, _heroTreeTab == 1 ? QudTheme.AccentGold : QudTheme.TextMuted, () => _heroTreeTab = 1, isActive: _heroTreeTab == 1, fixedWidth: 21);
+        AddButton(ox + 2, 2, tab0Title, _heroTreeTab == 0 ? QudTheme.AccentGold : QudTheme.TextMuted, () => _heroTreeTab = 0, isActive: _heroTreeTab == 0, fixedWidth: 19, tooltip: $"Arvore da Classe de Nascenca: {sheet.BirthClassName}");
+        AddButton(ox + 22, 2, tab1Title, _heroTreeTab == 1 ? QudTheme.AccentGold : QudTheme.TextMuted, () => _heroTreeTab = 1, isActive: _heroTreeTab == 1, fixedWidth: 19, tooltip: $"Arvore da Classe Especializada: {sheet.SpecializedClassName}");
 
         var equippedCount = sheet.EquippedActiveSkillIds?.Count ?? 0;
         var ptsCol = sheet.UnspentSkillPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted;
-        this.Print(46, 2, $"Pts:{sheet.UnspentSkillPoints,2} Ativ:{equippedCount,2}/10", ptsCol, QudTheme.HeaderBg);
+        this.Print(ox + 42, 2, $"Pts:{sheet.UnspentSkillPoints,2} Ativ:{equippedCount,2}/10", ptsCol, QudTheme.HeaderBg);
 
         EnsureHeroTreeScrollVisible();
 
@@ -212,7 +241,7 @@ public sealed partial class SlopiaRootScreen
         for (var vr = 0; vr < VisibleWebRows; vr++)
         {
             var rowIdx = _heroTreeScrollRow + vr;
-            var cardY = 4 + (vr * 7); // Sem cabeçalhos de coluna -> grade mais ampla e limpa!
+            var cardY = 4 + (vr * 7);
 
             for (var vc = 0; vc < VisibleWebCols; vc++)
             {
@@ -220,7 +249,7 @@ public sealed partial class SlopiaRootScreen
                 var node = FindHeroTreeNode(sheet, _heroTreeTab, colIdx, rowIdx);
                 if (node is null) continue;
 
-                var cardX = 2 + (vc * 13);
+                var cardX = ox + 2 + (vc * 13);
                 var nodeCenterX = cardX + 5;
                 var nodeRank = GetNodeRank(sheet, node.NodeId);
 
@@ -234,7 +263,7 @@ public sealed partial class SlopiaRootScreen
                     if (pVc < 0 || pVc >= VisibleWebCols || pVr < 0 || pVr >= VisibleWebRows)
                         continue;
 
-                    var pCardX = 2 + (pVc * 13);
+                    var pCardX = ox + 2 + (pVc * 13);
                     var pCardY = 4 + (pVr * 7);
                     var pCenterX = pCardX + 5;
                     var pRank = GetNodeRank(sheet, parentNode.NodeId);
@@ -248,31 +277,28 @@ public sealed partial class SlopiaRootScreen
 
                     if (dRow == 0 && Math.Abs(dCol) == 1)
                     {
-                        // Ponte Horizontal entre cartões adjacentes (Esq <-> Dir)
                         var bridgeX = dCol > 0 ? pCardX + 12 : cardX + 12;
-                        this.SetGlyph(bridgeX, cardY + 2, 205, linkColor, canvasBg); // ═
+                        this.SetGlyph(bridgeX, cardY + 2, 205, linkColor, canvasBg);
                     }
                     else if (dCol == 0 && Math.Abs(dRow) == 1)
                     {
-                        // Ponte Vertical (Cima <-> Baixo)
                         var topCardY = Math.Min(cardY, pCardY);
-                        this.SetGlyph(nodeCenterX, topCardY + 5, 186, linkColor, canvasBg); // ║
-                        this.SetGlyph(nodeCenterX, topCardY + 6, 186, linkColor, canvasBg); // ║
+                        this.SetGlyph(nodeCenterX, topCardY + 5, 186, linkColor, canvasBg);
+                        this.SetGlyph(nodeCenterX, topCardY + 6, 186, linkColor, canvasBg);
                     }
                     else if (Math.Abs(dCol) == 1 && Math.Abs(dRow) == 1)
                     {
-                        // Raio Diagonal ligando cantos vizinhos!
                         var topCardY = Math.Min(cardY, pCardY);
                         var midY = topCardY + 5;
                         var minX = Math.Min(nodeCenterX, pCenterX);
                         var maxX = Math.Max(nodeCenterX, pCenterX);
                         for (var hx = minX + 1; hx < maxX; hx++)
                         {
-                            this.SetGlyph(hx, midY, 196, linkColor, canvasBg); // ─
+                            this.SetGlyph(hx, midY, 196, linkColor, canvasBg);
                         }
-                        this.SetGlyph(minX, midY, 197, linkColor, canvasBg); // ┼
-                        this.SetGlyph(maxX, midY, 197, linkColor, canvasBg); // ┼
-                        this.SetGlyph(nodeCenterX, topCardY + 6, 179, linkColor, canvasBg); // │
+                        this.SetGlyph(minX, midY, 197, linkColor, canvasBg);
+                        this.SetGlyph(maxX, midY, 197, linkColor, canvasBg);
+                        this.SetGlyph(nodeCenterX, topCardY + 6, 179, linkColor, canvasBg);
                     }
                 }
             }
@@ -290,7 +316,7 @@ public sealed partial class SlopiaRootScreen
                 var node = FindHeroTreeNode(sheet, _heroTreeTab, colIdx, rowIdx);
                 if (node is null) continue;
 
-                var cardX = 2 + (vc * 13);
+                var cardX = ox + 2 + (vc * 13);
                 var rank = GetNodeRank(sheet, node.NodeId);
                 var parentOk = IsNodeParentSatisfied(sheet, node);
                 var canUpgrade = rank < node.MaxRank && parentOk && sheet.Level >= node.RequiredLevel && sheet.UnspentSkillPoints > 0;
@@ -315,7 +341,7 @@ public sealed partial class SlopiaRootScreen
                         _heroTreeBranch = capturedC;
                         _heroTreeRow = capturedR;
                     }
-                }, $"[{rarityLabel}] {node.Skill.Name} ({rank}/{node.MaxRank}) Poder:{node.PowerRating}"));
+                }, $"[{rarityLabel}] {node.Skill.Name} ({rank}/{node.MaxRank} | Nv.{node.RequiredLevel} | {(node.Skill.Kind == SkillKind.Passive ? "Passiva" : $"Ativa {node.Skill.MpCost}M")}): {node.Skill.Description}"));
 
                 var rarityCol = GetSkillRarityColor(node.Rarity);
                 Color borderFg;
@@ -361,19 +387,20 @@ public sealed partial class SlopiaRootScreen
             }
         }
 
-        // Navegação 2D (Horizontal + Vertical + Voltar ao Centro!)
-        AddButton(2, 32, "< Esq", QudTheme.AccentCyan, () => ScrollHeroSiegeTreeHorizontal(-2));
-        AddButton(10, 32, "Dir >", QudTheme.AccentCyan, () => ScrollHeroSiegeTreeHorizontal(2));
-        AddButton(18, 32, "^ Cima", QudTheme.AccentCyan, () => ScrollHeroSiegeTree(-2));
-        AddButton(27, 32, "v Baixo", QudTheme.AccentCyan, () => ScrollHeroSiegeTree(2));
-        AddButton(37, 32, "[C] Centro", QudTheme.AccentGold, () =>
+        // Navegação 2D intuitiva (Horizontal + Vertical + Centro [Home] + Próximo Livre [N]!)
+        AddButton(ox + 2, 32, "<", QudTheme.AccentCyan, () => ScrollHeroSiegeTreeHorizontal(-2), fixedWidth: 3, tooltip: "Rolar esquerda");
+        AddButton(ox + 6, 32, ">", QudTheme.AccentCyan, () => ScrollHeroSiegeTreeHorizontal(2), fixedWidth: 3, tooltip: "Rolar direita");
+        AddButton(ox + 10, 32, "^", QudTheme.AccentCyan, () => ScrollHeroSiegeTree(-2), fixedWidth: 3, tooltip: "Rolar cima");
+        AddButton(ox + 14, 32, "v", QudTheme.AccentCyan, () => ScrollHeroSiegeTree(2), fixedWidth: 3, tooltip: "Rolar baixo");
+        AddButton(ox + 18, 32, "[Home] Centro", QudTheme.AccentGold, () =>
         {
             _heroTreeBranch = MassiveSkillTreeBuilder.OriginCol;
             _heroTreeRow = MassiveSkillTreeBuilder.OriginRow;
             _heroTreeScrollCol = 2;
             _heroTreeScrollRow = 2;
-        });
-        this.Print(50, 32, $"Pos:({_heroTreeBranch + 1},{_heroTreeRow + 1})/10", QudTheme.TextMuted, canvasBg);
+        }, fixedWidth: 15, tooltip: "Centralizar na raiz (5,5) da teia [Home ou 0]");
+        AddButton(ox + 34, 32, "[N] Prox.Livre", QudTheme.AccentEmerald, () => JumpToNextAvailableSkillNode(sheet), fixedWidth: 16, tooltip: "Pular para a proxima habilidade disponivel para desbloquear [N]");
+        this.Print(ox + 52, 32, $"Pos:({_heroTreeBranch + 1},{_heroTreeRow + 1})/10", QudTheme.TextMuted, canvasBg);
 
         // Barra horizontal inferior de scroll (colunas 1..10)
         var hTrackW = 60;
@@ -381,7 +408,7 @@ public sealed partial class SlopiaRootScreen
         for (var sx = 0; sx < hTrackW; sx++)
         {
             var isThumb = sx >= hThumb && sx < hThumb + 10;
-            this.SetGlyph(3 + sx, 34, isThumb ? AsciiUiHelpers.GlyphBlockFull : AsciiUiHelpers.GlyphBlockLight,
+            this.SetGlyph(ox + 3 + sx, 34, isThumb ? AsciiUiHelpers.GlyphBlockFull : AsciiUiHelpers.GlyphBlockLight,
                 isThumb ? QudTheme.AccentGold : QudTheme.BorderTeal, QudTheme.VoidBg);
         }
 
@@ -391,7 +418,7 @@ public sealed partial class SlopiaRootScreen
         for (var sy = 0; sy < vTrackH; sy++)
         {
             var isThumb = sy >= vThumb && sy < vThumb + 5;
-            this.SetGlyph(66, 4 + sy, isThumb ? AsciiUiHelpers.GlyphBlockFull : AsciiUiHelpers.GlyphBlockLight,
+            this.SetGlyph(ox + 66, 4 + sy, isThumb ? AsciiUiHelpers.GlyphBlockFull : AsciiUiHelpers.GlyphBlockLight,
                 isThumb ? QudTheme.AccentGold : QudTheme.BorderTeal, QudTheme.VoidBg);
         }
 
@@ -455,18 +482,78 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderHeroSiegeInspector(CharacterSheetMessage sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 68, 0, 32, 36, "DETALHES DA HABILIDADE", QudTheme.BorderBright, QudTheme.PanelBg);
+        const int ix = MainPanelX + 68; // x = 96..127 (w = 32)
+        const int cx = ix + 2;          // x = 98..125 (w = 28)
+        AsciiUiHelpers.DrawBox(this, ix, 0, 32, 36, "DETALHES & MINIMAPA", QudTheme.BorderBright, QudTheme.PanelBg);
 
         var totalRanksSpent = sheet.SkillNodeRanks?.Values.Sum() ?? sheet.UnlockedNodeIds.Count;
         var eqCount = sheet.EquippedActiveSkillIds?.Count ?? 0;
-        this.Print(70, 2, $"Ativas: {eqCount,2}/10 | Gastos: {totalRanksSpent}", eqCount >= 10 ? QudTheme.AccentAmber : QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(70, 3, $"Nivel: {sheet.Level} | Pontos: {sheet.UnspentSkillPoints}", sheet.UnspentSkillPoints > 0 ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawDivider(this, 70, 4, 28);
+
+        // Resumo à esquerda (cx..cx+14) + MINIMAPA 10×10 INTERATIVO CLICÁVEL à direita (ix+19..ix+28, y=2..11)!
+        this.Print(cx, 2, $"Nivel:  {sheet.Level,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(cx, 3, $"Pontos: {sheet.UnspentSkillPoints,3}", sheet.UnspentSkillPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(cx, 4, $"Ativas:{eqCount,2}/10", eqCount >= 10 ? QudTheme.AccentAmber : QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(cx, 5, $"Gastos: {totalRanksSpent,3}", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(cx, 7, "MINIMAPA ->", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(cx, 8, "# Obtida", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(cx, 9, "+ Livre", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        this.Print(cx, 10, "* Mit/Anom", QudTheme.AccentCrimson, QudTheme.PanelBg);
+        this.Print(cx, 11, "Clique p/ ir", QudTheme.TextDim, QudTheme.PanelBg);
+
+        // Desenha Minimapa 10×10 clicável (cada célula pula imediatamente para aquele nó!)
+        const int mapX = ix + 19;
+        const int mapY = 2;
+        for (var mr = 0; mr < MassiveSkillTreeBuilder.GridRows; mr++)
+        {
+            for (var mc = 0; mc < MassiveSkillTreeBuilder.GridCols; mc++)
+            {
+                var n = FindHeroTreeNode(sheet, _heroTreeTab, mc, mr);
+                var cCol = mc;
+                var cRow = mr;
+                var isCur = mc == _heroTreeBranch && mr == _heroTreeRow;
+                var inView = mc >= _heroTreeScrollCol && mc < _heroTreeScrollCol + VisibleWebCols &&
+                             mr >= _heroTreeScrollRow && mr < _heroTreeScrollRow + VisibleWebRows;
+                var bg = isCur ? QudTheme.SelectedBg : (inView ? QudTheme.HeaderBg : QudTheme.VoidBg);
+
+                char sym = '.';
+                var fg = QudTheme.TextDim;
+                var tip = $"Pular para ({mc + 1},{mr + 1})";
+                if (n is not null)
+                {
+                    var nr = GetNodeRank(sheet, n.NodeId);
+                    var nParentOk = IsNodeParentSatisfied(sheet, n);
+                    var nUnlockable = nr < n.MaxRank && nParentOk && sheet.Level >= n.RequiredLevel;
+                    tip = $"({mc + 1},{mr + 1}) [{PtBrLabels.FormatSkillRarity(n.Rarity)}] {n.Skill.Name} ({nr}/{n.MaxRank})";
+
+                    if (isCur) { sym = '@'; fg = Color.White; }
+                    else if (nr > 0) { sym = '#'; fg = QudTheme.AccentGold; }
+                    else if (n.IsRareAnomaly || n.Rarity == SkillRarity.Mitica) { sym = '*'; fg = n.IsRareAnomaly ? QudTheme.AccentCrimson : new Color(255, 118, 56); }
+                    else if (nUnlockable) { sym = '+'; fg = QudTheme.AccentEmerald; }
+                    else { sym = '.'; fg = new Color(64, 78, 92); }
+                }
+
+                var mHov = IsMouseInRect(mapX + mc, mapY + mr, 1, 1);
+                if (mHov)
+                {
+                    bg = QudTheme.HoverBg;
+                    _hoverInfoText = tip;
+                }
+                this.SetGlyph(mapX + mc, mapY + mr, sym, fg, bg);
+                _hotspots.Add(new UiHotspot(mapX + mc, mapY + mr, 1, 1, () =>
+                {
+                    _heroTreeBranch = cCol;
+                    _heroTreeRow = cRow;
+                    EnsureHeroTreeScrollVisible();
+                }, tip));
+            }
+        }
+
+        AsciiUiHelpers.DrawDivider(this, cx, 12, 28);
 
         var node = FindHeroTreeNode(sheet, _heroTreeTab, _heroTreeBranch, _heroTreeRow);
         if (node is null)
         {
-            this.Print(70, 6, "Selecione um no na teia.", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(cx, 14, "Selecione um no na teia.", QudTheme.TextDim, QudTheme.PanelBg);
             return;
         }
 
@@ -477,62 +564,51 @@ public sealed partial class SlopiaRootScreen
         var rarityText = PtBrLabels.FormatSkillRarity(node.Rarity).ToUpperInvariant();
         var isEquipped = node.Skill.Kind == SkillKind.Active && IsSkillEquipped(sheet, node.Skill.Id);
 
-        this.Print(70, 5, AsciiUiHelpers.Truncate(node.Skill.Name, 28), rarityCol, QudTheme.PanelBg);
-        this.Print(70, 6, AsciiUiHelpers.Truncate($"[{rarityText}] Poder:{node.PowerRating}", 28), rarityCol, QudTheme.PanelBg);
+        // Nome completo com Word-Wrap (ZERO "...")
+        var y = 13;
+        y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, 2, node.Skill.Name, rarityCol, QudTheme.PanelBg));
 
-        var kindLabel = node.Skill.Kind == SkillKind.Passive ? "PASSIVA" : $"ATIVA (Mana:{node.Skill.MpCost})";
+        var kindLabel = node.Skill.Kind == SkillKind.Passive ? "PASSIVA" : $"ATIVA ({node.Skill.MpCost}M)";
         var elemPt = PtBrLabels.FormatElement(node.Skill.Element);
-        this.Print(70, 7, AsciiUiHelpers.Truncate($"{kindLabel} | {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(cx, y++, AsciiUiHelpers.Truncate($"[{rarityText}] {kindLabel} {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
 
-        this.Print(70, 9, $"NIVEL: {rank}/{node.MaxRank}  {(isEquipped ? "[EQUIPADA]" : "")}", isEquipped ? QudTheme.AccentGold : (rank >= node.MaxRank ? QudTheme.AccentGold : QudTheme.AccentEmerald), QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, 70, 10, 26, rank, node.MaxRank, rarityCol, QudTheme.VoidBg);
+        // Barra de nível do nó
+        this.Print(cx, y, $"Nv {rank}/{node.MaxRank}", isEquipped ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawCompactBar(this, cx + 9, y, 10, rank, node.MaxRank, rarityCol, QudTheme.BorderTeal, QudTheme.PanelBg);
+        if (isEquipped) this.Print(cx + 22, y, "[EQ]", QudTheme.AccentGold, QudTheme.HeaderBg);
+        y++;
 
-        var desc = AsciiUiHelpers.ToSafeAscii(node.Skill.Description);
-        var dy = 12;
-        for (var off = 0; off < desc.Length && dy <= 15; off += 28)
-        {
-            this.Print(70, dy++, desc.Substring(off, Math.Min(28, desc.Length - off)), QudTheme.TextPrimary, QudTheme.PanelBg);
-        }
-
-        AsciiUiHelpers.DrawDivider(this, 70, 16, 28);
+        // Descrição completa com Word-Wrap (sem cortar!)
+        var descMaxLines = Math.Max(2, 21 - y);
+        y += AsciiUiHelpers.PrintWrapped(this, cx, y, 28, descMaxLines, node.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
 
         var currentScaled = SkillRankScaler.ScaleForRank(node.Skill, Math.Max(1, rank));
         var nextScaled = rank < node.MaxRank ? SkillRankScaler.ScaleForRank(node.Skill, rank + 1) : null;
 
-        this.Print(70, 17, rank == 0 ? "EFEITOS NO NIVEL 1:" : $"NIVEL {rank} -> {(nextScaled is not null ? $"NIVEL {rank + 1}" : "MAXIMO")}:", QudTheme.AccentGold, QudTheme.PanelBg);
-        var ey = 18;
-        for (var i = 0; i < Math.Min(3, currentScaled.Effects.Count) && ey <= 21; i++)
+        if (y < 24)
         {
-            var curOp = currentScaled.Effects[i];
-            var nxtOp = (nextScaled is not null && i < nextScaled.Effects.Count) ? nextScaled.Effects[i] : null;
-            var summary = FormatEffectUpgradeLine(curOp, nxtOp, rank > 0);
-            this.Print(70, ey++, AsciiUiHelpers.Truncate(summary, 28), QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(cx, y++, rank == 0 ? "EFEITOS (NV.1):" : $"EFEITOS ({rank}->{(nextScaled is not null ? rank + 1 : rank)}):", QudTheme.AccentGold, QudTheme.PanelBg);
+            for (var i = 0; i < currentScaled.Effects.Count && y <= 24; i++)
+            {
+                var curOp = currentScaled.Effects[i];
+                var nxtOp = (nextScaled is not null && i < nextScaled.Effects.Count) ? nextScaled.Effects[i] : null;
+                var summary = FormatEffectUpgradeLine(curOp, nxtOp, rank > 0);
+                y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, Math.Max(1, 25 - y), summary, QudTheme.AccentCyan, QudTheme.PanelBg));
+            }
         }
 
-        // Destaque de raridade/mecânica especial
-        if (node.IsRareAnomaly)
-            this.Print(70, 22, "[!] ANOMALIA ULTRA-RARA!", QudTheme.AccentGold, QudTheme.DangerBg);
-        else if (node.Skill.Effects.Any(e => e.Op == EffectOp.StealSkill))
-            this.Print(70, 22, "[!] ROUBA TECNICA INIMIGA!", QudTheme.AccentEmerald, QudTheme.HeaderBg);
-        else if (node.Skill.Effects.Any(e => e.Op == EffectOp.Summon))
-            this.Print(70, 22, "[!] INVOCA ALIADO NA ARENA!", QudTheme.AccentCyan, QudTheme.HeaderBg);
-        else if (node.Skill.Effects.Any(e => e.Op == EffectOp.Transform))
-            this.Print(70, 22, "[!] TRANSFORMACAO DE COMBATE!", QudTheme.AccentGold, QudTheme.HeaderBg);
-        else if (node.Rarity == SkillRarity.Mitica)
-            this.Print(70, 22, "[!] PEDRA ANGULAR MITICA!", QudTheme.AccentGold, QudTheme.HeaderBg);
-
+        // Requisitos compactos
         var lvlOk = sheet.Level >= node.RequiredLevel;
-        this.Print(70, 24, $"Nivel necessario: {node.RequiredLevel} {(lvlOk ? "[OK]" : "[FALTA]")}", lvlOk ? QudTheme.AccentEmerald : QudTheme.AccentCrimson, QudTheme.PanelBg);
-        this.Print(70, 25, $"Conexao na teia:  {(parentOk ? "[OK]" : "[BLOQ]")}", parentOk ? QudTheme.AccentEmerald : QudTheme.AccentCrimson, QudTheme.PanelBg);
+        this.Print(cx, 26, $"Nv.{node.RequiredLevel} {(lvlOk ? "[OK]" : "[FALTA]")} | Teia:{(parentOk ? "[OK]" : "[BLOQ]")}", (lvlOk && parentOk) ? QudTheme.AccentEmerald : QudTheme.AccentCrimson, QudTheme.PanelBg);
 
         // Botão de Desbloquear / Evoluir
         var btnLabel = rank >= node.MaxRank
             ? "NIVEL MAXIMO ATINGIDO"
             : (rank == 0 ? "[ENTER] DESBLOQUEAR (1 PT)" : $"[ENTER] EVOLUIR -> {rank + 1}/{node.MaxRank}");
-        AddButton(70, 27, btnLabel, canUpgrade ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
+        AddButton(cx, 28, btnLabel, canUpgrade ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
         {
             _network.EnqueueSend(new UnlockSkillNodeIntent(node.NodeId));
-        }, isActive: canUpgrade, fixedWidth: 28, tooltip: "Gastar 1 Ponto para desbloquear ou evoluir");
+        }, isActive: canUpgrade, fixedWidth: 28, tooltip: "Gastar 1 Ponto para desbloquear ou evoluir (ou clique 2x no card!)");
 
         // Botão de Equipar / Desequipar Habilidade Ativa (máx. 10!)
         if (node.Skill.Kind == SkillKind.Active && rank > 0)
@@ -541,18 +617,18 @@ public sealed partial class SlopiaRootScreen
                 ? $"[X] DESEQUIPAR ({eqCount}/10)"
                 : $"[X] EQUIPAR ATIVA ({eqCount}/10)";
             var canEquip = isEquipped || eqCount < 10;
-            AddButton(70, 29, eqBtnLabel, isEquipped ? QudTheme.AccentAmber : (canEquip ? QudTheme.AccentGold : QudTheme.AccentCrimson), () =>
+            AddButton(cx, 30, eqBtnLabel, isEquipped ? QudTheme.AccentAmber : (canEquip ? QudTheme.AccentGold : QudTheme.AccentCrimson), () =>
             {
                 _network.EnqueueSend(new ToggleEquipSkillIntent(node.Skill.Id));
             }, isActive: isEquipped, fixedWidth: 28, tooltip: "Equipar ou remover esta habilidade da barra de combate (max 10)");
         }
         else if (node.Skill.Kind == SkillKind.Passive && rank > 0)
         {
-            this.Print(70, 29, "Passiva sempre ativa!".PadRight(28), QudTheme.AccentEmerald, QudTheme.HeaderBg);
+            this.Print(cx, 30, "Passiva sempre ativa!".PadRight(28), QudTheme.AccentEmerald, QudTheme.HeaderBg);
         }
 
-        AddButton(70, 32, "[TAB] Trocar Arvore (1/2)", QudTheme.AccentCyan, () => _heroTreeTab = (_heroTreeTab + 1) % 2, fixedWidth: 28);
-        AddButton(70, 34, "[ESC] Fechar Teia", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 28);
+        AddButton(cx, 32, "[TAB] Trocar Arvore (1/2)", QudTheme.AccentCyan, () => _heroTreeTab = (_heroTreeTab + 1) % 2, fixedWidth: 28);
+        AddButton(cx, 34, "[ESC] Voltar ao Mapa", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 28);
     }
 
     private static string FormatEffectUpgradeLine(EffectOperation cur, EffectOperation? next, bool hasCurrent)

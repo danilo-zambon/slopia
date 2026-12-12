@@ -22,6 +22,7 @@ public static class AsciiUiHelpers
     public const int GlyphTitleRight = 198;   // ╞
     public const int GlyphSepHoriz = 196;     // ─
     public const int GlyphBlockFull = 219;    // █
+    public const int GlyphBlockMed = 177;     // ▒
     public const int GlyphBlockLight = 176;   // ░
     public const int GlyphBullet = 7;         // •
 
@@ -160,6 +161,104 @@ public static class AsciiUiHelpers
         var bg = isHovered ? QudTheme.HoverBg : (isActive ? QudTheme.SelectedBg : QudTheme.HeaderBg);
         var textFg = isHovered ? QudTheme.AccentGold : fg;
         console.Print(x, y, text, textFg, bg);
+    }
+
+    public static void DrawCompactBar(
+        SadConsoleCanvas console,
+        int x,
+        int y,
+        int barWidth,
+        double current,
+        double max,
+        Color fillColor,
+        Color emptyColor,
+        Color bgColor)
+    {
+        var ratio = max <= 0 ? 0.0 : Math.Clamp(current / max, 0.0, 1.0);
+        var exactFilled = ratio * barWidth;
+        var fullCells = (int)Math.Floor(exactFilled);
+        var frac = exactFilled - fullCells;
+
+        console.SetGlyph(x, y, '[', QudTheme.BorderTeal, bgColor);
+        for (var i = 0; i < barWidth; i++)
+        {
+            int glyph;
+            Color fg;
+            if (i < fullCells)
+            {
+                glyph = GlyphBlockFull;
+                fg = fillColor;
+            }
+            else if (i == fullCells && frac >= 0.35)
+            {
+                glyph = GlyphBlockMed;
+                fg = fillColor;
+            }
+            else
+            {
+                glyph = GlyphBlockLight;
+                fg = emptyColor;
+            }
+            console.SetGlyph(x + 1 + i, y, glyph, fg, QudTheme.VoidBg);
+        }
+        console.SetGlyph(x + 1 + barWidth, y, ']', QudTheme.BorderTeal, bgColor);
+    }
+
+    public static List<string> WrapText(string? text, int maxWidth, int maxLines = 20)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrWhiteSpace(text) || maxWidth <= 1)
+            return lines;
+
+        var safe = ToSafeAscii(text).Trim();
+        var paragraphs = safe.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawPara in paragraphs)
+        {
+            var para = rawPara.Trim();
+            var pos = 0;
+            while (pos < para.Length && lines.Count < maxLines)
+            {
+                var remaining = para.Length - pos;
+                if (remaining <= maxWidth)
+                {
+                    lines.Add(para[pos..]);
+                    break;
+                }
+
+                var cut = para.LastIndexOf(' ', pos + maxWidth, Math.Min(maxWidth, remaining));
+                if (cut <= pos)
+                {
+                    lines.Add(para.Substring(pos, maxWidth));
+                    pos += maxWidth;
+                }
+                else
+                {
+                    lines.Add(para[pos..cut].TrimEnd());
+                    pos = cut + 1;
+                }
+            }
+            if (lines.Count >= maxLines)
+                break;
+        }
+        return lines;
+    }
+
+    public static int PrintWrapped(
+        SadConsoleCanvas console,
+        int x,
+        int y,
+        int maxWidth,
+        int maxLines,
+        string? text,
+        Color fg,
+        Color bg)
+    {
+        var lines = WrapText(text, maxWidth, maxLines);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            console.Print(x, y + i, lines[i].PadRight(maxWidth), fg, bg);
+        }
+        return lines.Count;
     }
 
     public static string Truncate(string text, int maxLen)

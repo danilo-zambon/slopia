@@ -24,6 +24,7 @@ public sealed class WebSocketSessionManager
     public async Task HandleConnectionAsync(WebSocket socket, CancellationToken cancellationToken)
     {
         string? playerId = null;
+        WebSocketSession? session = null;
 
         try
         {
@@ -36,15 +37,38 @@ public sealed class WebSocketSessionManager
                 return;
 
             var initialMsg = ProtocolSerializer.DeserializeClient(initialJson);
-            var requestedName = initialMsg is LoginIntent login ? login.PlayerName : "Viajante";
-            var requestedClassId = initialMsg is LoginIntent loginWithClass ? loginWithClass.SpecializedClassId : null;
+            if (initialMsg is not LoginIntent login)
+            {
+                await SendDirectAsync(socket, ProtocolSerializer.SerializeServer(new ErrorMessage("Envie usuario e senha para entrar.")), cancellationToken);
+                return;
+            }
 
-            var (player, initialOutbox) = _world.ConnectPlayer(requestedName, requestedClassId);
+            var (player, initialOutbox, authError, replacedExisting) = _world.TryAuthenticateAndConnectPlayer(
+                login.PlayerName,
+                login.Password,
+                login.SpecializedClassId);
+
+            if (player is null)
+            {
+                await SendDirectAsync(socket, ProtocolSerializer.SerializeServer(new ErrorMessage(authError ?? "Falha na autenticacao.")), cancellationToken);
+                return;
+            }
+
             playerId = player.Record.Id;
+            session = new WebSocketSession(playerId, socket);
 
-            var session = new WebSocketSession(playerId, socket);
-            _sessions[playerId] = session;
-            _logger.LogInformation("Jogador conectado: {Name} ({Id})", player.Record.Name, playerId);
+            if (replacedExisting && _sessions.TryGetValue(playerId, out var oldSession))
+            {
+                _sessions[playerId] = session;
+                await oldSession.SendAsync(ProtocolSerializer.SerializeServer(new ErrorMessage("Sua conta foi conectada em outro cliente.")), CancellationToken.None);
+                await oldSession.CloseAsync("Sessao transferida para outro cliente");
+            }
+            else
+            {
+                _sessions[playerId] = session;
+            }
+
+            _logger.LogInformation("Jogador autenticado: {Name} ({Id})", player.Record.Name, playerId);
 
             await DispatchOutboxAsync(initialOutbox, cancellationToken);
 
@@ -80,9 +104,11 @@ public sealed class WebSocketSessionManager
         }
         finally
         {
-            if (playerId is not null)
+            // Só desconecta o personagem do mundo se esta ainda for a sessão ativa (não substituída por outro cliente!)
+            if (playerId is not null && session is not null &&
+                _sessions.TryGetValue(playerId, out var current) && ReferenceEquals(current, session))
             {
-                _sessions.TryRemove(playerId, out _);
+                _sessions.TryRemove(new KeyValuePair<string, WebSocketSession>(playerId, session));
                 var disconnectOutbox = _world.DisconnectPlayer(playerId);
                 await DispatchOutboxAsync(disconnectOutbox, CancellationToken.None);
                 _logger.LogInformation("Jogador desconectado: {Id}", playerId);
@@ -100,6 +126,13 @@ public sealed class WebSocketSessionManager
                 }
             }
         }
+    }
+
+    private static async Task SendDirectAsync(WebSocket socket, string json, CancellationToken ct)
+    {
+        if (socket.State != WebSocketState.Open) return;
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
     }
 
     public async Task DispatchOutboxAsync(List<OutboundMessage> outbox, CancellationToken cancellationToken)
@@ -156,6 +189,25 @@ public sealed class WebSocketSessionManager
             catch
             {
                 // Ignora envio em socket fechado abruptamente
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
+        }
+        public async Task CloseAsync(string reason)
+        {
+            await _sendLock.WaitAsync();
+            try
+            {
+                if (socket.State == WebSocketState.Open)
+                {
+                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Ignora erro ao encerrar socket substituído
             }
             finally
             {

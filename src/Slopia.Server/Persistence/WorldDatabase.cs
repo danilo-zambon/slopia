@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Slopia.Core.Classes;
@@ -29,6 +30,8 @@ public sealed class PlayerRecord
     public List<string> UnlockedNodeIds { get; set; } = [];
     public Dictionary<string, int> SkillNodeRanks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> EquippedActiveSkillIds { get; set; } = [];
+    public string PasswordHash { get; set; } = string.Empty;
+    public string PasswordSalt { get; set; } = string.Empty;
 }
 
 public sealed class NpcMemoryRecord
@@ -248,7 +251,9 @@ public sealed class WorldDatabase
             ("unlocked_nodes_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("gold", "INTEGER NOT NULL DEFAULT 100"),
             ("skill_ranks_json", "TEXT NOT NULL DEFAULT '{}'"),
-            ("equipped_skills_json", "TEXT NOT NULL DEFAULT '[]'")
+            ("equipped_skills_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("password_hash", "TEXT NOT NULL DEFAULT ''"),
+            ("password_salt", "TEXT NOT NULL DEFAULT ''")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -269,7 +274,42 @@ public sealed class WorldDatabase
         string? requestedSpecializedClassId,
         Random rng)
     {
+        var (record, error, _) = AuthenticateOrCreatePlayer(
+            name,
+            password: null,
+            spawnPos,
+            classes,
+            requestedSpecializedClassId,
+            rng,
+            requirePassword: false);
+
+        return record ?? throw new InvalidOperationException(error ?? "Falha ao carregar ou criar personagem.");
+    }
+
+    /// <summary>
+    /// Autentica uma conta única (usuario + senha) ou cria um novo personagem vinculado a ela.
+    /// Cada login corresponde a exatamente um personagem persistente, acessível de qualquer cliente.
+    /// </summary>
+    public (PlayerRecord? Record, string? Error, bool IsNewCharacter) AuthenticateOrCreatePlayer(
+        string name,
+        string? password,
+        GridPos spawnPos,
+        ClassCatalog classes,
+        string? requestedSpecializedClassId,
+        Random rng,
+        bool requirePassword = true)
+    {
         var normalizedName = name.Trim();
+        var trimmedPass = password?.Trim() ?? string.Empty;
+
+        if (requirePassword)
+        {
+            if (normalizedName.Length < 3)
+                return (null, "Usuario deve ter pelo menos 3 caracteres.", false);
+            if (trimmedPass.Length < 4)
+                return (null, "Senha deve ter pelo menos 4 caracteres.", false);
+        }
+
         lock (_dbLock)
         {
             using var conn = new SqliteConnection(_connectionString);
@@ -281,7 +321,8 @@ public sealed class WorldDatabase
                     SELECT id, name, level, xp, unspent_stat_points, unspent_skill_points,
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
-                           equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json
+                           equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json,
+                           password_hash, password_salt
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -291,6 +332,24 @@ public sealed class WorldDatabase
                 using var reader = select.ExecuteReader();
                 if (reader.Read())
                 {
+                    var storedHash = reader.IsDBNull(24) ? string.Empty : reader.GetString(24);
+                    var storedSalt = reader.IsDBNull(25) ? string.Empty : reader.GetString(25);
+                    var mustSave = false;
+
+                    if (!string.IsNullOrEmpty(storedHash) && !string.IsNullOrEmpty(storedSalt))
+                    {
+                        if (string.IsNullOrEmpty(trimmedPass) || !VerifyPassword(trimmedPass, storedSalt, storedHash))
+                        {
+                            return (null, $"Senha incorreta para o usuario '{normalizedName}'.", false);
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(trimmedPass))
+                    {
+                        // Conta legada sem senha: vincula a senha informada no primeiro acesso autenticado
+                        (storedSalt, storedHash) = HashPassword(trimmedPass);
+                        mustSave = true;
+                    }
+
                     var equipDict = DeserializeOrDefault(reader.GetString(18), new Dictionary<EquipmentSlot, ItemInstance>());
                     var invList = DeserializeOrDefault(reader.GetString(19), new List<ItemInstance>());
                     var unlocked = DeserializeOrDefault(reader.GetString(20), new List<string>());
@@ -333,16 +392,33 @@ public sealed class WorldDatabase
                         Inventory = invList,
                         UnlockedNodeIds = unlocked,
                         SkillNodeRanks = ranks,
-                        EquippedActiveSkillIds = equippedSkills
+                        EquippedActiveSkillIds = equippedSkills,
+                        PasswordHash = storedHash,
+                        PasswordSalt = storedSalt
                     };
 
+                    // Garante que personagens antigos com classe repetida (ex: feiticeiro/feiticeiro) recebam uma Classe de Nascença distinta
+                    if (classes.All.Count > 1 &&
+                        loaded.BirthClassId.Equals(loaded.SpecializedClassId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        loaded.BirthClassId = classes.RollRandomBirthClass(rng, excludeClassId: loaded.SpecializedClassId).Id;
+                        mustSave = true;
+                    }
+
                     EnsureStarterSkillRoots(loaded, classes);
-                    return loaded;
+                    if (mustSave)
+                    {
+                        SavePlayerInternal(conn, loaded, tx: null);
+                    }
+                    return (loaded, null, false);
                 }
             }
 
-            // Novo personagem: 15 pontos aleatórios + Classe de Nascença aleatória + Classe Especializada escolhida (ou aleatória!)
-            var birthClass = classes.RollRandomBirthClass(rng);
+            // Novo personagem único vinculado ao login (usuario + senha)
+            var (newSalt, newHash) = !string.IsNullOrEmpty(trimmedPass)
+                ? HashPassword(trimmedPass)
+                : (string.Empty, string.Empty);
+
             var isRandomSpec = string.Equals(requestedSpecializedClassId, "random", StringComparison.OrdinalIgnoreCase)
                                || string.Equals(requestedSpecializedClassId, "aleatoria", StringComparison.OrdinalIgnoreCase);
             var specClass = isRandomSpec
@@ -350,6 +426,7 @@ public sealed class WorldDatabase
                 : (!string.IsNullOrWhiteSpace(requestedSpecializedClassId) && classes.TryGet(requestedSpecializedClassId, out var found) && found is not null
                     ? found
                     : classes.All[0]);
+            var birthClass = classes.RollRandomBirthClass(rng, excludeClassId: specClass.Id);
 
             var stats = PrimaryStats.RollRandomStarter(rng);
             var equipment = new EquipmentLoadout();
@@ -381,12 +458,36 @@ public sealed class WorldDatabase
                 Gold = 100,
                 Equipment = equipment,
                 Inventory = [],
-                UnlockedNodeIds = []
+                UnlockedNodeIds = [],
+                PasswordHash = newHash,
+                PasswordSalt = newSalt
             };
 
             EnsureStarterSkillRoots(record, classes);
             SavePlayerInternal(conn, record, tx: null);
-            return record;
+            return (record, null, true);
+        }
+    }
+
+    private static (string SaltBase64, string HashBase64) HashPassword(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        return (Convert.ToBase64String(salt), Convert.ToBase64String(hash));
+    }
+
+    private static bool VerifyPassword(string password, string saltBase64, string expectedHashBase64)
+    {
+        try
+        {
+            var salt = Convert.FromBase64String(saltBase64);
+            var expected = Convert.FromBase64String(expectedHashBase64);
+            var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -1053,13 +1154,15 @@ public sealed class WorldDatabase
                 id, name, level, xp, unspent_stat_points, unspent_skill_points,
                 birth_class_id, specialized_class_id,
                 str, vit, mag, spr, dex, lck, hp, mp, x, y, gold,
-                equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json, updated_at
+                equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json,
+                password_hash, password_salt, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
                 $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $gold,
-                $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson, $updatedAt
+                $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson,
+                $passwordHash, $passwordSalt, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1084,6 +1187,8 @@ public sealed class WorldDatabase
                 unlocked_nodes_json = excluded.unlocked_nodes_json,
                 skill_ranks_json = excluded.skill_ranks_json,
                 equipped_skills_json = excluded.equipped_skills_json,
+                password_hash = CASE WHEN excluded.password_hash <> '' THEN excluded.password_hash ELSE players.password_hash END,
+                password_salt = CASE WHEN excluded.password_salt <> '' THEN excluded.password_salt ELSE players.password_salt END,
                 updated_at = excluded.updated_at;
             """;
         cmd.Parameters.AddWithValue("$id", record.Id);
@@ -1110,6 +1215,8 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$nodesJson", JsonSerializer.Serialize(record.UnlockedNodeIds, JsonOptions));
         cmd.Parameters.AddWithValue("$ranksJson", JsonSerializer.Serialize(record.SkillNodeRanks, JsonOptions));
         cmd.Parameters.AddWithValue("$eqSkillsJson", JsonSerializer.Serialize(record.EquippedActiveSkillIds, JsonOptions));
+        cmd.Parameters.AddWithValue("$passwordHash", record.PasswordHash ?? string.Empty);
+        cmd.Parameters.AddWithValue("$passwordSalt", record.PasswordSalt ?? string.Empty);
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
         cmd.ExecuteNonQuery();
     }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using Slopia.Client.Services;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
 
@@ -38,6 +39,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _cts;
     private Task? _networkTask;
+    private string _activeServerUrl = string.Empty;
+    private string _activeUsername = string.Empty;
+
+    public Action<string, string>? OnAuthenticated { get; set; }
 
     public bool IsConnected { get; private set; }
     public bool IsConnecting { get; private set; }
@@ -59,16 +64,19 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public InstanceStateMessage? InstanceState { get; private set; }
     public List<RaidProgressDto> RaidProgress { get; private set; } = [];
 
-    public void Connect(string serverUrl, string playerName, string? specializedClassId = null)
+    public void Connect(string serverUrl, string playerName, string password, string? specializedClassId = null)
     {
         if (IsConnecting || IsConnected)
             return;
 
+        var normalizedUrl = ServerHistoryStore.NormalizeServerUrl(serverUrl);
+        _activeServerUrl = normalizedUrl;
+        _activeUsername = playerName.Trim();
         _outbound = Channel.CreateUnbounded<ClientMessage>();
         IsConnecting = true;
-        StatusText = $"Conectando a {serverUrl}...";
+        StatusText = $"Conectando a {normalizedUrl}...";
         _cts = new CancellationTokenSource();
-        _networkTask = Task.Run(() => RunNetworkLoopAsync(serverUrl, playerName, specializedClassId, _cts.Token));
+        _networkTask = Task.Run(() => RunNetworkLoopAsync(normalizedUrl, _activeUsername, password, specializedClassId, _cts.Token));
     }
 
     /// <summary>
@@ -180,18 +188,30 @@ public sealed class GameNetworkClient : IAsyncDisposable
         }
     }
 
-    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, string? specializedClassId, CancellationToken ct)
+    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, string password, string? specializedClassId, CancellationToken ct)
     {
         try
         {
             _socket = new ClientWebSocket();
-            await _socket.ConnectAsync(new Uri(serverUrl), ct);
+            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            try
+            {
+                await _socket.ConnectAsync(new Uri(serverUrl), connectTimeoutCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                StatusText = $"Tempo esgotado (10s) ao conectar em {serverUrl}. Verifique IP/porta 5050 e firewall.";
+                _logs.Enqueue(new UiLogEntry("error", StatusText));
+                return;
+            }
 
             IsConnecting = false;
             IsConnected = true;
-            StatusText = "Conectado";
+            StatusText = "Autenticando...";
 
-            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName, specializedClassId)), ct);
+            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName, specializedClassId, password)), ct);
 
             var sendLoop = Task.Run(() => SendLoopAsync(_socket, ct), ct);
             var receiveLoop = Task.Run(() => ReceiveLoopAsync(_socket, ct), ct);
@@ -200,11 +220,12 @@ public sealed class GameNetworkClient : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            StatusText = "Desconectado";
+            if (string.IsNullOrWhiteSpace(StatusText) || StatusText.StartsWith("Conectando", StringComparison.Ordinal) || StatusText.StartsWith("Autenticando", StringComparison.Ordinal))
+                StatusText = "Desconectado";
         }
         catch (Exception ex)
         {
-            StatusText = $"Erro de conexão: {ex.Message}";
+            StatusText = $"Erro de conexao: {ex.Message}";
             _logs.Enqueue(new UiLogEntry("error", $"Falha ao conectar em {serverUrl}: {ex.Message}"));
         }
         finally
@@ -278,6 +299,8 @@ public sealed class GameNetworkClient : IAsyncDisposable
             {
                 case WelcomeMessage welcome:
                     Welcome = welcome;
+                    StatusText = "Conectado";
+                    try { OnAuthenticated?.Invoke(_activeServerUrl, welcome.PlayerName); } catch { }
                     break;
 
                 case WorldSnapshotMessage world:
@@ -343,6 +366,15 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case ErrorMessage err:
                     _logs.Enqueue(new UiLogEntry("error", $"[Erro] {err.Text}"));
+                    if (Welcome is null)
+                    {
+                        StatusText = err.Text;
+                        try { _cts?.Cancel(); } catch { }
+                    }
+                    else if (err.Text.Contains("outro cliente", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Disconnect(err.Text);
+                    }
                     break;
             }
         }

@@ -28,8 +28,19 @@ public sealed class ClassCatalog
     public bool TryGet(string id, out BaseClassDefinition? def) =>
         _byId.TryGetValue(id, out def);
 
-    public BaseClassDefinition RollRandomBirthClass(Random rng) =>
-        All[rng.Next(All.Count)];
+    public BaseClassDefinition RollRandomBirthClass(Random rng, string? excludeClassId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(excludeClassId) && All.Count > 1)
+        {
+            var candidates = All
+                .Where(c => !c.Id.Equals(excludeClassId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (candidates.Count > 0)
+                return candidates[rng.Next(candidates.Count)];
+        }
+
+        return All[rng.Next(All.Count)];
+    }
 
     public List<ClassSummaryDto> ToSummaries() =>
         All.Select(c => new ClassSummaryDto(

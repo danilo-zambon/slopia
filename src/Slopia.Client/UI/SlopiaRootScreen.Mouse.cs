@@ -1,5 +1,6 @@
 using SadConsole.Input;
 using SadRogue.Primitives;
+using Slopia.Client.Audio;
 using Slopia.Client.Networking;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
@@ -65,11 +66,19 @@ public sealed partial class SlopiaRootScreen
 
         var snap = _network.GetFullStateSnapshot();
 
-        // Scroll da roda do mouse nos painéis com listas
-        if (state.Mouse.ScrollWheelValueChange != 0 && _overlay != ActiveOverlay.None)
+        // Scroll da roda do mouse no chat lateral vertical esquerdo ou nos painéis com listas
+        if (state.Mouse.ScrollWheelValueChange != 0)
         {
             var delta = state.Mouse.ScrollWheelValueChange > 0 ? 1 : -1;
-            HandleMouseWheelScroll(delta, snap);
+            if (!_chatMinimized && _mouseOnScreen && _mouseCell.X >= 0 && _mouseCell.X < MainPanelX)
+            {
+                // No chat lateral esquerdo: rolar para cima aumenta o offset (volta no histórico), para baixo volta ao mais recente
+                _chatScrollOffset = Math.Max(0, _chatScrollOffset - (delta * 3));
+            }
+            else if (_overlay != ActiveOverlay.None)
+            {
+                HandleMouseWheelScroll(delta, snap);
+            }
         }
 
         if (state.Mouse.LeftClicked)
@@ -81,6 +90,7 @@ public sealed partial class SlopiaRootScreen
                 if (_mouseCell.X >= h.X && _mouseCell.X < h.X + h.W &&
                     _mouseCell.Y >= h.Y && _mouseCell.Y < h.Y + h.H)
                 {
+                    _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.55f);
                     h.OnClick();
                     return true;
                 }
@@ -177,10 +187,12 @@ public sealed partial class SlopiaRootScreen
         if (!_mouseOnScreen)
             return false;
 
-        if (_mouseCell.X < 1 || _mouseCell.X > ViewportWidth || _mouseCell.Y < 1 || _mouseCell.Y > ViewportHeight)
+        var mapStartX = _mapSurfaceWide.IsVisible ? 5 : (MainPanelX + 1);
+        var activeViewportWidth = _mapSurfaceWide.IsVisible ? WideViewportWidth : ViewportWidth;
+        if (_mouseCell.X < mapStartX || _mouseCell.X >= mapStartX + activeViewportWidth || _mouseCell.Y < 1 || _mouseCell.Y > ViewportHeight)
             return false;
 
-        var vx = (_mouseCell.X - 1) / 2;
+        var vx = (_mouseCell.X - mapStartX) / 2;
         var vy = _mouseCell.Y - 1;
         worldX = _lastMapCamX + vx;
         worldY = _lastMapCamY + vy;

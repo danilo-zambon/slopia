@@ -565,4 +565,90 @@ public sealed class MajorOverhaulTests
             CleanupDir(dir);
         }
     }
+
+    [Fact]
+    public void CharacterCreation_NeverAssignsDuplicateBirthAndSpecializedClasses()
+    {
+        var (dir, db, classes) = CreateTestEnv();
+        try
+        {
+            var rng = new Random(12345);
+            var spawn = new GridPos(10, 10);
+
+            // 1. Cria 60 personagens com classe especializada fixa (ex: feiticeiro) -> nascença nunca pode repetir!
+            for (var i = 0; i < 60; i++)
+            {
+                var rec = db.LoadOrCreatePlayer($"Feiticeiro_{i}", spawn, classes, "feiticeiro", rng);
+                Assert.Equal("feiticeiro", rec.SpecializedClassId);
+                Assert.NotEqual(rec.SpecializedClassId, rec.BirthClassId, StringComparer.OrdinalIgnoreCase);
+            }
+
+            // 2. Cria 60 personagens com classe especializada aleatória ("random") -> nascença nunca pode repetir!
+            for (var i = 0; i < 60; i++)
+            {
+                var rec = db.LoadOrCreatePlayer($"Aleatorio_{i}", spawn, classes, "random", rng);
+                Assert.NotEqual(rec.SpecializedClassId, rec.BirthClassId, StringComparer.OrdinalIgnoreCase);
+            }
+
+            // 3. Personagem legado salvo com classe duplicada (feiticeiro/feiticeiro) é corrigido automaticamente ao carregar!
+            var legacy = db.LoadOrCreatePlayer("LegadoDuplicado", spawn, classes, "feiticeiro", rng);
+            legacy.BirthClassId = "feiticeiro";
+            legacy.SpecializedClassId = "feiticeiro";
+            db.SavePlayer(legacy);
+
+            var reloaded = db.LoadOrCreatePlayer("LegadoDuplicado", spawn, classes, "feiticeiro", rng);
+            Assert.Equal("feiticeiro", reloaded.SpecializedClassId);
+            Assert.NotEqual("feiticeiro", reloaded.BirthClassId, StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            CleanupDir(dir);
+        }
+    }
+
+    [Fact]
+    public void AccountLogin_CreatesUniqueCharacterPerUsernameAndEnforcesPasswordAcrossClients()
+    {
+        var (dir, db, classes) = CreateTestEnv();
+        try
+        {
+            var sim = new WorldSimulation(db, classes, mapSeed: 1337, rngSeed: 404);
+
+            // 1. Rejeita usuario/senha curtos demais
+            var (pShort, _, errShort, _) = sim.TryAuthenticateAndConnectPlayer("ab", "1234", "mago");
+            Assert.Null(pShort);
+            Assert.NotNull(errShort);
+
+            var (pWeak, _, errWeak, _) = sim.TryAuthenticateAndConnectPlayer("DaniloConta", "123", "mago");
+            Assert.Null(pWeak);
+            Assert.NotNull(errWeak);
+
+            // 2. Cria conta unica (usuario + senha) com personagem unico
+            var (created, _, errCreate, replaced1) = sim.TryAuthenticateAndConnectPlayer("DaniloConta", "segredo123", "cronomante");
+            Assert.NotNull(created);
+            Assert.Null(errCreate);
+            Assert.False(replaced1);
+            var originalId = created.Record.Id;
+            created.Record.Gold = 777;
+            db.SavePlayer(created.Record);
+
+            // 3. Rejeita senha incorreta sem duplicar personagem
+            var (wrongPass, _, errWrong, _) = sim.TryAuthenticateAndConnectPlayer("daniloconta", "senhaErrada", "guerreiro");
+            Assert.Null(wrongPass);
+            Assert.Contains("Senha incorreta", errWrong ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+            // 4. Outro cliente entra com mesmo usuario e senha correta -> transfere sessao para o MESMO personagem!
+            var (fromAnotherClient, _, errTransfer, replaced2) = sim.TryAuthenticateAndConnectPlayer("DANILOCONTA", "segredo123", "guerreiro");
+            Assert.NotNull(fromAnotherClient);
+            Assert.Null(errTransfer);
+            Assert.True(replaced2);
+            Assert.Equal(originalId, fromAnotherClient.Record.Id);
+            Assert.Equal(777, fromAnotherClient.Record.Gold);
+            Assert.Equal("cronomante", fromAnotherClient.Record.SpecializedClassId);
+        }
+        finally
+        {
+            CleanupDir(dir);
+        }
+    }
 }

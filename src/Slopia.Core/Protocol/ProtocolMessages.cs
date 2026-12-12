@@ -32,7 +32,7 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(DeleteCharacterIntent), "delete_character")]
 public abstract record ClientMessage;
 
-public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
+public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null, string? Password = null) : ClientMessage;
 public sealed record MoveIntent(int Dx, int Dy) : ClientMessage;
 public sealed record InteractIntent() : ClientMessage;
 public sealed record JoinBattleIntent(string BattleId) : ClientMessage;

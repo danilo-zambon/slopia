@@ -73,9 +73,15 @@ public sealed partial class SlopiaRootScreen
         {
             _socialCursor = Math.Clamp(_socialCursor, 0, others.Count - 1);
             if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W))
+            {
                 _socialCursor = (_socialCursor - 1 + others.Count) % others.Count;
-            else if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S))
+                return true;
+            }
+            if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S))
+            {
                 _socialCursor = (_socialCursor + 1) % others.Count;
+                return true;
+            }
         }
 
         var selected = others.Count > 0 ? others[_socialCursor] : null;
@@ -120,7 +126,7 @@ public sealed partial class SlopiaRootScreen
             return true;
         }
 
-        return true;
+        return false;
     }
 
     private bool HandleTradeOverlayKeyboard(Keyboard keyboard, ClientStateSnapshot state)
@@ -169,23 +175,18 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderNpcDialogOverlay(NpcDialogStateDto dialog, CharacterSheetMessage? sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, $"NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
+        const int ox = MainPanelX;
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
 
         var repColor = dialog.Reputation >= 20 ? QudTheme.AccentEmerald : (dialog.Reputation <= -20 ? QudTheme.AccentCrimson : QudTheme.AccentGold);
         var originTag = dialog.GeneratedByLlm ? "[IA Local]" : "[NPC]";
-        this.Print(2, 2, $"Reputacao: {dialog.Reputation} ({dialog.ReputationLabel}) | Ouro: {sheet?.Gold ?? 0}g {originTag}", repColor, QudTheme.PanelBg);
+        this.Print(ox + 2, 2, $"Reputacao: {dialog.Reputation} ({dialog.ReputationLabel}) | Ouro: {sheet?.Gold ?? 0}g {originTag}", repColor, QudTheme.PanelBg);
 
-        var safeReply = AsciiUiHelpers.ToSafeAscii(dialog.LastReply);
-        var y = 4;
-        for (var offset = 0; offset < safeReply.Length && y <= 6; offset += 60)
-        {
-            var len = Math.Min(60, safeReply.Length - offset);
-            this.Print(2, y++, safeReply.Substring(offset, len), QudTheme.TextPrimary, QudTheme.PanelBg);
-        }
+        AsciiUiHelpers.PrintWrapped(this, ox + 2, 4, 62, 3, dialog.LastReply, QudTheme.TextPrimary, QudTheme.PanelBg);
 
-        this.Print(2, 8, AsciiUiHelpers.Truncate($"Economia: {dialog.PriceModifierSummary}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 2, 8, AsciiUiHelpers.Truncate($"Economia: {dialog.PriceModifierSummary}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
         if (dialog.ServiceRefused)
-            this.Print(2, 9, "[ATENDIMENTO RECUSADO POR REPUTACAO HOSTIL]", QudTheme.AccentCrimson, QudTheme.PanelBg);
+            this.Print(ox + 2, 9, "[ATENDIMENTO RECUSADO POR REPUTACAO HOSTIL]", QudTheme.AccentCrimson, QudTheme.PanelBg);
 
         if (dialog.Quest is not null)
         {
@@ -195,52 +196,55 @@ public sealed partial class SlopiaRootScreen
                 : (q.IsAccepted
                     ? (q.Progress >= q.Goal ? "[PRONTA!]" : $"[{q.Progress}/{q.Goal}]")
                     : "[DISPONIVEL]");
-            this.Print(2, 11, AsciiUiHelpers.Truncate($"MISSAO: {q.Title} {qStatus}", 62), QudTheme.AccentMagenta, QudTheme.PanelBg);
-            this.Print(2, 12, AsciiUiHelpers.Truncate($"{q.Description} (+{q.RewardGold}g, +{q.RewardXp} XP)", 62), QudTheme.TextMuted, QudTheme.PanelBg);
+            var fullQuestTip = $"MISSAO: {q.Title} {qStatus} - {q.Description} (+{q.RewardGold}g, +{q.RewardXp} XP)";
+            AddRowHotspot(ox + 2, 10, 62, () => { }, fullQuestTip);
+            AddRowHotspot(ox + 2, 11, 62, () => { }, fullQuestTip);
+            this.Print(ox + 2, 10, AsciiUiHelpers.Truncate($"MISSAO: {q.Title} {qStatus}", 62), QudTheme.AccentMagenta, QudTheme.PanelBg);
+            AsciiUiHelpers.PrintWrapped(this, ox + 2, 11, 62, 2, $"{q.Description} (+{q.RewardGold}g, +{q.RewardXp} XP)", QudTheme.TextMuted, QudTheme.PanelBg);
         }
 
-        AsciiUiHelpers.DrawDivider(this, 2, 14, 62);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
 
         if (dialog.ShopOffers.Count > 0)
         {
-            this.Print(2, 15, "LOJA DETERMINISTICA (clique no item para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 2, 14, "LOJA DETERMINISTICA (clique no item para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
             _shopCursor = Math.Clamp(_shopCursor, 0, dialog.ShopOffers.Count - 1);
             for (var i = 0; i < Math.Min(8, dialog.ShopOffers.Count); i++)
             {
                 var idx = i;
                 var o = dialog.ShopOffers[idx];
-                var hovered = AddRowHotspot(2, 17 + idx, 62, () => _shopCursor = idx, o.Description);
+                var hovered = AddRowHotspot(ox + 2, 16 + idx, 62, () => _shopCursor = idx, $"[{o.Rarity}] {o.Name} ({o.BuyPrice}g | Estoque {o.Stock}/{o.TargetStock}): {o.Description}");
                 var sel = idx == _shopCursor;
                 var marker = sel ? ">" : " ";
                 var tag = o.IsProtectionAmulet ? " [PROT]" : (o.IsConsumable ? " [CONS]" : "");
                 var line = $"{marker} {o.Name}{tag} - {o.BuyPrice}g (Est:{o.Stock}/{o.TargetStock})";
                 var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-                this.Print(2, 17 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : GetRarityColor(o.Rarity), bg);
+                this.Print(ox + 2, 16 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : GetRarityColor(o.Rarity), bg);
             }
 
             var selOffer = dialog.ShopOffers[_shopCursor];
-            AsciiUiHelpers.DrawDivider(this, 2, 26, 62);
-            this.Print(2, 27, AsciiUiHelpers.Truncate(selOffer.Description, 62), QudTheme.TextPrimary, QudTheme.PanelBg);
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 25, 62);
+            AsciiUiHelpers.PrintWrapped(this, ox + 2, 26, 62, 2, $"{selOffer.Name}: {selOffer.Description}", QudTheme.TextPrimary, QudTheme.PanelBg);
 
-            AddButton(2, 29, "[B] Comprar", QudTheme.AccentEmerald, () =>
+            AddButton(ox + 2, 29, "[B] Comprar", QudTheme.AccentEmerald, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "buy", selOffer.TemplateId)),
                 tooltip: $"Comprar {selOffer.Name} por {selOffer.BuyPrice}g");
 
             if (sheet is { Inventory.Count: > 0 })
             {
                 var firstItem = sheet.Inventory[0];
-                AddButton(17, 29, "[V] Vender 1o Item", QudTheme.AccentGold, () =>
+                AddButton(ox + 17, 29, "[V] Vender 1o Item", QudTheme.AccentGold, () =>
                     _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "sell", firstItem.Id)),
                     tooltip: $"Vender {firstItem.Name} para {dialog.NpcName}");
             }
         }
         else
         {
-            this.Print(2, 16, "Este NPC oferece missoes dinamicas e auxilio tatico!", QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(ox + 2, 16, "Este NPC oferece missoes dinamicas e auxilio tatico!", QudTheme.AccentCyan, QudTheme.PanelBg);
         }
 
         // Botões interativos de ação com NPC
-        AddButton(2, 32, "[F] Falar (IA)", QudTheme.AccentCyan, () =>
+        AddButton(ox + 2, 32, "[F] Falar (IA)", QudTheme.AccentCyan, () =>
         {
             _npcTalkInputActive = true;
             _chatInputActive = false;
@@ -250,19 +254,19 @@ public sealed partial class SlopiaRootScreen
         if (dialog.Quest is not null && !dialog.Quest.IsCompleted)
         {
             var ready = dialog.Quest.IsAccepted && dialog.Quest.Progress >= dialog.Quest.Goal;
-            AddButton(19, 32, ready ? "[Q] Entregar" : "[Q] Missao", QudTheme.AccentMagenta, () =>
+            AddButton(ox + 19, 32, ready ? "[Q] Entregar" : "[Q] Missao", QudTheme.AccentMagenta, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, ready ? "complete_quest" : "accept_quest")),
                 tooltip: "Aceitar ou concluir a missao do NPC");
         }
 
         if (dialog.AllowedActions.Contains("join_party_assist"))
         {
-            AddButton(35, 32, "[H] Auxilio", QudTheme.AccentEmerald, () =>
+            AddButton(ox + 35, 32, "[H] Auxilio", QudTheme.AccentEmerald, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "request_assist")),
                 tooltip: "Pedir para a Capita Valeria lutar ao seu lado");
         }
 
-        AddButton(52, 32, "[ESC] Sair", QudTheme.TextMuted, () =>
+        AddButton(ox + 52, 32, "[ESC] Sair", QudTheme.TextMuted, () =>
         {
             _network.ClearNpcDialog();
             _overlay = ActiveOverlay.None;
@@ -271,15 +275,17 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderSocialOverlay(ClientStateSnapshot state)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "SOCIAL: PARTY, DUELOS, TROCA & PVP", QudTheme.BorderBright);
+        const int ox = MainPanelX;
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "SOCIAL: PARTY, DUELOS, TROCA & PVP", QudTheme.BorderBright);
+        RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.SocialParty);
 
         var world = state.World!;
         var others = world.Players.Where(p => p.Id != world.Self.Id).ToList();
 
-        this.Print(2, 2, $"JOGADORES ONLINE ({others.Count} outros — clique para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 2, 3, $"JOGADORES ONLINE ({others.Count} outros - clique para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
         if (others.Count == 0)
         {
-            this.Print(4, 4, "Nenhum outro jogador conectado no momento.", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 4, 4, "Nenhum outro jogador conectado no momento.", QudTheme.TextDim, QudTheme.PanelBg);
         }
         else
         {
@@ -288,62 +294,62 @@ public sealed partial class SlopiaRootScreen
             {
                 var idx = i;
                 var p = others[idx];
-                var hovered = AddRowHotspot(2, 4 + idx, 62, () => _socialCursor = idx, $"Selecionar {p.Name}");
+                var hovered = AddRowHotspot(ox + 2, 4 + idx, 62, () => _socialCursor = idx, $"Selecionar {p.Name}");
                 var sel = idx == _socialCursor;
                 var dist = new GridPos(world.Self.X, world.Self.Y).ManhattanDistance(new GridPos(p.X, p.Y));
                 var lockTag = p.CombatLockSeconds > 0 ? $" [TRAVA:{p.CombatLockSeconds}s]" : "";
                 var line = $"{(sel ? ">" : " ")} {p.Name} Nv.{p.Level} Vida:{p.Hp}/{p.MaxHp} Dist:{dist}{lockTag}";
                 var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-                this.Print(2, 4 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextPrimary, bg);
+                this.Print(ox + 2, 4 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextPrimary, bg);
             }
         }
 
         var selected = others.Count > 0 ? others[_socialCursor] : null;
-        AsciiUiHelpers.DrawDivider(this, 2, 16, 62);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 16, 62);
 
         if (state.Party is not null)
         {
-            this.Print(2, 17, $"SEU GRUPO ({state.Party.Members.Count}/5):", QudTheme.AccentEmerald, QudTheme.PanelBg);
+            this.Print(ox + 2, 17, $"SEU GRUPO ({state.Party.Members.Count}/5):", QudTheme.AccentEmerald, QudTheme.PanelBg);
             var y = 18;
             foreach (var m in state.Party.Members.Take(5))
             {
                 var crown = m.PlayerId == state.Party.LeaderId ? "[LIDER] " : "";
-                this.Print(4, y++, AsciiUiHelpers.Truncate($"{crown}{m.Name} Nv.{m.Level} Vida:{m.Hp}/{m.MaxHp} Mana:{m.Mp}/{m.MaxMp}", 58), QudTheme.TextPrimary, QudTheme.PanelBg);
+                this.Print(ox + 4, y++, AsciiUiHelpers.Truncate($"{crown}{m.Name} Nv.{m.Level} Vida:{m.Hp}/{m.MaxHp} Mana:{m.Mp}/{m.MaxMp}", 58), QudTheme.TextPrimary, QudTheme.PanelBg);
             }
         }
         else if (state.PendingPartyInvite is not null)
         {
-            this.Print(2, 17, $"CONVITE DE GRUPO de {state.PendingPartyInvite.FromPlayerName}!", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 2, 17, $"CONVITE DE GRUPO de {state.PendingPartyInvite.FromPlayerName}!", QudTheme.AccentGold, QudTheme.PanelBg);
         }
         else
         {
-            this.Print(2, 17, "Voce nao esta em um grupo no momento.", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 2, 17, "Voce nao esta em um grupo no momento.", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
         if (state.PendingDuelInvite is not null)
-            this.Print(2, 24, $"[DUELO] {state.PendingDuelInvite.FromPlayerName} desafiou voce!", QudTheme.AccentMagenta, QudTheme.PanelBg);
+            this.Print(ox + 2, 24, $"[DUELO] {state.PendingDuelInvite.FromPlayerName} desafiou voce!", QudTheme.AccentMagenta, QudTheme.PanelBg);
         if (!string.IsNullOrWhiteSpace(state.PendingTradeFromName))
-            this.Print(2, 25, $"[TROCA] {state.PendingTradeFromName} quer trocar com voce!", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 2, 25, $"[TROCA] {state.PendingTradeFromName} quer trocar com voce!", QudTheme.AccentGold, QudTheme.PanelBg);
 
         // Botões clicáveis de Social / Party / PvP
-        AddButton(2, 28, "[1] Conv. Grupo", QudTheme.AccentEmerald, () =>
+        AddButton(ox + 2, 28, "[1] Conv. Grupo", QudTheme.AccentEmerald, () =>
         {
             if (selected is not null) _network.EnqueueSend(new PartyIntent("invite", selected.Id));
         }, fixedWidth: 19);
 
         var partyBtnLabel = state.PendingPartyInvite is not null ? "[2] Aceit. Grupo" : "[2] Sair Grupo";
-        AddButton(22, 28, partyBtnLabel, QudTheme.AccentEmerald, () =>
+        AddButton(ox + 22, 28, partyBtnLabel, QudTheme.AccentEmerald, () =>
         {
             if (state.PendingPartyInvite is not null) _network.EnqueueSend(new PartyIntent("accept"));
             else if (state.Party is not null) _network.EnqueueSend(new PartyIntent("leave"));
         }, fixedWidth: 20);
 
-        AddButton(43, 28, "[3] Duelo Safe", QudTheme.AccentMagenta, () =>
+        AddButton(ox + 43, 28, "[3] Duelo Safe", QudTheme.AccentMagenta, () =>
         {
             if (selected is not null) _network.EnqueueSend(new DuelRequestIntent("challenge", selected.Id));
         }, fixedWidth: 20);
 
-        AddButton(2, 30, "[4] Aceit. Duelo", QudTheme.AccentMagenta, () =>
+        AddButton(ox + 2, 30, "[4] Aceit. Duelo", QudTheme.AccentMagenta, () =>
         {
             if (state.PendingDuelInvite is not null)
             {
@@ -353,13 +359,13 @@ public sealed partial class SlopiaRootScreen
             }
         }, fixedWidth: 19);
 
-        AddButton(22, 30, !string.IsNullOrWhiteSpace(state.PendingTradeFromId) ? "[5] Aceit. Troca" : "[5] Pedir Troca", QudTheme.AccentGold, () =>
+        AddButton(ox + 22, 30, !string.IsNullOrWhiteSpace(state.PendingTradeFromId) ? "[5] Aceit. Troca" : "[5] Pedir Troca", QudTheme.AccentGold, () =>
         {
             if (!string.IsNullOrWhiteSpace(state.PendingTradeFromId)) _network.EnqueueSend(new TradeIntent("accept"));
             else if (selected is not null) _network.EnqueueSend(new TradeIntent("request", selected.Id));
         }, fixedWidth: 20);
 
-        AddButton(43, 30, "[6] Atacar PvP!", QudTheme.AccentCrimson, () =>
+        AddButton(ox + 43, 30, "[6] Atacar PvP!", QudTheme.AccentCrimson, () =>
         {
             if (selected is not null)
             {
@@ -368,37 +374,38 @@ public sealed partial class SlopiaRootScreen
             }
         }, fixedWidth: 20);
 
-        AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
     private void RenderTradeOverlay(TradeSessionDto trade, CharacterSheetMessage? sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, $"TROCA SEGURA 2 ETAPAS com {trade.PartnerName}", QudTheme.BorderGold);
+        const int ox = MainPanelX;
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"TROCA SEGURA 2 ETAPAS com {trade.PartnerName}", QudTheme.BorderGold);
 
         var selfStatus = trade.SelfConfirmed ? "[CONFIRMADO]" : (trade.SelfLocked ? "[TRAVADO]" : "[ABERTO]");
         var partnerStatus = trade.PartnerConfirmed ? "[CONFIRMADO]" : (trade.PartnerLocked ? "[TRAVADO]" : "[ABERTO]");
 
-        this.Print(2, 2, $"SUA OFERTA {selfStatus}", trade.SelfLocked ? QudTheme.AccentEmerald : QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(34, 2, $"PARCEIRO {partnerStatus}", trade.PartnerLocked ? QudTheme.AccentEmerald : QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 2, 2, $"SUA OFERTA {selfStatus}", trade.SelfLocked ? QudTheme.AccentEmerald : QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 34, 2, $"PARCEIRO {partnerStatus}", trade.PartnerLocked ? QudTheme.AccentEmerald : QudTheme.AccentCyan, QudTheme.PanelBg);
 
-        this.Print(2, 3, $"Ouro: {trade.SelfOfferGold}g", QudTheme.AccentGold, QudTheme.PanelBg);
-        AddButton(15, 3, "-10g", QudTheme.AccentAmber, () =>
+        this.Print(ox + 2, 3, $"Ouro: {trade.SelfOfferGold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        AddButton(ox + 15, 3, "-10g", QudTheme.AccentAmber, () =>
             _network.EnqueueSend(new TradeIntent("set_gold", Gold: Math.Max(0, trade.SelfOfferGold - 10))));
-        AddButton(22, 3, "+10g", QudTheme.AccentEmerald, () =>
+        AddButton(ox + 22, 3, "+10g", QudTheme.AccentEmerald, () =>
             _network.EnqueueSend(new TradeIntent("set_gold", Gold: Math.Min(sheet?.Gold ?? 0, trade.SelfOfferGold + 10))));
 
-        this.Print(34, 3, $"Ouro parceiro: {trade.PartnerOfferGold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 34, 3, $"Ouro parceiro: {trade.PartnerOfferGold}g", QudTheme.AccentGold, QudTheme.PanelBg);
 
         for (var i = 0; i < 6; i++)
         {
             if (i < trade.SelfOfferItems.Count)
-                this.Print(2, 5 + i, AsciiUiHelpers.Truncate($"- {trade.SelfOfferItems[i].Name}", 30), GetRarityColor(trade.SelfOfferItems[i].Rarity), QudTheme.PanelBg);
+                this.Print(ox + 2, 5 + i, AsciiUiHelpers.Truncate($"- {trade.SelfOfferItems[i].Name}", 30), GetRarityColor(trade.SelfOfferItems[i].Rarity), QudTheme.PanelBg);
             if (i < trade.PartnerOfferItems.Count)
-                this.Print(34, 5 + i, AsciiUiHelpers.Truncate($"- {trade.PartnerOfferItems[i].Name}", 30), GetRarityColor(trade.PartnerOfferItems[i].Rarity), QudTheme.PanelBg);
+                this.Print(ox + 34, 5 + i, AsciiUiHelpers.Truncate($"- {trade.PartnerOfferItems[i].Name}", 30), GetRarityColor(trade.PartnerOfferItems[i].Rarity), QudTheme.PanelBg);
         }
 
-        AsciiUiHelpers.DrawDivider(this, 2, 13, 62);
-        this.Print(2, 14, $"SUA MOCHILA (Ouro: {sheet?.Gold ?? 0}g — clique p/ ofertar/remover):", QudTheme.AccentCyan, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
+        this.Print(ox + 2, 14, $"SUA MOCHILA (Ouro: {sheet?.Gold ?? 0}g - clique p/ ofertar/remover):", QudTheme.AccentCyan, QudTheme.PanelBg);
 
         if (sheet is not null && sheet.Inventory.Count > 0)
         {
@@ -410,31 +417,31 @@ public sealed partial class SlopiaRootScreen
                 var idx = start + i;
                 var item = sheet.Inventory[idx];
                 var offered = trade.SelfOfferItems.Any(o => o.Id == item.Id);
-                var hovered = AddRowHotspot(2, 16 + i, 62, () =>
+                var hovered = AddRowHotspot(ox + 2, 16 + i, 62, () =>
                 {
                     _tradeInvCursor = idx;
                     _network.EnqueueSend(new TradeIntent(offered ? "remove_item" : "add_item", ItemId: item.Id));
-                }, "Clique para adicionar ou remover da troca");
+                }, $"[{item.Rarity}] {item.Name}: {item.Description}");
 
                 var marker = idx == _tradeInvCursor ? ">" : " ";
                 var line = $"{marker} {(offered ? "[OFERTADO] " : "")}[{item.Rarity}] {item.Name}";
                 var bg = hovered ? QudTheme.HoverBg : (idx == _tradeInvCursor ? QudTheme.SelectedBg : QudTheme.PanelBg);
-                this.Print(2, 16 + i, AsciiUiHelpers.Truncate(line, 62).PadRight(62), idx == _tradeInvCursor ? QudTheme.AccentGold : (offered ? QudTheme.AccentEmerald : QudTheme.TextPrimary), bg);
+                this.Print(ox + 2, 16 + i, AsciiUiHelpers.Truncate(line, 62).PadRight(62), idx == _tradeInvCursor ? QudTheme.AccentGold : (offered ? QudTheme.AccentEmerald : QudTheme.TextPrimary), bg);
             }
         }
 
         var stepBanner = trade.State == TradeState.BothLocked
             ? "ETAPA 2: AMBOS TRAVADOS! Clique em [CONFIRMAR] para concluir!"
             : "ETAPA 1: Ajuste itens/ouro e clique em [TRAVAR] sua oferta.";
-        this.Print(2, 30, AsciiUiHelpers.Truncate(stepBanner, 62), trade.State == TradeState.BothLocked ? QudTheme.AccentEmerald : QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 2, 30, AsciiUiHelpers.Truncate(stepBanner, 62), trade.State == TradeState.BothLocked ? QudTheme.AccentEmerald : QudTheme.AccentGold, QudTheme.PanelBg);
 
-        AddButton(2, 33, trade.SelfLocked ? "[L] Destravar" : "[L] Travar (Etapa 1)", QudTheme.AccentGold, () =>
+        AddButton(ox + 2, 33, trade.SelfLocked ? "[L] Destravar" : "[L] Travar (Etapa 1)", QudTheme.AccentGold, () =>
             _network.EnqueueSend(new TradeIntent(trade.SelfLocked ? "unlock" : "lock")), isActive: trade.SelfLocked);
 
-        AddButton(26, 33, "[F] CONFIRMAR", trade.State == TradeState.BothLocked ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
+        AddButton(ox + 26, 33, "[F] CONFIRMAR", trade.State == TradeState.BothLocked ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
             _network.EnqueueSend(new TradeIntent("confirm")));
 
-        AddButton(46, 33, "[ESC] Cancelar", QudTheme.AccentCrimson, () =>
+        AddButton(ox + 46, 33, "[ESC] Cancelar", QudTheme.AccentCrimson, () =>
         {
             _network.EnqueueSend(new TradeIntent("cancel"));
             _overlay = ActiveOverlay.None;

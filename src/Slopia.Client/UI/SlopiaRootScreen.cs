@@ -2,7 +2,9 @@ using System.Text;
 using SadConsole;
 using SadConsole.Input;
 using SadRogue.Primitives;
+using Slopia.Client.Audio;
 using Slopia.Client.Networking;
+using Slopia.Client.Services;
 using Slopia.Core.Classes;
 using Slopia.Core.Combat;
 using Slopia.Core.Effects;
@@ -27,27 +29,48 @@ internal enum ActiveOverlay : byte
 }
 
 /// <summary>
-/// Tela principal (100×44) do cliente Slopia em SadConsole:
-/// - Viewport de sprites pixel-art 32×32 de alta definição (32×34 células) + molduras ornamentadas
+/// Tela principal widescreen 16:9 (128×36) do cliente Slopia em SadConsole:
+/// - Preenche a tela toda (borderless fullscreen 16:9) com sprites pixel-art 32×32
+/// - Chat lateral vertical minimizável (expandindo o mapa de 32×34 para 44×34 tiles ao minimizar!)
+/// - Motor de áudio procedural estilo Loop Hero (BGM exploração/combate + SFX chiptune)
 /// - Suporte completo a Mouse + Teclado em todas as telas, menus, mapa e combate
-/// - Combate BTA com Fila de até 3 ações, Mecânicas de Classe, Expansão de Domínio, Telegraphs e Interrupção [0]
 /// </summary>
 public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 {
-    public const int ScreenWidth = 100;
-    public const int ScreenHeight = 44;
+    public const int ScreenWidth = 128;
+    public const int ScreenHeight = 36;
+    private const int MainPanelX = 28;          // Chat vertical fica à esquerda (0..27); área principal começa em 28
+    private const int HudPanelX = 94;           // HUD fixo à direita (94..127)
     private const int ViewportWidth = 64;
+    private const int WideViewportWidth = 88;
     private const int ViewportHeight = 34;
-    private const int QudViewportCols = 32; // 32 * 32px (2x)
+    private const int QudViewportCols = 32;     // 32 * 32px (chat expandido)
+    private const int QudWideViewportCols = 44; // 44 * 32px (chat minimizado!)
     private const int QudViewportRows = 34;
 
     private readonly GameNetworkClient _network;
+    private readonly LoopHeroAudioEngine _audio;
+    private readonly ServerHistoryStore _serverHistory;
     private readonly List<ClassSummaryDto> _classes;
     private readonly List<UiLogEntry> _logHistory = [];
     private readonly ScreenSurface _mapSurface;
+    private readonly ScreenSurface _mapSurfaceWide;
     private readonly ScreenSurface _combatStageSurface;
     private readonly ScreenSurface _combatPopupSurface;
     private readonly BattleStageAnimator _combatAnimator = new();
+
+    // Estado do chat lateral vertical minimizável
+    private bool _chatMinimized;
+    private int _unreadChatCount;
+    private int _chatScrollOffset;
+
+    // Rastreamento de eventos para efeitos sonoros estilo Loop Hero
+    private bool _wasInBattle;
+    private int _lastKnownLevel = -1;
+    private int _lastKnownGold = -1;
+    private int _lastPlayerX = int.MinValue;
+    private int _lastPlayerY = int.MinValue;
+    private string? _lastTelegraphKey;
 
     // Auto-Battle vem DESLIGADO por padrão!
     private bool _autoBattleEnabled;
@@ -60,9 +83,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private string? _hoveredStageEnemyId;
 
     private string _playerName;
+    private string _password;
+    private bool _showPassword;
     private string _serverUrl;
     private int _selectedClassIndex;
-    private int _loginFieldIndex; // 0 = Nome, 1 = Classe Especializada, 2 = Servidor
+    private int _loginFieldIndex; // 0 = Usuario, 1 = Senha, 2 = Classe Especializada, 3 = Servidor
 
     private bool _chatInputActive;
     private ChatChannel _chatChannel = ChatChannel.Global;
@@ -87,14 +112,21 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     public SlopiaRootScreen(
         GameNetworkClient network,
+        LoopHeroAudioEngine audio,
+        ServerHistoryStore serverHistory,
         ClassCatalog classCatalog,
         string initialName,
+        string initialPassword,
         string initialServerUrl,
         string? preferredClassId,
         bool autoConnect)
         : base(ScreenWidth, ScreenHeight)
     {
         _network = network;
+        _audio = audio;
+        _serverHistory = serverHistory;
+        _network.OnAuthenticated = (url, user) => _serverHistory.RecordSuccessfulConnection(url, user);
+        _combatAnimator.OnVisualEvent = ev => _audio.PlayBattleVisualEvent(ev);
         _classes =
         [
             new ClassSummaryDto(
@@ -110,6 +142,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         ];
         _selectedClassIndex = 1; // Começa na primeira classe real; índice 0 = Aleatória (Sorteio)!
         _playerName = initialName;
+        _password = initialPassword;
         _serverUrl = initialServerUrl;
 
         if (!string.IsNullOrWhiteSpace(preferredClassId))
@@ -128,12 +161,24 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             Font = qudFont,
             FontSize = qudTilePixelSize,
             UsePixelPositioning = true,
-            Position = new Point(FontSize.X, FontSize.Y),
+            Position = new Point(FontSize.X * (MainPanelX + 1), FontSize.Y),
             UseMouse = false,
             UseKeyboard = false,
             IsVisible = false
         };
         Children.Add(_mapSurface);
+
+        _mapSurfaceWide = new ScreenSurface(QudWideViewportCols, QudViewportRows)
+        {
+            Font = qudFont,
+            FontSize = qudTilePixelSize,
+            UsePixelPositioning = true,
+            Position = new Point(FontSize.X * 5, FontSize.Y),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        Children.Add(_mapSurfaceWide);
 
         // Palco de animação de combate lateral (32×11 sprites 32×32!)
         _combatStageSurface = new ScreenSurface(BattleStageAnimator.StageCols, BattleStageAnimator.StageRows)
@@ -141,7 +186,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             Font = qudFont,
             FontSize = qudTilePixelSize,
             UsePixelPositioning = true,
-            Position = new Point(FontSize.X, FontSize.Y * 2),
+            Position = new Point(FontSize.X * (MainPanelX + 1), FontSize.Y * 2),
             UseMouse = false,
             UseKeyboard = false,
             IsVisible = false
@@ -154,7 +199,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             Font = Font,
             FontSize = FontSize,
             UsePixelPositioning = true,
-            Position = new Point(FontSize.X, FontSize.Y * 2),
+            Position = new Point(FontSize.X * (MainPanelX + 1), FontSize.Y * 2),
             UseMouse = false,
             UseKeyboard = false,
             IsVisible = false
@@ -168,9 +213,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         UseKeyboard = true;
         UseMouse = true;
 
-        if (autoConnect)
+        if (autoConnect && !string.IsNullOrWhiteSpace(_password))
         {
-            _network.Connect(_serverUrl, _playerName, _classes[_selectedClassIndex].Id);
+            _network.Connect(_serverUrl, _playerName, _password, _classes[_selectedClassIndex].Id);
         }
     }
 
@@ -179,25 +224,71 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         base.Update(delta);
         _elapsedSeconds += delta.TotalSeconds;
 
-        foreach (var entry in _network.DrainNewLogs())
+        var newLogs = _network.DrainNewLogs();
+        foreach (var entry in newLogs)
         {
             _logHistory.Add(entry);
-            if (_logHistory.Count > 60)
+            if (_logHistory.Count > 120)
                 _logHistory.RemoveAt(0);
+
+            var isPlayerChat = entry.Category is "global" or "local" or "party" or "whisper" or "chat";
+            if (_chatMinimized)
+                _unreadChatCount = Math.Min(99, _unreadChatCount + 1);
+            if (isPlayerChat)
+                _audio.PlaySfx(RetroSfx.ChatPing, 0.04f, 0.55f);
         }
 
-        // Atualiza animações da Arena de Combate e Combate Automático (quando ligado)
+        // Atualiza animações da Arena de Combate, Trilha Loop Hero e Combate Automático
         var state = _network.GetFullStateSnapshot();
-        if (state.Welcome is not null && state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing)
+        var inBattle = state.Welcome is not null && state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
+        _audio.UpdateMusic(inBattle);
+
+        if (state.World is not null)
         {
-            var battle = state.Battle.Battle;
+            var self = state.World.Self;
+            if (_lastKnownLevel > 0 && self.Level > _lastKnownLevel)
+                _audio.PlaySfx(RetroSfx.LevelUp);
+            if (_lastKnownGold >= 0 && state.World.Gold > _lastKnownGold)
+                _audio.PlaySfx(RetroSfx.LootPickup, 0.04f, 0.85f);
+            if (!inBattle && _lastPlayerX != int.MinValue && (self.X != _lastPlayerX || self.Y != _lastPlayerY))
+                _audio.PlaySfx(RetroSfx.Footstep, 0.14f, 0.42f);
+
+            _lastKnownLevel = self.Level;
+            _lastKnownGold = state.World.Gold;
+            _lastPlayerX = self.X;
+            _lastPlayerY = self.Y;
+        }
+        else
+        {
+            _lastKnownLevel = -1;
+            _lastKnownGold = -1;
+            _lastPlayerX = int.MinValue;
+            _lastPlayerY = int.MinValue;
+        }
+
+        if (_wasInBattle && !inBattle && state.World is not null)
+        {
+            _audio.PlaySfx(state.World.Self.IsAlive ? RetroSfx.Victory : RetroSfx.Defeat);
+        }
+        _wasInBattle = inBattle;
+
+        if (inBattle)
+        {
+            var battle = state.Battle!.Battle;
+            var teleKey = battle.ActiveTelegraph is not null
+                ? $"{battle.BattleId}:{battle.ActiveTelegraph.CasterId}:{battle.ActiveTelegraph.SkillName}"
+                : null;
+            if (teleKey is not null && teleKey != _lastTelegraphKey)
+                _audio.PlaySfx(RetroSfx.TelegraphWarn, 0.03f, 0.9f);
+            _lastTelegraphKey = teleKey;
+
             if (battle.Tick != _lastSyncedBattleTick)
             {
                 _lastSyncedBattleTick = battle.Tick;
                 _optimisticQueue.Clear();
             }
 
-            _combatAnimator.Update(delta.TotalSeconds, battle, state.Welcome.PlayerId);
+            _combatAnimator.Update(delta.TotalSeconds, battle, state.Welcome!.PlayerId);
 
             if (_autoBattleEnabled && _elapsedSeconds - _lastAutoBattleAttempt >= 0.25)
             {
@@ -215,6 +306,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else
         {
+            _lastTelegraphKey = null;
             _combatAnimator.Reset();
             _optimisticQueue.Clear();
             _lastSyncedBattleTick = -1;
@@ -231,10 +323,22 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
+        if (keyboard.IsKeyPressed(Keys.F9))
+        {
+            _audio.ToggleMute();
+            return true;
+        }
+
         var state = _network.GetFullStateSnapshot();
 
         if (!_network.IsConnected || state.Welcome is null)
             return HandleLoginKeyboard(keyboard);
+
+        if (keyboard.IsKeyPressed(Keys.F8) && !_chatInputActive && !_npcTalkInputActive && _overlay != ActiveOverlay.DeleteCharacterConfirm)
+        {
+            ToggleChatMinimized();
+            return true;
+        }
 
         if (_chatInputActive || _npcTalkInputActive)
             return HandleChatKeyboard(keyboard, state);
@@ -251,21 +355,89 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         return HandleExploreKeyboard(keyboard, state);
     }
 
+    private static bool TryHandleClipboard(Keyboard keyboard, ref string text, int maxLength, bool allowCopy = true)
+    {
+        var ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
+        if (!ctrl)
+            return false;
+
+        if (keyboard.IsKeyPressed(Keys.V))
+        {
+            var pasted = AsciiUiHelpers.ToSafeAscii(CrossPlatformClipboard.GetText()).Trim();
+            if (!string.IsNullOrEmpty(pasted))
+            {
+                var combined = text + pasted;
+                text = combined.Length > maxLength ? combined[..maxLength] : combined;
+            }
+            return true;
+        }
+
+        if (allowCopy && keyboard.IsKeyPressed(Keys.C))
+        {
+            if (!string.IsNullOrEmpty(text))
+                CrossPlatformClipboard.SetText(text);
+            return true;
+        }
+
+        if (allowCopy && keyboard.IsKeyPressed(Keys.X))
+        {
+            if (!string.IsNullOrEmpty(text))
+            {
+                CrossPlatformClipboard.SetText(text);
+                text = string.Empty;
+            }
+            return true;
+        }
+
+        return true; // Evita digitar letras enquanto Ctrl está pressionado
+    }
+
+    private static bool TryHandleClipboard(Keyboard keyboard, StringBuilder buffer, int maxLength)
+    {
+        var ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
+        if (!ctrl)
+            return false;
+
+        var current = buffer.ToString();
+        if (TryHandleClipboard(keyboard, ref current, maxLength, allowCopy: true))
+        {
+            buffer.Clear();
+            buffer.Append(current);
+            return true;
+        }
+
+        return true;
+    }
+
     private bool HandleLoginKeyboard(Keyboard keyboard)
     {
+        if (keyboard.IsKeyPressed(Keys.Escape) && _network.IsConnecting)
+        {
+            _network.Disconnect("Conexao cancelada.");
+            return true;
+        }
+
         if (keyboard.IsKeyPressed(Keys.Tab) || keyboard.IsKeyPressed(Keys.Down))
         {
-            _loginFieldIndex = (_loginFieldIndex + 1) % 3;
+            _loginFieldIndex = (_loginFieldIndex + 1) % 4;
             return true;
         }
 
         if (keyboard.IsKeyPressed(Keys.Up))
         {
-            _loginFieldIndex = (_loginFieldIndex + 2) % 3;
+            _loginFieldIndex = (_loginFieldIndex + 3) % 4;
             return true;
         }
 
-        if (_loginFieldIndex == 1)
+        // Ctrl+C / Ctrl+V / Ctrl+X nos campos de login (Usuario, Senha e Servidor)
+        if (_loginFieldIndex == 0 && TryHandleClipboard(keyboard, ref _playerName, 18, allowCopy: true))
+            return true;
+        if (_loginFieldIndex == 1 && TryHandleClipboard(keyboard, ref _password, 32, allowCopy: _showPassword))
+            return true;
+        if (_loginFieldIndex == 3 && TryHandleClipboard(keyboard, ref _serverUrl, 64, allowCopy: true))
+            return true;
+
+        if (_loginFieldIndex == 2)
         {
             if (keyboard.IsKeyPressed(Keys.Left))
             {
@@ -289,19 +461,27 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             if (_loginFieldIndex == 0 && _playerName.Length > 0)
                 _playerName = _playerName[..^1];
-            else if (_loginFieldIndex == 2 && _serverUrl.Length > 0)
+            else if (_loginFieldIndex == 1 && _password.Length > 0)
+                _password = _password[..^1];
+            else if (_loginFieldIndex == 3 && _serverUrl.Length > 0)
                 _serverUrl = _serverUrl[..^1];
             return true;
         }
 
-        foreach (var key in keyboard.KeysPressed)
+        var ctrlDown = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
+        if (!ctrlDown)
         {
-            if (key.Character >= 32 && key.Character <= 126)
+            foreach (var key in keyboard.KeysPressed)
             {
-                if (_loginFieldIndex == 0 && _playerName.Length < 18)
-                    _playerName += key.Character;
-                else if (_loginFieldIndex == 2 && _serverUrl.Length < 48)
-                    _serverUrl += key.Character;
+                if (key.Character >= 32 && key.Character <= 126)
+                {
+                    if (_loginFieldIndex == 0 && _playerName.Length < 18)
+                        _playerName += key.Character;
+                    else if (_loginFieldIndex == 1 && _password.Length < 32)
+                        _password += key.Character;
+                    else if (_loginFieldIndex == 3 && _serverUrl.Length < 64)
+                        _serverUrl += key.Character;
+                }
             }
         }
 
@@ -313,9 +493,24 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (_network.IsConnecting || _network.IsConnected)
             return;
 
-        var name = string.IsNullOrWhiteSpace(_playerName) ? "Heroi" : _playerName.Trim();
-        var url = string.IsNullOrWhiteSpace(_serverUrl) ? "ws://127.0.0.1:5050/ws" : _serverUrl.Trim();
-        _network.Connect(url, name, _classes[_selectedClassIndex].Id);
+        var name = _playerName.Trim();
+        var pass = _password.Trim();
+        if (name.Length < 3)
+        {
+            _network.Disconnect("Informe um Usuario com pelo menos 3 caracteres.");
+            _loginFieldIndex = 0;
+            return;
+        }
+        if (pass.Length < 4)
+        {
+            _network.Disconnect("Informe uma Senha com pelo menos 4 caracteres.");
+            _loginFieldIndex = 1;
+            return;
+        }
+
+        var url = ServerHistoryStore.NormalizeServerUrl(_serverUrl);
+        _serverUrl = url;
+        _network.Connect(url, name, pass, _classes[_selectedClassIndex].Id);
     }
 
     private bool HandleChatKeyboard(Keyboard keyboard, ClientStateSnapshot state)
@@ -327,6 +522,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _chatBuffer.Clear();
             return true;
         }
+
+        if (TryHandleClipboard(keyboard, _chatBuffer, 90))
+            return true;
 
         if (!_npcTalkInputActive && keyboard.IsKeyPressed(Keys.Tab))
         {
@@ -381,9 +579,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (keyboard.IsKeyPressed(Keys.Enter))
         {
-            _chatInputActive = true;
-            _npcTalkInputActive = false;
-            _chatBuffer.Clear();
+            OpenChatInput();
+            return true;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.H))
+        {
+            ToggleChatMinimized();
             return true;
         }
 
@@ -428,34 +630,32 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
-        if (_overlay == ActiveOverlay.NpcDialog) return HandleNpcDialogKeyboard(keyboard, state);
-        if (_overlay == ActiveOverlay.SocialParty) return HandleSocialOverlayKeyboard(keyboard, state);
-        if (_overlay == ActiveOverlay.Trade) return HandleTradeOverlayKeyboard(keyboard, state);
-        if (_overlay == ActiveOverlay.DungeonsAndRaids) return HandleDungeonsAndRaidsKeyboard(keyboard, state);
-        if (_overlay == ActiveOverlay.PauseMenu) return HandlePauseMenuKeyboard(keyboard);
+        // Menus modais ou com entrada de texto têm prioridade absoluta (zero conflito de atalhos!)
         if (_overlay == ActiveOverlay.DeleteCharacterConfirm) return HandleDeleteConfirmKeyboard(keyboard);
+        if (_overlay == ActiveOverlay.PauseMenu) return HandlePauseMenuKeyboard(keyboard);
+        if (_overlay == ActiveOverlay.NpcDialog) return HandleNpcDialogKeyboard(keyboard, state);
+        if (_overlay == ActiveOverlay.Trade) return HandleTradeOverlayKeyboard(keyboard, state);
 
-        if (keyboard.IsKeyPressed(Keys.I)) { _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory; return true; }
-        if (keyboard.IsKeyPressed(Keys.C)) { _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character; return true; }
-        if (keyboard.IsKeyPressed(Keys.K)) { _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree; return true; }
-        if (keyboard.IsKeyPressed(Keys.P)) { _overlay = ActiveOverlay.SocialParty; return true; }
-        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = ActiveOverlay.DungeonsAndRaids; return true; }
-
+        // Despacha primeiro os comandos específicos do menu ativo; se a tecla não pertencer a ele, permite trocar de menu!
         var sheet = state.Sheet;
-        if (sheet is null) return true;
-
-        if (_overlay == ActiveOverlay.Character)
-        {
-            if (keyboard.IsKeyPressed(Keys.D1)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Str));
-            else if (keyboard.IsKeyPressed(Keys.D2)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Vit));
-            else if (keyboard.IsKeyPressed(Keys.D3)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Mag));
-            else if (keyboard.IsKeyPressed(Keys.D4)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Spr));
-            else if (keyboard.IsKeyPressed(Keys.D5)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Dex));
-            else if (keyboard.IsKeyPressed(Keys.D6)) _network.EnqueueSend(new AllocateStatIntent(StatKind.Lck));
+        if (_overlay == ActiveOverlay.SkillTree && sheet is not null && HandleHeroSiegeTreeKeyboard(keyboard, sheet))
             return true;
+        if (_overlay == ActiveOverlay.SocialParty && HandleSocialOverlayKeyboard(keyboard, state))
+            return true;
+        if (_overlay == ActiveOverlay.DungeonsAndRaids && HandleDungeonsAndRaidsKeyboard(keyboard, state))
+            return true;
+
+        if (sheet is not null && _overlay == ActiveOverlay.Character)
+        {
+            if (keyboard.IsKeyPressed(Keys.D1)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Str)); return true; }
+            if (keyboard.IsKeyPressed(Keys.D2)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Vit)); return true; }
+            if (keyboard.IsKeyPressed(Keys.D3)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Mag)); return true; }
+            if (keyboard.IsKeyPressed(Keys.D4)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Spr)); return true; }
+            if (keyboard.IsKeyPressed(Keys.D5)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Dex)); return true; }
+            if (keyboard.IsKeyPressed(Keys.D6)) { _network.EnqueueSend(new AllocateStatIntent(StatKind.Lck)); return true; }
         }
 
-        if (_overlay == ActiveOverlay.Inventory)
+        if (sheet is not null && _overlay == ActiveOverlay.Inventory)
         {
             if (keyboard.IsKeyPressed(Keys.Tab))
             {
@@ -465,42 +665,38 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
             if (_inventoryFocusSlots)
             {
-                if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W))
-                    _slotCursor = (_slotCursor + 8) % 9;
-                else if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S))
-                    _slotCursor = (_slotCursor + 1) % 9;
-                else if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.U))
-                    _network.EnqueueSend(new UnequipSlotIntent((EquipmentSlot)_slotCursor));
+                if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W)) { _slotCursor = (_slotCursor + 8) % 9; return true; }
+                if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S)) { _slotCursor = (_slotCursor + 1) % 9; return true; }
+                if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.U)) { _network.EnqueueSend(new UnequipSlotIntent((EquipmentSlot)_slotCursor)); return true; }
             }
             else if (sheet.Inventory.Count > 0)
             {
                 _inventoryCursor = Math.Clamp(_inventoryCursor, 0, sheet.Inventory.Count - 1);
-                if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W))
-                    _inventoryCursor = (_inventoryCursor - 1 + sheet.Inventory.Count) % sheet.Inventory.Count;
-                else if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S))
-                    _inventoryCursor = (_inventoryCursor + 1) % sheet.Inventory.Count;
-                else if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.E))
+                if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W)) { _inventoryCursor = (_inventoryCursor - 1 + sheet.Inventory.Count) % sheet.Inventory.Count; return true; }
+                if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S)) { _inventoryCursor = (_inventoryCursor + 1) % sheet.Inventory.Count; return true; }
+                if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.E))
                 {
                     var selectedItem = sheet.Inventory[_inventoryCursor];
-                    if (selectedItem.IsConsumable)
-                        _network.EnqueueSend(new UseItemIntent(selectedItem.Id));
-                    else
-                        _network.EnqueueSend(new EquipItemIntent(selectedItem.Id));
+                    if (selectedItem.IsConsumable) _network.EnqueueSend(new UseItemIntent(selectedItem.Id));
+                    else _network.EnqueueSend(new EquipItemIntent(selectedItem.Id));
+                    return true;
                 }
-                else if (keyboard.IsKeyPressed(Keys.R))
+                if (keyboard.IsKeyPressed(Keys.R))
                 {
                     var selectedItem = sheet.Inventory[_inventoryCursor];
-                    if (!selectedItem.IsIdentified)
-                        _network.EnqueueSend(new IdentifyItemIntent(selectedItem.Id));
+                    if (!selectedItem.IsIdentified) _network.EnqueueSend(new IdentifyItemIntent(selectedItem.Id));
+                    return true;
                 }
             }
-            return true;
         }
 
-        if (_overlay == ActiveOverlay.SkillTree && sheet is not null)
-        {
-            return HandleHeroSiegeTreeKeyboard(keyboard, sheet);
-        }
+        // Navegação rápida entre menus principais (sem conflitar com teclas internas de nenhum menu!)
+        if (keyboard.IsKeyPressed(Keys.I)) { _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory; return true; }
+        if (keyboard.IsKeyPressed(Keys.C)) { _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character; return true; }
+        if (keyboard.IsKeyPressed(Keys.K)) { _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree; return true; }
+        if (keyboard.IsKeyPressed(Keys.P)) { _overlay = _overlay == ActiveOverlay.SocialParty ? ActiveOverlay.None : ActiveOverlay.SocialParty; return true; }
+        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids; return true; }
+        if (keyboard.IsKeyPressed(Keys.H)) { ToggleChatMinimized(); return true; }
 
         return true;
     }
@@ -529,8 +725,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     {
         if (keyboard.IsKeyPressed(Keys.Enter))
         {
-            _chatInputActive = true;
-            _chatBuffer.Clear();
+            OpenChatInput();
+            return true;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.H))
+        {
+            ToggleChatMinimized();
             return true;
         }
 
@@ -612,6 +813,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (!_network.IsConnected || state.Welcome is null || state.World is null)
         {
             _mapSurface.IsVisible = false;
+            _mapSurfaceWide.IsVisible = false;
             _combatStageSurface.IsVisible = false;
             _combatPopupSurface.IsVisible = false;
             RenderLoginScreen();
@@ -633,7 +835,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         var inBattle = state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
-        _mapSurface.IsVisible = !inBattle && _overlay == ActiveOverlay.None;
+        var isExploring = !inBattle && _overlay == ActiveOverlay.None;
+        var wideExplore = isExploring && _chatMinimized;
+
+        _mapSurface.IsVisible = isExploring && !wideExplore;
+        _mapSurfaceWide.IsVisible = wideExplore;
         _combatStageSurface.IsVisible = inBattle;
         _combatPopupSurface.IsVisible = inBattle;
 
@@ -660,71 +866,218 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         else if (_overlay == ActiveOverlay.DungeonsAndRaids)
             RenderDungeonsAndRaidsOverlay(state);
         else
-            RenderWorldMap(state.Welcome, state.World, state.InstanceState);
+            RenderWorldMap(state.Welcome, state.World, state.InstanceState, wideExplore);
 
         if (!fullWidthOverlay)
-            RenderHudPanel(state);
-        RenderLogPanel();
+            RenderHudPanel(state, HudPanelX);
+
+        RenderVerticalChatPanel(wideExplore, inBattle);
+        RenderFullTooltipOverlay();
+    }
+
+    /// <summary>
+    /// Barra superior unificada clicável para navegar entre todos os menus sem precisar fechar e abrir.
+    /// </summary>
+    private void RenderOverlayNavBar(int startX, int y, ActiveOverlay active)
+    {
+        AddButton(startX, y, "[I]Itens", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory, isActive: active == ActiveOverlay.Inventory, fixedWidth: 10);
+        AddButton(startX + 11, y, "[C]Ficha", QudTheme.AccentCyan, () => _overlay = ActiveOverlay.Character, isActive: active == ActiveOverlay.Character, fixedWidth: 10);
+        AddButton(startX + 22, y, "[K]Skills", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree, isActive: active == ActiveOverlay.SkillTree, fixedWidth: 11);
+        AddButton(startX + 34, y, "[P]Social", QudTheme.AccentCyan, () => _overlay = ActiveOverlay.SocialParty, isActive: active == ActiveOverlay.SocialParty, fixedWidth: 11);
+        AddButton(startX + 46, y, "[M]Masm", QudTheme.BorderViolet, () => _overlay = ActiveOverlay.DungeonsAndRaids, isActive: active == ActiveOverlay.DungeonsAndRaids, fixedWidth: 9);
+        AddButton(startX + 56, y, "[ESC]", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 7, tooltip: "Fechar menu e voltar ao mapa [ESC]");
+    }
+
+    /// <summary>
+    /// Caixa flutuante de leitura completa (word-wrap) exibida quando o mouse passa sobre qualquer
+    /// texto comprido ou item/skill detalhado — elimina cortes com "..."!
+    /// </summary>
+    private void RenderFullTooltipOverlay()
+    {
+        if (string.IsNullOrWhiteSpace(_hoverInfoText))
+            return;
+
+        // Só abre a caixa flutuante quando o texto for mais longo que a dica curta de rodapé
+        if (_hoverInfoText.Length <= 30)
+            return;
+
+        var lines = AsciiUiHelpers.WrapText(_hoverInfoText, 56, maxLines: 7);
+        if (lines.Count == 0)
+            return;
+
+        var boxW = Math.Clamp(lines.Max(l => l.Length) + 4, 34, 60);
+        var boxH = lines.Count + 2;
+
+        // Posiciona longe do cursor do mouse para nunca atrapalhar o clique
+        var x = _mouseCell.X > 64 ? 2 : Math.Max(2, 64 - boxW);
+        var y = _mouseCell.Y > 18 ? 1 : Math.Max(1, ScreenHeight - boxH - 1);
+
+        AsciiUiHelpers.DrawBox(this, x, y, boxW, boxH, "LEITURA COMPLETA", QudTheme.BorderGold, QudTheme.HeaderBg);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            this.Print(x + 2, y + 1 + i, lines[i].PadRight(boxW - 4), QudTheme.TextPrimary, QudTheme.HeaderBg);
+        }
+    }
+
+    private void ToggleChatMinimized()
+    {
+        _chatMinimized = !_chatMinimized;
+        if (!_chatMinimized)
+        {
+            _unreadChatCount = 0;
+            _chatScrollOffset = 0;
+        }
+        _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.7f);
+    }
+
+    private void OpenChatInput()
+    {
+        _chatMinimized = false;
+        _unreadChatCount = 0;
+        _chatScrollOffset = 0;
+        _chatInputActive = true;
+        _npcTalkInputActive = false;
+        _chatBuffer.Clear();
     }
 
     private void RenderLoginScreen()
     {
-        AsciiUiHelpers.DrawBox(this, 8, 3, 84, 37, "SLOPIA - RPG TATICO MULTIPLAYER EM PORTUGUES", QudTheme.BorderBright);
+        // Painel Esquerdo: Conta (Usuario + Senha), Classe (nova conta) e Servidor (x=2..85, w=84, h=34)
+        const int ox = 2;
+        AsciiUiHelpers.DrawBox(this, ox, 1, 84, 34, "SLOPIA - LOGIN DE CONTA UNICA (QUALQUER CLIENTE)", QudTheme.BorderBright);
 
-        this.Print(14, 6, "  ____  _     ___  ____ ___    _   ", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(14, 7, " / ___|| |   / _ \\|  _ \\_ _|  / \\  ", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(14, 8, " \\___ \\| |  | | | | |_) | |  / _ \\ ", QudTheme.BorderBright, QudTheme.PanelBg);
-        this.Print(14, 9, "  ___) | |__| |_| |  __/| | / ___ \\", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(14, 10, " |____/|_____\\___/|_|  |___/_/   \\_\\", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(ox + 23, 3, "  ____  _     ___  ____ ___    _   ", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 23, 4, " / ___|| |   / _ \\|  _ \\_ _|  / \\  ", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 23, 5, " \\___ \\| |  | | | | |_) | |  / _ \\ ", QudTheme.BorderBright, QudTheme.PanelBg);
+        this.Print(ox + 23, 6, "  ___) | |__| |_| |  __/| | / ___ \\", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 23, 7, " |____/|_____\\___/|_|  |___/_/   \\_\\", QudTheme.TextPrimary, QudTheme.PanelBg);
 
         var cls = _classes[_selectedClassIndex];
 
-        AddRowHotspot(12, 14, 74, () => _loginFieldIndex = 0);
-        this.Print(14, 14, $"{(_loginFieldIndex == 0 ? ">" : " ")} Nome do Jogador:", _loginFieldIndex == 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(35, 14, AsciiUiHelpers.ToSafeAscii(_playerName) + (_loginFieldIndex == 0 ? "_" : ""), QudTheme.TextPrimary, QudTheme.HeaderBg);
+        // Campo 0: Usuario
+        AddRowHotspot(ox + 3, 9, 78, () => _loginFieldIndex = 0, "Usuario unico da conta (acessivel de qualquer cliente com sua senha)");
+        this.Print(ox + 4, 9, $"{(_loginFieldIndex == 0 ? ">" : " ")} Usuario (Login):", _loginFieldIndex == 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 24, 9, (AsciiUiHelpers.ToSafeAscii(_playerName) + (_loginFieldIndex == 0 ? "_" : "")).PadRight(26), QudTheme.TextPrimary, QudTheme.HeaderBg);
+        this.Print(ox + 52, 9, "(min 3 chars | Ctrl+C/V/X)", QudTheme.TextDim, QudTheme.PanelBg);
 
-        AddRowHotspot(12, 17, 74, () => _loginFieldIndex = 1);
-        this.Print(14, 17, $"{(_loginFieldIndex == 1 ? ">" : " ")} Classe Especializada:", _loginFieldIndex == 1 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
-        AddButton(38, 17, "<", QudTheme.AccentGold, () =>
+        // Campo 1: Senha
+        AddRowHotspot(ox + 3, 11, 62, () => _loginFieldIndex = 1, "Senha da conta (min 4 chars). Contas novas sao criadas automaticamente!");
+        this.Print(ox + 4, 11, $"{(_loginFieldIndex == 1 ? ">" : " ")} Senha:", _loginFieldIndex == 1 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        var passDisplay = _showPassword ? AsciiUiHelpers.ToSafeAscii(_password) : new string('*', _password.Length);
+        this.Print(ox + 24, 11, (passDisplay + (_loginFieldIndex == 1 ? "_" : "")).PadRight(32), QudTheme.AccentGold, QudTheme.HeaderBg);
+        AddButton(ox + 58, 11, _showPassword ? "Ocultar" : "Ver", QudTheme.AccentCyan, () => _showPassword = !_showPassword, isActive: _showPassword, fixedWidth: 9);
+
+        // Campo 2: Classe Especializada (usada apenas ao criar nova conta!)
+        AddRowHotspot(ox + 3, 13, 78, () => _loginFieldIndex = 2);
+        this.Print(ox + 4, 13, $"{(_loginFieldIndex == 2 ? ">" : " ")} Classe (nova conta):", _loginFieldIndex == 2 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        AddButton(ox + 26, 13, "<", QudTheme.AccentGold, () =>
         {
-            _loginFieldIndex = 1;
+            _loginFieldIndex = 2;
             _selectedClassIndex = (_selectedClassIndex - 1 + _classes.Count) % _classes.Count;
         });
         var clsLabel = cls.Id == "random" ? "ALEATORIA (Sorteio!)" : $"{cls.Name} ({cls.PrimaryStatsLabel})";
-        this.Print(42, 17, AsciiUiHelpers.Truncate(clsLabel, 25).PadRight(25), cls.Id == "random" ? QudTheme.AccentMagenta : QudTheme.AccentEmerald, QudTheme.HeaderBg);
-        AddButton(68, 17, ">", QudTheme.AccentGold, () =>
+        this.Print(ox + 30, 13, AsciiUiHelpers.Truncate(clsLabel, 30).PadRight(30), cls.Id == "random" ? QudTheme.AccentMagenta : QudTheme.AccentEmerald, QudTheme.HeaderBg);
+        AddButton(ox + 61, 13, ">", QudTheme.AccentGold, () =>
         {
-            _loginFieldIndex = 1;
+            _loginFieldIndex = 2;
             _selectedClassIndex = (_selectedClassIndex + 1) % _classes.Count;
         });
-        AddButton(72, 17, "Aleatoria", QudTheme.AccentMagenta, () =>
+        AddButton(ox + 65, 13, "Aleatoria", QudTheme.AccentMagenta, () =>
         {
-            _loginFieldIndex = 1;
+            _loginFieldIndex = 2;
             _selectedClassIndex = 0;
-        }, isActive: _selectedClassIndex == 0, tooltip: "Definir classe escolhida aleatoriamente ao entrar!");
+        }, isActive: _selectedClassIndex == 0, tooltip: "Sortear Classe Especializada ao criar conta (sempre diferente da nascenca!)");
 
-        this.Print(16, 19, $"Arquetipo ({_selectedClassIndex}/{_classes.Count - 1}): {AsciiUiHelpers.Truncate(cls.Archetype, 34)} | Recurso: {AsciiUiHelpers.Truncate(cls.ResourceName, 18)}", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(16, 20, AsciiUiHelpers.Truncate(cls.Lore, 72), QudTheme.TextMuted, QudTheme.PanelBg);
+        // Descricao & Mecanicas com Word-Wrap completo (sem "...")!
+        this.Print(ox + 5, 15, $"Arquetipo ({_selectedClassIndex}/{_classes.Count - 1}): {AsciiUiHelpers.ToSafeAscii(cls.Archetype)} | Recurso: {AsciiUiHelpers.ToSafeAscii(cls.ResourceName)}".PadRight(76)[..76], QudTheme.AccentCyan, QudTheme.PanelBg);
+        var loreLines = AsciiUiHelpers.PrintWrapped(this, ox + 5, 16, 76, 2, cls.Lore, QudTheme.TextMuted, QudTheme.PanelBg);
+        var mechY = 16 + Math.Max(1, loreLines);
         if (cls.UniqueMechanics is { Count: > 0 })
         {
-            for (var m = 0; m < Math.Min(3, cls.UniqueMechanics.Count); m++)
+            for (var m = 0; m < Math.Min(3, cls.UniqueMechanics.Count) && mechY <= 21; m++)
             {
-                this.Print(16, 21 + m, AsciiUiHelpers.Truncate($"* {cls.UniqueMechanics[m]}", 72), m == 0 ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
+                var used = AsciiUiHelpers.PrintWrapped(this, ox + 5, mechY, 76, 2, $"* {cls.UniqueMechanics[m]}", m == 0 ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
+                mechY += Math.Max(1, used);
             }
         }
         else if (!string.IsNullOrWhiteSpace(cls.UniqueMechanic))
         {
-            this.Print(16, 21, AsciiUiHelpers.Truncate($"Mecanicas: {cls.UniqueMechanic}", 72), QudTheme.AccentGold, QudTheme.PanelBg);
+            AsciiUiHelpers.PrintWrapped(this, ox + 5, mechY, 76, 2, $"Mecanicas: {cls.UniqueMechanic}", QudTheme.AccentGold, QudTheme.PanelBg);
         }
 
-        AddRowHotspot(12, 25, 74, () => _loginFieldIndex = 2);
-        this.Print(14, 25, $"{(_loginFieldIndex == 2 ? ">" : " ")} Servidor (WS):", _loginFieldIndex == 2 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(35, 25, AsciiUiHelpers.ToSafeAscii(_serverUrl) + (_loginFieldIndex == 2 ? "_" : ""), QudTheme.TextPrimary, QudTheme.HeaderBg);
+        // Campo 3: Servidor (WS)
+        AddRowHotspot(ox + 3, 23, 78, () => _loginFieldIndex = 3, "Endereco do servidor (ex: ws://25.28.84.31:5050/ws ou 25.28.84.31:5050). Ctrl+V cola!");
+        this.Print(ox + 4, 23, $"{(_loginFieldIndex == 3 ? ">" : " ")} Servidor (WS):", _loginFieldIndex == 3 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        var urlView = AsciiUiHelpers.ToSafeAscii(_serverUrl) + (_loginFieldIndex == 3 ? "_" : "");
+        if (urlView.Length > 52) urlView = urlView[^52..];
+        this.Print(ox + 24, 23, urlView.PadRight(54), QudTheme.TextPrimary, QudTheme.HeaderBg);
 
-        AddButton(34, 29, ">>> ENTRAR NO MUNDO <<<", QudTheme.AccentEmerald, TriggerLoginConnect, fixedWidth: 27);
+        if (_network.IsConnecting)
+        {
+            AddButton(ox + 22, 26, "Conectando...", QudTheme.AccentAmber, () => { }, fixedWidth: 20);
+            AddButton(ox + 44, 26, "[ESC] Cancelar", QudTheme.AccentCrimson, () => _network.Disconnect("Conexao cancelada."), fixedWidth: 16);
+        }
+        else
+        {
+            AddButton(ox + 24, 26, ">>> ENTRAR / CRIAR CONTA <<<", QudTheme.AccentEmerald, TriggerLoginConnect, fixedWidth: 32);
+        }
 
-        this.Print(14, 33, "Mouse ou Teclado: Clique nos campos/botoes ou use [TAB/Setas/ENTER]", QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(14, 35, $"Status: {AsciiUiHelpers.Truncate(_network.StatusText, 68)}", QudTheme.AccentAmber, QudTheme.PanelBg);
+        AddButton(ox + 4, 29, _audio.IsMuted ? "[F9] Som: DES" : "[F9] Som: LIG", _audio.IsMuted ? QudTheme.TextMuted : QudTheme.AccentEmerald, () => _audio.ToggleMute(), isActive: !_audio.IsMuted, fixedWidth: 16);
+        AddButton(ox + 22, 29, "[F11] Tela Cheia", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 19);
+        this.Print(ox + 43, 29, "[TAB/Setas] Campos | Ctrl+C/V/X", QudTheme.TextMuted, QudTheme.PanelBg);
+
+        AsciiUiHelpers.PrintWrapped(this, ox + 4, 31, 76, 3, $"Status: {_network.StatusText}", QudTheme.AccentAmber, QudTheme.PanelBg);
+
+        // ===== Painel Direito: LISTA DE SERVIDORES POR ORDEM DE ULTIMA ENTRADA (x=87..125, w=39, h=34) =====
+        const int sx = 87;
+        AsciiUiHelpers.DrawBox(this, sx, 1, 39, 34, "SERVIDORES (ULTIMA ENTRADA)", QudTheme.BorderGold);
+        this.Print(sx + 2, 3, "Clique p/ selecionar servidor:", QudTheme.AccentCyan, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, sx + 1, 4, 37);
+
+        var entries = _serverHistory.Entries;
+        if (entries.Count == 0)
+        {
+            this.Print(sx + 2, 6, "Nenhum servidor salvo ainda.", QudTheme.TextDim, QudTheme.PanelBg);
+        }
+        else
+        {
+            var rowY = 5;
+            for (var i = 0; i < Math.Min(9, entries.Count) && rowY <= 30; i++)
+            {
+                var entry = entries[i];
+                var isCurrent = ServerHistoryStore.NormalizeServerUrl(_serverUrl)
+                    .Equals(entry.Url, StringComparison.OrdinalIgnoreCase);
+
+                var hovered = AddRowHotspot(sx + 2, rowY, 31, () =>
+                {
+                    _serverUrl = entry.Url;
+                    if (!string.IsNullOrWhiteSpace(entry.LastUsername))
+                        _playerName = entry.LastUsername;
+                    _loginFieldIndex = string.IsNullOrWhiteSpace(_password) ? 1 : 3;
+                }, $"Conectar em {entry.Url} (ultima conta: {(string.IsNullOrWhiteSpace(entry.LastUsername) ? "nenhuma" : entry.LastUsername)})");
+
+                var bg = hovered ? QudTheme.HoverBg : (isCurrent ? QudTheme.SelectedBg : QudTheme.PanelBg);
+                var shortUrl = entry.Url.Replace("ws://", "", StringComparison.OrdinalIgnoreCase).Replace("/ws", "", StringComparison.OrdinalIgnoreCase);
+                this.Print(sx + 2, rowY, $"{(isCurrent ? ">" : " ")}{i + 1}. {AsciiUiHelpers.Truncate(shortUrl, 27)}".PadRight(31), isCurrent ? QudTheme.AccentGold : QudTheme.TextPrimary, bg);
+
+                if (entries.Count > 1)
+                {
+                    var removeUrl = entry.Url;
+                    AddButton(sx + 34, rowY, "x", QudTheme.AccentCrimson, () => _serverHistory.Remove(removeUrl), fixedWidth: 3, tooltip: $"Remover {shortUrl} da lista");
+                }
+
+                var whenText = entry.LastConnectedUtc > DateTimeOffset.MinValue
+                    ? entry.LastConnectedUtc.ToLocalTime().ToString("dd/MM HH:mm")
+                    : "Padrao local";
+                var userTag = string.IsNullOrWhiteSpace(entry.LastUsername) ? "-" : AsciiUiHelpers.Truncate(entry.LastUsername, 12);
+                this.Print(sx + 4, rowY + 1, $"Ult: {whenText} | {userTag}".PadRight(31), QudTheme.TextDim, QudTheme.PanelBg);
+
+                rowY += 3;
+            }
+        }
+
+        AsciiUiHelpers.DrawDivider(this, sx + 1, 32, 37);
+        this.Print(sx + 2, 33, "Ordenado pelo ultimo acesso!", QudTheme.TextDim, QudTheme.PanelBg);
     }
 
     private bool HandlePauseMenuKeyboard(Keyboard keyboard)
@@ -756,6 +1109,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private bool HandleDeleteConfirmKeyboard(Keyboard keyboard)
     {
+        if (TryHandleClipboard(keyboard, _deleteConfirmBuffer, 16))
+            return true;
+
         if (keyboard.IsKeyPressed(Keys.Enter))
         {
             var typed = _deleteConfirmBuffer.ToString().Trim();
@@ -800,63 +1156,65 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderPauseMenuOverlay(ClientStateSnapshot state)
     {
+        const int ox = MainPanelX;
         var world = state.World;
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "MENU DO JOGO & TROCA DE PERSONAGEM", QudTheme.BorderGold);
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "MENU DO JOGO & TROCA DE PERSONAGEM", QudTheme.BorderGold);
 
-        this.Print(4, 4, "OPCOES DA SESSAO ATUAL:", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 4, 4, "OPCOES DA SESSAO ATUAL:", QudTheme.AccentCyan, QudTheme.PanelBg);
         if (world is not null)
         {
-            this.Print(4, 6, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
-            this.Print(4, 7, $"Classes:    {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            this.Print(ox + 4, 6, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 4, 7, $"Classes:    {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
             if (world.CombatLockSeconds > 0)
             {
-                this.Print(4, 9, $"[AVISO] Trava de Combate PvP ativa ({world.CombatLockSeconds}s)!", QudTheme.AccentCrimson, QudTheme.DangerBg);
-                this.Print(4, 10, "Ao sair agora, seu personagem permanecera no mundo ate o fim da trava.", QudTheme.AccentAmber, QudTheme.PanelBg);
+                this.Print(ox + 4, 9, $"[AVISO] Trava de Combate PvP ativa ({world.CombatLockSeconds}s)!", QudTheme.AccentCrimson, QudTheme.DangerBg);
+                this.Print(ox + 4, 10, "Ao sair agora, seu personagem permanecera no mundo ate o fim da trava.", QudTheme.AccentAmber, QudTheme.PanelBg);
             }
         }
 
-        AddButton(12, 13, "[1] Continuar Jogando", QudTheme.AccentEmerald, () => _overlay = ActiveOverlay.None, fixedWidth: 42);
-        AddButton(12, 16, "[2] Sair / Trocar de Personagem", QudTheme.AccentGold, LogoutToCharacterSelect, fixedWidth: 42, tooltip: "Voltar a tela inicial para escolher ou criar outro personagem");
-        AddButton(12, 19, "[3] Fechar Jogo", QudTheme.AccentAmber, () =>
+        AddButton(ox + 12, 13, "[1] Continuar Jogando", QudTheme.AccentEmerald, () => _overlay = ActiveOverlay.None, fixedWidth: 42);
+        AddButton(ox + 12, 16, "[2] Sair / Trocar de Personagem", QudTheme.AccentGold, LogoutToCharacterSelect, fixedWidth: 42, tooltip: "Voltar a tela inicial para escolher ou criar outro personagem");
+        AddButton(ox + 12, 19, "[3] Fechar Jogo", QudTheme.AccentAmber, () =>
         {
             _network.Disconnect();
             Game.Instance.MonoGameInstance.Exit();
         }, fixedWidth: 42, tooltip: "Encerrar o cliente de Slopia com seguranca");
-        AddButton(12, 22, "[4] Excluir Personagem (Permanente)", QudTheme.AccentCrimson, () =>
+        AddButton(ox + 12, 22, "[4] Excluir Personagem (Permanente)", QudTheme.AccentCrimson, () =>
         {
             _deleteConfirmBuffer.Clear();
             _overlay = ActiveOverlay.DeleteCharacterConfirm;
         }, fixedWidth: 42, tooltip: "Apaga permanentemente este personagem (pede digitacao de 'excluir')");
 
-        this.Print(4, 27, "Seu progresso, inventario, habilidades e ouro sao salvos no servidor", QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(4, 28, "automaticamente ao sair para trocar de personagem.", QudTheme.TextMuted, QudTheme.PanelBg);
-        AddButton(52, 33, "[ESC] Voltar", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        this.Print(ox + 4, 27, "Seu progresso, inventario, habilidades e ouro sao salvos no servidor", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 4, 28, "automaticamente ao sair para trocar de personagem.", QudTheme.TextMuted, QudTheme.PanelBg);
+        AddButton(ox + 52, 33, "[ESC] Voltar", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
     private void RenderDeleteConfirmOverlay(ClientStateSnapshot state)
     {
+        const int ox = MainPanelX;
         var world = state.World;
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "EXCLUIR PERSONAGEM - ACAO IRREVERSIVEL", QudTheme.BorderCrimson);
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "EXCLUIR PERSONAGEM - ACAO IRREVERSIVEL", QudTheme.BorderCrimson);
 
-        this.Print(4, 4, "ATENCAO! ESTA ACAO NAO PODE SER DESFEITA!", QudTheme.AccentCrimson, QudTheme.DangerBg);
+        this.Print(ox + 4, 4, "ATENCAO! ESTA ACAO NAO PODE SER DESFEITA!", QudTheme.AccentCrimson, QudTheme.DangerBg);
         if (world is not null)
         {
-            this.Print(4, 7, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
-            this.Print(4, 8, $"Ouro: {world.Gold}g  |  Classes: {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            this.Print(ox + 4, 7, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 4, 8, $"Ouro: {world.Gold}g  |  Classes: {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
         }
 
-        this.Print(4, 11, "Todos os equipamentos, inventario, ouro, arvore de habilidades", QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(4, 12, "e progresso de raides deste personagem serao APAGADOS para sempre.", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 4, 11, "Todos os equipamentos, inventario, ouro, arvore de habilidades", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 4, 12, "e progresso de raides deste personagem serao APAGADOS para sempre.", QudTheme.TextMuted, QudTheme.PanelBg);
 
-        this.Print(4, 16, "Digite exatamente a palavra  excluir  abaixo para confirmar:", QudTheme.AccentAmber, QudTheme.PanelBg);
+        this.Print(ox + 4, 16, "Digite exatamente a palavra  excluir  abaixo para confirmar:", QudTheme.AccentAmber, QudTheme.PanelBg);
 
         var typed = _deleteConfirmBuffer.ToString();
         var isValid = typed.Trim().Equals("excluir", StringComparison.OrdinalIgnoreCase);
 
-        this.Print(4, 18, $"> {AsciiUiHelpers.ToSafeAscii(typed)}_".PadRight(56), isValid ? QudTheme.AccentCrimson : QudTheme.TextPrimary, QudTheme.HeaderBg);
-        this.Print(4, 20, isValid ? "Confirmacao valida! Clique no botao vermelho ou aperte [ENTER]." : "Aguardando digitacao exata de 'excluir'...", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, QudTheme.PanelBg);
+        this.Print(ox + 4, 18, $"> {AsciiUiHelpers.ToSafeAscii(typed)}_".PadRight(56), isValid ? QudTheme.AccentCrimson : QudTheme.TextPrimary, QudTheme.HeaderBg);
+        this.Print(ox + 4, 20, isValid ? "Confirmacao valida! Clique no botao vermelho ou aperte [ENTER]." : "Aguardando digitacao exata de 'excluir'...", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, QudTheme.PanelBg);
 
-        AddButton(8, 24, "[ENTER] CONFIRMAR EXCLUSAO PERMANENTE", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, () =>
+        AddButton(ox + 8, 24, "[ENTER] CONFIRMAR EXCLUSAO PERMANENTE", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, () =>
         {
             if (isValid)
             {
@@ -866,22 +1224,25 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
         }, isActive: isValid, fixedWidth: 48, tooltip: "Exclui permanentemente o personagem apos digitar 'excluir'");
 
-        AddButton(20, 28, "[ESC] Cancelar e Voltar", QudTheme.AccentEmerald, () =>
+        AddButton(ox + 20, 28, "[ESC] Cancelar e Voltar", QudTheme.AccentEmerald, () =>
         {
             _deleteConfirmBuffer.Clear();
             _overlay = ActiveOverlay.PauseMenu;
         }, fixedWidth: 26);
     }
 
-    private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world, InstanceStateMessage? instanceState)
+    private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world, InstanceStateMessage? instanceState, bool wideMode)
     {
         var usingInstance = instanceState?.Instance is not null && instanceState.TileRows is not null;
         var tileRows = usingInstance ? instanceState!.TileRows! : welcome.TileRows;
         var mapW = usingInstance ? instanceState!.MapWidth : welcome.MapWidth;
         var mapH = usingInstance ? instanceState!.MapHeight : welcome.MapHeight;
 
-        var viewW = QudViewportCols;
+        var viewW = wideMode ? QudWideViewportCols : QudViewportCols;
         var viewH = QudViewportRows;
+        var boxX = wideMode ? 4 : MainPanelX;
+        var boxW = wideMode ? 90 : 66;
+        var bannerMaxW = boxW - 4;
 
         var camX = Math.Clamp(world.Self.X - (viewW / 2), 0, Math.Max(0, mapW - viewW));
         var camY = Math.Clamp(world.Self.Y - (viewH / 2), 0, Math.Max(0, mapH - viewH));
@@ -897,7 +1258,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             ? (instanceState!.Instance!.Kind == InstanceKind.Raid ? QudTheme.BorderCrimson : QudTheme.BorderViolet)
             : QudTheme.BorderTeal;
 
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, title, borderColor, QudTheme.VoidBg);
+        AsciiUiHelpers.DrawBox(this, boxX, 0, boxW, 36, title, borderColor, QudTheme.VoidBg);
 
         var animFrame = ((int)(_elapsedSeconds * 2)) % 2 == 0;
         var pulseOn = ((int)(_elapsedSeconds * 4)) % 2 == 0;
@@ -908,22 +1269,25 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _hoverInfoText = InspectMapTileTooltip(hoverWx, hoverWy, world, tileRows);
         }
 
-        RenderQudSpriteViewport(world, tileRows, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
+        var targetSurface = wideMode ? _mapSurfaceWide.Surface : _mapSurface.Surface;
+        RenderQudSpriteViewport(targetSurface, viewW, world, tileRows, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
 
         // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites Qud!)
         if (world.ActiveEvent is not null)
         {
             var ev = world.ActiveEvent;
             var banner = $" ! {ev.Title} ({ev.CenterX},{ev.CenterY}) [{ev.Progress}/{ev.Goal}] {ev.RemainingSeconds}s ! ";
-            this.Print(2, 35, AsciiUiHelpers.Truncate(banner, 62), QudTheme.AccentGold, QudTheme.DangerBg);
+            this.Print(boxX + 2, 35, AsciiUiHelpers.Truncate(banner, bannerMaxW), QudTheme.AccentGold, QudTheme.DangerBg);
         }
         else if (!string.IsNullOrWhiteSpace(_hoverInfoText))
         {
-            this.Print(2, 35, AsciiUiHelpers.Truncate($" {_hoverInfoText} ", 62), QudTheme.AccentCyan, QudTheme.HeaderBg);
+            this.Print(boxX + 2, 35, AsciiUiHelpers.Truncate($" {_hoverInfoText} ", bannerMaxW), QudTheme.AccentCyan, QudTheme.HeaderBg);
         }
     }
 
     private void RenderQudSpriteViewport(
+        ICellSurface surf,
+        int viewCols,
         WorldSnapshotMessage world,
         string[] tileRows,
         int camX,
@@ -934,7 +1298,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         int hoverWx,
         int hoverWy)
     {
-        var surf = _mapSurface.Surface;
         surf.Clear();
 
         // 1. Terreno e Objetos 32×32 animados (água, lava, portais, árvores ao vento, baús cintilantes, cristais, armadilhas!)
@@ -946,7 +1309,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (my < 0 || my >= tileRows.Length) continue;
             var row = tileRows[my];
 
-            for (var vx = 0; vx < QudViewportCols; vx++)
+            for (var vx = 0; vx < viewCols; vx++)
             {
                 var mx = camX + vx;
                 if (mx < 0 || mx >= row.Length) continue;
@@ -965,9 +1328,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         // 1b. Partículas ambientes vivas no mundo (vaga-lumes, esporos, neve, brasas, runas)
-        for (var p = 0; p < 12; p++)
+        var particleCount = viewCols > QudViewportCols ? 16 : 12;
+        for (var p = 0; p < particleCount; p++)
         {
-            var px = (int)(((_elapsedSeconds * (1.6 + (p % 3) * 0.5)) + (p * 9)) % QudViewportCols);
+            var px = (int)(((_elapsedSeconds * (1.6 + (p % 3) * 0.5)) + (p * 9)) % viewCols);
             var py = (int)(((_elapsedSeconds * (0.7 + (p % 2) * 0.4)) + (p * 5)) % QudViewportRows);
             var curTile = (camY + py < tileRows.Length && camX + px < tileRows[camY + py].Length)
                 ? TileGlyphs.FromChar(tileRows[camY + py][camX + px])
@@ -992,7 +1356,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             var ex = world.ActiveEvent.CenterX - camX;
             var ey = world.ActiveEvent.CenterY - camY;
-            if (ex >= 0 && ex < QudViewportCols && ey >= 0 && ey < QudViewportRows)
+            if (ex >= 0 && ex < viewCols && ey >= 0 && ey < QudViewportRows)
             {
                 surf.SetGlyph(ex, ey, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.EventBeacon, pulseOn), pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta, QudTheme.DangerBg);
             }
@@ -1004,7 +1368,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (monster.InBattleId is not null) continue;
             var sx = monster.X - camX;
             var sy = monster.Y - camY;
-            if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
+            if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
             {
                 var mGlyph = QudTilesetFactory.PickMonsterGlyph(monster);
                 var mAnimB = ((entityPhase + monster.X + monster.Y) % 2) == 1;
@@ -1037,7 +1401,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var sx = npc.X - camX;
                 var sy = npc.Y - camY;
-                if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
+                if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
                 {
                     var nGlyph = QudTilesetFactory.PickNpcGlyph(npc.Role);
                     var nAnimB = ((entityPhase + npc.X + npc.Y) % 2) == 1;
@@ -1063,7 +1427,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var sx = corpse.X - camX;
                 var sy = corpse.Y - camY;
-                if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
+                if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
                 {
                     surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.CorpseRibcage, pulseOn), pulseOn ? QudTheme.AccentMagenta : QudTheme.AccentCrimson, QudTheme.DangerBg);
                 }
@@ -1076,7 +1440,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (p.Id == world.Self.Id) continue;
             var sx = p.X - camX;
             var sy = p.Y - camY;
-            if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
+            if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
             {
                 var isParty = p.PartyId is not null && p.PartyId == world.Self.PartyId;
                 var pGlyph = isParty ? QudGlyph.PartyAlly : QudGlyph.OtherPlayer;
@@ -1092,7 +1456,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         // 7. Jogador Local (HeroSelf — sprite 32×32 animado!)
         var selfSx = world.Self.X - camX;
         var selfSy = world.Self.Y - camY;
-        if (selfSx >= 0 && selfSx < QudViewportCols && selfSy >= 0 && selfSy < QudViewportRows)
+        if (selfSx >= 0 && selfSx < viewCols && selfSy >= 0 && selfSy < QudViewportRows)
         {
             var bg = surf.GetBackground(selfSx, selfSy);
             var heroAnimB = (entityPhase % 2) == 1;
@@ -1104,7 +1468,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             var sx = marker.X - camX;
             var sy = marker.Y - camY;
-            if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
+            if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
             {
                 var fg = marker.IsPvp ? (pulseOn ? QudTheme.AccentCrimson : QudTheme.AccentMagenta) : (pulseOn ? QudTheme.AccentGold : QudTheme.AccentCrimson);
                 var bg = pulseOn ? QudTheme.DangerBg : QudTheme.VoidBg;
@@ -1117,7 +1481,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             var hx = hoverWx - camX;
             var hy = hoverWy - camY;
-            if (hx >= 0 && hx < QudViewportCols && hy >= 0 && hy < QudViewportRows)
+            if (hx >= 0 && hx < viewCols && hy >= 0 && hy < QudViewportRows)
             {
                 surf.SetBackground(hx, hy, QudTheme.HoverBg);
             }
@@ -1128,54 +1492,61 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderInventoryOverlay(CharacterSheetMessage sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "EQUIPAMENTOS (9 SLOTS) & INVENTARIO", QudTheme.BorderGold);
+        const int ox = MainPanelX;
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "EQUIPAMENTOS (9 SLOTS) & INVENTARIO", QudTheme.BorderGold);
+        RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.Inventory);
 
-        this.Print(2, 2, _inventoryFocusSlots ? "> SLOTS EQUIPADOS (clique p/ selecionar):" : "  SLOTS EQUIPADOS:", _inventoryFocusSlots ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 2, 3, _inventoryFocusSlots ? "> SLOTS EQUIPADOS (clique p/ selecionar):" : "  SLOTS EQUIPADOS:", _inventoryFocusSlots ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
         for (var i = 0; i < 9; i++)
         {
             var idx = i;
             var slot = (EquipmentSlot)idx;
             var label = EquipmentLoadout.GetSlotLabelPtBr(slot);
-            var hovered = AddRowHotspot(2, 3 + idx, 62, () =>
+            var hasItem = sheet.Equipped.TryGetValue(slot, out var item);
+            var slotTip = hasItem && item is not null
+                ? $"[{item.Rarity}] {item.Name} (Nv.{item.RequiredLevel}) | ATQ+{item.BonusAtk} DEF+{item.BonusDef} MATQ+{item.BonusMatk} MDEF+{item.BonusMdef} | {item.Description}"
+                : $"Slot {label}: (vazio)";
+            var hovered = AddRowHotspot(ox + 2, 4 + idx, 62, () =>
             {
                 _inventoryFocusSlots = true;
                 _slotCursor = idx;
-            }, $"Slot: {label}");
+            }, slotTip);
             var sel = _inventoryFocusSlots && _slotCursor == idx;
             var marker = sel ? ">" : " ";
             var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-            if (sheet.Equipped.TryGetValue(slot, out var item))
+            if (hasItem && item is not null)
             {
                 var handTag = item.HandRule == HandRule.TwoHanded ? " [2H]" : "";
-                this.Print(2, 3 + idx, $"{marker} {label,-15}: {AsciiUiHelpers.Truncate(item.Name + handTag, 40)}".PadRight(62), GetRarityColor(item.Rarity), bg);
+                this.Print(ox + 2, 4 + idx, $"{marker} {label,-15}: {AsciiUiHelpers.Truncate(item.Name + handTag, 40)}".PadRight(62), GetRarityColor(item.Rarity), bg);
             }
             else
             {
-                this.Print(2, 3 + idx, $"{marker} {label,-15}: (vazio)".PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextDim, bg);
+                this.Print(ox + 2, 4 + idx, $"{marker} {label,-15}: (vazio)".PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextDim, bg);
             }
         }
 
-        AsciiUiHelpers.DrawDivider(this, 2, 13, 62);
-        this.Print(2, 14, !_inventoryFocusSlots ? $"> MOCHILA ({sheet.Inventory.Count} itens | Ouro: {sheet.Gold}g):" : $"  MOCHILA ({sheet.Inventory.Count} itens | Ouro: {sheet.Gold}g):", !_inventoryFocusSlots ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
+        this.Print(ox + 2, 14, !_inventoryFocusSlots ? $"> MOCHILA ({sheet.Inventory.Count} itens | Ouro: {sheet.Gold}g):" : $"  MOCHILA ({sheet.Inventory.Count} itens | Ouro: {sheet.Gold}g):", !_inventoryFocusSlots ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
 
         if (sheet.Inventory.Count == 0)
         {
-            this.Print(4, 16, "Mochila vazia. Derrote monstros ou visite a loja do Aldo!", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 4, 16, "Mochila vazia. Derrote monstros ou visite a loja do Aldo!", QudTheme.TextDim, QudTheme.PanelBg);
         }
         else
         {
             _inventoryCursor = Math.Clamp(_inventoryCursor, 0, sheet.Inventory.Count - 1);
-            var start = Math.Max(0, _inventoryCursor - 5);
-            var visible = Math.Min(11, sheet.Inventory.Count - start);
+            var start = Math.Max(0, _inventoryCursor - 4);
+            var visible = Math.Min(10, sheet.Inventory.Count - start);
             for (var i = 0; i < visible; i++)
             {
                 var idx = start + i;
                 var item = sheet.Inventory[idx];
-                var hovered = AddRowHotspot(2, 16 + i, 62, () =>
+                var fullTip = $"[{item.Rarity}] {item.Name} (Nv.{item.RequiredLevel} | {EquipmentLoadout.GetSlotLabelPtBr(item.Slot)}) | ATQ+{item.BonusAtk} DEF+{item.BonusDef} MATQ+{item.BonusMatk} MDEF+{item.BonusMdef} | {(item.GrantedSkill is not null ? $"[{item.GrantedSkill.Name}] {item.GrantedSkill.Description}" : item.Description)}";
+                var hovered = AddRowHotspot(ox + 2, 16 + i, 62, () =>
                 {
                     _inventoryFocusSlots = false;
                     _inventoryCursor = idx;
-                }, item.Description);
+                }, fullTip);
                 var selected = !_inventoryFocusSlots && idx == _inventoryCursor;
                 var marker = selected ? ">" : " ";
                 var slotShort = EquipmentLoadout.GetSlotLabelPtBr(item.Slot);
@@ -1183,29 +1554,34 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var line = $"{marker} [{item.Rarity}] {item.Name} ({slotShort}){identTag}";
                 var itemColor = selected ? QudTheme.AccentGold : (!item.IsIdentified ? QudTheme.AccentMagenta : GetRarityColor(item.Rarity));
                 var bg = hovered ? QudTheme.HoverBg : (selected ? QudTheme.SelectedBg : QudTheme.PanelBg);
-                this.Print(2, 16 + i, AsciiUiHelpers.Truncate(line, 62).PadRight(62), itemColor, bg);
+                this.Print(ox + 2, 16 + i, AsciiUiHelpers.Truncate(line, 62).PadRight(62), itemColor, bg);
             }
 
             var sel = sheet.Inventory[_inventoryCursor];
-            AsciiUiHelpers.DrawDivider(this, 2, 28, 62);
-            this.Print(2, 29, AsciiUiHelpers.Truncate($"{sel.Name} (Nv.{sel.RequiredLevel}) | ATQ+{sel.BonusAtk} DEF+{sel.BonusDef} MATQ+{sel.BonusMatk} MDEF+{sel.BonusMdef}", 62), GetRarityColor(sel.Rarity), QudTheme.PanelBg);
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 26, 62);
+            var titleUsed = AsciiUiHelpers.PrintWrapped(this, ox + 2, 27, 62, 2, $"{sel.Name} (Nv.{sel.RequiredLevel}) | ATQ+{sel.BonusAtk} DEF+{sel.BonusDef} MATQ+{sel.BonusMatk} MDEF+{sel.BonusMdef}", GetRarityColor(sel.Rarity), QudTheme.PanelBg);
             var st = sel.BonusStats;
-            this.Print(2, 30, $"Atributos: FOR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} ESP+{st.Spr} DES+{st.Dex} SOR+{st.Lck}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            var detY = 27 + Math.Max(1, titleUsed);
+            this.Print(ox + 2, detY, $"Atributos: FOR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} ESP+{st.Spr} DES+{st.Dex} SOR+{st.Lck}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            detY++;
+            var maxDetailLines = Math.Max(1, 33 - detY);
             if (!sel.IsIdentified)
-                this.Print(2, 31, "Item selado! Clique em [Identificar IA] para revelar poder!", QudTheme.AccentMagenta, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, "Item selado! Clique em [Identificar IA] para revelar poder!", QudTheme.AccentMagenta, QudTheme.PanelBg);
             else if (sel.ProtectsEquipmentOnPvpDeath)
-                this.Print(2, 31, "[AMULETO DE PROTECAO] Salva TODOS equipamentos ao morrer em PvP!", QudTheme.AccentGold, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, "[AMULETO DE PROTECAO] Salva TODOS equipamentos ao morrer em PvP!", QudTheme.AccentGold, QudTheme.PanelBg);
             else if (sel.IsConsumable)
-                this.Print(2, 31, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana.", QudTheme.AccentEmerald, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana. {sel.Description}", QudTheme.AccentEmerald, QudTheme.PanelBg);
             else if (sel.GrantedSkill is not null)
-                this.Print(2, 31, AsciiUiHelpers.Truncate($"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, $"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", QudTheme.AccentCyan, QudTheme.PanelBg);
+            else if (!string.IsNullOrWhiteSpace(sel.Description))
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, sel.Description, QudTheme.TextMuted, QudTheme.PanelBg);
         }
 
         // Botões clicáveis de inventário
         if (!_inventoryFocusSlots && sheet.Inventory.Count > 0)
         {
             var sel = sheet.Inventory[Math.Clamp(_inventoryCursor, 0, sheet.Inventory.Count - 1)];
-            AddButton(2, 33, sel.IsConsumable ? "[ENTER] Usar" : "[ENTER] Equipar", QudTheme.AccentEmerald, () =>
+            AddButton(ox + 2, 33, sel.IsConsumable ? "[ENTER] Usar" : "[ENTER] Equipar", QudTheme.AccentEmerald, () =>
             {
                 if (sel.IsConsumable) _network.EnqueueSend(new UseItemIntent(sel.Id));
                 else _network.EnqueueSend(new EquipItemIntent(sel.Id));
@@ -1213,31 +1589,33 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
             if (!sel.IsIdentified)
             {
-                AddButton(21, 33, "[R] Identificar IA", QudTheme.AccentMagenta, () =>
+                AddButton(ox + 21, 33, "[R] Identificar IA", QudTheme.AccentMagenta, () =>
                     _network.EnqueueSend(new IdentifyItemIntent(sel.Id)));
             }
         }
         else if (_inventoryFocusSlots)
         {
             var curSlot = (EquipmentSlot)_slotCursor;
-            AddButton(2, 33, "[U] Desequipar Slot", QudTheme.AccentAmber, () =>
+            AddButton(ox + 2, 33, "[U] Desequipar Slot", QudTheme.AccentAmber, () =>
                 _network.EnqueueSend(new UnequipSlotIntent(curSlot)));
         }
 
-        AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
     private void RenderCharacterOverlay(CharacterSheetMessage sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "FICHA DE PERSONAGEM & ATRIBUTOS", QudTheme.BorderBright);
+        const int ox = MainPanelX;
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "FICHA DE PERSONAGEM & ATRIBUTOS", QudTheme.BorderBright);
+        RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.Character);
 
-        this.Print(2, 2, $"{AsciiUiHelpers.ToSafeAscii(sheet.Name)} | Nivel {sheet.Level} | XP: {sheet.Xp}/{sheet.XpToNextLevel} | {sheet.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(2, 4, $"Classe de Nascenca (Aleatoria):  {AsciiUiHelpers.ToSafeAscii(sheet.BirthClassName)}", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(2, 5, $"Classe Especializada (Escolha):  {AsciiUiHelpers.ToSafeAscii(sheet.SpecializedClassName)}", QudTheme.AccentEmerald, QudTheme.PanelBg);
-        this.Print(2, 6, sheet.IsPureblood ? "Sinergia: SANGUE PURO (Maestria Duplicada)" : "Sinergia: CLASSE HIBRIDA (Duas Arvores Complementares)", sheet.IsPureblood ? QudTheme.AccentGold : QudTheme.AccentMagenta, QudTheme.PanelBg);
+        this.Print(ox + 2, 3, $"{AsciiUiHelpers.ToSafeAscii(sheet.Name)} | Nivel {sheet.Level} | XP: {sheet.Xp}/{sheet.XpToNextLevel} | {sheet.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 2, 5, $"Classe de Nascenca (Aleatoria):  {AsciiUiHelpers.ToSafeAscii(sheet.BirthClassName)}", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 2, 6, $"Classe Especializada (Escolha):  {AsciiUiHelpers.ToSafeAscii(sheet.SpecializedClassName)}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        this.Print(ox + 2, 7, "Sinergia: CLASSE DUPLA (Duas Arvores Complementares)", QudTheme.AccentMagenta, QudTheme.PanelBg);
 
-        AsciiUiHelpers.DrawDivider(this, 2, 8, 62);
-        this.Print(2, 9, $"PONTOS DE ATRIBUTO DISPONIVEIS: {sheet.UnspentStatPoints}", sheet.UnspentStatPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 8, 62);
+        this.Print(ox + 2, 9, $"PONTOS DE ATRIBUTO DISPONIVEIS: {sheet.UnspentStatPoints}", sheet.UnspentStatPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
 
         var b = sheet.BaseStats;
         var t = sheet.TotalStats;
@@ -1254,27 +1632,28 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         for (var i = 0; i < rows.Length; i++)
         {
             var r = rows[i];
-            this.Print(2, 11 + i, $"{r.Label}: Base {r.BaseVal,3} | Total {r.TotalVal,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
-            AddButton(48, 11 + i, "+1", sheet.UnspentStatPoints > 0 ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
+            this.Print(ox + 2, 11 + i, $"{r.Label}: Base {r.BaseVal,3} | Total {r.TotalVal,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            AddButton(ox + 48, 11 + i, "+1", sheet.UnspentStatPoints > 0 ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
                 _network.EnqueueSend(new AllocateStatIntent(r.Kind)), tooltip: $"Alocar +1 ponto em {PtBrLabels.FormatStatFull(r.Kind)}");
         }
 
         var d = sheet.Derived;
-        AsciiUiHelpers.DrawDivider(this, 2, 19, 62);
-        this.Print(2, 20, "ATRIBUTOS DERIVADOS (COM EQUIPAMENTOS):", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(2, 22, $"Vida Max: {d.MaxHp,5}     Mana Max: {d.MaxMp,5}", QudTheme.AccentEmerald, QudTheme.PanelBg);
-        this.Print(2, 23, $"ATQ     : {d.Atk,5}     DEF     : {d.Def,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(2, 24, $"MATQ    : {d.Matk,5}     MDEF    : {d.Mdef,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(2, 25, $"CRIT%   : {d.CritChance * 100,4:F1}%    ESQ%    : {d.EvadeChance * 100,4:F1}%", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(2, 26, $"BTA/t   : {d.AtbRatePerTick,5:F1} (a 20 Hz)", QudTheme.AccentCobalt, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 19, 62);
+        this.Print(ox + 2, 20, "ATRIBUTOS DERIVADOS (COM EQUIPAMENTOS):", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(ox + 2, 22, $"Vida Max: {d.MaxHp,5}     Mana Max: {d.MaxMp,5}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        this.Print(ox + 2, 23, $"ATQ     : {d.Atk,5}     DEF     : {d.Def,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(ox + 2, 24, $"MATQ    : {d.Matk,5}     MDEF    : {d.Mdef,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(ox + 2, 25, $"CRIT%   : {d.CritChance * 100,4:F1}%    ESQ%    : {d.EvadeChance * 100,4:F1}%", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(ox + 2, 26, $"BTA/t   : {d.AtbRatePerTick,5:F1} (a 20 Hz)", QudTheme.AccentCobalt, QudTheme.PanelBg);
 
-        AddButton(2, 33, "[I] Inventario", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory);
-        AddButton(20, 33, "[K] Habilidades", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
-        AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        AddButton(ox + 2, 33, "[I] Inventario", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory);
+        AddButton(ox + 20, 33, "[K] Habilidades", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
     private void RenderBattleArena(string selfId, BattleSnapshotDto battle, BiomeType biome)
     {
+        const int ox = MainPanelX;
         var selfCombatant = battle.Combatants.FirstOrDefault(c => c.Id == selfId);
         var selfSide = selfCombatant?.Side ?? CombatantSide.Allies;
         var enemySide = selfSide == CombatantSide.Allies ? CombatantSide.Enemies : CombatantSide.Allies;
@@ -1286,27 +1665,27 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _ => $"ARENA DE COMBATE BTA ({battle.BattleId})"
         };
         var borderCol = battle.PvpMode == PvpMode.OpenWorldPvp ? QudTheme.BorderCrimson : (battle.IsPvp ? QudTheme.BorderViolet : QudTheme.AccentAmber);
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, battleTitle, borderCol);
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, battleTitle, borderCol);
 
         // Linha 1: Cabeçalho de Chefe/Fase, Domínio Ativo ou Recurso de Classe
         if (battle.BossState is not null)
         {
             var bs = battle.BossState;
             var aggro = string.IsNullOrWhiteSpace(bs.TopThreatTargetName) ? "-" : bs.TopThreatTargetName;
-            this.Print(2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else if (battle.ActiveDomain is { RemainingTurns: > 0 } dom)
         {
-            this.Print(2, 1, AsciiUiHelpers.Truncate($"[DOMINIO ATIVO] {dom.Name} ({dom.RemainingTurns}t) | Clique no alvo p/ mirar!", 62).PadRight(62), QudTheme.AccentMagenta, QudTheme.HeaderBg);
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"[DOMINIO ATIVO] {dom.Name} ({dom.RemainingTurns}t) | Clique no alvo p/ mirar!", 62).PadRight(62), QudTheme.AccentMagenta, QudTheme.HeaderBg);
         }
         else if (selfCombatant is not null)
         {
             var resLine = $"{AsciiUiHelpers.Truncate(selfCombatant.ResourceName, 20)}: {selfCombatant.ClassCharges}/{selfCombatant.MaxClassCharges}  |  Clique no inimigo p/ mirar!";
-            this.Print(2, 1, AsciiUiHelpers.Truncate(resLine, 62).PadRight(62), QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate(resLine, 62).PadRight(62), QudTheme.AccentCyan, QudTheme.PanelBg);
         }
         else
         {
-            this.Print(2, 1, "ALIADOS (ESQ) vs INIMIGOS (DIR) - Clique no inimigo para mirar!", QudTheme.TextMuted, QudTheme.PanelBg);
+            this.Print(ox + 2, 1, "ALIADOS (ESQ) vs INIMIGOS (DIR) - Clique no inimigo para mirar!", QudTheme.TextMuted, QudTheme.PanelBg);
         }
 
         var enemies = battle.Combatants.Where(c => c.Side == enemySide).ToList();
@@ -1315,9 +1694,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         // ===== PALCO ANIMADO DE COMBATE (Rows 2..12) =====
         Point? hoveredStageCell = null;
-        if (_mouseOnScreen && _mouseCell.X >= 1 && _mouseCell.X <= ViewportWidth && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + BattleStageAnimator.StageRows)
+        if (_mouseOnScreen && _mouseCell.X >= ox + 1 && _mouseCell.X <= ox + ViewportWidth && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + BattleStageAnimator.StageRows)
         {
-            hoveredStageCell = new Point((_mouseCell.X - 1) / 2, _mouseCell.Y - 2);
+            hoveredStageCell = new Point((_mouseCell.X - (ox + 1)) / 2, _mouseCell.Y - 2);
         }
 
         _combatPopupSurface.Surface.Clear();
@@ -1340,42 +1719,54 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var pulse = ((int)(_elapsedSeconds * 6)) % 2 == 0;
             var intHint = tele.Interruptible ? " -> [0] INTERROMPER!" : " -> DEFENDA!";
             var teleText = $"[CONJURANDO: {tele.SkillName} {pct}%]{intHint}";
-            this.Print(2, 13, AsciiUiHelpers.Truncate(teleText.PadRight(62), 62), pulse ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.DangerBg);
+            this.Print(ox + 2, 13, AsciiUiHelpers.Truncate(teleText.PadRight(62), 62), pulse ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.DangerBg);
         }
         else
         {
-            AsciiUiHelpers.DrawDivider(this, 2, 13, 62);
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
         }
 
-        // ===== PAINEL COMPACTO DE STATUS (Rows 14..18: Esquerda Aliados | Direita Inimigos clicáveis) =====
+        // ===== PAINEL COMPACTO DE STATUS COM BARRINHA PROGRESSIVA DE BTA (Rows 14..17) =====
         var allies = battle.Combatants.Where(c => c.Side == selfSide).ToList();
         for (var i = 0; i < Math.Min(4, allies.Count); i++)
         {
             var a = allies[i];
             var isSelf = a.Id == selfId;
-            var atbPct = (int)Math.Round(100.0 * a.Atb / Math.Max(1, a.AtbMax));
             var statusTag = a.HasCounterStance
-                ? " [CT]"
+                ? "CT"
                 : (a.IsDefending
-                    ? " [D]"
+                    ? "DF"
                     : (!string.IsNullOrWhiteSpace(a.ActiveFormName)
-                        ? " [F]"
-                        : (a.ShieldHp > 0 ? $" [E{a.ShieldHp}]" : (a.IsSummon ? " [I]" : (a.ClassCharges > 0 ? $" [C{a.ClassCharges}]" : "")))));
-            var line = $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, 9)} {a.Hp}/{a.MaxHp} BTA:{atbPct,3}%{statusTag}";
-            this.Print(2, 14 + i, AsciiUiHelpers.Truncate(line, 30), !a.IsAlive ? QudTheme.TextDim : (isSelf ? QudTheme.AccentGold : QudTheme.AccentCyan), QudTheme.PanelBg);
+                        ? "FM"
+                        : (a.ShieldHp > 0 ? "ES" : (a.IsSummon ? "IN" : (a.ClassCharges > 0 ? $"C{a.ClassCharges}" : "")))));
+            var allyTip = $"{a.Name} | Vida: {a.Hp}/{a.MaxHp} | Mana: {a.Mp}/{a.MaxMp} | Escudo: {a.ShieldHp} | Cargas: {a.ClassCharges}/{a.MaxClassCharges}";
+            AddRowHotspot(ox + 2, 14 + i, 30, () => { }, allyTip);
+
+            var nameHp = $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, 8),-8} {a.Hp,3}/{a.MaxHp,-3}";
+            this.Print(ox + 2, 14 + i, nameHp, !a.IsAlive ? QudTheme.TextDim : (isSelf ? QudTheme.AccentGold : QudTheme.AccentCyan), QudTheme.PanelBg);
+
+            var atbReady = a.Atb >= a.AtbMax;
+            var atbCol = !a.IsAlive ? QudTheme.TextDim : (atbReady ? QudTheme.AccentGold : QudTheme.AccentCobalt);
+            AsciiUiHelpers.DrawCompactBar(this, ox + 20, 14 + i, 7, a.Atb, Math.Max(1, a.AtbMax), atbCol, QudTheme.BorderTeal, QudTheme.PanelBg);
+            if (!string.IsNullOrEmpty(statusTag))
+                this.Print(ox + 30, 14 + i, statusTag[..Math.Min(2, statusTag.Length)], QudTheme.AccentEmerald, QudTheme.PanelBg);
         }
 
         for (var i = 0; i < Math.Min(4, enemies.Count); i++)
         {
             var e = enemies[i];
             var livingIdx = livingEnemies.FindIndex(x => x.Id == e.Id);
-            var hovered = livingIdx >= 0 && AddRowHotspot(33, 14 + i, 31, () => _selectedEnemyIndex = livingIdx, $"Mirar em {e.Name}");
+            var enemyTip = $"Mirar em {e.Name} (Nv.{e.Level}) | Vida: {e.Hp}/{e.MaxHp}{(e.IsMarked ? " | MARCADO!" : "")}";
+            var hovered = livingIdx >= 0 && AddRowHotspot(ox + 33, 14 + i, 31, () => _selectedEnemyIndex = livingIdx, enemyTip);
             var isSel = e.Id == selectedId;
-            var atbPct = (int)Math.Round(100.0 * e.Atb / Math.Max(1, e.AtbMax));
             var markTag = e.IsMarked ? "!" : "";
-            var line = $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, 10)} {e.Hp}/{e.MaxHp} {atbPct,3}%";
             var bg = hovered ? QudTheme.HoverBg : (isSel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-            this.Print(33, 14 + i, AsciiUiHelpers.Truncate(line, 31).PadRight(31), !e.IsAlive ? QudTheme.TextDim : (isSel ? QudTheme.AccentGold : QudTheme.AccentAmber), bg);
+            var label = $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, 9),-9} {e.Hp,4}/{e.MaxHp,-4}";
+            this.Print(ox + 33, 14 + i, label.PadRight(22), !e.IsAlive ? QudTheme.TextDim : (isSel ? QudTheme.AccentGold : QudTheme.AccentAmber), bg);
+
+            var atbReady = e.Atb >= e.AtbMax;
+            var eAtbCol = !e.IsAlive ? QudTheme.TextDim : (atbReady ? QudTheme.AccentCrimson : QudTheme.AccentAmber);
+            AsciiUiHelpers.DrawCompactBar(this, ox + 55, 14 + i, 7, e.Atb, Math.Max(1, e.AtbMax), eAtbCol, QudTheme.BorderTeal, bg);
         }
 
         // ===== FILA DE 3 AÇÕES + AUTO-BATTLE (Rows 18..20) =====
@@ -1398,8 +1789,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             displayQueue = [];
         }
 
-        AsciiUiHelpers.DrawDivider(this, 2, 18, 62);
-        this.Print(2, 19, $"FILA [{displayQueue.Count}/{BtaEngine.MaxQueuedActions}]:", displayQueue.Count > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 18, 62);
+        this.Print(ox + 2, 19, $"FILA [{displayQueue.Count}/{BtaEngine.MaxQueuedActions}]:", displayQueue.Count > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
 
         for (var q = 0; q < BtaEngine.MaxQueuedActions; q++)
         {
@@ -1407,30 +1798,30 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var lbl = hasItem
                 ? $"{q + 1}:{AsciiUiHelpers.Truncate(displayQueue[q].Label ?? FormatActionPtBr(displayQueue[q].Action), 10)}"
                 : $"{q + 1}:(vazio)";
-            var cardX = 14 + (q * 13);
+            var cardX = ox + 14 + (q * 13);
             var cardFg = hasItem ? (q == 0 ? QudTheme.AccentGold : QudTheme.AccentCyan) : QudTheme.TextDim;
             var cardBg = hasItem ? QudTheme.SelectedBg : QudTheme.HeaderBg;
             this.Print(cardX, 19, $"[{lbl,-10}]", cardFg, cardBg);
         }
 
-        AddButton(54, 19, "Limpar", QudTheme.AccentCrimson, () =>
+        AddButton(ox + 54, 19, "Limpar", QudTheme.AccentCrimson, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.None, null, clearQueue: true),
             tooltip: "Limpar todas as acoes da fila [Backspace]");
 
         // ===== BARRA DE COMANDOS CLICÁVEIS + AUTO-BTA + ATÉ 10 HABILIDADES ATIVAS EQUIPADAS (Rows 21..29) =====
-        AsciiUiHelpers.DrawBox(this, 2, 21, 62, 9, "COMANDOS BTA & HABILIDADES EQUIPADAS (MAX 10 | FILA 3)", QudTheme.BorderGold);
+        AsciiUiHelpers.DrawBox(this, ox + 2, 21, 62, 9, "COMANDOS BTA & HABILIDADES EQUIPADAS (MAX 10 | FILA 3)", QudTheme.BorderGold);
 
-        AddButton(4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
+        AddButton(ox + 4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Attack, selectedId, displayLabel: "Atacar"));
-        AddButton(15, 22, "[2]Def", QudTheme.AccentEmerald, () =>
+        AddButton(ox + 15, 22, "[2]Def", QudTheme.AccentEmerald, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Defend, null, displayLabel: "Defender"));
-        AddButton(23, 22, "[3]Fugir", QudTheme.AccentAmber, () =>
+        AddButton(ox + 23, 22, "[3]Fugir", QudTheme.AccentAmber, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Flee, null, displayLabel: "Fugir"));
-        AddButton(33, 22, "[0]Interr", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
+        AddButton(ox + 33, 22, "[0]Interr", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Interrupt, battle.ActiveTelegraph?.CasterId ?? selectedId, displayLabel: "Interromp"));
 
         // Botão Combate Automático (DESLIGADO por padrão!)
-        AddButton(45, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
+        AddButton(ox + 45, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
             _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextMuted,
             () => _autoBattleEnabled = !_autoBattleEnabled,
             isActive: _autoBattleEnabled,
@@ -1445,7 +1836,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var sk = selfCombatant.ActiveSkills[i];
                 var col = i < 5 ? 0 : 1;
                 var rowOffset = i % 5;
-                var sx = col == 0 ? 4 : 34;
+                var sx = col == 0 ? ox + 4 : ox + 34;
                 var sy = 24 + rowOffset;
                 var width = 28;
 
@@ -1462,27 +1853,30 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else
         {
-            this.Print(4, 25, "(Desbloqueie e equipe habilidades ativas na Teia [K]!)", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 4, 25, "(Desbloqueie e equipe habilidades ativas na Teia [K]!)", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
-        this.Print(2, 30, "REGISTRO DE COMBATE:", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 2, 30, "REGISTRO DE COMBATE (passe o mouse para texto completo):", QudTheme.TextMuted, QudTheme.PanelBg);
         var recent = battle.RecentLog.TakeLast(4).ToList();
         for (var i = 0; i < recent.Count; i++)
         {
-            this.Print(2, 31 + i, AsciiUiHelpers.Truncate(recent[i], 62), QudTheme.AccentGold, QudTheme.PanelBg);
+            var logLine = recent[i];
+            var hovered = AddRowHotspot(ox + 2, 31 + i, 62, () => { }, logLine);
+            this.Print(ox + 2, 31 + i, AsciiUiHelpers.Truncate(logLine, 62).PadRight(62), hovered ? Color.White : QudTheme.AccentGold, hovered ? QudTheme.HoverBg : QudTheme.PanelBg);
         }
     }
 
-    private void RenderHudPanel(ClientStateSnapshot state)
+    private void RenderHudPanel(ClientStateSnapshot state, int hudX)
     {
         var world = state.World!;
         var sheet = state.Sheet;
-        AsciiUiHelpers.DrawBox(this, 66, 0, 34, 36, "PERSONAGEM & MUNDO", QudTheme.BorderTeal);
+        var cx = hudX + 2;
+        AsciiUiHelpers.DrawBox(this, hudX, 0, 34, 36, "PERSONAGEM & MUNDO", QudTheme.BorderTeal);
 
         var self = world.Self;
-        this.Print(68, 2, $"{AsciiUiHelpers.Truncate(self.Name, 17)} Nv.{self.Level} {world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(cx, 2, $"{AsciiUiHelpers.Truncate(self.Name, 17)} Nv.{self.Level} {world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
         if (!string.IsNullOrEmpty(self.BirthClassName))
-            this.Print(68, 3, AsciiUiHelpers.Truncate($"{self.BirthClassName} / {self.SpecializedClassName}", 30), QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(cx, 3, AsciiUiHelpers.Truncate($"{self.BirthClassName} / {self.SpecializedClassName}", 30), QudTheme.AccentCyan, QudTheme.PanelBg);
 
         var (zoneLabel, zoneColor) = world.CurrentZoneType switch
         {
@@ -1490,132 +1884,251 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             ZoneType.OpenPvp => ("ZONA PVP ABERTA!", QudTheme.AccentCrimson),
             _ => (FormatBiomeLabel(world.CurrentBiome).ToUpperInvariant(), QudTheme.AccentCyan)
         };
-        this.Print(68, 4, AsciiUiHelpers.Truncate($"Zona: {zoneLabel}", 30), zoneColor, QudTheme.PanelBg);
+        this.Print(cx, 4, AsciiUiHelpers.Truncate($"Zona: {zoneLabel}", 30), zoneColor, QudTheme.PanelBg);
 
         if (world.CombatLockSeconds > 0)
-            this.Print(68, 5, $"[TRAVA DE COMBATE: {world.CombatLockSeconds}s!]", QudTheme.AccentCrimson, QudTheme.DangerBg);
+            this.Print(cx, 5, $"[TRAVA DE COMBATE: {world.CombatLockSeconds}s!]", QudTheme.AccentCrimson, QudTheme.DangerBg);
         else if (state.PendingPartyInvite is not null || state.PendingDuelInvite is not null || state.PendingTradeFromName is not null)
-            this.Print(68, 5, "[!] CONVITE PENDENTE -> [P]/[T]", QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(cx, 5, "[!] CONVITE PENDENTE -> [P]/[T]", QudTheme.AccentGold, QudTheme.HeaderBg);
 
-        this.Print(68, 6, $"Vida {self.Hp}/{self.MaxHp}", QudTheme.AccentEmerald, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, 68, 7, 26, self.Hp, self.MaxHp, QudTheme.AccentEmerald, QudTheme.VoidBg);
+        this.Print(cx, 6, $"Vida {self.Hp}/{self.MaxHp}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, cx, 7, 26, self.Hp, self.MaxHp, QudTheme.AccentEmerald, QudTheme.VoidBg);
 
-        this.Print(68, 9, $"Mana {self.Mp}/{self.MaxMp}", QudTheme.AccentCobalt, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, 68, 10, 26, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
+        this.Print(cx, 9, $"Mana {self.Mp}/{self.MaxMp}", QudTheme.AccentCobalt, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, cx, 10, 26, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
 
-        this.Print(68, 12, $"EXP  {world.Xp}/{world.XpToNextLevel}", QudTheme.AccentGold, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, 68, 13, 26, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
+        this.Print(cx, 12, $"EXP  {world.Xp}/{world.XpToNextLevel}", QudTheme.AccentGold, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, cx, 13, 26, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
 
         if (world.UnspentStatPoints > 0 || world.UnspentSkillPoints > 0)
-            this.Print(68, 15, $"PONTOS! Atr:{world.UnspentStatPoints}[C] Hab:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(cx, 15, $"PONTOS! Atr:{world.UnspentStatPoints}[C] Hab:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.PanelBg);
         else
-            this.Print(68, 15, "ATRIBUTOS TOTAIS:", QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(cx, 15, "ATRIBUTOS TOTAIS:", QudTheme.AccentCyan, QudTheme.PanelBg);
 
         var s = world.SelfStats;
-        this.Print(68, 16, $"FOR:{s.Str,3}  VIT:{s.Vit,3}  MAG:{s.Mag,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(68, 17, $"ESP:{s.Spr,3}  DES:{s.Dex,3}  SOR:{s.Lck,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(cx, 16, $"FOR:{s.Str,3}  VIT:{s.Vit,3}  MAG:{s.Mag,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(cx, 17, $"ESP:{s.Spr,3}  DES:{s.Dex,3}  SOR:{s.Lck,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
 
         var bagCount = sheet?.Inventory.Count ?? 0;
         var eqCount = sheet?.Equipped.Count ?? 0;
-        this.Print(68, 19, $"Equip:{eqCount}/9 Moch:{bagCount} Ouro:{world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(68, 20, $"Jog:{world.Players.Count} Mon:{world.Monsters.Count} NPC:{world.Npcs?.Count ?? 0}", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(cx, 19, $"Equip:{eqCount}/9 Moch:{bagCount} Ouro:{world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(cx, 20, $"Jog:{world.Players.Count} Mon:{world.Monsters.Count} NPC:{world.Npcs?.Count ?? 0}", QudTheme.TextMuted, QudTheme.PanelBg);
 
         if (state.Party is not null)
         {
-            this.Print(68, 21, $"GRUPO ({state.Party.Members.Count}/5):", QudTheme.AccentEmerald, QudTheme.PanelBg);
+            this.Print(cx, 21, $"GRUPO ({state.Party.Members.Count}/5):", QudTheme.AccentEmerald, QudTheme.PanelBg);
             var pRow = 22;
             foreach (var m in state.Party.Members.Take(2))
-                this.Print(68, pRow++, AsciiUiHelpers.Truncate($" * {m.Name} {m.Hp}/{m.MaxHp}", 30), QudTheme.TextPrimary, QudTheme.PanelBg);
+                this.Print(cx, pRow++, AsciiUiHelpers.Truncate($" * {m.Name} {m.Hp}/{m.MaxHp}", 30), QudTheme.TextPrimary, QudTheme.PanelBg);
         }
         else if (world.ActiveEvent is not null)
         {
-            this.Print(68, 22, AsciiUiHelpers.Truncate($"EVT: {world.ActiveEvent.Title}", 30), QudTheme.AccentMagenta, QudTheme.PanelBg);
+            this.Print(cx, 22, AsciiUiHelpers.Truncate($"EVT: {world.ActiveEvent.Title}", 30), QudTheme.AccentMagenta, QudTheme.PanelBg);
         }
 
-        // ===== BOTÕES CLICÁVEIS DO HUD (QUD CHROME) =====
-        AsciiUiHelpers.DrawDivider(this, 68, 24, 30);
-        AddButton(68, 25, "[E] Interagir", QudTheme.AccentEmerald, () => _network.EnqueueSend(new InteractIntent()), fixedWidth: 15);
-        AddButton(84, 25, "[I] Itens", QudTheme.AccentGold, () => _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory, isActive: _overlay == ActiveOverlay.Inventory, fixedWidth: 14);
+        // ===== BOTÕES CLICÁVEIS DO HUD =====
+        AsciiUiHelpers.DrawDivider(this, cx, 24, 30);
+        AddButton(cx, 25, "[E] Interagir", QudTheme.AccentEmerald, () => _network.EnqueueSend(new InteractIntent()), fixedWidth: 15);
+        AddButton(cx + 16, 25, "[I] Itens", QudTheme.AccentGold, () => _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory, isActive: _overlay == ActiveOverlay.Inventory, fixedWidth: 14);
 
-        AddButton(68, 27, "[C] Ficha", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character, isActive: _overlay == ActiveOverlay.Character, fixedWidth: 15);
-        AddButton(84, 27, "[K] Arvore", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree, isActive: _overlay == ActiveOverlay.SkillTree, fixedWidth: 14);
+        AddButton(cx, 27, "[C] Ficha", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character, isActive: _overlay == ActiveOverlay.Character, fixedWidth: 15);
+        AddButton(cx + 16, 27, "[K] Arvore", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree, isActive: _overlay == ActiveOverlay.SkillTree, fixedWidth: 14);
 
-        AddButton(68, 29, "[P] Social/PvP", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.SocialParty ? ActiveOverlay.None : ActiveOverlay.SocialParty, isActive: _overlay == ActiveOverlay.SocialParty, fixedWidth: 15);
-        AddButton(84, 29, "[T] Troca", QudTheme.AccentGold, () =>
+        AddButton(cx, 29, "[P] Social/PvP", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.SocialParty ? ActiveOverlay.None : ActiveOverlay.SocialParty, isActive: _overlay == ActiveOverlay.SocialParty, fixedWidth: 15);
+        AddButton(cx + 16, 29, "[T] Troca", QudTheme.AccentGold, () =>
         {
             if (state.ActiveTrade is not null) _overlay = ActiveOverlay.Trade;
             else if (!string.IsNullOrWhiteSpace(state.PendingTradeFromId)) { _network.EnqueueSend(new TradeIntent("accept")); _overlay = ActiveOverlay.Trade; }
             else _overlay = ActiveOverlay.SocialParty;
         }, isActive: _overlay == ActiveOverlay.Trade, fixedWidth: 14);
 
-        AddButton(68, 31, "[M] Masmorras & Raides", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 30);
+        AddButton(cx, 31, "[M] Masmorras", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 15, tooltip: "Masmorras Tematicas & Raides");
+        AddButton(cx + 16, 31, _audio.IsMuted ? "[F9] Som:OFF" : "[F9] Som:ON", _audio.IsMuted ? QudTheme.TextMuted : QudTheme.AccentEmerald, () => _audio.ToggleMute(), isActive: !_audio.IsMuted, fixedWidth: 14, tooltip: "Ligar/Desligar musica e efeitos sonoros [F9]");
 
-        AddButton(68, 33, "[ESC] Sair/Tro", QudTheme.AccentAmber, () => _overlay = ActiveOverlay.PauseMenu, fixedWidth: 14, tooltip: "Abrir menu para trocar de personagem ou sair do jogo");
-        AddButton(83, 33, "[F11] Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 15, tooltip: "Alternar Tela Cheia (ideal para 4K!)");
-        this.Print(68, 34, $"AutoBTA:{(_autoBattleEnabled ? "LIG" : "DES")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
+        AddButton(cx, 33, "ESC:Menu", QudTheme.AccentAmber, () => _overlay = ActiveOverlay.PauseMenu, fixedWidth: 10, tooltip: "Menu / Trocar Personagem / Sair [ESC]");
+        AddButton(cx + 11, 33, _chatMinimized ? "H:+Chat" : "H:-Chat", _chatMinimized ? QudTheme.AccentGold : QudTheme.AccentCyan, ToggleChatMinimized, isActive: !_chatMinimized, fixedWidth: 9, tooltip: "Minimizar ou expandir o chat lateral [H/F8]");
+        AddButton(cx + 21, 33, "F11:Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 9, tooltip: "Alternar Tela Cheia / Janela [F11]");
+        this.Print(cx, 34, $"AutoBTA:{(_autoBattleEnabled ? "LIG" : "DES")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
     }
 
-    private void RenderLogPanel()
+    private void RenderVerticalChatPanel(bool wideExplore, bool inBattle)
     {
-        var title = _npcTalkInputActive
-            ? "FALAR COM NPC (ENTER envia / ESC cancela)"
-            : (_chatInputActive
-                ? $"CONVERSA [{PtBrLabels.FormatChatChannel(_chatChannel).ToUpperInvariant()}] ([TAB] canal | /w Nome msg | ENTER envia)"
-                : "REGISTRO DO MUNDO & CONVERSA");
-        AsciiUiHelpers.DrawBox(this, 0, 36, 100, 8, title, (_chatInputActive || _npcTalkInputActive) ? QudTheme.BorderGold : QudTheme.BorderTeal);
+        if (_chatInputActive || _npcTalkInputActive)
+            _chatMinimized = false;
 
-        // Abas clicáveis de canal de chat no canto superior direito do painel de log
-        AddButton(62, 36, "Global", QudTheme.AccentCyan, () => _chatChannel = ChatChannel.Global, isActive: _chatChannel == ChatChannel.Global);
-        AddButton(71, 36, "Local", QudTheme.TextPrimary, () => _chatChannel = ChatChannel.Local, isActive: _chatChannel == ChatChannel.Local);
-        AddButton(79, 36, "Grupo", QudTheme.AccentEmerald, () => _chatChannel = ChatChannel.Party, isActive: _chatChannel == ChatChannel.Party);
-        AddButton(88, 36, "Falar", QudTheme.AccentGold, () =>
+        if (_chatMinimized)
         {
-            _chatInputActive = true;
-            _npcTalkInputActive = false;
-            _chatBuffer.Clear();
-        }, isActive: _chatInputActive);
+            // Faixa vertical minimizada fixa na borda ESQUERDA (x=0..3, 4×36)
+            var stripHovered = IsMouseInRect(0, 0, 4, 36);
+            var stripBorder = _unreadChatCount > 0 ? QudTheme.BorderGold : (stripHovered ? QudTheme.BorderBright : QudTheme.BorderTeal);
+            var stripBg = stripHovered ? QudTheme.HoverBg : QudTheme.HeaderBg;
+            AsciiUiHelpers.DrawBox(this, 0, 0, 4, 36, "", stripBorder, stripBg);
+            _hotspots.Add(new UiHotspot(0, 0, 4, 36, ToggleChatMinimized, "Clique ou aperte [H]/[F8] para expandir o Chat"));
 
-        var maxLines = 5;
-        var recent = _logHistory.TakeLast(maxLines).ToList();
-        for (var i = 0; i < recent.Count; i++)
-        {
-            var entry = recent[i];
-            var fg = entry.Category switch
+            this.Print(1, 1, "+", QudTheme.AccentGold, stripBg);
+            this.Print(1, 2, "=", QudTheme.BorderTeal, stripBg);
+
+            if (_unreadChatCount > 0)
             {
-                "combat" => QudTheme.AccentAmber,
-                "global" or "chat" => QudTheme.AccentCyan,
-                "local" => QudTheme.TextPrimary,
-                "party" => QudTheme.AccentEmerald,
-                "whisper" => QudTheme.AccentMagenta,
-                "npc" => QudTheme.AccentGold,
-                "trade" => QudTheme.AccentGold,
-                "event" => QudTheme.AccentMagenta,
-                "pvp" => QudTheme.AccentCrimson,
-                "error" => QudTheme.AccentCrimson,
-                _ => QudTheme.TextMuted
-            };
-            this.Print(2, 37 + i, AsciiUiHelpers.Truncate(entry.Text, 96), fg, QudTheme.PanelBg);
+                var pulse = ((int)(_elapsedSeconds * 4)) % 2 == 0;
+                var badge = _unreadChatCount > 9 ? "9+" : $"!{_unreadChatCount}";
+                this.Print(1, 5, badge, pulse ? QudTheme.AccentGold : QudTheme.AccentCrimson, QudTheme.DangerBg);
+            }
+
+            this.Print(1, 11, "C", QudTheme.AccentCyan, stripBg);
+            this.Print(1, 13, "H", QudTheme.AccentCyan, stripBg);
+            this.Print(1, 15, "A", QudTheme.AccentCyan, stripBg);
+            this.Print(1, 17, "T", QudTheme.AccentCyan, stripBg);
+
+            this.Print(1, 21, "[", QudTheme.TextDim, stripBg);
+            this.Print(1, 22, "H", QudTheme.AccentGold, stripBg);
+            this.Print(1, 23, "]", QudTheme.TextDim, stripBg);
+
+            this.Print(1, 33, "+", QudTheme.AccentGold, stripBg);
+
+            // Se estamos em batalha ou overlay (x=4..27 livre), exibe um painel lateral compacto de atalhos e últimos eventos
+            if (!wideExplore)
+            {
+                AsciiUiHelpers.DrawBox(this, 4, 0, 24, 36, "ATALHOS & RESUMO", QudTheme.BorderTeal);
+                this.Print(6, 2, "CONTROLES RAPIDOS:", QudTheme.AccentCyan, QudTheme.PanelBg);
+                this.Print(6, 3, "[F11] Tela Cheia", QudTheme.TextMuted, QudTheme.PanelBg);
+                this.Print(6, 4, $"[F9]  Som: {(_audio.IsMuted ? "DESLIGADO" : "LIGADO")}", _audio.IsMuted ? QudTheme.TextDim : QudTheme.AccentEmerald, QudTheme.PanelBg);
+                this.Print(6, 5, "[H]   Expandir Chat", QudTheme.AccentGold, QudTheme.PanelBg);
+                this.Print(6, 6, inBattle ? "[A]   Auto-Combate" : "[WASD] Mover / Mouse", QudTheme.TextMuted, QudTheme.PanelBg);
+                this.Print(6, 7, inBattle ? "[0]   Interromper" : "[E]   Interagir", QudTheme.TextMuted, QudTheme.PanelBg);
+                AsciiUiHelpers.DrawDivider(this, 5, 9, 22);
+                this.Print(6, 10, "ULTIMOS EVENTOS:", QudTheme.AccentGold, QudTheme.PanelBg);
+
+                var compactLines = BuildWrappedChatLines(20, maxTotalLines: 19);
+                for (var i = 0; i < compactLines.Count; i++)
+                {
+                    this.Print(6, 12 + i, compactLines[i].Text, compactLines[i].Color, QudTheme.PanelBg);
+                }
+
+                AddButton(6, 33, "[H] Abrir Chat", QudTheme.AccentCyan, ToggleChatMinimized, fixedWidth: 20, tooltip: "Restaurar o painel de chat vertical");
+            }
+
+            return;
         }
 
+        // ===== CHAT LATERAL VERTICAL ESQUERDO EXPANDIDO (x=0..27, 28×36) =====
+        var chatTitle = _npcTalkInputActive
+            ? "FALAR NPC"
+            : (_chatInputActive ? $"CHAT:{PtBrLabels.FormatChatChannel(_chatChannel).ToUpperInvariant()}" : "CONVERSA");
+        var borderCol = (_chatInputActive || _npcTalkInputActive) ? QudTheme.BorderGold : QudTheme.BorderTeal;
+        AsciiUiHelpers.DrawBox(this, 0, 0, 28, 36, chatTitle, borderCol);
+
+        // Botão de minimizar [-] no canto superior direito do painel de chat
+        AddButton(23, 0, "-", QudTheme.AccentGold, ToggleChatMinimized, fixedWidth: 3, tooltip: "Minimizar chat lateral [H/F8] (expande o mapa!)");
+
+        // Abas de canal + botão Falar (y = 1)
+        AddButton(1, 1, "Glob", QudTheme.AccentCyan, () => _chatChannel = ChatChannel.Global, isActive: _chatChannel == ChatChannel.Global, fixedWidth: 6);
+        AddButton(8, 1, "Loc", QudTheme.TextPrimary, () => _chatChannel = ChatChannel.Local, isActive: _chatChannel == ChatChannel.Local, fixedWidth: 5);
+        AddButton(14, 1, "Grp", QudTheme.AccentEmerald, () => _chatChannel = ChatChannel.Party, isActive: _chatChannel == ChatChannel.Party, fixedWidth: 5);
+        AddButton(20, 1, "Falar", QudTheme.AccentGold, OpenChatInput, isActive: _chatInputActive, fixedWidth: 7);
+
+        AsciiUiHelpers.DrawDivider(this, 1, 2, 26);
+
+        // Área vertical de mensagens com quebra automática de linha (y = 3..31 => 29 linhas!)
+        const int visibleRows = 29;
+        var allWrapped = BuildWrappedChatLines(26, maxTotalLines: 220);
+        var maxScroll = Math.Max(0, allWrapped.Count - visibleRows);
+        _chatScrollOffset = Math.Clamp(_chatScrollOffset, 0, maxScroll);
+
+        var endIndex = allWrapped.Count - _chatScrollOffset;
+        var startIndex = Math.Max(0, endIndex - visibleRows);
+        var rowY = 3;
+        for (var i = startIndex; i < endIndex && rowY < 32; i++)
+        {
+            this.Print(1, rowY++, allWrapped[i].Text, allWrapped[i].Color, QudTheme.PanelBg);
+        }
+
+        if (_chatScrollOffset > 0)
+        {
+            var scrollTag = $"[^{_chatScrollOffset} linhas]";
+            this.Print(27 - scrollTag.Length, 2, scrollTag, QudTheme.AccentGold, QudTheme.HeaderBg);
+        }
+
+        AsciiUiHelpers.DrawDivider(this, 1, 32, 26);
+
+        // Rodapé do chat vertical: campo de digitação (2 linhas) ou dica clicável
         if (_chatInputActive || _npcTalkInputActive)
         {
-            var prefix = _npcTalkInputActive ? "[NPC] > " : $"[{PtBrLabels.FormatChatChannel(_chatChannel)}] > ";
-            this.Print(2, 42, (prefix + AsciiUiHelpers.Truncate(_chatBuffer.ToString(), 84) + "_").PadRight(96), QudTheme.AccentGold, QudTheme.HeaderBg);
+            var prefix = _npcTalkInputActive ? "NPC>" : $"{PtBrLabels.FormatChatChannel(_chatChannel)[..1]}>";
+            var fullInput = $"{prefix} {AsciiUiHelpers.ToSafeAscii(_chatBuffer.ToString())}_";
+            if (fullInput.Length > 52)
+                fullInput = fullInput[^52..];
+            var line1 = fullInput.Length <= 26 ? fullInput : fullInput[..26];
+            var line2 = fullInput.Length <= 26 ? "[TAB] Canal | [ENTER] Env" : fullInput[26..];
+            this.Print(1, 33, line1.PadRight(26), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(1, 34, line2.PadRight(26), fullInput.Length <= 26 ? QudTheme.TextDim : QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else
         {
-            var hint = !string.IsNullOrWhiteSpace(_hoverInfoText)
-                ? $"Inspecao: {_hoverInfoText}"
-                : "Clique aqui ou pressione [ENTER] para falar | Clique no mapa para andar/interagir!";
-            var hovered = AddRowHotspot(2, 42, 96, () =>
-            {
-                _chatInputActive = true;
-                _npcTalkInputActive = false;
-                _chatBuffer.Clear();
-            });
-            this.Print(2, 42, AsciiUiHelpers.Truncate(hint, 96).PadRight(96), hovered ? QudTheme.AccentGold : QudTheme.TextDim, hovered ? QudTheme.HoverBg : QudTheme.HeaderBg);
+            var hovered = AddRowHotspot(1, 33, 26, OpenChatInput, "Clique ou aperte [ENTER] para enviar mensagem");
+            this.Print(1, 33, "[ENTER] Falar no chat...".PadRight(26), hovered ? QudTheme.AccentGold : QudTheme.TextMuted, hovered ? QudTheme.HoverBg : QudTheme.HeaderBg);
+
+            var subHint = !string.IsNullOrWhiteSpace(_hoverInfoText)
+                ? _hoverInfoText
+                : "[H] Minimizar | Scroll";
+            this.Print(1, 34, AsciiUiHelpers.Truncate(subHint, 26).PadRight(26), !string.IsNullOrWhiteSpace(_hoverInfoText) ? QudTheme.AccentCyan : QudTheme.TextDim, QudTheme.PanelBg);
         }
     }
+
+    private List<(string Text, Color Color)> BuildWrappedChatLines(int maxWidth, int maxTotalLines)
+    {
+        var result = new List<(string Text, Color Color)>();
+        foreach (var entry in _logHistory)
+        {
+            var fg = GetLogCategoryColor(entry.Category);
+            var safe = AsciiUiHelpers.ToSafeAscii(entry.Text).Trim();
+            if (safe.Length == 0) continue;
+
+            var pos = 0;
+            while (pos < safe.Length)
+            {
+                var remaining = safe.Length - pos;
+                if (remaining <= maxWidth)
+                {
+                    result.Add((safe[pos..], fg));
+                    break;
+                }
+
+                var cut = safe.LastIndexOf(' ', pos + maxWidth, Math.Min(maxWidth, remaining));
+                if (cut <= pos)
+                {
+                    result.Add((safe.Substring(pos, maxWidth), fg));
+                    pos += maxWidth;
+                }
+                else
+                {
+                    result.Add((safe[pos..cut], fg));
+                    pos = cut + 1;
+                }
+            }
+        }
+
+        if (result.Count > maxTotalLines)
+        {
+            result.RemoveRange(0, result.Count - maxTotalLines);
+        }
+        return result;
+    }
+
+    private static Color GetLogCategoryColor(string category) => category switch
+    {
+        "combat" => QudTheme.AccentAmber,
+        "global" or "chat" => QudTheme.AccentCyan,
+        "local" => QudTheme.TextPrimary,
+        "party" => QudTheme.AccentEmerald,
+        "whisper" => QudTheme.AccentMagenta,
+        "npc" => QudTheme.AccentGold,
+        "trade" => QudTheme.AccentGold,
+        "event" => QudTheme.AccentMagenta,
+        "pvp" => QudTheme.AccentCrimson,
+        "error" => QudTheme.AccentCrimson,
+        _ => QudTheme.TextMuted
+    };
 
     private static (Color Fg, Color Bg) GetQudTerrainColors(TileType tile, int x, int y) => tile switch
     {
