@@ -1,6 +1,6 @@
 # 03 — Game Design (Sistemas RPG, Combate, Mundo e Multiplayer)
 
-> **Status:** Núcleo RPG (Seções 1–4 e Overworld/Bestiário) Implementado nas Fases 1–3; NPCs/Economia/Eventos/PvP/Social na Fase 4; Masmorras/Raids na Fase 5  
+> **Status:** Núcleo RPG, IA Local, NPCs Reativos, Economia Determinística, World Director, Social e PvP Estilo Tibia Implementados (Fases 1–4); Masmorras/Raids na Fase 5  
 > **Última atualização:** 2026-12-12
 
 ---
@@ -61,7 +61,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 3. Combate BTA (Batalha em Tempo Ativo) Multiplayer *(BTA PvE/Co-op + DSL Implementado; PvP Tibia na Fase 4)*
+## 3. Combate BTA (Batalha em Tempo Ativo) Multiplayer *(Implementado — Fases 1–4: PvE/Co-op, DSL, Duelos e PvP Tibia)*
 
 ### 3.1 Mecânica Central
 - Cada combatente possui barra BTA de `0` a `1000`.
@@ -116,7 +116,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids *(Overworld + Bestiário Implementados; NPCs/Economia/Eventos na Fase 4; Masmorras/Raids na Fase 5)*
+## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids *(Overworld, Bestiário, NPCs, Economia e World Director Implementados; Masmorras/Raids na Fase 5)*
 
 ### 5.1 Overworld e Masmorras Temáticas
 - **Overworld:** Gerado via Seed com ruído 2D (biomas: Planície, Floresta, Pântano, Deserto, Montanha, Terras Vulcânicas, Tundra), cidades com NPCs, estradas e portais de masmorras distribuídos por faixa de nível.
@@ -146,7 +146,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 6. Sistemas Sociais Online *(Chat Global Implementado; Party, Chat Segmentado e Troca Segura na Fase 4)*
+## 6. Sistemas Sociais Online *(Implementado — Fase 4)*
 - **Chat Segmentado:** Local (área atual), Grupo (Party), Global, Sussurro (Whisper) e Log de Combate/Eventos.
 - **Sistema de Grupo (Party):** Convite, barra de HP/MP/BTA dos aliados sempre visível, entrada conjunta em masmorras e Raids.
 - **Troca Segura (Trade):** Janela bilateral com bloqueio (`Lock`) + confirmação final (`Confirm`) executada em transação atômica no banco de dados.

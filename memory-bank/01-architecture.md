@@ -1,6 +1,6 @@
 # 01 — Arquitetura do Sistema
 
-> **Status:** Implementado (Fases 1–3 concluídas; Fases 4–5 expandirão NPCs, Economia, Eventos, Masmorras e Raids)  
+> **Status:** Implementado (Fases 1–4 concluídas; Fase 5 expandirá Masmorras Temáticas e Raids)  
 > **Última atualização:** 2026-12-12
 
 ## 1. Visão Geral (Topologia Cliente-Servidor + IA Local)
@@ -84,20 +84,21 @@ Contém código determinístico e contratos compartilhados entre servidor e clie
 ## 3. Protocolo de Rede (`Slopia.Core/Protocol/ProtocolMessages.cs`)
 - **Transporte:** WebSockets (`ASP.NET Core /ws` + `ClientWebSocket`), healthcheck HTTP em `GET /health`.
 - **Serialização:** `System.Text.Json` polimórfico (`type` discriminator, camelCase).
-- **Mensagens Implementadas (Fases 1–3):**
-  - `Client -> Server`: `LoginIntent`, `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent`, `ChatSendIntent`, `AllocateStatIntent`, `UnlockSkillNodeIntent`, `EquipItemIntent`, `UnequipSlotIntent`, `IdentifyItemIntent`.
-  - `Server -> Client`: `WelcomeMessage`, `WorldSnapshotMessage`, `CharacterSheetMessage`, `BattleStateMessage`, `BattleEndedMessage`, `LogMessage`, `ErrorMessage`.
-- **Mensagens Previstas (Fases 4–5):** `PartyIntent`, `TradeOfferIntent`, `DuelRequestIntent`, `PvpAttackIntent`, `LootCorpseIntent`, `NpcChatIntent`, `ShopTransactionIntent`, `EnterDungeonIntent`, `RaidActionIntent`, `WorldEventBanner`.
+- **Mensagens Implementadas (Fases 1–4):**
+  - `Client -> Server`: `LoginIntent`, `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent`, `ChatSendIntent` (Global/Local/Party/Whisper), `AllocateStatIntent`, `UnlockSkillNodeIntent`, `EquipItemIntent`, `UnequipSlotIntent`, `IdentifyItemIntent`, `PartyIntent`, `TradeIntent`, `DuelRequestIntent`, `PvpAttackIntent`, `LootCorpseIntent`, `NpcChatIntent`, `ShopTransactionIntent`, `UseItemIntent`.
+  - `Server -> Client`: `WelcomeMessage`, `WorldSnapshotMessage`, `CharacterSheetMessage`, `BattleStateMessage`, `BattleEndedMessage`, `LogMessage`, `ErrorMessage`, `PartyUpdateMessage`, `TradeUpdateMessage`, `DuelInviteMessage`, `NpcDialogMessage`, `WorldEventBannerMessage`.
+- **Mensagens Previstas (Fase 5):** `EnterDungeonIntent`, `RaidActionIntent`.
 
 ## 4. Persistência de Dados (`Slopia.Server/Persistence/WorldDatabase.cs`)
 - **Banco Primário:** **SQLite em modo WAL** salvo na pasta do mundo do servidor (`worlds/default/slopia.db` ou `SLOPIA_DB_PATH`), garantindo portabilidade estilo Minecraft.
-- **Tabelas Já Implementadas (SQLite WAL v3):**
-  - `players` (identidade, nível, XP, pontos livres de stat/skill, classe de nascença, classe especializada, 6 stats FF7, vitais, posição, `equipment_json`, `inventory_json`, `unlocked_nodes_json`).
+- **Tabelas Implementadas (SQLite WAL v4):**
+  - `players` (identidade, nível, XP, `gold`, pontos livres de stat/skill, classe de nascença, classe especializada, 6 stats FF7, vitais, posição, `equipment_json`, `inventory_json`, `unlocked_nodes_json`).
   - `bestiary_templates` (skills de IA cacheadas por espécie + bioma + faixa de nível).
   - `ai_item_pool` (itens Raros/Épicos pré-gerados prontos para drop instantâneo).
   - `player_skill_trees` (nós de Skill Tree Tiers 2–5 gerados por IA/fallback por jogador).
-- **Tabelas Previstas (Fases 4–5):**
-  - `npcs`, `npc_memories`, `economy_ledger` (estoques, modificadores regionais, reputação por jogador)
-  - `world_state` (seed, eventos ativos, histórico de eventos)
-  - `corpses` / `raid_progress` (espólios temporários de PvP e progresso de Raids)
-- **Transações Críticas:** Pop do `ai_item_pool` e gravação de `player_skill_trees` já usam transações atômicas; trocas entre jogadores, compra/venda em NPC e drop parcial PvP (`Corpse Container`) na Fase 4 também usarão **transações atômicas**.
+  - `npc_memories` (reputação `-100..+100`, resumo de memória, desconto temporário, bônus de defensor e missão ativa por NPC/jogador).
+  - `economy_ledger` (estoque atual/alvo e volume de compra/venda por NPC/item).
+  - `corpses` (`Corpse Container` temporário de PvP Aberto com ouro, itens, janela de prioridade do vencedor e expiração).
+  - `world_state` (estado persistido de eventos do World Director).
+- **Tabelas Previstas (Fase 5):** `raid_progress` (progresso e bloqueios de Raids).
+- **Transações Críticas ACID:** `ExecuteAtomicTrade`, `ExecuteAtomicShopTransaction`, `ExecuteAtomicPvpDeathCorpse`, `ExecuteAtomicLootCorpse`, `TryPopPooledItem` e `SavePlayerCustomTreeNodes` executam em **transações atômicas SQLite**.

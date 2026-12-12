@@ -1,7 +1,7 @@
 # 05 — Roadmap de Desenvolvimento
 
 > **Estratégia:** Vertical Slice incremental — cada fase entrega um marco executável e testável de ponta a ponta antes de empilhar a próxima camada.  
-> **Última atualização:** 2026-12-11
+> **Última atualização:** 2026-12-12
 
 ```mermaid
 flowchart LR
@@ -44,13 +44,13 @@ flowchart LR
 - [x] Geração de Skill Trees por Tier (`T2..T5` pré-gerados em background nos níveis `16, 36, 56, 76` e persistidos em `player_skill_trees`).
 - [x] Bestiário Evolutivo do mundo (`bestiary_templates`) salvando skills de IA por espécie/bioma/faixa de nível no SQLite.
 
-## Fase 4 — Mundo Vivo, NPCs, Economia e Social
-**Critério de Pronto:** Jogadores conversam com NPCs reativos (com streaming de diálogo e ações válidas), preços reagem a eventos mundiais e reputação, jogadores trocam itens com segurança, usam chat/party e participam de PvP.
-- [ ] Chat segmentado (Local, Party, Global, Whisper), sistema de Party e Troca atômica em 2 etapas.
-- [ ] Regras de PvP: duelos consensuais (sem perda de itens) e zonas de PvP aberto com Combat Lock + drop parcial de itens em `Corpse Container` transacional (estilo Tibia).
-- [ ] Sistema de NPCs com memória/reputação por jogador, missões dinâmicas e ações válidas (comércio, auxílio, hostilidade).
-- [ ] Motor econômico determinístico (oferta/demanda + eventos + reputação) com proteção anti-prompt-injection.
-- [ ] World Director: eventos de mapa (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*).
+## Fase 4 — Mundo Vivo, NPCs, Economia e Social *(Concluída)*
+**Critério de Pronto:** Jogadores conversam com NPCs reativos (com fila assíncrona de diálogo e ações válidas), preços reagem a eventos mundiais e reputação, jogadores trocam itens com segurança, usam chat/party e participam de PvP.
+- [x] Chat segmentado (`Global`, `Local`, `Party`, `Whisper` + atalhos `/g /l /p /w`), sistema de Party (até 5 membros, bônus co-op e proteção contra fogo amigo) e Troca Segura atômica em 2 etapas (`Lock` + `Confirm` + `ExecuteAtomicTrade`).
+- [x] Regras de PvP (`data/balance/pvp.json`): duelos consensuais (sem perda de itens) e zonas de PvP aberto com Combat Lock (`30s` anti-logout), Amuleto de Proteção (*Amulet of Loss*) e drop parcial de itens/ouro em `Corpse Container` transacional estilo Tibia.
+- [x] Sistema de NPCs (`Aldo`, `Bram`, `Capita Valeria`, `Sabia Lyra`) com memória/reputação por jogador (`-100..+100` em `npc_memories`), `NpcDialogueJob` assíncrono (zero bloqueio do tick loop), missões dinâmicas e ações válidas (comércio, pechincha `-10%`, auxílio de guarda em BTA, recusa e hostilidade).
+- [x] Motor econômico 100% determinístico (`EconomyEngine`: Oferta/Demanda × Evento Regional × Reputação × Pechincha limitada) com `economy_ledger` transacional e proteção anti-prompt-injection/arbitragem.
+- [x] World Director: eventos de mapa (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*) alterando spawns, preços locais e recompensas em tempo real + UI completa no `Slopia.Client` (SadConsole) + 26/26 testes `xUnit`.
 
 ## Fase 5 — Masmorras Temáticas, Raids e Empacotamento Cross-Platform
 **Critério de Pronto:** Masmorras por faixa de nível (1–100) com Bosses temáticos, Raids multi-fase para 4–8+ jogadores com aggro e telegraphs ASCII, e builds prontos de distribuição para Windows e Linux.

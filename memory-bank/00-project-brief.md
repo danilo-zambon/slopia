@@ -1,6 +1,6 @@
 # 00 — Project Brief (Visão Geral do Slopia)
 
-> **Status:** Fases 0, 1, 2 e 3 Concluídas → Próxima etapa: **Fase 4 (Mundo Vivo, NPCs, Economia, Social & PvP Tibia)**  
+> **Status:** Fases 0, 1, 2, 3 e 4 Concluídas → Próxima etapa: **Fase 5 (Masmorras Temáticas, Raids & Empacotamento Cross-Platform)**  
 > **Última atualização:** 2026-12-12
 
 ## 1. Conceito Central
@@ -29,10 +29,10 @@
 - [x] Itens com raridade, atributos distribuídos aleatoriamente e efeitos/skills gerados por IA (`ai_item_pool` + mecânica `[R] Identificar Item`).
 - [x] Overworld procedural multi-bioma (`96×54`) implementado; [ ] Masmorras temáticas instanciadas por nível com Boss final *(Fase 5)*.
 - [x] Monstros procedurais com drops de itens e skills geradas por IA salvas no Bestiário (`bestiary_templates`).
-- [x] Assistência em batalhas visíveis na mesma área (`X` pulsante) e chat global; [ ] Party, chat segmentado, trocas em 2 etapas, duelos consensuais e PvP aberto estilo Tibia com Combat Lock + drop parcial *(Fase 4)*.
-- [ ] NPCs reativos ao comportamento do jogador e eventos mundiais (comércio, missões, auxílio ou combate) *(Fase 4 — contrato de prompt e `GenerateNpcReplyAsync` já prontos)*.
-- [ ] Economia viva com preços flutuantes por acontecimentos do mundo e comportamento do jogador *(Fase 4)*.
-- [ ] Eventos de mapa dinâmicos (invasão de cidade, queda de meteoro, NPC em perigo, etc.) *(Fase 4)*.
+- [x] Assistência em batalhas visíveis na mesma área (`X` pulsante), chat segmentado (Global/Local/Party/Whisper), sistema de Party, troca segura em 2 etapas (Lock + Confirm ACID), duelos consensuais (sem perda) e PvP aberto estilo Tibia com Combat Lock (`30s`), Amuleto de Proteção e drop parcial em `Corpse Container` transacional.
+- [x] NPCs reativos ao comportamento do jogador e eventos mundiais (`Aldo`, `Bram`, `Capita Valeria`, `Sabia Lyra`) com memória/reputação (`-100..+100`), diálogo IA assíncrono (`NpcDialogueJob`) + whitelist estrita de ações, missões dinâmicas, auxílio de guarda e hostilidade.
+- [x] Economia viva 100% determinística (`EconomyEngine`: Oferta/Demanda × Evento Regional × Reputação × Pechincha máx `-10%`) com compra/venda transacional ACID e proteção contra prompt injection/arbitragem.
+- [x] Eventos de mapa dinâmicos via World Director (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*) alterando spawns, preços locais e recompensas em tempo real.
 - [ ] Raids com bosses muito fortes e recompensas superiores exigindo vários jogadores simultâneos *(Fase 5)*.
 
 ## 4. Definição de Sucesso

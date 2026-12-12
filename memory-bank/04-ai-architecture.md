@@ -1,6 +1,6 @@
 # 04 — Arquitetura de IA Local, Prompts e Guardrails
 
-> **Status:** Implementado e Validado na Fase 3 (`Slopia.AI`, `data/ai-prompts/00..05`, `AiJobDispatcher`, `AiWorkerHostedService`)  
+> **Status:** Implementado e Validado nas Fases 3–4 (`Slopia.AI`, `data/ai-prompts/00..05`, `AiJobDispatcher`, `AiWorkerHostedService`, `NpcDialogueJob`)  
 > **Última atualização:** 2026-12-12
 
 ## 1. Princípios Invioláveis da IA no Slopia
