@@ -1,0 +1,40 @@
+# .NET / C# Build Artifacts
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.nupkg
+*.snupkg
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# IDEs & Editors
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS Generated
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Slopia Runtime Data (SQLite worlds, logs, local secrets/overrides)
+worlds/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+logs/
+*.log
+appsettings.Development.local.json

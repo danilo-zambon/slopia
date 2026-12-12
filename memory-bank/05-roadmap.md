@@ -1,0 +1,60 @@
+# 05 — Roadmap de Desenvolvimento
+
+> **Estratégia:** Vertical Slice incremental — cada fase entrega um marco executável e testável de ponta a ponta antes de empilhar a próxima camada.  
+> **Última atualização:** 2026-12-11
+
+```mermaid
+flowchart LR
+    F0["Fase 0: Fundacao & Memory Bank"] --> F1["Fase 1: Vertical Slice (Rede + ASCII + BTA)"]
+    F1 --> F2["Fase 2: Nucleo RPG (FF7, Equip, Classes, Procedural)"]
+    F2 --> F3["Fase 3: Motor IA Local (DSL, Skill Trees, Itens, Monstros)"]
+    F3 --> F4["Fase 4: Mundo Vivo (NPCs, Economia, Eventos, Social/PvP)"]
+    F4 --> F5["Fase 5: Endgame (Masmorras Tematicas, Raids, Release)"]
+```
+
+---
+
+## Fase 0 — Fundação & Memory Bank *(Concluída)*
+- [x] Definir arquitetura geral, estratégia de IA local, game design e melhorias.
+- [x] Criar estrutura completa do `memory-bank/` e `AGENTS.md`.
+- [x] Fechar as 5 decisões técnicas/design em [`07-active-context.md`](./07-active-context.md) (`C# / .NET`, `SadConsole`, `RTX 5060 Ti 16 GB`, `PvP Duelos + Zonas Abertas com drop parcial`, `PT-BR`).
+- [ ] Inicializar solução `Slopia.sln` (`Slopia.Core`, `Slopia.Server`, `Slopia.Client`, `Slopia.AI`, `Slopia.Tests`) e pasta `data/` (transição para Fase 1).
+
+## Fase 1 — Vertical Slice Jogável (Multiplayer + ASCII + BTA)
+**Critério de Pronto:** Rodar `slopia-server` e conectar **2 instâncias** de `slopia-client` (Windows/Linux) no mesmo mapa ASCII, ver um ao outro andar, iniciar combate contra um monstro e o 2º jogador entrar na batalha visível para ajudar usando BTA em tempo real.
+- [ ] Tick loop autoritativo de 20 Hz no servidor + persistência SQLite (WAL) inicial.
+- [ ] Protocolo de rede cliente ↔ servidor com AOI básica.
+- [ ] Cliente ASCII funcional com telas de conexão, mapa/exploração e combate BTA com atalhos rápidos.
+- [ ] Motor BTA base (`0..1000`, `DEX`, `Atacar`, `Defender`, entrada em batalha em andamento).
+
+## Fase 2 — Núcleo RPG (FF7 + Classes Duplas + Equipamentos + Mapa Procedural)
+**Critério de Pronto:** Criar personagem com 15 pontos aleatórios + Classe de Nascença (aleatória) + Classe Especializada (escolhida), evoluir de nível ganhando pontos de stat/skill, equipar itens nos 9 slots e explorar overworld procedural com biomas.
+- [ ] Fórmulas completas de stats primários e derivados FF7 + testes unitários (Lv 1–100).
+- [ ] Catálogo inicial de 8 classes base em `data/classes/` com lore e regras temáticas.
+- [ ] Sistema de 9 slots de equipamento (incluindo lógica de 1H/2H/Escudo/Dual-Wield) e raridades.
+- [ ] Gerador procedural de Overworld (Seed, biomas, cidades, entradas de masmorra).
+- [ ] Executor determinístico da **Effect DSL v1** (ainda testado com skills manuais/fixtures antes de plugar o LLM).
+
+## Fase 3 — Camada de IA Local (Prompts + Power Budget + Geração Controlada)
+**Critério de Pronto:** Servidor conectado ao `Ollama` / `llama.cpp` local gerando Skill Trees por Tier, monstros no Bestiário e efeitos de itens raros+ sem travar o tick loop de 20 Hz e sempre passando pelo Power Budget Gate.
+- [ ] Cliente HTTP para API local compatível com OpenAI (`/v1/chat/completions` + JSON Schema).
+- [ ] Sistema de prompts em camadas (`data/ai-prompts/`) + `ContextBuilder`.
+- [ ] `BalanceValidator` / Power Budget Gate + retry + fallback procedural.
+- [ ] Fila assíncrona de jobs de IA + Pool pré-gerado de itens e mecânica de *Identificar Item*.
+- [ ] Geração de Skill Trees por Tier (T1 na criação; T2–T5 pré-gerados em background).
+- [ ] Geração procedural de monstros + skills de IA salvas no Bestiário do mundo.
+
+## Fase 4 — Mundo Vivo, NPCs, Economia e Social
+**Critério de Pronto:** Jogadores conversam com NPCs reativos (com streaming de diálogo e ações válidas), preços reagem a eventos mundiais e reputação, jogadores trocam itens com segurança, usam chat/party e participam de PvP.
+- [ ] Chat segmentado (Local, Party, Global, Whisper), sistema de Party e Troca atômica em 2 etapas.
+- [ ] Regras de PvP: duelos consensuais (sem perda de itens) e zonas de PvP aberto com Combat Lock + drop parcial de itens em `Corpse Container` transacional (estilo Tibia).
+- [ ] Sistema de NPCs com memória/reputação por jogador, missões dinâmicas e ações válidas (comércio, auxílio, hostilidade).
+- [ ] Motor econômico determinístico (oferta/demanda + eventos + reputação) com proteção anti-prompt-injection.
+- [ ] World Director: eventos de mapa (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*).
+
+## Fase 5 — Masmorras Temáticas, Raids e Empacotamento Cross-Platform
+**Critério de Pronto:** Masmorras por faixa de nível (1–100) com Bosses temáticos, Raids multi-fase para 4–8+ jogadores com aggro e telegraphs ASCII, e builds prontos de distribuição para Windows e Linux.
+- [ ] Gerador de Masmorras Temáticas instanciadas por faixa de nível (solo e grupo) com Boss final.
+- [ ] Sistema de Raids: Threat/Aggro, fases de Boss, telegraphs no BTA, mecânicas de interrupção e loot Mítico.
+- [ ] Balanceamento geral da curva Lv 1–100 e testes de carga do servidor + fila de IA.
+- [ ] Empacotamento e guia de execução para Windows e Linux (`slopia-server` + `slopia-client`).
