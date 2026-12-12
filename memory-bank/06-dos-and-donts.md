@@ -1,7 +1,7 @@
 # 06 — O Que Fazer e O Que NÃO Fazer (Regras de Ouro)
 
 > **Função:** Checklist vivo de engenharia e game design para evitar armadilhas clássicas em RPGs multiplayer com IA local. Consulte antes de cada grande feature.  
-> **Última atualização:** 2026-12-11
+> **Última atualização:** 2026-12-12
 
 ---
 

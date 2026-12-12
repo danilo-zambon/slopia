@@ -1,11 +1,11 @@
 # 03 — Game Design (Sistemas RPG, Combate, Mundo e Multiplayer)
 
-> **Status:** Especificação Inicial (Fase 0)  
-> **Última atualização:** 2026-12-11
+> **Status:** Núcleo RPG (Seções 1–4 e Overworld/Bestiário) Implementado nas Fases 1–3; NPCs/Economia/Eventos/PvP/Social na Fase 4; Masmorras/Raids na Fase 5  
+> **Última atualização:** 2026-12-12
 
 ---
 
-## 1. Atributos e Progressão (Inspirado em Final Fantasy VII Original)
+## 1. Atributos e Progressão (Inspirado em Final Fantasy VII Original) *(Implementado — Fase 2)*
 
 ### 1.1 Atributos Primários (6 Stats FF7)
 | Stat | Nome | Influência Principal |
@@ -38,7 +38,7 @@
 
 ---
 
-## 2. Sistema de Classes Base e Classe Dupla
+## 2. Sistema de Classes Base e Classe Dupla *(Implementado — Fases 2–3)*
 
 ### 2.1 Regra da Classe Dupla
 Todo personagem possui **2 classes**:
@@ -61,7 +61,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 3. Combate BTA (Batalha em Tempo Ativo) Multiplayer
+## 3. Combate BTA (Batalha em Tempo Ativo) Multiplayer *(BTA PvE/Co-op + DSL Implementado; PvP Tibia na Fase 4)*
 
 ### 3.1 Mecânica Central
 - Cada combatente possui barra BTA de `0` a `1000`.
@@ -89,7 +89,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 4. Equipamentos (9 Slots), Itens e Raridade
+## 4. Equipamentos (9 Slots), Itens e Raridade *(Implementado — Fases 2–3)*
 
 ### 4.1 Slots de Equipamento
 1. `Mão Principal` (Arma 1H, Arma 2H, Cajado, Arco)
@@ -116,7 +116,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids
+## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids *(Overworld + Bestiário Implementados; NPCs/Economia/Eventos na Fase 4; Masmorras/Raids na Fase 5)*
 
 ### 5.1 Overworld e Masmorras Temáticas
 - **Overworld:** Gerado via Seed com ruído 2D (biomas: Planície, Floresta, Pântano, Deserto, Montanha, Terras Vulcânicas, Tundra), cidades com NPCs, estradas e portais de masmorras distribuídos por faixa de nível.
@@ -146,7 +146,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 6. Sistemas Sociais Online
+## 6. Sistemas Sociais Online *(Chat Global Implementado; Party, Chat Segmentado e Troca Segura na Fase 4)*
 - **Chat Segmentado:** Local (área atual), Grupo (Party), Global, Sussurro (Whisper) e Log de Combate/Eventos.
 - **Sistema de Grupo (Party):** Convite, barra de HP/MP/BTA dos aliados sempre visível, entrada conjunta em masmorras e Raids.
 - **Troca Segura (Trade):** Janela bilateral com bloqueio (`Lock`) + confirmação final (`Confirm`) executada em transação atômica no banco de dados.

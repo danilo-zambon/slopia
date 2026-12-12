@@ -1,7 +1,7 @@
 # 04 — Arquitetura de IA Local, Prompts e Guardrails
 
-> **Status:** Especificação Inicial (Fase 0)  
-> **Última atualização:** 2026-12-11
+> **Status:** Implementado e Validado na Fase 3 (`Slopia.AI`, `data/ai-prompts/00..05`, `AiJobDispatcher`, `AiWorkerHostedService`)  
+> **Última atualização:** 2026-12-12
 
 ## 1. Princípios Invioláveis da IA no Slopia
 1. **Exclusiva do Servidor:** Apenas `slopia-server` acessa o runtime de IA local (`Ollama` / `llama.cpp`). Clientes nunca possuem credenciais nem acesso direto ao LLM.
@@ -13,7 +13,7 @@
 
 ## 2. Sistema de Instruções em Camadas (Prompt Architecture)
 
-Todos os prompts ficam versionados em `data/ai-prompts/` e são compostos dinamicamente pelo `ContextBuilder`:
+Todos os prompts estão versionados em `data/ai-prompts/` (`00-system-core.md` a `05-npc-dialogue-contract.md`) e são compostos dinamicamente pelo `PromptRegistry`:
 
 ```text
 [1. SYSTEM CORE]         -> Papel do Diretor de Mundo, idioma exclusivo PT-BR, tom de fantasia, regras anti-injection
@@ -49,21 +49,21 @@ Toda skill de **Jogador**, efeito de **Item** ou habilidade de **Monstro/Boss** 
 | `threat_mod` | `multiplier` ou `flat` | Aumenta ou reduz geração de Aggro (crucial em Raids). |
 | `passive_trigger` | `event` (`on_hit`, `on_crit`, `on_damaged`, `on_kill`, `on_turn_start`), `chance`, `effects` | Dispara efeitos automaticamente (base para passivas de Skill Tree e Itens!). |
 
-### 3.2 Exemplo de Contrato JSON (Skill Ativa)
+### 3.2 Exemplo de Contrato JSON Implementado (`camelCase` + `JsonStringEnumConverter`)
 ```json
 {
   "id": "chrono_fracture_blade",
   "name": "Lamina da Fratura Temporal",
   "description": "Corte veloz que distorce o fluxo do tempo ao redor do alvo.",
-  "kind": "active",
-  "target": "single_enemy",
-  "element": "arcane",
-  "mp_cost": 22,
-  "atb_cost": 1000,
+  "kind": "Active",
+  "target": "SingleEnemy",
+  "element": "Arcane",
+  "mpCost": 22,
+  "atbCost": 1000,
   "effects": [
-    { "op": "damage", "scaling_stat": "DEX", "multiplier": 1.30, "damage_type": "physical", "element": "arcane" },
-    { "op": "atb_shift", "delta": -250 },
-    { "op": "apply_status", "status": "slow", "chance": 0.40, "duration_turns": 2, "potency": 0.35 }
+    { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.30, "damageType": "Physical", "element": "Arcane" },
+    { "op": "AtbShift", "delta": -250 },
+    { "op": "ApplyStatus", "status": "Slow", "chance": 0.40, "durationTurns": 2, "potency": 0.35 }
   ],
   "tags": ["tempo", "melee", "controle"]
 }
@@ -71,18 +71,12 @@ Toda skill de **Jogador**, efeito de **Item** ou habilidade de **Monstro/Boss** 
 
 ---
 
-## 4. Validador e Power Budget Gate
+## 4. Validador e Power Budget Gate (`PowerBudgetValidator`)
 
-Antes de qualquer JSON gerado pela IA entrar no jogo, o `BalanceValidator` executa 3 checagens:
-1. **Validação Estrutural:** Campos obrigatórios, tipos, enums válidos, texto sem comandos proibidos e tamanho máximo legível em ASCII.
-2. **Validação Temática:** Checa coerência básica (ex: item nível 5 não pode exigir 500 MP; passiva de item não pode ter `chance > 0.50` sem cooldown interno).
-3. **Cálculo de Custo de Poder (`PowerScore`):**
-   - Cada operação e alvo (`single` = 1.0x, `all_enemies` = 1.8x, `all_allies` = 1.7x) contribui para o `PowerScore`.
-   - Compara com `MaxBudget(level, tier_or_rarity)`.
-   - Se `PowerScore > MaxBudget`:
-     - **Ação 1:** Normaliza multiplicadores proporcionalmente (`scale_factor = MaxBudget / PowerScore`) e ajusta `mp_cost`.
-     - **Ação 2 (se estruturalmente inválido):** Reexecuta 1 retry com a mensagem de erro exata.
-     - **Ação 3 (fallback):** Seleciona template procedural balanceado equivalente.
+Antes de qualquer JSON gerado pela IA entrar no jogo, o `PowerBudgetValidator` executa:
+1. **Validação e Sanitização Estrutural:** Slugs seguros, textos limitados para ASCII, máximo de 3 operações, remoção de `PassiveTrigger` aninhado e clamp individual de cada parâmetro.
+2. **Cálculo de Custo de Poder (`PowerScore`):** Pondera cada operação e alvo (`AllEnemies` = 1.75x, `AllAllies` = 1.65x) contra `MaxBudgetForLevel(level, tierOrRarityMultiplier)`.
+3. **Normalização em 3 Estágios:** Se `PowerScore > MaxBudget`, escala proporcionalmente os multiplicadores, remove efeitos secundários extras se ainda exceder `1.10x` e reduz `AllEnemies` → `SingleEnemy` se necessário; em caso de falha estrutural/offline, `LocalAiContentService` aplica retry + fallback procedural balanceado.
 
 ---
 

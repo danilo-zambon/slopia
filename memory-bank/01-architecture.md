@@ -1,7 +1,7 @@
 # 01 — Arquitetura do Sistema
 
-> **Status:** Aprovado em nível conceitual (Fase 0)  
-> **Última atualização:** 2026-12-11
+> **Status:** Implementado (Fases 1–3 concluídas; Fases 4–5 expandirão NPCs, Economia, Eventos, Masmorras e Raids)  
+> **Última atualização:** 2026-12-12
 
 ## 1. Visão Geral (Topologia Cliente-Servidor + IA Local)
 
@@ -81,21 +81,23 @@ Contém código determinístico e contratos compartilhados entre servidor e clie
   - **Prioridade Média:** Geração de Tema/Boss de nova masmorra ou evento de mapa.
   - **Prioridade Baixa (Background):** Reabastecimento de pools de itens raros+, pré-geração de próximo Tier de Skill Tree, variação de monstros para o Bestiário.
 
-## 3. Protocolo de Rede
-- **Transporte:** WebSockets ou TCP com framing length-prefixed (fácil de atravessar firewalls e depurar; criptografia TLS opcional para servidores públicos).
-- **Serialização:** JSON na Fase 1 (depuração rápida) com possibilidade de MessagePack/Bincode se necessário em escala.
-- **Padrão de Mensagens:**
-  - `Client -> Server` (Intenções): `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent`, `EquipItemIntent`, `AllocateStatIntent`, `UnlockSkillNodeIntent`, `TradeOfferIntent`, `NpcChatIntent`, `ChatSendIntent`.
-  - `Server -> Client` (Snapshots & Eventos): `WorldZoneSnapshot`, `EntityDelta`, `BattleStateUpdate`, `CombatLogEvent`, `InventoryUpdate`, `SkillTreeUpdate`, `NpcDialogueChunk`, `TradeStateUpdate`, `WorldEventBanner`.
+## 3. Protocolo de Rede (`Slopia.Core/Protocol/ProtocolMessages.cs`)
+- **Transporte:** WebSockets (`ASP.NET Core /ws` + `ClientWebSocket`), healthcheck HTTP em `GET /health`.
+- **Serialização:** `System.Text.Json` polimórfico (`type` discriminator, camelCase).
+- **Mensagens Implementadas (Fases 1–3):**
+  - `Client -> Server`: `LoginIntent`, `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent`, `ChatSendIntent`, `AllocateStatIntent`, `UnlockSkillNodeIntent`, `EquipItemIntent`, `UnequipSlotIntent`, `IdentifyItemIntent`.
+  - `Server -> Client`: `WelcomeMessage`, `WorldSnapshotMessage`, `CharacterSheetMessage`, `BattleStateMessage`, `BattleEndedMessage`, `LogMessage`, `ErrorMessage`.
+- **Mensagens Previstas (Fases 4–5):** `PartyIntent`, `TradeOfferIntent`, `DuelRequestIntent`, `PvpAttackIntent`, `LootCorpseIntent`, `NpcChatIntent`, `ShopTransactionIntent`, `EnterDungeonIntent`, `RaidActionIntent`, `WorldEventBanner`.
 
-## 4. Persistência de Dados
-- **Banco Primário (Inicial):** **SQLite em modo WAL** salvo na pasta do mundo do servidor (ex: `worlds/default/slopia.db`), garantindo portabilidade estilo Minecraft (basta copiar a pasta do mundo para backup).
-- **Tabelas Principais (Alto Nível):**
-  - `accounts`, `characters` (stats, níveis, classes, posição, ouro, reputação)
-  - `character_skills` (árvores geradas em JSON validado + nós desbloqueados)
-  - `items` e `character_equipment` (atributos rolados + efeito DSL validado + status identificado/não-identificado)
-  - `bestiary_templates` (monstros procedurais + skills de IA cacheadas)
-  - `world_state` (seed, eventos ativos, histórico de eventos)
+## 4. Persistência de Dados (`Slopia.Server/Persistence/WorldDatabase.cs`)
+- **Banco Primário:** **SQLite em modo WAL** salvo na pasta do mundo do servidor (`worlds/default/slopia.db` ou `SLOPIA_DB_PATH`), garantindo portabilidade estilo Minecraft.
+- **Tabelas Já Implementadas (SQLite WAL v3):**
+  - `players` (identidade, nível, XP, pontos livres de stat/skill, classe de nascença, classe especializada, 6 stats FF7, vitais, posição, `equipment_json`, `inventory_json`, `unlocked_nodes_json`).
+  - `bestiary_templates` (skills de IA cacheadas por espécie + bioma + faixa de nível).
+  - `ai_item_pool` (itens Raros/Épicos pré-gerados prontos para drop instantâneo).
+  - `player_skill_trees` (nós de Skill Tree Tiers 2–5 gerados por IA/fallback por jogador).
+- **Tabelas Previstas (Fases 4–5):**
   - `npcs`, `npc_memories`, `economy_ledger` (estoques, modificadores regionais, reputação por jogador)
-  - `ai_content_pool` (itens/encontros pré-gerados prontos para uso instantâneo)
-- **Transações Críticas:** Trocas entre jogadores, compra/venda em NPC e distribuição de loot de Boss/Raid devem rodar em **transações atômicas** para prevenir duplicação ou perda de itens.
+  - `world_state` (seed, eventos ativos, histórico de eventos)
+  - `corpses` / `raid_progress` (espólios temporários de PvP e progresso de Raids)
+- **Transações Críticas:** Pop do `ai_item_pool` e gravação de `player_skill_trees` já usam transações atômicas; trocas entre jogadores, compra/venda em NPC e drop parcial PvP (`Corpse Container`) na Fase 4 também usarão **transações atômicas**.

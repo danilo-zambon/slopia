@@ -7,7 +7,7 @@
 - **Fase 0 (`6993d1a`):** Memory Bank (`00`–`07`), `AGENTS.md`, `.gitignore` e decisões estruturais.
 - **Fase 1 (`2470bd9`):** Vertical Slice jogável (Servidor 20 Hz + WebSockets + SQLite WAL + SadConsole + BTA cooperativo).
 - **Fase 2 (`d2b2db0`):** Núcleo RPG completo (8 classes base PT-BR, Classe Dupla, 9 slots de equipamento, raridades, Effect DSL v1 + status FF7, Overworld multi-bioma `96×54`).
-- **Fase 3 (Camada de IA Local Completa):**
+- **Fase 3 (`a0af6c6`):** Camada de IA Local completa:
   - **Sistema de Prompts em 6 Camadas (`data/ai-prompts/`):** `00-system-core`, `01-effect-dsl-spec`, `02-skill-tree-contract`, `03-item-effect-contract`, `04-monster-skill-contract`, `05-npc-dialogue-contract` + `PromptRegistry` com sanitização anti-prompt-injection (`<player_utterance>`).
   - **Power Budget Gate (`PowerBudgetValidator`):** Calcula `PowerScore`, limita parâmetros individuais, normaliza multiplicadores, remove efeitos excedentes/AoE em nível baixo e garante que nenhuma skill gerada por LLM quebre o balanceamento.
   - **Runtime Local (`OpenAiCompatibleLlmClient` + `LocalAiContentService`):** Conecta a `Ollama` / `llama.cpp` (`http://127.0.0.1:11434`, baseline `qwen2.5:14b` para RTX 5060 Ti 16 GB) com retry e fallback determinístico automático se o Ollama estiver offline.

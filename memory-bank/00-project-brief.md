@@ -1,7 +1,7 @@
 # 00 — Project Brief (Visão Geral do Slopia)
 
-> **Status:** Fase 0 — Fundação e Planejamento  
-> **Última atualização:** 2026-12-11
+> **Status:** Fases 0, 1, 2 e 3 Concluídas → Próxima etapa: **Fase 4 (Mundo Vivo, NPCs, Economia, Social & PvP Tibia)**  
+> **Última atualização:** 2026-12-12
 
 ## 1. Conceito Central
 **Slopia** é um RPG multiplayer online para **desktop (Windows e Linux)**, 100% em **Português (PT-BR)**, renderizado em **ASCII** (janela gráfica dedicada com `SadConsole` em **C# / .NET**), estruturado no modelo **servidor dedicado + cliente leve** (semelhante ao Minecraft), que combina mecânicas clássicas de RPG (*Final Fantasy VII* — atributos e combate BTA) com **IA generativa local rodando exclusivamente ao lado do servidor** para criar conteúdo dinâmico e reativo sem sair do escopo e do balanceamento do jogo.
@@ -14,26 +14,26 @@
 5. **Multiplayer Cooperativo e Competitivo:** Assistência dinâmica em batalhas visíveis na mesma área, PvP, comunicação, trocas seguras e **Raids** de alta dificuldade que exigem coordenação entre múltiplos jogadores.
 
 ## 3. Requisitos Funcionais Principais (Checklist Mestre)
-- [ ] Arquitetura Cliente-Servidor (estilo Minecraft Dedicated Server) para Windows e Linux.
-- [ ] Runtime de IA local acessível exclusivamente pelo servidor.
-- [ ] Sistema extenso de instruções/contexto para a IA (lore, classes, formatos esperados, guardrails).
-- [ ] Gráficos e interface renderizados em ASCII.
-- [ ] Sistema de atributos baseado em *Final Fantasy VII* original (`STR`, `VIT`, `MAG`, `SPR`, `DEX`, `LCK` + derivados).
-- [ ] Criação de personagem com 15 pontos de atributos distribuídos aleatoriamente.
-- [ ] Combate BTA (Batalha em Tempo Ativo) multiplayer.
-- [ ] Progressão de níveis `1` a `100` (+1 ponto de Skill Tree e +1 ponto de Stat por nível).
-- [ ] Classes base predefinidas com contexto rico para a IA.
-- [ ] Sistema de Classe Dupla: 1 Classe de Nascença (aleatória) + 1 Classe Especializada (escolhida).
-- [ ] Skill Trees geradas por IA vinculadas às classes do personagem.
-- [ ] Equipamentos em 9 slots: 2 mãos, capacete, armadura, calça, bota, 2 anéis, 1 amuleto.
-- [ ] Itens com raridade, atributos distribuídos aleatoriamente e efeitos/skills gerados por IA.
-- [ ] Mapas procedurais e masmorras temáticas por nível com Boss final (solo ou grupo).
-- [ ] Monstros procedurais com grande variedade, drops de itens e skills geradas por IA.
-- [ ] Sistema online: assistir/entrar em batalhas da mesma área, duelos consensuais, zonas de PvP aberto com drop parcial de itens ao morrer (estilo Tibia), chat e trocas entre jogadores.
-- [ ] NPCs reativos ao comportamento do jogador e eventos mundiais (comércio, missões, auxílio ou combate).
-- [ ] Economia viva com preços flutuantes por acontecimentos do mundo e comportamento do jogador.
-- [ ] Eventos de mapa dinâmicos (invasão de cidade, queda de meteoro, NPC em perigo, etc.).
-- [ ] Raids com bosses muito fortes e recompensas superiores exigindo vários jogadores simultâneos.
+- [x] Arquitetura Cliente-Servidor (estilo Minecraft Dedicated Server) para Windows e Linux (`Slopia.Server` 20 Hz + `Slopia.Client` SadConsole).
+- [x] Runtime de IA local acessível exclusivamente pelo servidor (`Ollama` / `llama.cpp` via `OpenAiCompatibleLlmClient` + `AiWorkerHostedService`).
+- [x] Sistema extenso de instruções/contexto para a IA (`data/ai-prompts/00..05` + `PromptRegistry` + `PowerBudgetValidator`).
+- [x] Gráficos e interface renderizados em ASCII (`SadConsole 10.10.1` + `MonoGame.Framework.DesktopGL`).
+- [x] Sistema de atributos baseado em *Final Fantasy VII* original (`STR`, `VIT`, `MAG`, `SPR`, `DEX`, `LCK` + derivados).
+- [x] Criação de personagem com 15 pontos de atributos distribuídos aleatoriamente (sobre piso base 5).
+- [x] Combate BTA (Batalha em Tempo Ativo) multiplayer (ativo `0..1000`, status FF7, pré-seleção, anti-AFK, Effect DSL v1).
+- [x] Progressão de níveis `1` a `100` (+1 ponto de Skill Tree e +1 ponto de Stat por nível).
+- [x] Classes base predefinidas com contexto rico para a IA (`data/classes/classes.json` — 8 classes em PT-BR).
+- [x] Sistema de Classe Dupla: 1 Classe de Nascença (aleatória) + 1 Classe Especializada (escolhida).
+- [x] Skill Trees geradas por IA vinculadas às classes do personagem (Tier 1 base + Tiers 2–5 gerados assincronamente em `player_skill_trees`).
+- [x] Equipamentos em 9 slots: 2 mãos (regras 1H/2H/Escudo/Dual-Wield), capacete, armadura, calça, bota, 2 anéis, 1 amuleto.
+- [x] Itens com raridade, atributos distribuídos aleatoriamente e efeitos/skills gerados por IA (`ai_item_pool` + mecânica `[R] Identificar Item`).
+- [x] Overworld procedural multi-bioma (`96×54`) implementado; [ ] Masmorras temáticas instanciadas por nível com Boss final *(Fase 5)*.
+- [x] Monstros procedurais com drops de itens e skills geradas por IA salvas no Bestiário (`bestiary_templates`).
+- [x] Assistência em batalhas visíveis na mesma área (`X` pulsante) e chat global; [ ] Party, chat segmentado, trocas em 2 etapas, duelos consensuais e PvP aberto estilo Tibia com Combat Lock + drop parcial *(Fase 4)*.
+- [ ] NPCs reativos ao comportamento do jogador e eventos mundiais (comércio, missões, auxílio ou combate) *(Fase 4 — contrato de prompt e `GenerateNpcReplyAsync` já prontos)*.
+- [ ] Economia viva com preços flutuantes por acontecimentos do mundo e comportamento do jogador *(Fase 4)*.
+- [ ] Eventos de mapa dinâmicos (invasão de cidade, queda de meteoro, NPC em perigo, etc.) *(Fase 4)*.
+- [ ] Raids com bosses muito fortes e recompensas superiores exigindo vários jogadores simultâneos *(Fase 5)*.
 
 ## 4. Definição de Sucesso
 - **MVP / Vertical Slice (Fase 1):** 2 jogadores em Windows/Linux conectam a um servidor local, exploram um mapa ASCII procedural e cooperam em uma batalha BTA contra monstros sem travamentos.

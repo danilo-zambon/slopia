@@ -1,7 +1,7 @@
 # 02 — Stack Tecnológica
 
-> **Status:** Decisões Fechadas (Fase 0 concluída)  
-> **Última atualização:** 2026-12-11
+> **Status:** Implementado e Validado (Fases 1–3 concluídas em `.NET 10`)  
+> **Última atualização:** 2026-12-12
 
 ## 1. Requisitos de Plataforma e Idioma
 - **Sistemas Operacionais Alvo:** Windows (10/11) e Linux (x86_64).
@@ -13,13 +13,13 @@
 
 ## 2. Stack Principal Definida — C# / .NET + SadConsole
 
-| Camada | Tecnologia Definida | Justificativa |
+| Camada | Tecnologia Definida | Versão Validada / Justificativa |
 | :--- | :--- | :--- |
-| **Linguagem & Runtime** | **C# / .NET 10** *(target `net10.0` ou `net8.0`/`net9.0` conforme compatibilidade de pacotes MonoGame/SadConsole)* | Alta produtividade em domínios complexos de RPG, performance excelente no servidor e SDK já instalado no ambiente. |
-| **Cliente ASCII (Desktop)** | **SadConsole** (host **MonoGame** cross-platform Windows/Linux) | Janela gráfica ASCII dedicada a 60 FPS, fontes CP437/ASCII quadradas consistentes em Win/Linux, múltiplas camadas/janelas simultâneas (mapa, BTA, inventário, chat), suporte completo a mouse/teclado (`KeyDown`/`KeyUp`) e áudio futuro. Evita todas as limitações do `curses` no Windows. |
-| **Rede (Cliente ↔ Servidor)** | **ASP.NET Core / `System.Net.WebSockets`** (ou **TCP/LiteNetLib** se necessário) + `System.Text.Json` | Protocolo assíncrono nativo do .NET, fácil de depurar na Fase 1 e com opção de migrar serialização para MessagePack sem alterar contratos de domínio. |
-| **Banco de Dados** | **SQLite (modo WAL)** via `Microsoft.Data.Sqlite` + **Dapper** | Portabilidade total estilo Minecraft (mundo salvo em pasta local `worlds/<nome>/slopia.db`), transações ACID para trocas e drops PvP, baixíssima sobrecarga e fácil migração futura para PostgreSQL se necessário. |
-| **Testes Automatizados** | **xUnit** (`Slopia.Tests`) | Testes determinísticos rápidos para stats FF7, BTA, Effect DSL, Power Budget, economia e transações PvP/troca. |
+| **Linguagem & Runtime** | **C# / .NET 10** (`net10.0` em todos os 5 projetos) | `.NET SDK 10.0.405` / Runtime `10.0.16` — 0 erros e 0 avisos no build completo. |
+| **Cliente ASCII (Desktop)** | **SadConsole** (`SadConsole.Host.MonoGame` + `MonoGame.Framework.DesktopGL`) | `SadConsole 10.10.1` — janela gráfica ASCII 60 FPS Windows/Linux com fonte CP437 consistente e UI interativa. |
+| **Rede (Cliente ↔ Servidor)** | **ASP.NET Core WebSockets** + `ClientWebSocket` + `System.Text.Json` | Protocolo polimórfico assíncrono em `/ws` + healthcheck `/health`. |
+| **Banco de Dados** | **SQLite (modo WAL)** via `Microsoft.Data.Sqlite` | `Microsoft.Data.Sqlite 11.0.1` — portabilidade estilo Minecraft (`worlds/default/slopia.db`) com transações ACID e auto-migração. |
+| **Testes Automatizados** | **xUnit** (`Slopia.Tests`) | `Microsoft.NET.Test.Sdk 18.13.0`, `xunit 2.9.3`, `xunit.runner.visualstudio 4.0.2` (**16/16 testes passando**). |
 
 ### Estrutura da Solution (`Slopia.sln`)
 ```text
