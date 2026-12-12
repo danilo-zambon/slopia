@@ -29,6 +29,7 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(LeaveInstanceIntent), "leave_instance")]
 [JsonDerivedType(typeof(EnterRaidIntent), "enter_raid")]
 [JsonDerivedType(typeof(ToggleEquipSkillIntent), "toggle_equip_skill")]
+[JsonDerivedType(typeof(DeleteCharacterIntent), "delete_character")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
@@ -54,6 +55,7 @@ public sealed record EnterDungeonIntent(int LevelBracket = 1, bool AsParty = tru
 public sealed record LeaveInstanceIntent() : ClientMessage;
 public sealed record EnterRaidIntent(string RaidId) : ClientMessage;
 public sealed record ToggleEquipSkillIntent(string SkillId) : ClientMessage;
+public sealed record DeleteCharacterIntent(string ConfirmationText) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -69,6 +71,7 @@ public sealed record ToggleEquipSkillIntent(string SkillId) : ClientMessage;
 [JsonDerivedType(typeof(NpcDialogMessage), "npc_dialog")]
 [JsonDerivedType(typeof(WorldEventBannerMessage), "world_event_banner")]
 [JsonDerivedType(typeof(InstanceStateMessage), "instance_state")]
+[JsonDerivedType(typeof(CharacterDeletedMessage), "character_deleted")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -161,6 +164,10 @@ public sealed record InstanceStateMessage(
     int MapHeight,
     string[]? TileRows,
     List<RaidProgressDto>? RaidProgress = null) : ServerMessage;
+
+public sealed record CharacterDeletedMessage(
+    string PlayerName,
+    string Message) : ServerMessage;
 
 public static class ProtocolSerializer
 {

@@ -59,6 +59,9 @@ public sealed class PromptRegistry
         user.AppendLine($"Gere o Patamar (Tier) {tier} da classe **{targetClass.Name}** (id: `{targetClass.Id}`).");
         user.AppendLine($"- Arquétipo: {targetClass.Archetype}");
         user.AppendLine($"- Lore: {targetClass.Lore}");
+        user.AppendLine($"- Recurso Exclusivo da Classe: {targetClass.ResourceName}");
+        if (targetClass.UniqueMechanics is { Count: > 0 })
+            user.AppendLine($"- Mecânicas Exclusivas da Classe (use-as como base, junto com temas da classe): {string.Join(" | ", targetClass.UniqueMechanics)}");
         user.AppendLine($"- Stats principais: {string.Join(", ", targetClass.PrimaryStats)}");
         user.AppendLine($"- Elementos preferidos: {string.Join(", ", targetClass.PreferredElements)}");
         user.AppendLine($"- Palavras-chave temáticas: {string.Join(", ", targetClass.ThematicKeywords)}");

@@ -41,6 +41,8 @@ public sealed class BaseClassDefinition
     public required string Archetype { get; init; }
     public required string Lore { get; init; }
     public string UniqueMechanic { get; init; } = string.Empty;
+    public string ResourceName { get; init; } = "Energia";
+    public List<string> UniqueMechanics { get; init; } = [];
     public List<StatKind> PrimaryStats { get; init; } = [];
     public List<ElementType> PreferredElements { get; init; } = [];
     public List<string> PreferredWeapons { get; init; } = [];
@@ -55,4 +57,6 @@ public sealed record ClassSummaryDto(
     string Archetype,
     string Lore,
     string PrimaryStatsLabel,
-    string UniqueMechanic = "");
+    string UniqueMechanic = "",
+    string ResourceName = "Energia",
+    List<string>? UniqueMechanics = null);

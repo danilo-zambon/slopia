@@ -1114,6 +1114,58 @@ public sealed class WorldDatabase
         cmd.ExecuteNonQuery();
     }
 
+    public bool PlayerExistsByName(string name)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM players WHERE name = $name COLLATE NOCASE LIMIT 1;";
+            cmd.Parameters.AddWithValue("$name", name.Trim());
+            return cmd.ExecuteScalar() is not null;
+        }
+    }
+
+    /// <summary>
+    /// Exclui permanentemente um personagem e todos os registros associados em uma única transação ACID.
+    /// </summary>
+    public bool DeletePlayerAtomic(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            static void ExecDelete(SqliteConnection c, SqliteTransaction t, string sql, string id)
+            {
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = t;
+                cmd.CommandText = sql;
+                cmd.Parameters.AddWithValue("$id", id);
+                cmd.ExecuteNonQuery();
+            }
+
+            ExecDelete(conn, tx, "DELETE FROM player_skill_trees WHERE player_id = $id;", playerId);
+            ExecDelete(conn, tx, "DELETE FROM npc_memories WHERE player_id = $id;", playerId);
+            ExecDelete(conn, tx, "DELETE FROM raid_progress WHERE player_id = $id;", playerId);
+            ExecDelete(conn, tx, "DELETE FROM corpses WHERE owner_player_id = $id;", playerId);
+
+            int rows;
+            using (var delPlayer = conn.CreateCommand())
+            {
+                delPlayer.Transaction = tx;
+                delPlayer.CommandText = "DELETE FROM players WHERE id = $id;";
+                delPlayer.Parameters.AddWithValue("$id", playerId);
+                rows = delPlayer.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+            return rows > 0;
+        }
+    }
+
     private static T DeserializeOrDefault<T>(string json, T fallback)
     {
         try

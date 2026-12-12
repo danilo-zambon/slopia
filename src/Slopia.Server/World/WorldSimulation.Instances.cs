@@ -257,7 +257,7 @@ public sealed partial class WorldSimulation
             return true;
         }
 
-        // 2. Baú de Tesouro [$] na Masmorra
+        // 2. Baú de Tesouro [$] na Masmorra (EXIGE derrotar os Guardiões do Baú antes de saquear!)
         for (var dy = -1; dy <= 1; dy++)
         {
             for (var dx = -1; dx <= 1; dx++)
@@ -266,22 +266,74 @@ public sealed partial class WorldSimulation
                 var cx = player.Record.X + dx;
                 var cy = player.Record.Y + dy;
                 var cPos = new GridPos(cx, cy);
-                if (instance.GetTile(cx, cy) == TileType.TreasureChest && instance.OpenedChests.Add(cPos))
+                if (instance.GetTile(cx, cy) == TileType.TreasureChest)
                 {
-                    instance.Tiles[cx, cy] = TileType.DungeonFloor;
-                    var gold = 45 + (instance.RecommendedLevelMax * 12);
-                    player.Record.Gold += gold;
-                    var loot = AcquireDropItemLocked(instance.RecommendedLevelMax, forceMinRare: true);
-                    if (player.Record.Inventory.Count < 40)
-                        player.Record.Inventory.Add(loot);
-                    _database.SavePlayer(player.Record);
+                    var livingGuards = _monsters.Values
+                        .Where(m => m.InstanceId == instance.InstanceId && m.Hp > 0 && m.GuardedChestPos == cPos)
+                        .ToList();
 
-                    outbox.Add(new OutboundMessage(
-                        player.Record.Id,
-                        new LogMessage("combat", $"[Baú do Tesouro] Você abriu o baú: +{gold}g e [{loot.Rarity}] {loot.Name}!")));
-                    outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
-                    BroadcastInstanceTileRefreshLocked(instance, outbox);
-                    return true;
+                    if (livingGuards.Count > 0)
+                    {
+                        outbox.Add(new OutboundMessage(
+                            player.Record.Id,
+                            new ErrorMessage($"Este baú está protegido por {livingGuards.Count} Guardião(ões)! Derrote-os primeiro!")));
+
+                        var freeGuard = livingGuards.FirstOrDefault(g => g.InBattleId is null);
+                        if (freeGuard is not null)
+                        {
+                            StartMonsterBattleLocked(player, freeGuard, outbox);
+                        }
+                        return true;
+                    }
+
+                    if (instance.OpenedChests.Add(cPos))
+                    {
+                        instance.Tiles[cx, cy] = TileType.DungeonFloor;
+                        var gold = 90 + (instance.RecommendedLevelMax * 22);
+                        player.Record.Gold += gold;
+
+                        var itemsWon = new List<ItemInstance>();
+                        var itemRolls = instance.RecommendedLevelMax >= 30 ? 2 : 1;
+                        for (var r = 0; r < itemRolls; r++)
+                        {
+                            var loot = AcquireDropItemLocked(instance.RecommendedLevelMax, forceMinRare: true);
+                            if (player.Record.Inventory.Count < 40)
+                            {
+                                player.Record.Inventory.Add(loot);
+                                itemsWon.Add(loot);
+                            }
+                        }
+
+                        // Bônus de poção de suprimento para sustentar a exploração da masmorra!
+                        if (player.Record.Inventory.Count < 40)
+                        {
+                            var potionHeal = 70 + (instance.RecommendedLevelMax * 6);
+                            var potionMp = 35 + (instance.RecommendedLevelMax * 3);
+                            player.Record.Inventory.Add(new ItemInstance
+                            {
+                                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                                Name = $"Elixir de Masmorra Nv.{instance.RecommendedLevelMax}",
+                                Description = $"Restaura +{potionHeal} Vida e +{potionMp} Mana.",
+                                Slot = EquipmentSlot.Amulet,
+                                Rarity = ItemRarity.Incomum,
+                                RequiredLevel = 1,
+                                IsIdentified = true,
+                                IsConsumable = true,
+                                RestoreHp = potionHeal,
+                                RestoreMp = potionMp,
+                                BasePrice = 40 + instance.RecommendedLevelMax * 3
+                            });
+                        }
+
+                        _database.SavePlayer(player.Record);
+                        var lootLabels = string.Join(", ", itemsWon.Select(i => $"[{i.Rarity}] {i.Name}"));
+                        outbox.Add(new OutboundMessage(
+                            player.Record.Id,
+                            new LogMessage("combat", $"[Baú do Tesouro] Você abriu o cofre: +{gold}g, Elixir e {lootLabels}!")));
+                        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+                        BroadcastInstanceTileRefreshLocked(instance, outbox);
+                        return true;
+                    }
                 }
             }
         }
@@ -301,8 +353,7 @@ public sealed partial class WorldSimulation
                 var ty = pos.Y + dy;
                 if (Map.GetTile(tx, ty) == TileType.DungeonPortal)
                 {
-                    // Mapeia os 3 portais do Overworld para suas respectivas faixas temáticas
-                    var bracket = tx >= 55 ? 21 : (ty < Map.Height / 2 ? 1 : 11);
+                    var bracket = Map.GetDungeonBracketForPortal(tx, ty);
                     HandleEnterDungeonLocked(player, new EnterDungeonIntent(bracket, AsParty: true), outbox);
                     return true;
                 }

@@ -212,7 +212,7 @@ public sealed partial class SlopiaRootScreen
                 var hovered = AddRowHotspot(2, 17 + idx, 62, () => _shopCursor = idx, o.Description);
                 var sel = idx == _shopCursor;
                 var marker = sel ? ">" : " ";
-                var tag = o.IsProtectionAmulet ? " [AOL]" : (o.IsConsumable ? " [CONS]" : "");
+                var tag = o.IsProtectionAmulet ? " [PROT]" : (o.IsConsumable ? " [CONS]" : "");
                 var line = $"{marker} {o.Name}{tag} - {o.BuyPrice}g (Est:{o.Stock}/{o.TargetStock})";
                 var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
                 this.Print(2, 17 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : GetRarityColor(o.Rarity), bg);
@@ -424,7 +424,7 @@ public sealed partial class SlopiaRootScreen
         }
 
         var stepBanner = trade.State == TradeState.BothLocked
-            ? "ETAPA 2: AMBOS TRAVADOS! Clique em [CONFIRMAR] (SQLite ACID)!"
+            ? "ETAPA 2: AMBOS TRAVADOS! Clique em [CONFIRMAR] para concluir!"
             : "ETAPA 1: Ajuste itens/ouro e clique em [TRAVAR] sua oferta.";
         this.Print(2, 30, AsciiUiHelpers.Truncate(stepBanner, 62), trade.State == TradeState.BothLocked ? QudTheme.AccentEmerald : QudTheme.AccentGold, QudTheme.PanelBg);
 

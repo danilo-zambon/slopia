@@ -1,6 +1,6 @@
 ## Contrato de Geração: Habilidade Assinatura de Monstro (Bestiário)
 
-Crie **1 habilidade ativa** na Effect DSL v1 para a espécie de monstro informada, respeitando o bioma, o arquétipo e a faixa de nível.
+Crie **1 habilidade ativa** na Effect DSL para a espécie de monstro informada, respeitando o bioma, o arquétipo e a faixa de nível. Pode combinar mecânicas variadas (como `ChainBounce`, `MarkTarget`, `CounterStance`, `BloodPact`, `CloneStrike`, `ApplyStatus`, `AtbShift`, `Shield`) para criar encontros memoráveis sem citar obras externas.
 
 ### Formato JSON Obrigatório de Saída
 ```json

@@ -261,7 +261,7 @@ public sealed partial class SlopiaRootScreen
                     }
                     else if (Math.Abs(dCol) == 1 && Math.Abs(dRow) == 1)
                     {
-                        // Raio Diagonal estilo Path of Exile ligando cantos vizinhos!
+                        // Raio Diagonal ligando cantos vizinhos!
                         var topCardY = Math.Min(cardY, pCardY);
                         var midY = topCardY + 5;
                         var minX = Math.Min(nodeCenterX, pCenterX);
@@ -594,6 +594,40 @@ public sealed partial class SlopiaRootScreen
             return hasCurrent && next is not null ? $"Mana: +{cur.Amount} -> +{next.Amount}" : $"Restaura +{cur.Amount} Mana";
         if (cur.Op == EffectOp.ThreatMod)
             return "Provocar Ameaca";
+        if (cur.Op == EffectOp.GainCharge)
+            return $"Acumula +{cur.Amount} Carga(s) Classe";
+        if (cur.Op == EffectOp.ConsumeCharge)
+            return hasCurrent && next is not null ? $"Consome Cargas: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Consome Cargas ({cur.Multiplier:F2}x+)";
+        if (cur.Op == EffectOp.DomainExpand)
+            return $"Dominio: {cur.DomainName ?? "Arena"} ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.CounterStance)
+            return $"Contra-Postura {cur.Multiplier:F2}x ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.MarkTarget)
+            return $"Marca Alvo +{(int)(cur.Potency * 100)}% ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.CloneStrike)
+            return $"Golpes Multiplos ({cur.Count}x {cur.Multiplier:F2}x)";
+        if (cur.Op == EffectOp.BloodPact)
+            return $"Pacto Sangue: {cur.Multiplier:F2}x (-{(int)(cur.Percent * 100)}% HP)";
+        if (cur.Op == EffectOp.EquivalentExchange)
+            return $"Troca Equivalente: {cur.Multiplier:F2}x";
+        if (cur.Op == EffectOp.ChainBounce)
+            return $"Cadeia ({cur.Count} saltos x {cur.Multiplier:F2}x)";
+        if (cur.Op == EffectOp.ManaBurn)
+            return $"Queima -{cur.Amount} Mana ({cur.Multiplier:F2}x)";
+        if (cur.Op == EffectOp.ReflectShield)
+            return $"Espelho {(int)(cur.Percent * 100)}% ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.ArmorBreak)
+            return $"Quebra -{(int)(cur.Percent * 100)}% DEF ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.StatusDetonate)
+            return $"Detona Burn/Veneno ({cur.Multiplier:F2}x)";
+        if (cur.Op == EffectOp.TimeRewind)
+            return $"Rebobinar +{(int)(cur.Percent * 100)}% HP";
+        if (cur.Op == EffectOp.SoulLink)
+            return $"Elo Espiritual ({cur.Multiplier:F2}x)";
+        if (cur.Op == EffectOp.GravityCrush)
+            return $"Gravidade -{(int)(cur.Percent * 100)}% HP";
+        if (cur.Op == EffectOp.Overdrive)
+            return $"Sobrecarga +{(int)(cur.Percent * 100)}% +BTA";
         return "Efeito Especial";
     }
 }

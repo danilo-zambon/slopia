@@ -16,7 +16,7 @@ public sealed class MassiveSkillTreeTests
     public void MassiveSkillTree_Generates200NodePoEWeb10x10WithRaritiesNoHeadersAndCoherentClasses()
     {
         var catalog = ClassCatalog.LoadDefault();
-        Assert.Equal(20, catalog.All.Count);
+        Assert.Equal(24, catalog.All.Count);
 
         var treinador = catalog.GetRequired("treinador_bestas");
         var feiticeiro = catalog.GetRequired("feiticeiro");
@@ -57,13 +57,12 @@ public sealed class MassiveSkillTreeTests
                 Assert.Empty(origin.GetEffectiveParentIds());
             }
 
-            // Verifica sistema de raridade completo (inclui Comum fracas até Mítica!)
+            // Verifica sistema de raridade (Comum..Épica presentes; Lendária/Mítica/Anomalia são verdadeiramente raras!)
             Assert.Contains(tree, n => n.Rarity == SkillRarity.Comum);
             Assert.Contains(tree, n => n.Rarity == SkillRarity.Incomum);
             Assert.Contains(tree, n => n.Rarity == SkillRarity.Rara);
             Assert.Contains(tree, n => n.Rarity == SkillRarity.Epica);
-            Assert.Contains(tree, n => n.Rarity == SkillRarity.Lendaria);
-            Assert.Contains(tree, n => n.Rarity == SkillRarity.Mitica);
+            Assert.True(tree.Count(n => n.Rarity >= SkillRarity.Lendaria) <= 10, "Habilidades Lendárias+ devem ser raras!");
 
             // Verifica habilidades modestas/fracas ("Comum") no miolo e poder crescendo do centro para as bordas
             var avgCenterPower = tree.Where(n => MassiveSkillTreeBuilder.RingDistance(n.BranchIndex, n.RowIndex) <= 1).Average(n => n.PowerRating);
@@ -91,7 +90,7 @@ public sealed class MassiveSkillTreeTests
         var mago = catalog.GetRequired("mago");
 
         var charsWithAnomaly = 0;
-        const int totalChars = 120;
+        const int totalChars = 200;
         for (var seed = 1; seed <= totalChars; seed++)
         {
             var tree = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(guerreiro, mago, treeSeed: seed * 104729);
@@ -100,9 +99,9 @@ public sealed class MassiveSkillTreeTests
             if (anomalies > 0) charsWithAnomaly++;
         }
 
-        // Maioria esmagadora dos personagens deve ter 0 Anomalias (< 35%), mas deve ser possível despertar raramente (> 0)
-        Assert.True(charsWithAnomaly > 0, "Pelo menos alguns personagens em 120 devem despertar uma Anomalia ultra-rara.");
-        Assert.True(charsWithAnomaly < totalChars / 2, $"Anomalias devem ser muito raras (obtido {charsWithAnomaly}/{totalChars}).");
+        // Maioria esmagadora dos personagens deve ter 0 Anomalias (< 25%), mas deve ser possível despertar raramente (> 0)
+        Assert.True(charsWithAnomaly > 0, "Pelo menos alguns personagens em 200 devem despertar uma Anomalia ultra-rara.");
+        Assert.True(charsWithAnomaly < totalChars / 4, $"Anomalias devem ser muito raras (obtido {charsWithAnomaly}/{totalChars}).");
     }
 
     [Fact]

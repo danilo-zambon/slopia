@@ -301,8 +301,8 @@ public static class BtaEngine
 
             case BattleActionType.UseSkill:
                 actor.IsDefending = false;
+                actor.Atb = 0; // Consome o turno antes dos efeitos para preservar bônus de BTA (Overdrive, TimeRewind, AtbShift)!
                 ExecuteSkill(battle, actor, skillId, targetId, rng, tickEvents);
-                actor.Atb = 0;
                 break;
 
             case BattleActionType.Interrupt:
@@ -542,7 +542,7 @@ public static class BtaEngine
 
             foreach (var op in skill.Effects)
             {
-                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp or EffectOp.Summon or EffectOp.Transform))
+                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp or EffectOp.Summon or EffectOp.Transform or EffectOp.GainCharge or EffectOp.DomainExpand or EffectOp.CounterStance))
                     continue;
 
                 totalDamageDealt += ExecuteOperation(battle, actor, target, op, totalDamageDealt, rng, tickEvents, skill.Name, skillFx);
@@ -557,6 +557,32 @@ public static class BtaEngine
 
         if (skill.Tags.Any(t => t.Equals("anomalia", StringComparison.OrdinalIgnoreCase)))
             return "anomaly";
+        if (skill.Effects.Any(e => e.Op == EffectOp.GravityCrush))
+            return "domain";
+        if (skill.Effects.Any(e => e.Op == EffectOp.ManaBurn))
+            return "devour";
+        if (skill.Effects.Any(e => e.Op == EffectOp.ReflectShield))
+            return "shield";
+        if (skill.Effects.Any(e => e.Op == EffectOp.ArmorBreak))
+            return "slash";
+        if (skill.Effects.Any(e => e.Op == EffectOp.StatusDetonate))
+            return "meteor";
+        if (skill.Effects.Any(e => e.Op is EffectOp.TimeRewind or EffectOp.Overdrive))
+            return "chrono";
+        if (skill.Effects.Any(e => e.Op == EffectOp.SoulLink))
+            return "heal";
+        if (skill.Effects.Any(e => e.Op == EffectOp.DomainExpand))
+            return "domain";
+        if (skill.Effects.Any(e => e.Op == EffectOp.CounterStance))
+            return "shield";
+        if (skill.Effects.Any(e => e.Op == EffectOp.BloodPact))
+            return "meteor";
+        if (skill.Effects.Any(e => e.Op == EffectOp.ChainBounce))
+            return "lightning";
+        if (skill.Effects.Any(e => e.Op == EffectOp.CloneStrike))
+            return "slash";
+        if (skill.Effects.Any(e => e.Op == EffectOp.EquivalentExchange))
+            return "domain";
         if (skill.Effects.Any(e => e.Op == EffectOp.Summon))
             return "summon";
         if (skill.Effects.Any(e => e.Op == EffectOp.Transform))
@@ -908,6 +934,343 @@ public static class BtaEngine
                 return 0;
             }
 
+            case EffectOp.GainCharge:
+            {
+                var gain = Math.Clamp(op.Amount > 0 ? op.Amount : 1, 1, 3);
+                var before = actor.ClassCharges;
+                actor.ClassCharges = Math.Min(CombatantState.MaxClassCharges, actor.ClassCharges + gain);
+                var added = actor.ClassCharges - before;
+                if (added > 0)
+                {
+                    battle.AddVisualEvent(actor.Id, actor.Id, "charge", actor.ClassCharges, false, $"+{added} {actor.ResourceName.ToUpperInvariant()} ({actor.ClassCharges}/{CombatantState.MaxClassCharges})", op.Element);
+                    RecordLog(battle, tickEvents, $"  -> {actor.Name} acumulou +{added} {actor.ResourceName} ({actor.ClassCharges}/{CombatantState.MaxClassCharges}).");
+                }
+                return 0;
+            }
+
+            case EffectOp.ConsumeCharge:
+            {
+                var spent = actor.ClassCharges;
+                actor.ClassCharges = 0;
+                var chargeBoost = 1.0 + (spent * 0.32);
+                var isAllyTarget = target.Side == actor.Side;
+                if (isAllyTarget)
+                {
+                    var statVal = GetEffectiveStat(actor, op.ScalingStat);
+                    var healAmt = Math.Max(10, (int)Math.Round((statVal * 2.1 + actor.Level * 3) * op.Multiplier * chargeBoost));
+                    var before = target.Hp;
+                    target.Hp = Math.Min(target.MaxHp, target.Hp + healAmt);
+                    var actual = target.Hp - before;
+                    battle.AddVisualEvent(actor.Id, target.Id, "heal", actual, spent >= 2, $"LIBEROU ({spent}): +{actual} VIDA!", op.Element);
+                    RecordLog(battle, tickEvents, $"  -> {actor.Name} consumiu {spent} {actor.ResourceName} curando {target.Name} em +{actual}!");
+                    return 0;
+                }
+
+                var burstOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = op.Multiplier * chargeBoost,
+                    DamageType = op.DamageType,
+                    Element = op.Element
+                };
+                var dmg = ApplyDamageOperation(battle, actor, target, burstOp, rng, tickEvents, spent > 0 ? $"{skillName} ({spent} cargas)" : skillName, spent >= 2 ? "anomaly" : (skillFx ?? "slash"));
+                return dmg;
+            }
+
+            case EffectOp.DomainExpand:
+            {
+                var dName = string.IsNullOrWhiteSpace(op.DomainName) ? "Domínio Arcano" : op.DomainName;
+                var dTurns = Math.Clamp(op.DurationTurns, 2, 6);
+                var dPot = Math.Clamp(op.Potency > 0 ? op.Potency : 0.22, 0.12, 0.45);
+                battle.ActiveDomain = new ActiveArenaDomain
+                {
+                    Name = dName,
+                    OwnerId = actor.Id,
+                    OwnerSide = actor.Side,
+                    Element = op.Element,
+                    Potency = dPot,
+                    RemainingTurns = dTurns
+                };
+                battle.AddVisualEvent(actor.Id, actor.Id, "domain", dTurns, true, $"DOMÍNIO: {dName.ToUpperInvariant()}!", op.Element);
+                RecordLog(battle, tickEvents, $"[EXPANSÃO DE DOMÍNIO!] {actor.Name} expandiu [{dName}] sobre a arena ({dTurns}t)!");
+                return 0;
+            }
+
+            case EffectOp.CounterStance:
+            {
+                var cTurns = Math.Clamp(op.DurationTurns, 1, 4);
+                actor.CounterStanceTurns = Math.Max(actor.CounterStanceTurns, cTurns);
+                actor.CounterStanceMultiplier = Math.Clamp(op.Multiplier > 0 ? op.Multiplier : 1.25, 0.80, 2.80);
+                actor.CounterStanceStat = op.ScalingStat;
+                actor.CounterStanceElement = op.Element;
+                battle.AddVisualEvent(actor.Id, actor.Id, "counter", cTurns, false, "CONTRA-POSTURA!", op.Element);
+                RecordLog(battle, tickEvents, $"[POSTURA REATIVA] {actor.Name} preparou Contra-Golpe ({cTurns}t)!");
+                return 0;
+            }
+
+            case EffectOp.MarkTarget:
+            {
+                var mTurns = Math.Clamp(op.DurationTurns, 2, 5);
+                var mPot = Math.Clamp(op.Potency > 0 ? op.Potency : 0.30, 0.15, 0.50);
+                target.MarkedRemainingTurns = Math.Max(target.MarkedRemainingTurns, mTurns);
+                target.MarkedBonusDamage = Math.Max(target.MarkedBonusDamage, mPot);
+                battle.AddVisualEvent(actor.Id, target.Id, "mark", (int)(mPot * 100), false, $"MARCADO +{(int)(mPot * 100)}%!", op.Element);
+                RecordLog(battle, tickEvents, $"[MARCA!] {target.Name} foi marcado (+{(int)(mPot * 100)}% dano recebido por {mTurns}t)!");
+                return 0;
+            }
+
+            case EffectOp.CloneStrike:
+            {
+                var hits = Math.Clamp(op.Count > 0 ? op.Count : 3, 2, 4);
+                var total = 0;
+                for (var h = 0; h < hits && target.IsAlive; h++)
+                {
+                    var hitOp = new EffectOperation
+                    {
+                        Op = EffectOp.Damage,
+                        ScalingStat = op.ScalingStat,
+                        Multiplier = Math.Clamp(op.Multiplier, 0.35, 2.20),
+                        DamageType = op.DamageType,
+                        Element = op.Element
+                    };
+                    total += ApplyDamageOperation(battle, actor, target, hitOp, rng, tickEvents, $"{skillName} #{h + 1}", skillFx ?? "slash", allowCounter: h == hits - 1);
+                }
+                return total;
+            }
+
+            case EffectOp.BloodPact:
+            {
+                var sacPct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.14, 0.08, 0.25);
+                var hpCost = Math.Max(1, (int)Math.Round(actor.MaxHp * sacPct));
+                if (actor.Hp > hpCost + 1)
+                {
+                    actor.Hp -= hpCost;
+                    battle.AddVisualEvent(actor.Id, actor.Id, "curse", hpCost, false, $"PACTO -{hpCost} HP", ElementType.Shadow);
+                }
+                var pactOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = op.Multiplier * 1.25,
+                    DamageType = op.DamageType,
+                    Element = op.Element
+                };
+                return ApplyDamageOperation(battle, actor, target, pactOp, rng, tickEvents, $"Pacto: {skillName}", skillFx ?? "meteor");
+            }
+
+            case EffectOp.EquivalentExchange:
+            {
+                var purified = 0;
+                for (var i = actor.Statuses.Count - 1; i >= 0 && purified < 2; i--)
+                {
+                    if (IsDebuff(actor.Statuses[i].Kind))
+                    {
+                        actor.Statuses.RemoveAt(i);
+                        purified++;
+                    }
+                }
+                var exchangeMult = 1.0 + (purified * 0.28) + (actor.ClassCharges * 0.08);
+                var exOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = op.Multiplier * exchangeMult,
+                    DamageType = op.DamageType,
+                    Element = op.Element
+                };
+                var dmg = ApplyDamageOperation(battle, actor, target, exOp, rng, tickEvents, purified > 0 ? $"Troca (+{purified}): {skillName}" : skillName, "domain");
+                var selfHeal = Math.Max(6, (int)Math.Round(dmg * 0.22));
+                actor.Hp = Math.Min(actor.MaxHp, actor.Hp + selfHeal);
+                return dmg;
+            }
+
+            case EffectOp.ChainBounce:
+            {
+                var bounces = Math.Clamp(op.Count > 0 ? op.Count : 3, 2, 4);
+                var enemySide = OppositeSide(actor.Side);
+                var total = 0;
+                var currentTarget = target;
+                for (var b = 0; b < bounces; b++)
+                {
+                    var living = battle.Combatants.Where(c => c.Side == enemySide && c.IsAlive).ToList();
+                    if (living.Count == 0)
+                        break;
+                    if (!currentTarget.IsAlive)
+                        currentTarget = living[b % living.Count];
+
+                    var decay = b == 0 ? 1.0 : Math.Max(0.70, 1.0 - (b * 0.08));
+                    var bounceOp = new EffectOperation
+                    {
+                        Op = EffectOp.Damage,
+                        ScalingStat = op.ScalingStat,
+                        Multiplier = op.Multiplier * decay,
+                        DamageType = op.DamageType,
+                        Element = op.Element
+                    };
+                    total += ApplyDamageOperation(battle, actor, currentTarget, bounceOp, rng, tickEvents, $"{skillName} (Cadeia {b + 1})", skillFx ?? "lightning", allowCounter: b == 0);
+                    currentTarget = living[(living.IndexOf(currentTarget) + 1) % living.Count];
+                }
+                return total;
+            }
+
+            case EffectOp.ManaBurn:
+            {
+                var burnAmt = Math.Clamp(op.Amount > 0 ? op.Amount : 16, 6, 70);
+                var drained = Math.Min(target.Mp, burnAmt);
+                target.Mp -= drained;
+                var bonusScale = 1.0 + (drained * 0.015);
+                var burnOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = Math.Max(0.75, op.Multiplier) * bonusScale,
+                    DamageType = DamageType.Magical,
+                    Element = op.Element == ElementType.Physical ? ElementType.Arcane : op.Element
+                };
+                var dmg = ApplyDamageOperation(battle, actor, target, burnOp, rng, tickEvents, $"Queima de Mana (-{drained} MP)", "devour");
+                if (drained > 0)
+                {
+                    var recover = Math.Max(3, drained / 2);
+                    actor.Mp = Math.Min(actor.MaxMp, actor.Mp + recover);
+                    RecordLog(battle, tickEvents, $"  -> {target.Name} perdeu -{drained} Mana; {actor.Name} absorveu +{recover} Mana!");
+                }
+                return dmg;
+            }
+
+            case EffectOp.ReflectShield:
+            {
+                var rTurns = Math.Clamp(op.DurationTurns, 2, 5);
+                var rPct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.35, 0.15, 0.60);
+                target.ReflectShieldTurns = Math.Max(target.ReflectShieldTurns, rTurns);
+                target.ReflectPercent = Math.Max(target.ReflectPercent, rPct);
+                var shieldBonus = Math.Max(10, (int)Math.Round(GetEffectiveStat(actor, op.ScalingStat) * 1.1));
+                target.ShieldHp += shieldBonus;
+                battle.AddVisualEvent(actor.Id, target.Id, "counter", (int)(rPct * 100), false, $"ESPELHO {(int)(rPct * 100)}%!", op.Element);
+                RecordLog(battle, tickEvents, $"[ESCUDO REFLETOR] {target.Name} reflete {(int)(rPct * 100)}% do dano e ganhou +{shieldBonus} Escudo ({rTurns}t)!");
+                return 0;
+            }
+
+            case EffectOp.ArmorBreak:
+            {
+                var abTurns = Math.Clamp(op.DurationTurns, 2, 5);
+                var abPct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.30, 0.15, 0.45);
+                target.ArmorBrokenTurns = Math.Max(target.ArmorBrokenTurns, abTurns);
+                target.ArmorBreakPercent = Math.Max(target.ArmorBreakPercent, abPct);
+                battle.AddVisualEvent(actor.Id, target.Id, "mark", (int)(abPct * 100), false, $"QUEBRA -{(int)(abPct * 100)}% DEF!", op.Element);
+                RecordLog(battle, tickEvents, $"[QUEBRA-ARMADURA] Defesas de {target.Name} reduzidas em -{(int)(abPct * 100)}% ({abTurns}t)!");
+                if (op.Multiplier > 0.35)
+                {
+                    return ApplyDamageOperation(battle, actor, target, new EffectOperation
+                    {
+                        Op = EffectOp.Damage,
+                        ScalingStat = op.ScalingStat,
+                        Multiplier = op.Multiplier,
+                        DamageType = op.DamageType,
+                        Element = op.Element
+                    }, rng, tickEvents, skillName, "slash");
+                }
+                return 0;
+            }
+
+            case EffectOp.StatusDetonate:
+            {
+                var dotStatuses = target.Statuses.Where(s => s.Kind is StatusEffectKind.Burn or StatusEffectKind.Poison && s.RemainingTurns > 0).ToList();
+                var dotStacks = dotStatuses.Sum(s => s.RemainingTurns);
+                foreach (var st in dotStatuses)
+                {
+                    target.Statuses.Remove(st);
+                }
+                var detMult = Math.Max(0.85, op.Multiplier) * (1.0 + Math.Min(2.0, dotStacks * 0.35));
+                var detOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = detMult,
+                    DamageType = op.DamageType,
+                    Element = op.Element == ElementType.Physical ? ElementType.Fire : op.Element
+                };
+                var label = dotStacks > 0 ? $"DETONAÇÃO ({dotStacks}x): {skillName}" : skillName;
+                return ApplyDamageOperation(battle, actor, target, detOp, rng, tickEvents, label, dotStacks > 0 ? "meteor" : "fire");
+            }
+
+            case EffectOp.TimeRewind:
+            {
+                var missingHp = Math.Max(0, target.MaxHp - target.Hp);
+                var pct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.35, 0.15, 0.55);
+                var heal = Math.Max(14, (int)Math.Round(missingHp * pct) + (actor.Level * 3));
+                var before = target.Hp;
+                target.Hp = Math.Min(target.MaxHp, target.Hp + heal);
+                var gained = target.Hp - before;
+
+                // Purifica 1 debuff ao retroceder o tempo!
+                var debuff = target.Statuses.FirstOrDefault(s => IsDebuff(s.Kind));
+                if (debuff is not null)
+                    target.Statuses.Remove(debuff);
+
+                target.Atb = Math.Min(StatsCalculator.AtbMax, target.Atb + 160);
+                battle.AddVisualEvent(actor.Id, target.Id, "chrono", gained, true, $"REBOBINAR +{gained}!", ElementType.Arcane);
+                RecordLog(battle, tickEvents, $"[REBOBINAR TEMPO] {target.Name} recuperou +{gained} Vida, purificou efeito e ganhou +160 BTA!");
+                return 0;
+            }
+
+            case EffectOp.SoulLink:
+            {
+                var statVal = GetEffectiveStat(actor, op.ScalingStat);
+                var amount = Math.Max(12, (int)Math.Round((statVal * 1.9 + actor.Level * 3) * Math.Max(0.65, op.Multiplier)));
+                var mostWounded = battle.Combatants
+                    .Where(c => c.Side == actor.Side && c.IsAlive)
+                    .OrderBy(c => (double)c.Hp / Math.Max(1, c.MaxHp))
+                    .FirstOrDefault() ?? actor;
+
+                foreach (var recipient in new[] { actor, mostWounded }.Distinct())
+                {
+                    recipient.Hp = Math.Min(recipient.MaxHp, recipient.Hp + amount);
+                    recipient.ShieldHp += Math.Max(6, amount / 2);
+                    battle.AddVisualEvent(actor.Id, recipient.Id, "heal", amount, false, $"ELO +{amount}!", ElementType.Holy);
+                }
+                RecordLog(battle, tickEvents, $"[ELO ESPIRITUAL] {actor.Name} vinculou-se a {mostWounded.Name} (+{amount} Vida e Escudo)!");
+                return 0;
+            }
+
+            case EffectOp.GravityCrush:
+            {
+                var pct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.16, 0.08, 0.25);
+                var effectivePct = target.IsRaidBoss ? Math.Min(0.06, pct * 0.40) : pct;
+                var gravDmg = Math.Max(10, (int)Math.Round(target.Hp * effectivePct));
+                target.Hp = Math.Max(1, target.Hp - gravDmg);
+                target.Atb = Math.Max(0, target.Atb - 180);
+                actor.Threat += gravDmg;
+                battle.AddVisualEvent(actor.Id, target.Id, "domain", gravDmg, true, $"GRAVIDADE -{gravDmg}!", ElementType.Shadow);
+                RecordLog(battle, tickEvents, $"[COLAPSO GRAVITACIONAL] {target.Name} sofreu -{gravDmg} e teve BTA atrasado (-180)!");
+                TryInterruptActiveTelegraph(battle, actor, target, tickEvents);
+                return gravDmg;
+            }
+
+            case EffectOp.Overdrive:
+            {
+                var pct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.25, 0.12, 0.45);
+                var turns = Math.Clamp(op.DurationTurns, 2, 4);
+                ApplyOrRefreshStatus(target, new ActiveStatusEffect
+                {
+                    Kind = StatusEffectKind.Haste,
+                    RemainingTurns = turns,
+                    Potency = 0.40
+                });
+                target.Statuses.Add(new ActiveStatusEffect
+                {
+                    Kind = StatusEffectKind.Haste,
+                    RemainingTurns = turns,
+                    Potency = pct,
+                    ModStat = op.ScalingStat,
+                    StatPercent = pct
+                });
+                target.Atb = Math.Min(StatsCalculator.AtbMax, target.Atb + 260);
+                battle.AddVisualEvent(actor.Id, target.Id, "chrono", (int)(pct * 100), true, $"SOBRECARGA +{(int)(pct * 100)}%!", op.Element);
+                RecordLog(battle, tickEvents, $"[SOBRECARGA!] {target.Name} acelerou (+{(int)(pct * 100)}% {PtBrLabels.FormatStat(op.ScalingStat)}, Aceleração e +260 BTA)!");
+                return 0;
+            }
+
             default:
                 return 0;
         }
@@ -921,7 +1284,8 @@ public static class BtaEngine
         Random rng,
         List<string> tickEvents,
         string? skillName,
-        string? overrideFxKind = null)
+        string? overrideFxKind = null,
+        bool allowCounter = true)
     {
         // Esquiva (Cegueira aumenta chance de erro)
         var missChance = (target.Derived.EvadeChance * 0.5) + (attacker.HasStatus(StatusEffectKind.Blind) ? 0.30 : 0.0);
@@ -936,23 +1300,31 @@ public static class BtaEngine
         double defensivePower;
         if (op.DamageType == DamageType.Magical)
         {
-            offensivePower = (attacker.Derived.Matk + GetEffectiveStat(attacker, op.ScalingStat)) * 0.55;
-            defensivePower = target.Derived.Mdef * 0.75;
+            offensivePower = (attacker.Derived.Matk + GetEffectiveStat(attacker, op.ScalingStat)) * 0.56;
+            defensivePower = target.Derived.Mdef * 0.72 * (target.ArmorBrokenTurns > 0 ? (1.0 - target.ArmorBreakPercent) : 1.0);
         }
         else
         {
-            offensivePower = (attacker.Derived.Atk + GetEffectiveStat(attacker, op.ScalingStat)) * 0.55;
-            defensivePower = target.Derived.Def * 0.80;
+            offensivePower = (attacker.Derived.Atk + GetEffectiveStat(attacker, op.ScalingStat)) * 0.56;
+            defensivePower = target.Derived.Def * 0.76 * (target.ArmorBrokenTurns > 0 ? (1.0 - target.ArmorBreakPercent) : 1.0);
         }
 
         var transformMult = 1.0 + attacker.TransformDamageBonus;
-        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult);
-        var variance = 0.90 + (rng.NextDouble() * 0.20);
-        var isCrit = rng.NextDouble() < attacker.Derived.CritChance;
-        var damage = baseDamage * variance * (isCrit ? 1.65 : 1.0);
+        var domainMult = (battle.ActiveDomain is { RemainingTurns: > 0 } dom && dom.OwnerSide == attacker.Side)
+            ? 1.0 + (dom.Potency * 0.55)
+            : 1.0;
+        var markMult = target.MarkedRemainingTurns > 0 ? 1.0 + target.MarkedBonusDamage : 1.0;
+
+        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult * domainMult * markMult);
+        var variance = 0.92 + (rng.NextDouble() * 0.16);
+        var effectiveCritChance = attacker.Derived.CritChance + (target.MarkedRemainingTurns > 0 ? 0.12 : 0.0);
+        var isCrit = rng.NextDouble() < Math.Min(0.85, effectiveCritChance);
+        var damage = baseDamage * variance * (isCrit ? 1.60 : 1.0);
 
         if (target.IsDefending)
             damage *= 0.55;
+        if (target.CounterStanceTurns > 0)
+            damage *= 0.60;
         if (op.DamageType == DamageType.Physical && target.HasStatus(StatusEffectKind.Barrier))
             damage *= 0.65;
         if (op.DamageType == DamageType.Magical && target.HasStatus(StatusEffectKind.MBarrier))
@@ -990,6 +1362,34 @@ public static class BtaEngine
         {
             TriggerPassives(battle, target, attacker, PassiveTriggerEvent.OnDamaged, rng, tickEvents);
             CheckBossPhaseTransitions(battle, target, tickEvents);
+        }
+
+        if ((finalDamage > 0 || absorbed > 0) && target.IsAlive)
+        {
+            // Escudo Refletor (ReflectShield): devolve percentual do dano (inclusive absorvido pelo escudo!) ao atacante!
+            if (allowCounter && target.ReflectShieldTurns > 0 && attacker.IsAlive && attacker.Side != target.Side)
+            {
+                var reflected = Math.Max(3, (int)Math.Round((finalDamage + absorbed) * target.ReflectPercent));
+                attacker.Hp = Math.Max(0, attacker.Hp - reflected);
+                battle.AddVisualEvent(target.Id, attacker.Id, "counter", reflected, false, $"REFLETIDO -{reflected}", ElementType.Arcane);
+                RecordLog(battle, tickEvents, $"[ESCUDO REFLETOR] {target.Name} refletiu {reflected} de dano em {attacker.Name}!");
+            }
+
+            // Contra-Golpe Reativo (CounterStance)
+            if (allowCounter && target.CounterStanceTurns > 0 && attacker.IsAlive && attacker.Side != target.Side)
+            {
+                target.CounterStanceTurns--;
+                battle.AddVisualEvent(target.Id, attacker.Id, "counter", 0, true, "CONTRA-GOLPE!", target.CounterStanceElement);
+                RecordLog(battle, tickEvents, $"[CONTRA-GOLPE!] {target.Name} aparou o ataque e revidou contra {attacker.Name}!");
+                ApplyDamageOperation(battle, target, attacker, new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = target.CounterStanceStat,
+                    Multiplier = target.CounterStanceMultiplier,
+                    DamageType = DamageType.Physical,
+                    Element = target.CounterStanceElement
+                }, rng, tickEvents, "Contra-Golpe", "slash", allowCounter: false);
+            }
         }
 
         if (!target.IsAlive)
@@ -1051,12 +1451,44 @@ public static class BtaEngine
             }
             else if (status.Kind is StatusEffectKind.Poison or StatusEffectKind.Burn)
             {
-                var dot = Math.Max(3, (int)Math.Round(actor.MaxHp * Math.Max(0.06, status.Potency)));
+                var dotPct = actor.IsRaidBoss ? Math.Min(0.035, Math.Max(0.02, status.Potency * 0.45)) : Math.Max(0.06, status.Potency);
+                var dot = Math.Max(3, (int)Math.Round(actor.MaxHp * dotPct));
                 actor.Hp = Math.Max(0, actor.Hp - dot);
                 RecordLog(battle, tickEvents, $"[{FormatStatusPtBr(status.Kind)}] {actor.Name} sofreu {dot} de dano.");
                 if (!actor.IsAlive)
                 {
                     RecordLog(battle, tickEvents, $"{actor.Name} sucumbiu a {FormatStatusPtBr(status.Kind)}!");
+                    return;
+                }
+            }
+        }
+
+        // Pulso do Domínio Ativo na Arena!
+        if (battle.ActiveDomain is { RemainingTurns: > 0 } domain)
+        {
+            if (actor.Side == domain.OwnerSide)
+            {
+                if (domain.Element == ElementType.Holy)
+                {
+                    var heal = Math.Max(5, (int)Math.Round(actor.MaxHp * 0.06));
+                    actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
+                    RecordLog(battle, tickEvents, $"[{domain.Name}] regenerou +{heal} Vida de {actor.Name}.");
+                }
+                else
+                {
+                    actor.Atb = Math.Min(StatsCalculator.AtbMax, actor.Atb + 65);
+                }
+            }
+            else if (actor.IsAlive)
+            {
+                var domPct = actor.IsRaidBoss ? 0.025 : 0.055;
+                var domDmg = Math.Max(4, (int)Math.Round(actor.MaxHp * domPct));
+                actor.Hp = Math.Max(0, actor.Hp - domDmg);
+                battle.AddVisualEvent(domain.OwnerId, actor.Id, "domain", domDmg, false, $"-{domDmg}", domain.Element);
+                RecordLog(battle, tickEvents, $"[{domain.Name}] causou {domDmg} de dano a {actor.Name}.");
+                if (!actor.IsAlive)
+                {
+                    RecordLog(battle, tickEvents, $"{actor.Name} sucumbiu ao domínio [{domain.Name}]!");
                     return;
                 }
             }
@@ -1135,6 +1567,38 @@ public static class BtaEngine
                 combatant.TransformDamageBonus = 0;
                 if (battle is not null && tickEvents is not null && !string.IsNullOrWhiteSpace(ended))
                     RecordLog(battle, tickEvents, $"[{ended}] dissipou-se de {combatant.Name}.");
+            }
+        }
+
+        if (combatant.MarkedRemainingTurns > 0)
+        {
+            combatant.MarkedRemainingTurns--;
+            if (combatant.MarkedRemainingTurns <= 0)
+                combatant.MarkedBonusDamage = 0;
+        }
+
+        if (combatant.ReflectShieldTurns > 0)
+        {
+            combatant.ReflectShieldTurns--;
+            if (combatant.ReflectShieldTurns <= 0)
+                combatant.ReflectPercent = 0;
+        }
+
+        if (combatant.ArmorBrokenTurns > 0)
+        {
+            combatant.ArmorBrokenTurns--;
+            if (combatant.ArmorBrokenTurns <= 0)
+                combatant.ArmorBreakPercent = 0;
+        }
+
+        if (battle?.ActiveDomain is { RemainingTurns: > 0 } dom && dom.OwnerId == combatant.Id)
+        {
+            dom.RemainingTurns--;
+            if (dom.RemainingTurns <= 0)
+            {
+                battle.ActiveDomain = null;
+                if (tickEvents is not null)
+                    RecordLog(battle, tickEvents, $"O domínio [{dom.Name}] dissipou-se da arena.");
             }
         }
 

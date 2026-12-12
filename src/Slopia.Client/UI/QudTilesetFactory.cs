@@ -6,7 +6,8 @@ using Slopia.Core.Models;
 namespace Slopia.Client.UI;
 
 /// <summary>
-/// Índices do atlas pixel-art 16×16 estilo Caves of Qud (16 colunas × 8 linhas = 128 sprites).
+/// Índices do atlas pixel-art 32×32 de alta definição de Slopia (16 colunas × 16 linhas = 256 sprites).
+/// Índices 0..127 = Frame A (base) | Índices 128..255 = Frame B (animação viva para herói, NPCs, monstros e objetos).
 /// </summary>
 public enum QudGlyph : int
 {
@@ -72,25 +73,50 @@ public enum QudGlyph : int
     FxCurseSkull = 59,
     FxChronoClock = 60,
     FxAnomalyStar = 61,
-    SummonAlly = 62
+    SummonAlly = 62,
+    Snow = 63,
+    Lava1 = 64,
+    Lava2 = 65,
+    RuinsFloor = 66,
+    AbyssGround = 67,
+    Crystal = 68,
+    Bridge = 69,
+    MonsterPeaceful = 70,
+    MonsterYeti = 71,
+    MonsterFireBeast = 72,
+    MonsterKnight = 73,
+    FxCounterRing = 74,
+    FxMarkReticle = 75,
+    FxChargeOrb = 76,
+    MonsterSpider = 77,
+    MonsterSkeleton = 78,
+    MonsterDragon = 79,
+    MonsterDemon = 80,
+    MonsterElemental = 81,
+    MonsterGargoyle = 82,
+    MonsterSerpent = 83,
+    MonsterBat = 84
 }
 
 /// <summary>
-/// Constrói proceduralmente um tileset pixel-art 16×16 autêntico inspirado em Caves of Qud
-/// (3 níveis de sombreamento por sprite para profundidade + tinting completo de Foreground/Background),
+/// Constrói proceduralmente o tileset pixel-art 32×32 de alta definição de Slopia
+/// (5 níveis de luminância + contorno nítido + brilho especular de borda + tinting completo),
 /// 100% cross-platform em Windows e Linux via SadConsole GameTexture + SadFont.
 /// </summary>
 public static class QudTilesetFactory
 {
-    public const int GlyphSize = 16;
+    public const int GlyphSize = 32;
     public const int Columns = 16;
-    public const int Rows = 8;
-    public const int AtlasWidth = Columns * GlyphSize;  // 256
-    public const int AtlasHeight = Rows * GlyphSize;    // 128
+    public const int Rows = 16;
+    public const int AnimFrameBOffset = 128;
+    public const int AtlasWidth = Columns * GlyphSize;  // 512
+    public const int AtlasHeight = Rows * GlyphSize;    // 512
 
-    private static readonly Color ShadeBright = new(255, 255, 255, 255);
-    private static readonly Color ShadeMid = new(186, 186, 186, 255);
-    private static readonly Color ShadeDark = new(118, 118, 118, 255);
+    private static readonly Color ShadeSpec = new(255, 255, 255, 255);
+    private static readonly Color ShadeBright = new(238, 242, 246, 255);
+    private static readonly Color ShadeMid = new(184, 192, 200, 255);
+    private static readonly Color ShadeDark = new(118, 126, 136, 255);
+    private static readonly Color ShadeOutline = new(44, 52, 62, 255);
     private static readonly Color Transparent = new(0, 0, 0, 0);
 
     public static SadFont CreateQudFont()
@@ -105,11 +131,11 @@ public static class QudTilesetFactory
             columns: Columns,
             solidGlyphIndex: (int)QudGlyph.Solid,
             image: texture,
-            name: "SlopiaQud16x16");
+            name: "SlopiaSprites32x32");
     }
 
     /// <summary>
-    /// Gera o buffer RGBA 256×128 do atlas 16×16 (também testável sem GPU em xUnit).
+    /// Gera o buffer RGBA 512×512 do atlas 32×32 (Frame A base + Frame B animado) com realce especular e contornos nítidos.
     /// </summary>
     public static Color[] BuildPixelAtlas()
     {
@@ -117,15 +143,54 @@ public static class QudTilesetFactory
         Array.Fill(pixels, Transparent);
 
         // Glyph 0: bloco sólido branco (obrigatório para fundos do SadConsole)
-        FillSolidGlyph(pixels, QudGlyph.Solid, ShadeBright);
+        FillSolidGlyph(pixels, QudGlyph.Solid, ShadeSpec);
 
         foreach (var (glyph, pattern) in SpritePatterns)
         {
-            StampPattern(pixels, glyph, pattern);
+            StampEnhanced32Pattern(pixels, (int)glyph, pattern, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+            if (HasAnimatedFrameB(glyph))
+            {
+                var frameB = BuildAnimatedFrameBPattern(glyph, pattern);
+                StampEnhanced32Pattern(pixels, (int)glyph + AnimFrameBOffset, frameB, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+            }
+        }
+
+        // Sprites novos de biomas, criaturas e efeitos táticos
+        foreach (var (glyph, pattern) in ExtraSpritePatterns)
+        {
+            StampEnhanced32Pattern(pixels, (int)glyph, pattern, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+            if (HasAnimatedFrameB(glyph))
+            {
+                var frameB = BuildAnimatedFrameBPattern(glyph, pattern);
+                StampEnhanced32Pattern(pixels, (int)glyph + AnimFrameBOffset, frameB, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+            }
         }
 
         return pixels;
     }
+
+    public static bool HasAnimatedFrameB(QudGlyph glyph) => glyph switch
+    {
+        QudGlyph.Tree1 or QudGlyph.Tree2 or QudGlyph.TreasureChest or QudGlyph.TrapTile or QudGlyph.Crystal or
+        QudGlyph.HeroSelf or QudGlyph.OtherPlayer or QudGlyph.PartyAlly or QudGlyph.SummonAlly or
+        QudGlyph.NpcMerchant or QudGlyph.NpcBlacksmith or QudGlyph.NpcGuard or QudGlyph.NpcQuestGuide or QudGlyph.NpcDistressed or
+        QudGlyph.MonsterGoblin or QudGlyph.MonsterSlime or QudGlyph.MonsterWolf or QudGlyph.MonsterEnt or
+        QudGlyph.MonsterSpecter or QudGlyph.MonsterHydra or QudGlyph.MonsterGolem or QudGlyph.MonsterBandit or
+        QudGlyph.MonsterCosmic or QudGlyph.MonsterPeaceful or QudGlyph.MonsterYeti or QudGlyph.MonsterFireBeast or
+        QudGlyph.MonsterKnight or QudGlyph.MonsterSpider or QudGlyph.MonsterSkeleton or QudGlyph.MonsterDragon or
+        QudGlyph.MonsterDemon or QudGlyph.MonsterElemental or QudGlyph.MonsterGargoyle or QudGlyph.MonsterSerpent or
+        QudGlyph.MonsterBat or QudGlyph.BossDungeon or QudGlyph.BossRaid or
+        QudGlyph.BattleSwords or QudGlyph.CorpseRibcage or QudGlyph.EventBeacon => true,
+        _ => false
+    };
+
+    /// <summary>
+    /// Retorna o índice de sprite animado (Frame A ou Frame B) para entidades, NPCs, monstros e objetos.
+    /// </summary>
+    public static int GetAnimatedGlyph(QudGlyph baseGlyph, bool useFrameB) =>
+        useFrameB && HasAnimatedFrameB(baseGlyph)
+            ? (int)baseGlyph + AnimFrameBOffset
+            : (int)baseGlyph;
 
     public static QudGlyph PickTerrainGlyph(TileType tile, int x, int y, bool animFrame)
     {
@@ -151,6 +216,12 @@ public static class QudTilesetFactory
             TileType.DungeonFloor => QudGlyph.DungeonFloor,
             TileType.TreasureChest => QudGlyph.TreasureChest,
             TileType.TrapTile => QudGlyph.TrapTile,
+            TileType.Snow => QudGlyph.Snow,
+            TileType.Lava => animFrame ? QudGlyph.Lava1 : QudGlyph.Lava2,
+            TileType.RuinsFloor => QudGlyph.RuinsFloor,
+            TileType.AbyssGround => QudGlyph.AbyssGround,
+            TileType.Crystal => QudGlyph.Crystal,
+            TileType.Bridge => QudGlyph.Bridge,
             _ => QudGlyph.Grass1
         };
     }
@@ -170,15 +241,40 @@ public static class QudTilesetFactory
         var lower = m.Name.ToLowerInvariant();
         if (m.Glyph is 'Ω' or 'I' or 'K' or 'N' || lower.Contains("soberano") || lower.Contains("arquivista") || lower.Contains("rainha") || lower.Contains("devorador"))
             return QudGlyph.BossRaid;
-        if (m.Glyph is 'R' or 'M' or 'C' or 'F' or 'L' or 'T' or 'D' or 'A' or 'W' or 'Z' || lower.Contains("guardiao") || lower.Contains("colosso") || lower.Contains("lorde") || lower.Contains("draco") || lower.Contains("avatar"))
+        if (m.IsChestGuard || lower.Contains("guardiao") || lower.Contains("colosso") || lower.Contains("avatar"))
             return QudGlyph.BossDungeon;
-        if (lower.Contains("slime")) return QudGlyph.MonsterSlime;
+        if (lower.Contains("dragao") || lower.Contains("draco") || lower.Contains("serpe"))
+            return QudGlyph.MonsterDragon;
+        if (lower.Contains("demonio"))
+            return QudGlyph.MonsterDemon;
+        if (lower.Contains("aranha"))
+            return QudGlyph.MonsterSpider;
+        if (lower.Contains("esqueleto") || lower.Contains("mumia") || lower.Contains("lich"))
+            return QudGlyph.MonsterSkeleton;
+        if (lower.Contains("gargula"))
+            return QudGlyph.MonsterGargoyle;
+        if (lower.Contains("serpente") || lower.Contains("basilisco") || lower.Contains("sanguessuga"))
+            return QudGlyph.MonsterSerpent;
+        if (lower.Contains("morcego") || lower.Contains("coruja"))
+            return QudGlyph.MonsterBat;
+        if (lower.Contains("elemental") || lower.Contains("automato"))
+            return QudGlyph.MonsterElemental;
+        if (!m.IsAggressive && (lower.Contains("cervo") || lower.Contains("raposa") || lower.Contains("tartaruga") || lower.Contains("espirito")))
+            return QudGlyph.MonsterPeaceful;
+        if (lower.Contains("yeti") || lower.Contains("valquiria") || lower.Contains("nevasca") || lower.Contains("urso"))
+            return QudGlyph.MonsterYeti;
+        if (lower.Contains("salamandra") || lower.Contains("magma") || lower.Contains("escorpiao") || lower.Contains("javali"))
+            return QudGlyph.MonsterFireBeast;
+        if (lower.Contains("cavaleiro") || lower.Contains("sentinela") || lower.Contains("arquimago") || lower.Contains("mago"))
+            return QudGlyph.MonsterKnight;
+        if (lower.Contains("slime") || lower.Contains("sapo")) return QudGlyph.MonsterSlime;
         if (lower.Contains("lobo")) return QudGlyph.MonsterWolf;
         if (lower.Contains("ent")) return QudGlyph.MonsterEnt;
         if (lower.Contains("espectro")) return QudGlyph.MonsterSpecter;
         if (lower.Contains("hidra")) return QudGlyph.MonsterHydra;
-        if (lower.Contains("golem")) return QudGlyph.MonsterGolem;
-        if (lower.Contains("bandido") || lower.Contains("saqueador")) return QudGlyph.MonsterBandit;
+        if (lower.Contains("golem") || lower.Contains("mamute")) return QudGlyph.MonsterGolem;
+        if (lower.Contains("bandido") || lower.Contains("saqueador") || lower.Contains("corsario") || lower.Contains("mercenario") || lower.Contains("renegado"))
+            return QudGlyph.MonsterBandit;
         if (lower.Contains("estelar") || lower.Contains("meteor") || m.Glyph == '*') return QudGlyph.MonsterCosmic;
         return QudGlyph.MonsterGoblin;
     }
@@ -191,34 +287,545 @@ public static class QudTilesetFactory
                 pixels[((gy + y) * AtlasWidth) + (gx + x)] = color;
     }
 
-    private static void StampPattern(Color[] pixels, QudGlyph glyph, string[] rows)
+    /// <summary>
+    /// Renderiza cada sprite em resolução nativa 32×32 com:
+    /// - Relevo especular (borda superior-esquerda mais luminosa, inferior-direita sombreada)
+    /// - Contorno escuro fino ao redor da silhueta de entidades/objetos para destaque nítido sobre qualquer terreno!
+    /// </summary>
+    private static void StampEnhanced32Pattern(Color[] pixels, int glyphIndex, string[] rows, bool isEntityOrFx)
     {
-        var (gx, gy) = GetOrigin(glyph);
-        for (var y = 0; y < Math.Min(GlyphSize, rows.Length); y++)
+        var (gx, gy) = GetOriginByIndex(glyphIndex);
+        var srcH = Math.Min(16, rows.Length);
+        var srcW = 16;
+
+        bool IsFilled(int sx, int sy)
         {
-            var row = rows[y];
-            for (var x = 0; x < Math.Min(GlyphSize, row.Length); x++)
+            if (sx < 0 || sy < 0 || sx >= srcW || sy >= srcH) return false;
+            var r = rows[sy];
+            return sx < r.Length && r[sx] is '#' or '+' or '-';
+        }
+
+        // 1. Preenche blocos 2×2 com sombreamento bevelado de 4 tons para profundidade pixel-art 32×32
+        for (var sy = 0; sy < srcH; sy++)
+        {
+            var row = rows[sy];
+            for (var sx = 0; sx < Math.Min(srcW, row.Length); sx++)
             {
-                var col = row[x] switch
+                var ch = row[sx];
+                if (ch is not ('#' or '+' or '-'))
+                    continue;
+
+                var hasTop = IsFilled(sx, sy - 1);
+                var hasLeft = IsFilled(sx - 1, sy);
+                var hasBottom = IsFilled(sx, sy + 1);
+                var hasRight = IsFilled(sx + 1, sy);
+
+                var (tl, tr, bl, br) = ch switch
                 {
-                    '#' => ShadeBright,
-                    '+' => ShadeMid,
-                    '-' => ShadeDark,
-                    _ => Transparent
+                    '#' => (
+                        (!hasTop || !hasLeft) ? ShadeSpec : ShadeBright,
+                        !hasTop ? ShadeSpec : ShadeBright,
+                        !hasLeft ? ShadeBright : ShadeMid,
+                        (!hasBottom && !hasRight) ? ShadeMid : ShadeBright),
+                    '+' => (
+                        (!hasTop && !hasLeft) ? ShadeBright : ShadeMid,
+                        ShadeMid,
+                        ShadeMid,
+                        (!hasBottom || !hasRight) ? ShadeDark : ShadeMid),
+                    _ => (
+                        ShadeDark,
+                        ShadeDark,
+                        ShadeDark,
+                        (!hasBottom || !hasRight) ? ShadeOutline : ShadeDark)
                 };
-                if (col.A > 0)
-                    pixels[((gy + y) * AtlasWidth) + (gx + x)] = col;
+
+                var px = gx + (sx * 2);
+                var py = gy + (sy * 2);
+                pixels[(py * AtlasWidth) + px] = tl;
+                pixels[(py * AtlasWidth) + px + 1] = tr;
+                pixels[((py + 1) * AtlasWidth) + px] = bl;
+                pixels[((py + 1) * AtlasWidth) + px + 1] = br;
+            }
+        }
+
+        // 2. Contorno fino 1px em entidades/efeitos para nitidez cristalina em 2K/4K!
+        if (isEntityOrFx)
+        {
+            var outlineMask = new bool[GlyphSize, GlyphSize];
+            for (var y = 0; y < GlyphSize; y++)
+            {
+                for (var x = 0; x < GlyphSize; x++)
+                {
+                    if (pixels[((gy + y) * AtlasWidth) + (gx + x)].A > 0)
+                        continue;
+
+                    var touches =
+                        (x > 0 && pixels[((gy + y) * AtlasWidth) + (gx + x - 1)].A > 0) ||
+                        (x < GlyphSize - 1 && pixels[((gy + y) * AtlasWidth) + (gx + x + 1)].A > 0) ||
+                        (y > 0 && pixels[((gy + y - 1) * AtlasWidth) + (gx + x)].A > 0) ||
+                        (y < GlyphSize - 1 && pixels[((gy + y + 1) * AtlasWidth) + (gx + x)].A > 0);
+                    outlineMask[x, y] = touches;
+                }
+            }
+
+            for (var y = 0; y < GlyphSize; y++)
+            {
+                for (var x = 0; x < GlyphSize; x++)
+                {
+                    if (outlineMask[x, y])
+                        pixels[((gy + y) * AtlasWidth) + (gx + x)] = ShadeOutline;
+                }
             }
         }
     }
 
-    private static (int X, int Y) GetOrigin(QudGlyph glyph)
+    private static (int X, int Y) GetOrigin(QudGlyph glyph) => GetOriginByIndex((int)glyph);
+
+    private static (int X, int Y) GetOriginByIndex(int idx) =>
+        ((idx % Columns) * GlyphSize, (idx / Columns) * GlyphSize);
+
+    /// <summary>
+    /// Gera o quadro animado (Frame B) proceduralmente com movimento característico para cada categoria:
+    /// - Árvores: balanço de copa ao vento
+    /// - Objetos (baú, cristal, armadilha, espadas, cadáver, farol): brilho especular / chispas / movimento
+    /// - Voadores/Espectrais (dragão, morcego, demônio, gárgula, espectro, elemental, invocação): batimento de asas / flutuação
+    /// - Slimes/Serpentes/Hidras: compressão elástica (squish &amp; bounce)
+    /// - Heróis, NPCs, monstros bípedes e chefes: respiração viva com pés ancorados + leve balanço de armas/capa!
+    /// </summary>
+    private static string[] BuildAnimatedFrameBPattern(QudGlyph glyph, string[] baseRows)
     {
-        var idx = (int)glyph;
-        return ((idx % Columns) * GlyphSize, (idx / Columns) * GlyphSize);
+        var grid = new char[16, 16];
+        for (var y = 0; y < 16; y++)
+        {
+            var r = y < baseRows.Length ? baseRows[y] : "";
+            for (var x = 0; x < 16; x++)
+                grid[x, y] = x < r.Length ? r[x] : '.';
+        }
+
+        var dst = new char[16, 16];
+        for (var y = 0; y < 16; y++)
+            for (var x = 0; x < 16; x++)
+                dst[x, y] = '.';
+
+        void CopyRowShifted(int srcY, int dstY, int dx)
+        {
+            if (srcY < 0 || srcY >= 16 || dstY < 0 || dstY >= 16) return;
+            for (var x = 0; x < 16; x++)
+            {
+                var nx = x + dx;
+                if (nx >= 0 && nx < 16 && grid[x, srcY] != '.')
+                    dst[nx, dstY] = grid[x, srcY];
+            }
+        }
+
+        void SetPixel(int x, int y, char c)
+        {
+            if (x >= 0 && x < 16 && y >= 0 && y < 16)
+                dst[x, y] = c;
+        }
+
+        switch (glyph)
+        {
+            case QudGlyph.Tree1:
+            case QudGlyph.Tree2:
+                // Copa balança 1px ao vento, tronco permanece ancorado!
+                for (var y = 0; y < 10; y++) CopyRowShifted(y, y, dx: 1);
+                for (var y = 10; y < 16; y++) CopyRowShifted(y, y, dx: 0);
+                break;
+
+            case QudGlyph.TreasureChest:
+                // Baú cintilante com reflexos dourados no tampo!
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(3, 2, '#');
+                SetPixel(12, 2, '#');
+                SetPixel(7, 1, '+');
+                SetPixel(8, 1, '#');
+                SetPixel(13, 5, '#');
+                break;
+
+            case QudGlyph.Crystal:
+                // Cristal pulsar com partículas luminosas orbitando!
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(7, 0, '#');
+                SetPixel(8, 0, '#');
+                SetPixel(2, 4, '+');
+                SetPixel(13, 5, '#');
+                SetPixel(3, 10, '#');
+                SetPixel(12, 11, '+');
+                break;
+
+            case QudGlyph.TrapTile:
+                // Lâminas/espinhos da armadilha reluzem
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(4, 4, '#');
+                SetPixel(11, 4, '#');
+                SetPixel(7, 7, '#');
+                SetPixel(8, 8, '#');
+                SetPixel(4, 11, '#');
+                SetPixel(11, 11, '#');
+                break;
+
+            case QudGlyph.BattleSwords:
+                // Espadas se chocam com faísca brilhante no centro!
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, Math.Max(0, y - 1), 0);
+                SetPixel(7, 6, '#');
+                SetPixel(8, 6, '#');
+                SetPixel(7, 7, '#');
+                SetPixel(8, 7, '#');
+                SetPixel(6, 5, '+');
+                SetPixel(9, 5, '+');
+                break;
+
+            case QudGlyph.CorpseRibcage:
+                // Fogo-fátuo espectral sobe acima dos ossos!
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(6, 1, '+');
+                SetPixel(7, 0, '#');
+                SetPixel(10, 2, '+');
+                break;
+
+            case QudGlyph.EventBeacon:
+                // Farol de evento expande raios pulsantes
+                for (var y = 0; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(2, 2, '#');
+                SetPixel(13, 2, '#');
+                SetPixel(1, 7, '#');
+                SetPixel(14, 7, '#');
+                SetPixel(7, 0, '#');
+                SetPixel(8, 0, '#');
+                break;
+
+            case QudGlyph.MonsterSlime:
+            case QudGlyph.MonsterHydra:
+            case QudGlyph.MonsterSerpent:
+            case QudGlyph.MonsterSpider:
+                // Compressão elástica (squish vertical + leve abertura lateral)
+                for (var y = 1; y < 15; y++) CopyRowShifted(y - 1, y, 0);
+                for (var y = 12; y < 16; y++) CopyRowShifted(y, y, 0);
+                SetPixel(2, 11, '+');
+                SetPixel(13, 11, '+');
+                break;
+
+            case QudGlyph.MonsterBat:
+            case QudGlyph.MonsterDragon:
+            case QudGlyph.MonsterDemon:
+            case QudGlyph.MonsterGargoyle:
+            case QudGlyph.MonsterSpecter:
+            case QudGlyph.MonsterElemental:
+            case QudGlyph.MonsterCosmic:
+            case QudGlyph.SummonAlly:
+                // Flutuação / bater de asas (sobe 1px + chispas nas extremidades das asas!)
+                for (var y = 1; y < 16; y++) CopyRowShifted(y, y - 1, 0);
+                SetPixel(1, 3, '#');
+                SetPixel(14, 3, '#');
+                break;
+
+            default:
+                // Herói, Jogadores, NPCs, Monstros bípedes e Chefes:
+                // Tronco respira (desce 1px nas linhas 1..11) com pés ancorados (linhas 12..15) + brilho na arma/ombral!
+                for (var y = 11; y >= 1; y--) CopyRowShifted(y - 1, y, 0);
+                for (var y = 12; y < 16; y++) CopyRowShifted(y, y, 0);
+                // Realce dinâmico em ombros/armas/ferramentas
+                if (glyph is QudGlyph.HeroSelf or QudGlyph.OtherPlayer or QudGlyph.PartyAlly or QudGlyph.NpcGuard or QudGlyph.MonsterKnight or QudGlyph.BossDungeon or QudGlyph.BossRaid)
+                {
+                    SetPixel(13, 4, '#');
+                    SetPixel(14, 3, '+');
+                }
+                else if (glyph is QudGlyph.NpcBlacksmith)
+                {
+                    SetPixel(12, 2, '#');
+                    SetPixel(13, 2, '#');
+                    SetPixel(13, 3, '+');
+                }
+                else if (glyph is QudGlyph.NpcMerchant or QudGlyph.NpcQuestGuide or QudGlyph.NpcDistressed)
+                {
+                    SetPixel(3, 3, '#');
+                    SetPixel(12, 3, '+');
+                }
+                break;
+        }
+
+        var result = new string[16];
+        for (var y = 0; y < 16; y++)
+        {
+            var line = new char[16];
+            for (var x = 0; x < 16; x++) line[x] = dst[x, y];
+            result[y] = new string(line);
+        }
+        return result;
     }
 
-    // Sprites pixel-art 16x16 inspirados no visual icônico de Caves of Qud:
+    private static readonly Dictionary<QudGlyph, string[]> ExtraSpritePatterns = new()
+    {
+        [QudGlyph.Snow] =
+        [
+            "................",
+            "..+.........-...",
+            ".+#+........+...",
+            "..+.............",
+            "................",
+            ".........+......",
+            "........+#+.....",
+            ".........+......",
+            "................",
+            "...-............",
+            "...+.......-....",
+            "..........+#+...",
+            "...........+....",
+            "................",
+            ".....+..........",
+            "................"
+        ],
+        [QudGlyph.Lava1] =
+        [
+            "................",
+            "..-+###+-.......",
+            ".-+#+++##+-..-..",
+            "....---+--..+#..",
+            "............-+..",
+            "......-+##+-....",
+            ".....+#++++#+...",
+            "....-+------+-..",
+            "................",
+            ".-+##+-.........",
+            ".+#+++#+-..-+##.",
+            "..------+..+#++.",
+            "............---.",
+            "....-+###+-.....",
+            "....-+++++-.....",
+            "................"
+        ],
+        [QudGlyph.Lava2] =
+        [
+            "................",
+            "......-+###+-...",
+            ".....-+#+++##+-.",
+            ".-......---+--..",
+            ".#+.............",
+            ".+-.......-+##+.",
+            ".........+#++++#",
+            "........-+------",
+            "................",
+            ".....-+##+-.....",
+            ".##+-+#+++#+-...",
+            ".++#+------+....",
+            ".---............",
+            ".........-+###+.",
+            ".........-+++++.",
+            "................"
+        ],
+        [QudGlyph.RuinsFloor] =
+        [
+            "----------------",
+            "-++..+----..++.-",
+            "-+....+--+....+-",
+            "-....+-##-+....-",
+            "-....-####-....-",
+            "-....+-##-+....-",
+            "-+....+--+....+-",
+            "-++..+----..++.-",
+            "----------------",
+            "-..++......++..-",
+            "-..+........+..-",
+            "-......++......-",
+            "-.....+##+.....-",
+            "-......++......-",
+            "-..++......++..-",
+            "----------------"
+        ],
+        [QudGlyph.AbyssGround] =
+        [
+            "................",
+            "..-........-....",
+            "...+..--..+.....",
+            "....-+##+-......",
+            "...-+####+-.....",
+            "....-+##+-......",
+            ".....-++-.......",
+            "................",
+            "........-.......",
+            ".......+#+......",
+            "..-.....+....-..",
+            "..+..........+..",
+            "................",
+            ".....-....-.....",
+            "......+..+......",
+            "................"
+        ],
+        [QudGlyph.Crystal] =
+        [
+            ".......##.......",
+            "......####......",
+            ".....##+##......",
+            ".....#+++#......",
+            "....##++###.....",
+            "...###+++#++....",
+            "...#++++++##....",
+            "..##++##+++#....",
+            "..#+++##+++##...",
+            "..#+++++++++#...",
+            "...##+++++##....",
+            "...-+#####+-....",
+            "....-+++++-.....",
+            "....--+++--.....",
+            ".....-----......",
+            "................"
+        ],
+        [QudGlyph.Bridge] =
+        [
+            "################",
+            "----------------",
+            "+##++##++##++##+",
+            "+##++##++##++##+",
+            "----------------",
+            "+##++##++##++##+",
+            "+##++##++##++##+",
+            "----------------",
+            "+##++##++##++##+",
+            "+##++##++##++##+",
+            "----------------",
+            "+##++##++##++##+",
+            "+##++##++##++##+",
+            "----------------",
+            "################",
+            "................"
+        ],
+        [QudGlyph.MonsterPeaceful] =
+        [
+            "...#.......#....",
+            "..#+#.....#+#...",
+            "...##.....##....",
+            "....+#####+.....",
+            "....##+#+##.....",
+            ".....#####......",
+            "....+#####+.....",
+            "...#########....",
+            "...##+++++##....",
+            "...#########....",
+            "....#######.....",
+            "....##...##.....",
+            "....##...##.....",
+            "....##...##.....",
+            "...--.....--....",
+            "................"
+        ],
+        [QudGlyph.MonsterYeti] =
+        [
+            ".....######.....",
+            "...##########...",
+            "..###-####-###..",
+            "..############..",
+            ".####++++++####.",
+            "#####++++++#####",
+            "####++++++++####",
+            "###++++++++++###",
+            "###++######++###",
+            "..###++++++###..",
+            "..############..",
+            "...####..####...",
+            "...###....###...",
+            "..####....####..",
+            "..---......---..",
+            "................"
+        ],
+        [QudGlyph.MonsterFireBeast] =
+        [
+            "....#.....#.....",
+            "...###...###....",
+            "..#####+#####...",
+            ".###-#####-###..",
+            "..###########...",
+            "...#########....",
+            "..###+++++###...",
+            ".####+++++####..",
+            "#..#########..#.",
+            "##..#######..##.",
+            ".##.#######.##..",
+            "..###.###.###...",
+            "....##...##.....",
+            "...###...###....",
+            "...--.....--....",
+            "................"
+        ],
+        [QudGlyph.MonsterKnight] =
+        [
+            "......####......",
+            ".....######.....",
+            "....###--###....",
+            "....########....",
+            "...-########-...",
+            "..###++++++###..",
+            ".####++##++####.",
+            ".#.##++++++##.#.",
+            ".#.##########.#.",
+            "...##########...",
+            "....########....",
+            "....###..###....",
+            "....###..###....",
+            "...####..####...",
+            "...---....---...",
+            "................"
+        ],
+        [QudGlyph.FxCounterRing] =
+        [
+            "....########....",
+            "..###++++++###..",
+            ".##++......++##.",
+            ".#+....##....+#.",
+            "##...######...##",
+            "#+...##++##...+#",
+            "#+..###++###..+#",
+            "#+..##++++##..+#",
+            "#+..###++###..+#",
+            "#+...##++##...+#",
+            "##...######...##",
+            ".#+....##....+#.",
+            ".##++......++##.",
+            "..###++++++###..",
+            "....########....",
+            "................"
+        ],
+        [QudGlyph.FxMarkReticle] =
+        [
+            ".......##.......",
+            ".......##.......",
+            "....+######+....",
+            "...##++..++##...",
+            "..##+..##..+##..",
+            "..#+...##...+#..",
+            "######.##.######",
+            "######....######",
+            "..#+...##...+#..",
+            "..##+..##..+##..",
+            "...##++..++##...",
+            "....+######+....",
+            ".......##.......",
+            ".......##.......",
+            "................",
+            "................"
+        ],
+        [QudGlyph.FxChargeOrb] =
+        [
+            "................",
+            ".......##.......",
+            "......####......",
+            "....+######+....",
+            "...###++++###...",
+            "..###++##++###..",
+            "..##++####++##..",
+            ".###+######+###.",
+            ".###+######+###.",
+            "..##++####++##..",
+            "..###++##++###..",
+            "...###++++###...",
+            "....+######+....",
+            "......####......",
+            ".......##.......",
+            "................"
+        ]
+    };
+
+    // Sprites pixel-art 16×16 base convertidos com realce especular e contorno para 32×32:
     // '#' = brilho principal, '+' = meio-tom, '-' = sombra/contorno, '.' = fundo
     private static readonly Dictionary<QudGlyph, string[]> SpritePatterns = new()
     {
@@ -1378,6 +1985,158 @@ public static class QudTilesetFactory
             ".....+##+##+....",
             "....+#....#+....",
             "....-......-....",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSpider] =
+        [
+            "................",
+            "..#..........#..",
+            ".#+#........#+#.",
+            "..#..++++++..#..",
+            ".#..+######+..#.",
+            "#..+##-##-##+..#",
+            "..+##++##++##+..",
+            ".#.+########+.#.",
+            "#...########...#",
+            "..#.+######+.#..",
+            ".#...++++++...#.",
+            "#..#........#..#",
+            "..#..........#..",
+            ".-............-.",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSkeleton] =
+        [
+            ".....++++++.....",
+            "....+######+....",
+            "...###-##-###...",
+            "...###-##-###...",
+            "....###--###....",
+            ".....#+#+#......",
+            "...++######++.#.",
+            "..+#.+####+.+##.",
+            "..#..#.##.#..#..",
+            ".....######.....",
+            "....+#.##.#+....",
+            ".....#....#.....",
+            "....+#....#+....",
+            "....##....##....",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterDragon] =
+        [
+            ".#............#.",
+            "##+...++++...+##",
+            "###+.+####+.+###",
+            ".####+####+####.",
+            "..###+##+##+###.",
+            "...###########..",
+            "....+#######+...",
+            "...+#########...",
+            "..+#.#######.#..",
+            ".+#...#####...#.",
+            ".....+##.##+....",
+            "....+##...##+...",
+            "...+##.....##+..",
+            "...--.......--..",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterDemon] =
+        [
+            "..##........##..",
+            "...##.++++.##...",
+            "....#+####+#....",
+            ".##.+##--##+.##.",
+            "###.########.###",
+            "###.+######+.###",
+            ".##.########.##.",
+            "..#+########+#..",
+            "....########....",
+            "...+##.##.##+...",
+            "...##..##..##...",
+            "....#..##..#....",
+            "...##......##...",
+            "...--......--...",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterElemental] =
+        [
+            ".......##.......",
+            "......####......",
+            "..#..+####+..#..",
+            ".+#.+##++##+.+#.",
+            "..#.###--###.#..",
+            "....###++###....",
+            ".#..+######+..#.",
+            "##...######...##",
+            ".#....####....#.",
+            "......+###+.....",
+            "...#...##...#...",
+            "..+#...++...+#..",
+            ".......##.......",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterGargoyle] =
+        [
+            ".##...#..#...##.",
+            "###+.+####+.+###",
+            "####.##--##.####",
+            ".###.######.###.",
+            "..##+######+##..",
+            "...##########...",
+            "...+##+##+##+...",
+            "....########....",
+            "...+#.####.#+...",
+            "...#..####..#...",
+            ".....##..##.....",
+            "....###..###....",
+            "...----..----...",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSerpent] =
+        [
+            "......++++......",
+            ".....+####+.....",
+            "....##-##-##....",
+            "....########....",
+            ".....++###+.....",
+            ".......####+....",
+            "......+#####+...",
+            "....++#####++...",
+            "...+#####++.....",
+            "..+#####+.......",
+            "..+######++.....",
+            "...+########+...",
+            "....++######+...",
+            "......------....",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterBat] =
+        [
+            "................",
+            "....#......#....",
+            ".#..##++++##..#.",
+            "###.+######+.###",
+            "#####+#--#+#####",
+            "################",
+            ".####+####+####.",
+            "..###.####.###..",
+            "...#..+##+..#...",
+            "......+##+......",
+            ".....+#..#+.....",
+            ".....-....-.....",
+            "................",
+            "................",
             "................",
             "................"
         ]

@@ -135,4 +135,19 @@ public static class PtBrLabels
         ChatChannel.Whisper => "Sussurro",
         _ => "Global"
     };
+
+    public static string FormatBiomeShort(BiomeType biome) => biome switch
+    {
+        BiomeType.Town => "Cidade Segura",
+        BiomeType.Plains => "Planícies",
+        BiomeType.Forest => "Floresta",
+        BiomeType.Swamp => "Pântano",
+        BiomeType.Desert => "Deserto",
+        BiomeType.Tundra => "Tundra Glacial",
+        BiomeType.Volcano => "Vulcão",
+        BiomeType.ArcaneRuins => "Ruínas Arcanas",
+        BiomeType.CorruptedAbyss => "Abismo Corrompido",
+        BiomeType.PvpFrontier => "Fronteira PvP",
+        _ => "Slopia"
+    };
 }

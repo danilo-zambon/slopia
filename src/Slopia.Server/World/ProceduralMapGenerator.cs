@@ -2,14 +2,13 @@ using Slopia.Core.Models;
 
 namespace Slopia.Server.World;
 
+public sealed record CityHubInfo(string Id, string Name, GridPos Spawn, int MinX, int MaxX, int MinY, int MaxY);
+
 /// <summary>
-/// Gerador procedural determinístico (via Seed) do Overworld multi-bioma da Fase 2 (96x54):
-/// - Vila Segura de Slopia (Oeste)
-/// - Planícies Verdes (Centro-Oeste, Lv 1-3)
-/// - Floresta Densa (Norte, Lv 3-6) + Portal de Masmorra
-/// - Pântano Sombrio (Sul, Lv 5-9) + Portal de Masmorra
-/// - Deserto Árido (Centro-Leste, Lv 8-12) + Portal de Masmorra
-/// - Fronteira PvP Aberta (Extremo Leste, x >= 76)
+/// Gerador procedural determinístico (via Seed) do Continente expandido de Slopia (180×104):
+/// - 3 Cidades Seguras: Vila de Slopia (Oeste), Bastilha do Sol (Centro) e Cidadela Astral (Leste)
+/// - 9 Regiões Selvagens/PvP com faixas progressivas de poder (Nv. 1–6 até Nv. 76–100)
+/// - Estradas Reais, Pontes sobre lagos/lava e 6 Portais de Masmorra espalhados pelo continente
 /// </summary>
 public sealed class ProceduralMapGenerator
 {
@@ -18,18 +17,35 @@ public sealed class ProceduralMapGenerator
     public int Height { get; }
     public int Seed { get; }
     public GridPos TownSpawn { get; }
+    public GridPos CentralCitySpawn { get; }
+    public GridPos EasternCitySpawn { get; }
+    public GridPos PvpZoneSamplePos { get; }
+    public IReadOnlyList<CityHubInfo> Cities { get; }
 
     private readonly TileType[,] _tiles;
     private readonly BiomeType[,] _biomes;
+    private readonly Dictionary<GridPos, int> _portalBrackets = new();
 
-    public ProceduralMapGenerator(int seed = 1337, int width = 96, int height = 54)
+    public ProceduralMapGenerator(int seed = 1337, int width = 180, int height = 104)
     {
         Seed = seed;
         Width = width;
         Height = height;
         _tiles = new TileType[width, height];
         _biomes = new BiomeType[width, height];
-        TownSpawn = new GridPos(9, height / 2);
+
+        var midY = height / 2;
+        TownSpawn = new GridPos(12, midY);
+        CentralCitySpawn = new GridPos(Math.Min(width - 30, 86), midY);
+        EasternCitySpawn = new GridPos(Math.Min(width - 22, 140), midY);
+        PvpZoneSamplePos = new GridPos(width - 10, midY);
+
+        Cities =
+        [
+            new("vila_slopia", "Vila de Slopia", TownSpawn, 4, 20, Math.Max(2, midY - 8), Math.Min(height - 3, midY + 8)),
+            new("bastilha_sol", "Bastilha do Sol", CentralCitySpawn, CentralCitySpawn.X - 7, CentralCitySpawn.X + 7, Math.Max(2, midY - 6), Math.Min(height - 3, midY + 6)),
+            new("cidadela_astral", "Cidadela Astral", EasternCitySpawn, EasternCitySpawn.X - 6, EasternCitySpawn.X + 6, Math.Max(2, midY - 6), Math.Min(height - 3, midY + 6))
+        ];
 
         Generate();
     }
@@ -38,8 +54,9 @@ public sealed class ProceduralMapGenerator
     {
         var rng = new Random(Seed);
         var midY = Height / 2;
+        var pvpStartX = Width - 22;
 
-        // 1. Classifica biomas e terreno base via coordenadas + variação procedural determinística
+        // 1. Classifica biomas e terreno base por regiões geográficas com progressão Oeste -> Leste
         for (var y = 0; y < Height; y++)
         {
             for (var x = 0; x < Width; x++)
@@ -52,103 +69,179 @@ public sealed class ProceduralMapGenerator
                 }
 
                 var noise = HashNoise(x, y, Seed);
+                var detail = HashNoise(x * 3 + 7, y * 5 + 13, Seed ^ 0x5A5A);
 
-                if (x >= 76)
+                if (x >= pvpStartX)
                 {
                     _biomes[x, y] = BiomeType.PvpFrontier;
-                    _tiles[x, y] = noise > 0.88 ? TileType.Mountain : TileType.PvpGround;
+                    _tiles[x, y] = noise > 0.89 ? TileType.Mountain : (noise > 0.84 ? TileType.Crystal : TileType.PvpGround);
                 }
-                else if (x >= 54)
+                else if (x >= 118 && y < midY - 14)
+                {
+                    _biomes[x, y] = BiomeType.ArcaneRuins;
+                    _tiles[x, y] = noise > 0.87 ? TileType.Crystal : (noise > 0.80 ? TileType.StoneWall : TileType.RuinsFloor);
+                }
+                else if (x >= 118 && y > midY + 14)
+                {
+                    _biomes[x, y] = BiomeType.CorruptedAbyss;
+                    _tiles[x, y] = noise > 0.88 ? TileType.Crystal : (noise > 0.82 ? TileType.Lava : TileType.AbyssGround);
+                }
+                else if (x >= 118)
+                {
+                    _biomes[x, y] = BiomeType.Volcano;
+                    _tiles[x, y] = noise > 0.86 ? TileType.Mountain : (detail > 0.86 ? TileType.Lava : TileType.PvpGround);
+                }
+                else if (x >= 62 && y < midY - 8)
+                {
+                    _biomes[x, y] = BiomeType.Tundra;
+                    _tiles[x, y] = noise > 0.86 ? TileType.Mountain : (detail > 0.88 ? TileType.Tree : TileType.Snow);
+                }
+                else if (x >= 62 && y > midY + 8)
                 {
                     _biomes[x, y] = BiomeType.Desert;
-                    _tiles[x, y] = noise > 0.86 ? TileType.Mountain : TileType.Sand;
+                    _tiles[x, y] = noise > 0.87 ? TileType.Mountain : TileType.Sand;
                 }
-                else if (x >= 20 && y < midY - 6)
+                else if (x >= 22 && y < midY - 14)
                 {
                     _biomes[x, y] = BiomeType.Forest;
-                    _tiles[x, y] = noise > 0.74 ? TileType.Tree : TileType.Grass;
+                    _tiles[x, y] = noise > 0.76 ? TileType.Tree : TileType.Grass;
                 }
-                else if (x >= 20 && y > midY + 6)
+                else if (x >= 22 && y > midY + 14)
                 {
                     _biomes[x, y] = BiomeType.Swamp;
-                    _tiles[x, y] = noise > 0.85 ? TileType.Water : TileType.Swamp;
+                    _tiles[x, y] = noise > 0.86 ? TileType.Water : TileType.Swamp;
                 }
                 else
                 {
                     _biomes[x, y] = BiomeType.Plains;
-                    _tiles[x, y] = noise > 0.90 ? TileType.Tree : TileType.Grass;
+                    _tiles[x, y] = noise > 0.91 ? TileType.Tree : TileType.Grass;
                 }
             }
         }
 
-        // 2. Lagos naturais nas Planícies/Floresta
-        for (var p = 0; p < 4; p++)
+        // 2. Lagos e rios naturais nas Planícies, Floresta e Tundra + poças de Lava no Vulcão
+        for (var p = 0; p < 10; p++)
         {
-            var cx = rng.Next(22, 50);
-            var cy = rng.Next(6, Height - 6);
-            if (Math.Abs(cy - midY) <= 3)
+            var cx = rng.Next(26, Width - 28);
+            var cy = rng.Next(8, Height - 8);
+            if (Math.Abs(cy - midY) <= 5)
                 continue;
 
-            for (var dy = -1; dy <= 1; dy++)
+            var liquid = _biomes[cx, cy] is BiomeType.Volcano or BiomeType.CorruptedAbyss ? TileType.Lava : TileType.Water;
+            for (var dy = -2; dy <= 2; dy++)
             {
-                for (var dx = -2; dx <= 2; dx++)
+                for (var dx = -3; dx <= 3; dx++)
                 {
                     var wx = cx + dx;
                     var wy = cy + dy;
-                    if (wx > 18 && wx < 52 && wy > 2 && wy < Height - 2 && Math.Abs(dx) + Math.Abs(dy) <= 2)
+                    if (wx > 22 && wx < Width - 24 && wy > 3 && wy < Height - 3 && Math.Abs(dx) + Math.Abs(dy) <= 3)
                     {
-                        _tiles[wx, wy] = TileType.Water;
+                        _tiles[wx, wy] = liquid;
                     }
                 }
             }
         }
 
-        // 3. Vila Segura de Slopia (Oeste: x 3..16, y midY-7 .. midY+7)
-        var townTop = Math.Max(2, midY - 7);
-        var townBottom = Math.Min(Height - 3, midY + 7);
-        for (var y = townTop; y <= townBottom; y++)
+        // 3. Constrói as 3 Cidades Seguras com muralhas e 4 portões abertos!
+        foreach (var city in Cities)
         {
-            for (var x = 3; x <= 16; x++)
+            CarveCityHub(city);
+        }
+
+        // 4. Estradas Reais + Pontes conectando todas as Cidades e Regiões!
+        // Rodovia principal Oeste -> Leste (Vila de Slopia -> Bastilha do Sol -> Cidadela Astral -> Fronteira PvP)
+        for (var x = 19; x < Width - 2; x++)
+        {
+            if (_biomes[x, midY] != BiomeType.Town)
+                LayRoadOrBridge(x, midY);
+        }
+
+        // Eixo Norte-Sul Oeste (Floresta <-> Planícies <-> Pântano)
+        for (var y = 6; y <= Height - 7; y++)
+            LayRoadOrBridge(42, y);
+
+        // Eixo Norte-Sul Central (Tundra <-> Bastilha do Sol <-> Deserto)
+        for (var y = 6; y <= Height - 7; y++)
+        {
+            if (_biomes[CentralCitySpawn.X, y] != BiomeType.Town)
+                LayRoadOrBridge(CentralCitySpawn.X, y);
+        }
+
+        // Eixo Norte-Sul Leste (Ruínas Arcanas <-> Cidadela Astral <-> Abismo Corrompido)
+        for (var y = 6; y <= Height - 7; y++)
+        {
+            if (_biomes[EasternCitySpawn.X, y] != BiomeType.Town)
+                LayRoadOrBridge(EasternCitySpawn.X, y);
+        }
+
+        // 5. Portais de Masmorra espalhados por cada faixa de nível do continente!
+        PlacePortal(42, 8, levelBracket: 1);             // Floresta (Lv 1-10)
+        PlacePortal(42, Height - 9, levelBracket: 11);   // Pântano (Lv 11-20)
+        PlacePortal(CentralCitySpawn.X, Height - 9, levelBracket: 21); // Deserto (Lv 21-30)
+        PlacePortal(CentralCitySpawn.X, 8, levelBracket: 41);          // Tundra (Lv 41-50)
+        PlacePortal(EasternCitySpawn.X, 8, levelBracket: 61);          // Ruínas Arcanas (Lv 61-70)
+        PlacePortal(EasternCitySpawn.X, Height - 9, levelBracket: 81); // Abismo Corrompido (Lv 81-90)
+    }
+
+    private void CarveCityHub(CityHubInfo city)
+    {
+        var cx = city.Spawn.X;
+        var cy = city.Spawn.Y;
+        for (var y = city.MinY; y <= city.MaxY; y++)
+        {
+            for (var x = city.MinX; x <= city.MaxX; x++)
             {
                 _biomes[x, y] = BiomeType.Town;
-                var isBorder = x == 3 || x == 16 || y == townTop || y == townBottom;
-                var isEastGate = x == 16 && Math.Abs(y - midY) <= 1;
-                var isNorthGate = y == townTop && Math.Abs(x - 10) <= 1;
-                var isSouthGate = y == townBottom && Math.Abs(x - 10) <= 1;
+                var isBorder = x == city.MinX || x == city.MaxX || y == city.MinY || y == city.MaxY;
+                var isEastGate = x == city.MaxX && Math.Abs(y - cy) <= 1;
+                var isWestGate = x == city.MinX && Math.Abs(y - cy) <= 1 && city.Id != "vila_slopia";
+                var isNorthGate = y == city.MinY && Math.Abs(x - cx) <= 1;
+                var isSouthGate = y == city.MaxY && Math.Abs(x - cx) <= 1;
 
-                _tiles[x, y] = (isBorder && !isEastGate && !isNorthGate && !isSouthGate)
+                _tiles[x, y] = (isBorder && !isEastGate && !isWestGate && !isNorthGate && !isSouthGate)
                     ? TileType.StoneWall
                     : TileType.TownFloor;
             }
         }
-
-        // 4. Estradas conectando Vila -> Planícies -> Deserto -> Fronteira PvP
-        for (var x = 15; x < Width - 2; x++)
-        {
-            _tiles[x, midY] = TileType.Road;
-        }
-
-        // Bifurcação Norte (Floresta) e Sul (Pântano)
-        for (var y = 8; y <= Height - 9; y++)
-        {
-            _tiles[34, y] = TileType.Road;
-        }
-
-        // 5. Três Portais de Masmorra (Floresta Lv 1-10, Pântano Lv 11-20, Deserto Lv 21-30)
-        PlacePortal(34, 7);
-        PlacePortal(34, Height - 8);
-        PlacePortal(64, midY - 8);
     }
 
-    private void PlacePortal(int x, int y)
+    private void LayRoadOrBridge(int x, int y)
+    {
+        if (x <= 1 || y <= 1 || x >= Width - 1 || y >= Height - 1)
+            return;
+
+        _tiles[x, y] = _tiles[x, y] is TileType.Water or TileType.Lava
+            ? TileType.Bridge
+            : TileType.Road;
+    }
+
+    private void PlacePortal(int x, int y, int levelBracket)
     {
         if (x <= 1 || y <= 1 || x >= Width - 1 || y >= Height - 1)
             return;
 
         _tiles[x, y] = TileType.DungeonPortal;
+        _portalBrackets[new GridPos(x, y)] = levelBracket;
         if (y + 1 < Height - 1) _tiles[x, y + 1] = TileType.Road;
         if (x - 1 > 1) _tiles[x - 1, y] = TileType.Road;
         if (x + 1 < Width - 1) _tiles[x + 1, y] = TileType.Road;
+    }
+
+    public int GetDungeonBracketForPortal(int x, int y)
+    {
+        if (_portalBrackets.TryGetValue(new GridPos(x, y), out var bracket))
+            return bracket;
+        return x >= 118 ? 61 : (x >= 62 ? 21 : (y < Height / 2 ? 1 : 11));
+    }
+
+    public string GetRegionNameAt(int x, int y)
+    {
+        foreach (var c in Cities)
+        {
+            if (x >= c.MinX && x <= c.MaxX && y >= c.MinY && y <= c.MaxY)
+                return c.Name;
+        }
+        return GetBiomeLabelPtBr(GetBiome(x, y));
     }
 
     private static double HashNoise(int x, int y, int seed)
@@ -191,15 +284,28 @@ public sealed class ProceduralMapGenerator
 
     public GridPos FindRandomWalkableInWildPve(Random rng)
     {
-        for (var tries = 0; tries < 250; tries++)
+        for (var tries = 0; tries < 300; tries++)
         {
-            var x = rng.Next(19, 74);
-            var y = rng.Next(2, Height - 2);
+            var x = rng.Next(22, Width - 23);
+            var y = rng.Next(3, Height - 3);
             if (IsWalkable(x, y) && GetZoneType(x, y) == ZoneType.WildPve && GetTile(x, y) != TileType.DungeonPortal)
                 return new GridPos(x, y);
         }
 
-        return new GridPos(24, Height / 2);
+        return new GridPos(28, Height / 2);
+    }
+
+    public GridPos FindRandomWalkableInBiome(BiomeType targetBiome, Random rng)
+    {
+        for (var tries = 0; tries < 350; tries++)
+        {
+            var x = rng.Next(22, Width - 4);
+            var y = rng.Next(3, Height - 3);
+            if (GetBiome(x, y) == targetBiome && IsWalkable(x, y) && GetTile(x, y) != TileType.DungeonPortal)
+                return new GridPos(x, y);
+        }
+
+        return FindRandomWalkableInWildPve(rng);
     }
 
     public string[] ToTileRows()
@@ -220,12 +326,16 @@ public sealed class ProceduralMapGenerator
 
     public static string GetBiomeLabelPtBr(BiomeType biome) => biome switch
     {
-        BiomeType.Town => "Vila de Slopia",
-        BiomeType.Plains => "Planicies Verdes (Lv 1-3)",
-        BiomeType.Forest => "Floresta Densa (Lv 3-6)",
-        BiomeType.Swamp => "Pantano Sombrio (Lv 5-9)",
-        BiomeType.Desert => "Deserto Arido (Lv 8-12)",
-        BiomeType.PvpFrontier => "Fronteira PvP Aberta",
+        BiomeType.Town => "Cidade Segura",
+        BiomeType.Plains => "Planicies Verdes (Nv. 1-6)",
+        BiomeType.Forest => "Floresta Ancestral (Nv. 6-15)",
+        BiomeType.Swamp => "Pantano Sombrio (Nv. 14-25)",
+        BiomeType.Desert => "Deserto Escaldante (Nv. 24-38)",
+        BiomeType.Tundra => "Tundra Glacial (Nv. 35-50)",
+        BiomeType.Volcano => "Montanhas Vulcanicas (Nv. 48-65)",
+        BiomeType.ArcaneRuins => "Ruinas Arcanas (Nv. 62-78)",
+        BiomeType.CorruptedAbyss => "Abismo Corrompido (Nv. 76-95)",
+        BiomeType.PvpFrontier => "Fronteira PvP Aberta (Nv. 50-100)",
         _ => "Terras de Slopia"
     };
 }

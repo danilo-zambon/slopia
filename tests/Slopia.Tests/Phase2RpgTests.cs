@@ -13,15 +13,17 @@ namespace Slopia.Tests;
 public sealed class Phase2RpgTests
 {
     [Fact]
-    public void ClassCatalog_LoadsAll20UniqueClassesWithStarterSkillTrees()
+    public void ClassCatalog_LoadsAll24UniqueClassesWithStarterSkillTreesAndThreeMechanics()
     {
         var catalog = ClassCatalog.LoadDefault();
-        Assert.Equal(20, catalog.All.Count);
+        Assert.Equal(24, catalog.All.Count);
 
         foreach (var cls in catalog.All)
         {
             Assert.False(string.IsNullOrWhiteSpace(cls.Name));
             Assert.False(string.IsNullOrWhiteSpace(cls.UniqueMechanic));
+            Assert.False(string.IsNullOrWhiteSpace(cls.ResourceName));
+            Assert.True(cls.UniqueMechanics.Count >= 3, $"Classe {cls.Id} deve possuir pelo menos 3 mecânicas únicas.");
             Assert.True(cls.StarterTree.Count >= 3, $"Classe {cls.Id} deve possuir pelo menos 3 nós no Tier 1.");
             Assert.Contains(cls.StarterTree, n => n.ParentNodeId is null);
         }

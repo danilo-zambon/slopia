@@ -1,6 +1,6 @@
 ## Contrato de Geração: Efeito e Identidade de Item (Raro / Épico / Lendário / Mítico)
 
-Crie um **nome marcante em PT-BR**, uma **descrição curta de lore** e **1 habilidade (`grantedSkill`) na Effect DSL v1** coerente com o slot do equipamento, a raridade, o nível e (quando fornecido) as duas classes do personagem.
+Crie um **nome marcante em PT-BR**, uma **descrição curta de lore** e **1 habilidade (`grantedSkill`) na Effect DSL** coerente com o slot do equipamento, a raridade, o nível e (quando fornecido) as duas classes do personagem. Combine criativamente mecânicas exclusivas (como `ChainBounce`, `CounterStance`, `MarkTarget`, `GainCharge`, `ConsumeCharge`, `EquivalentExchange`, `DomainExpand`, `Summon`, `Transform`, `StealSkill`) com efeitos temáticos — nunca cite nomes de jogos ou animes externos.
 
 ### Formato JSON Obrigatório de Saída
 ```json

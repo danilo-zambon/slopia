@@ -85,10 +85,10 @@ public sealed class WorldNpc
 
 public static class WorldNpcCatalog
 {
-    public static List<WorldNpc> CreateTownNpcs(GridPos townSpawn)
+    public static List<WorldNpc> CreateTownNpcs(GridPos townSpawn, GridPos? centralCitySpawn = null, GridPos? easternCitySpawn = null)
     {
-        return
-        [
+        var list = new List<WorldNpc>
+        {
             new WorldNpc
             {
                 Id = "npc_aldo",
@@ -250,7 +250,255 @@ public static class WorldNpcCatalog
                 AllowedActions = ["none", "offer_quest", "small_discount"],
                 ShopCatalog = []
             }
-        ];
+        };
+
+        // NPCs da Cidade Central — Bastilha do Sol (equipamentos e poções intermediários Nv. 15–45)
+        if (centralCitySpawn is { } mid)
+        {
+            list.Add(new WorldNpc
+            {
+                Id = "npc_selena",
+                Name = "Selena, Mercadora do Sol",
+                Role = NpcRole.Merchant,
+                RoleLabel = "Mercadora da Bastilha",
+                Personality = "Mercadora experiente que abastece expedicoes rumo ao Deserto e a Tundra Glacial.",
+                Glyph = 'M',
+                ColorHex = "#FFD700",
+                X = mid.X - 3,
+                Y = mid.Y - 2,
+                AllowedActions = ["none", "open_shop", "small_discount", "refuse_service"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "pocao_vida_maior",
+                        Name = "Pocao de Vida Maior",
+                        Description = "Restaura 220 de Vida instantaneamente fora de combate.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Raro,
+                        RequiredLevel = 15,
+                        BasePrice = 95,
+                        DefaultTargetStock = 14,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreHp = 220
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "elixir_mana_maior",
+                        Name = "Elixir Arcano Maior",
+                        Description = "Restaura 120 de Mana para tecnicas avancadas.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Raro,
+                        RequiredLevel = 15,
+                        BasePrice = 110,
+                        DefaultTargetStock = 12,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreMp = 120
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "amuleto_protecao_sol",
+                        Name = "Amuleto de Protecao",
+                        Description = "Salva todos os equipamentos equipados ao morrer em Zona PvP Aberta.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Epico,
+                        RequiredLevel = 1,
+                        BasePrice = 500,
+                        DefaultTargetStock = 5,
+                        IsCombatSupplyOrWeapon = true,
+                        ProtectsEquipmentOnPvpDeath = true,
+                        BonusDef = 6,
+                        BonusMdef = 6,
+                        BonusHp = 40
+                    }
+                ]
+            });
+
+            list.Add(new WorldNpc
+            {
+                Id = "npc_kael",
+                Name = "Kael, Forjador Solar",
+                Role = NpcRole.Blacksmith,
+                RoleLabel = "Mestre Ferreiro",
+                Personality = "Artesao do deserto que tempera laminas e armaduras para cacadores de nivel medio.",
+                Glyph = 'F',
+                ColorHex = "#FFA500",
+                X = mid.X + 3,
+                Y = mid.Y - 2,
+                AllowedActions = ["none", "open_shop", "offer_quest", "small_discount"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "lamina_solar_nv20",
+                        Name = "Lamina Solar Temperada",
+                        Description = "Arma 1H balanceada para o Deserto e a Tundra (Nv. 20).",
+                        Slot = EquipmentSlot.MainHand,
+                        HandRule = HandRule.OneHanded,
+                        Rarity = ItemRarity.Raro,
+                        RequiredLevel = 20,
+                        BasePrice = 420,
+                        DefaultTargetStock = 6,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusAtk = 44,
+                        BonusMatk = 30,
+                        BonusStats = new PrimaryStats(6, 3, 4, 2, 4, 2)
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "couraca_bastilha_nv22",
+                        Name = "Couraca da Bastilha do Sol",
+                        Description = "Armadura reforcada contra calor extremo e geada (Nv. 22).",
+                        Slot = EquipmentSlot.Armor,
+                        Rarity = ItemRarity.Raro,
+                        RequiredLevel = 22,
+                        BasePrice = 460,
+                        DefaultTargetStock = 5,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusDef = 42,
+                        BonusMdef = 30,
+                        BonusHp = 160,
+                        BonusStats = new PrimaryStats(2, 7, 2, 5, 2, 2)
+                    }
+                ]
+            });
+
+            list.Add(new WorldNpc
+            {
+                Id = "npc_mira",
+                Name = "Cronista Mira",
+                Role = NpcRole.QuestGuide,
+                RoleLabel = "Guia da Bastilha",
+                Personality = "Cartografa que monitora criaturas da Tundra e do Deserto Escaldante.",
+                Glyph = 'Q',
+                ColorHex = "#CC88FF",
+                X = mid.X,
+                Y = mid.Y + 3,
+                AllowedActions = ["none", "offer_quest", "small_discount"],
+                ShopCatalog = []
+            });
+        }
+
+        // NPCs da Cidade Leste — Cidadela Astral (equipamentos e suprimentos de alto nível Nv. 50–85)
+        if (easternCitySpawn is { } east)
+        {
+            list.Add(new WorldNpc
+            {
+                Id = "npc_orin",
+                Name = "Arquivista Orin",
+                Role = NpcRole.Merchant,
+                RoleLabel = "Mercador Astral",
+                Personality = "Estudioso das Ruinas Arcanas e do Abismo que vende elixires de elite para veteranos.",
+                Glyph = 'M',
+                ColorHex = "#66EEFF",
+                X = east.X - 3,
+                Y = east.Y - 2,
+                AllowedActions = ["none", "open_shop", "small_discount", "offer_quest"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "elixir_vida_supremo",
+                        Name = "Elixir Vital Supremo",
+                        Description = "Restaura 650 de Vida e 250 de Mana fora de combate.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Epico,
+                        RequiredLevel = 45,
+                        BasePrice = 260,
+                        DefaultTargetStock = 12,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreHp = 650,
+                        RestoreMp = 250
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "anel_astral_nv55",
+                        Name = "Anel da Cidadela Astral",
+                        Description = "Anel arcano de alta potencia para expedicoes vulcanicas e abissais.",
+                        Slot = EquipmentSlot.Ring1,
+                        Rarity = ItemRarity.Epico,
+                        RequiredLevel = 55,
+                        BasePrice = 980,
+                        DefaultTargetStock = 4,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusAtk = 28,
+                        BonusMatk = 36,
+                        BonusHp = 180,
+                        BonusMp = 90,
+                        BonusStats = new PrimaryStats(6, 6, 10, 8, 6, 6)
+                    }
+                ]
+            });
+
+            list.Add(new WorldNpc
+            {
+                Id = "npc_draven",
+                Name = "Draven, Forjador Abissal",
+                Role = NpcRole.Blacksmith,
+                RoleLabel = "Ferreiro de Elite",
+                Personality = "Forjador lendario que molda obsidiana vulcanica para expedicoes de alto nivel.",
+                Glyph = 'F',
+                ColorHex = "#FF8844",
+                X = east.X + 3,
+                Y = east.Y - 2,
+                AllowedActions = ["none", "open_shop", "small_discount"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "montante_obsidiana_nv55",
+                        Name = "Lamina de Obsidiana (1H)",
+                        Description = "Lamina de alto nivel forjada no calor das Montanhas Vulcanicas.",
+                        Slot = EquipmentSlot.MainHand,
+                        HandRule = HandRule.OneHanded,
+                        Rarity = ItemRarity.Epico,
+                        RequiredLevel = 55,
+                        BasePrice = 1250,
+                        DefaultTargetStock = 4,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusAtk = 98,
+                        BonusMatk = 86,
+                        BonusStats = new PrimaryStats(12, 8, 10, 6, 9, 6)
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "armadura_astral_nv55",
+                        Name = "Armadura da Cidadela Astral",
+                        Description = "Protecao completa para Ruinas Arcanas, Abismo e Fronteira PvP.",
+                        Slot = EquipmentSlot.Armor,
+                        Rarity = ItemRarity.Epico,
+                        RequiredLevel = 55,
+                        BasePrice = 1350,
+                        DefaultTargetStock = 4,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusDef = 96,
+                        BonusMdef = 82,
+                        BonusHp = 420,
+                        BonusStats = new PrimaryStats(6, 14, 6, 12, 6, 5)
+                    }
+                ]
+            });
+
+            list.Add(new WorldNpc
+            {
+                Id = "npc_riven",
+                Name = "Comandante Riven",
+                Role = NpcRole.GuardCaptain,
+                RoleLabel = "Comandante Astral",
+                Personality = "Guarda veterano da Cidadela Astral que defende a fronteira contra o Abismo.",
+                Glyph = 'G',
+                ColorHex = "#66CCFF",
+                X = east.X,
+                Y = east.Y + 3,
+                AllowedActions = ["none", "offer_quest", "join_party_assist", "refuse_service"],
+                ShopCatalog = []
+            });
+        }
+
+        return list;
     }
 
     public static CombatantState CreateGuardAssistCombatant(int referenceLevel)

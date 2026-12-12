@@ -14,7 +14,7 @@ public sealed partial class WorldSimulation
 
     private void InitializeNpcsAndEconomyLocked()
     {
-        var townNpcs = WorldNpcCatalog.CreateTownNpcs(Map.TownSpawn);
+        var townNpcs = WorldNpcCatalog.CreateTownNpcs(Map.TownSpawn, Map.CentralCitySpawn, Map.EasternCitySpawn);
         foreach (var npc in townNpcs)
         {
             _npcs[npc.Id] = npc;

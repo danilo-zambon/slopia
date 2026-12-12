@@ -15,7 +15,13 @@ public enum TileType : byte
     Mountain = 10,
     DungeonFloor = 11,
     TreasureChest = 12,
-    TrapTile = 13
+    TrapTile = 13,
+    Snow = 14,
+    Lava = 15,
+    RuinsFloor = 16,
+    AbyssGround = 17,
+    Crystal = 18,
+    Bridge = 19
 }
 
 public enum BiomeType : byte
@@ -25,7 +31,11 @@ public enum BiomeType : byte
     Forest = 2,
     Swamp = 3,
     Desert = 4,
-    PvpFrontier = 5
+    PvpFrontier = 5,
+    Tundra = 6,
+    Volcano = 7,
+    ArcaneRuins = 8,
+    CorruptedAbyss = 9
 }
 
 public enum ZoneType : byte
@@ -69,7 +79,9 @@ public sealed record MonsterSummaryDto(
     int Level,
     int Hp,
     int MaxHp,
-    string? InBattleId);
+    string? InBattleId,
+    bool IsAggressive = true,
+    bool IsChestGuard = false);
 
 public sealed record BattleMarkerDto(
     string BattleId,
@@ -97,6 +109,12 @@ public static class TileGlyphs
         TileType.DungeonFloor => '=',
         TileType.TreasureChest => '$',
         TileType.TrapTile => '!',
+        TileType.Snow => '*',
+        TileType.Lava => 'L',
+        TileType.RuinsFloor => '+',
+        TileType.AbyssGround => '%',
+        TileType.Crystal => 'C',
+        TileType.Bridge => 'B',
         _ => '.'
     };
 
@@ -116,8 +134,15 @@ public static class TileGlyphs
         '=' => TileType.DungeonFloor,
         '$' => TileType.TreasureChest,
         '!' => TileType.TrapTile,
+        '*' => TileType.Snow,
+        'L' => TileType.Lava,
+        '+' => TileType.RuinsFloor,
+        '%' => TileType.AbyssGround,
+        'C' => TileType.Crystal,
+        'B' => TileType.Bridge,
         _ => TileType.Grass
     };
 
-    public static bool IsWalkable(TileType tile) => tile is not (TileType.Tree or TileType.Water or TileType.StoneWall or TileType.Mountain);
+    public static bool IsWalkable(TileType tile) =>
+        tile is not (TileType.Tree or TileType.Water or TileType.StoneWall or TileType.Mountain or TileType.Lava or TileType.Crystal);
 }

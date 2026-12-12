@@ -267,10 +267,11 @@ public sealed class Phase4LivingWorldTests
             var blockedOut = sim.StepTick();
             Assert.Contains(blockedOut, m => m.PlayerId == killer.Record.Id && m.Message is ErrorMessage);
 
-            // 2. Move todos para a Fronteira PvP Aberta (x = 80, y = 27)
-            killer.Record.X = 80; killer.Record.Y = 27;
-            victim.Record.X = 80; victim.Record.Y = 27;
-            bystander.Record.X = 80; bystander.Record.Y = 27;
+            // 2. Move todos para a Fronteira PvP Aberta
+            var pvpPos = sim.Map.PvpZoneSamplePos;
+            killer.Record.X = pvpPos.X; killer.Record.Y = pvpPos.Y;
+            victim.Record.X = pvpPos.X; victim.Record.Y = pvpPos.Y;
+            bystander.Record.X = pvpPos.X; bystander.Record.Y = pvpPos.Y;
 
             // Equipa Amuleto de Proteção (estilo Amulet of Loss) + 2 itens na mochila + 200g
             var aol = new ItemInstance
@@ -593,8 +594,9 @@ public sealed class Phase4LivingWorldTests
             var (killer, _) = sim.ConnectPlayer("PkPlayer", "guerreiro");
             var (victim, _) = sim.ConnectPlayer("AlvoSemAol", "mago");
 
-            killer.Record.X = 82; killer.Record.Y = 27;
-            victim.Record.X = 82; victim.Record.Y = 27;
+            var pvpPos = sim.Map.PvpZoneSamplePos;
+            killer.Record.X = pvpPos.X; killer.Record.Y = pvpPos.Y;
+            victim.Record.X = pvpPos.X; victim.Record.Y = pvpPos.Y;
             victim.Record.Hp = 5;
 
             Assert.NotEmpty(victim.Record.Equipment.Equipped);

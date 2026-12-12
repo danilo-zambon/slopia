@@ -273,7 +273,8 @@ public static class PowerBudgetValidator
             Count = Math.Clamp(op.Count, 1, 2),
             Delta = delta,
             SummonName = op.SummonName,
-            TransformName = op.TransformName
+            TransformName = op.TransformName,
+            DomainName = op.DomainName
         };
     }
 
@@ -308,7 +309,8 @@ public static class PowerBudgetValidator
             Count = op.Count,
             Delta = (int)Math.Round(op.Delta * scale),
             SummonName = op.SummonName,
-            TransformName = op.TransformName
+            TransformName = op.TransformName,
+            DomainName = op.DomainName
         };
     }
 
@@ -328,6 +330,23 @@ public static class PowerBudgetValidator
         EffectOp.StealSkill => 18.0 * Math.Clamp(op.Chance, 0.25, 1.0),
         EffectOp.Summon => 22.0 + (12.0 * op.Multiplier),
         EffectOp.Transform => 24.0 + (32.0 * op.Percent),
+        EffectOp.GainCharge => 10.0 + (Math.Clamp(op.Amount, 1, 3) * 4.5),
+        EffectOp.ConsumeCharge => 16.0 + (18.0 * op.Multiplier),
+        EffectOp.DomainExpand => 26.0 + (op.DurationTurns * 4.0) + (op.Potency * 30.0),
+        EffectOp.CounterStance => 18.0 + (14.0 * op.Multiplier),
+        EffectOp.MarkTarget => 14.0 + (op.Potency * 28.0) + (op.DurationTurns * 2.5),
+        EffectOp.CloneStrike => Math.Clamp(op.Count, 2, 4) * op.Multiplier * 13.5,
+        EffectOp.BloodPact => 18.0 + (18.0 * op.Multiplier),
+        EffectOp.EquivalentExchange => 22.0 + (16.0 * op.Multiplier),
+        EffectOp.ChainBounce => Math.Clamp(op.Count, 2, 4) * op.Multiplier * 13.0,
+        EffectOp.ManaBurn => 16.0 + (op.Amount * 0.40) + (op.Multiplier * 12.0),
+        EffectOp.ReflectShield => 18.0 + (op.Percent * 30.0) + (op.DurationTurns * 3.0),
+        EffectOp.ArmorBreak => 16.0 + (op.Percent * 32.0) + (op.Multiplier * 12.0),
+        EffectOp.StatusDetonate => 20.0 + (op.Multiplier * 16.0),
+        EffectOp.TimeRewind => 20.0 + (op.Percent * 36.0),
+        EffectOp.SoulLink => 20.0 + (op.Multiplier * 15.0),
+        EffectOp.GravityCrush => 20.0 + (op.Percent * 85.0),
+        EffectOp.Overdrive => 20.0 + (op.Percent * 32.0),
         EffectOp.PassiveTrigger => op.Chance * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 1.35,
         _ => 5.0
     };

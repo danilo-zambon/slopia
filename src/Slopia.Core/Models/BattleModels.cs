@@ -56,6 +56,22 @@ public sealed class CombatantState
     public string? ActiveFormName { get; set; }
     public int TransformRemainingTurns { get; set; }
     public double TransformDamageBonus { get; set; }
+
+    // Mecânicas exclusivas de classe em combate BTA (Cargas, Contra-Postura, Marca de Alvo)
+    public string ResourceName { get; init; } = "Energia";
+    public int ClassCharges { get; set; }
+    public const int MaxClassCharges = 5;
+    public int CounterStanceTurns { get; set; }
+    public double CounterStanceMultiplier { get; set; }
+    public StatKind CounterStanceStat { get; set; } = StatKind.Str;
+    public ElementType CounterStanceElement { get; set; } = ElementType.Physical;
+    public int MarkedRemainingTurns { get; set; }
+    public double MarkedBonusDamage { get; set; }
+    public int ReflectShieldTurns { get; set; }
+    public double ReflectPercent { get; set; }
+    public int ArmorBrokenTurns { get; set; }
+    public double ArmorBreakPercent { get; set; }
+
     public bool IsRaidBoss { get; init; }
     public int BossPhase { get; set; } = 1;
     public int TotalBossPhases { get; init; } = 1;
@@ -113,6 +129,23 @@ public sealed class CombatantState
     }
 }
 
+public sealed class ActiveArenaDomain
+{
+    public required string Name { get; init; }
+    public required string OwnerId { get; init; }
+    public CombatantSide OwnerSide { get; init; }
+    public ElementType Element { get; init; } = ElementType.Arcane;
+    public double Potency { get; init; } = 0.22;
+    public int RemainingTurns { get; set; } = 4;
+}
+
+public sealed record ActiveDomainDto(
+    string Name,
+    string OwnerId,
+    CombatantSide OwnerSide,
+    ElementType Element,
+    int RemainingTurns);
+
 public sealed class BattleState
 {
     public required string BattleId { get; init; }
@@ -124,6 +157,7 @@ public sealed class BattleState
     public string? InstanceId { get; init; }
     public string? RaidId { get; init; }
     public ActiveBossTelegraph? ActiveTelegraph { get; set; }
+    public ActiveArenaDomain? ActiveDomain { get; set; }
     public long Tick { get; set; }
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
     public List<CombatantState> Combatants { get; } = [];
@@ -172,12 +206,28 @@ public sealed class BattleState
             c.IsAlive,
             c.Statuses.Where(s => s.RemainingTurns > 0).Select(s => s.Kind).Distinct().ToList(),
             c.Skills.Where(s => s.Kind == SkillKind.Active)
-                .Select(s => new CombatSkillSummaryDto(s.Id, s.Name, s.MpCost, s.Target, s.Description))
+                .Select(s => new CombatSkillSummaryDto(
+                    s.Id,
+                    s.Name,
+                    s.MpCost,
+                    s.Target,
+                    s.Description,
+                    s.Effects.Select(e => e.Op).Distinct().ToList(),
+                    s.Element,
+                    SkillPowerEvaluator.CalculatePower(s),
+                    [.. s.Tags]))
                 .ToList(),
             c.Threat,
             new List<QueuedBattleAction>(c.ActionQueue),
             c.IsSummon,
-            c.ActiveFormName)).ToList();
+            c.ActiveFormName,
+            c.ClassCharges,
+            CombatantState.MaxClassCharges,
+            c.ResourceName,
+            c.CounterStanceTurns > 0,
+            c.MarkedRemainingTurns > 0,
+            c.ReflectShieldTurns > 0,
+            c.ArmorBrokenTurns > 0)).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -211,6 +261,10 @@ public sealed class BattleState
                 ActiveTelegraph.Interruptible)
             : null;
 
+        ActiveDomainDto? domainDto = ActiveDomain is not null && ActiveDomain.RemainingTurns > 0
+            ? new ActiveDomainDto(ActiveDomain.Name, ActiveDomain.OwnerId, ActiveDomain.OwnerSide, ActiveDomain.Element, ActiveDomain.RemainingTurns)
+            : null;
+
         return new BattleSnapshotDto(
             BattleId,
             OriginX,
@@ -223,7 +277,8 @@ public sealed class BattleState
             PvpMode,
             bossDto,
             teleDto,
-            RecentVisualEvents.ToList());
+            RecentVisualEvents.ToList(),
+            domainDto);
     }
 }
 
@@ -232,7 +287,11 @@ public sealed record CombatSkillSummaryDto(
     string Name,
     int MpCost,
     SkillTarget Target,
-    string Description);
+    string Description,
+    List<EffectOp>? Ops = null,
+    ElementType Element = ElementType.Physical,
+    int EstimatedPower = 0,
+    List<string>? Tags = null);
 
 public sealed record CombatantSnapshotDto(
     string Id,
@@ -258,7 +317,14 @@ public sealed record CombatantSnapshotDto(
     double Threat = 10.0,
     List<QueuedBattleAction>? ActionQueue = null,
     bool IsSummon = false,
-    string? ActiveFormName = null);
+    string? ActiveFormName = null,
+    int ClassCharges = 0,
+    int MaxClassCharges = 5,
+    string ResourceName = "Energia",
+    bool HasCounterStance = false,
+    bool IsMarked = false,
+    bool HasReflectShield = false,
+    bool IsArmorBroken = false);
 
 public sealed record BattleSnapshotDto(
     string BattleId,
@@ -272,4 +338,5 @@ public sealed record BattleSnapshotDto(
     PvpMode PvpMode = PvpMode.None,
     BossPhaseDto? BossState = null,
     ActiveTelegraphDto? ActiveTelegraph = null,
-    List<BattleVisualEventDto>? RecentVisualEvents = null);
+    List<BattleVisualEventDto>? RecentVisualEvents = null,
+    ActiveDomainDto? ActiveDomain = null);

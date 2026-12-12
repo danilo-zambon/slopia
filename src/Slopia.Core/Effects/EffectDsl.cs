@@ -105,7 +105,24 @@ public enum EffectOp : byte
     StealSkill,
     Summon,
     Transform,
-    Execute
+    Execute,
+    GainCharge,
+    ConsumeCharge,
+    DomainExpand,
+    CounterStance,
+    MarkTarget,
+    CloneStrike,
+    BloodPact,
+    EquivalentExchange,
+    ChainBounce,
+    ManaBurn,
+    ReflectShield,
+    ArmorBreak,
+    StatusDetonate,
+    TimeRewind,
+    SoulLink,
+    GravityCrush,
+    Overdrive
 }
 
 /// <summary>
@@ -141,9 +158,10 @@ public sealed class EffectOperation
     public PassiveTriggerEvent TriggerEvent { get; init; } = PassiveTriggerEvent.OnHit;
     public List<EffectOperation>? TriggeredEffects { get; init; }
 
-    // Summon / Transform
+    // Summon / Transform / DomainExpand
     public string? SummonName { get; init; }
     public string? TransformName { get; init; }
+    public string? DomainName { get; init; }
 }
 
 /// <summary>
@@ -177,7 +195,7 @@ public sealed class ActiveStatusEffect
 }
 
 /// <summary>
-/// Escala determinística de habilidades por nível de upgrade (Rank 1..MaxRank) da Skill Tree estilo Hero Siege.
+/// Escala determinística de habilidades por nível de evolução (Rank 1..MaxRank) da Teia de Habilidades.
 /// </summary>
 public static class SkillRankScaler
 {
@@ -246,7 +264,8 @@ public static class SkillRankScaler
             Count = op.Count,
             Delta = scaledDelta,
             SummonName = op.SummonName,
-            TransformName = op.TransformName
+            TransformName = op.TransformName,
+            DomainName = op.DomainName
         };
     }
 }
@@ -294,6 +313,23 @@ public static class SkillPowerEvaluator
         EffectOp.RestoreMp => Math.Clamp(op.Amount, 4, 80) * 0.45,
         EffectOp.Dispel => Math.Clamp(op.Count, 1, 3) * 8.0,
         EffectOp.ThreatMod => Math.Clamp(op.Flat, 10, 300) * 0.08,
+        EffectOp.GainCharge => 10.0 + (Math.Clamp(op.Amount, 1, 3) * 5.0),
+        EffectOp.ConsumeCharge => 16.0 + (Math.Clamp(op.Multiplier, 0.5, 4.0) * 20.0),
+        EffectOp.DomainExpand => 26.0 + (Math.Clamp(op.DurationTurns, 2, 6) * 4.0) + (Math.Clamp(op.Potency, 0.10, 0.50) * 35.0),
+        EffectOp.CounterStance => 18.0 + (Math.Clamp(op.Multiplier, 0.6, 3.0) * 14.0),
+        EffectOp.MarkTarget => 14.0 + (Math.Clamp(op.Potency, 0.15, 0.50) * 30.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 2.5),
+        EffectOp.CloneStrike => Math.Clamp(op.Count, 2, 4) * Math.Clamp(op.Multiplier, 0.35, 2.2) * 14.0,
+        EffectOp.BloodPact => 18.0 + (Math.Clamp(op.Multiplier, 0.6, 4.0) * 20.0),
+        EffectOp.EquivalentExchange => 22.0 + (Math.Clamp(op.Multiplier, 0.5, 3.5) * 16.0),
+        EffectOp.ChainBounce => Math.Clamp(op.Count, 2, 4) * Math.Clamp(op.Multiplier, 0.35, 2.5) * 13.5,
+        EffectOp.ManaBurn => 16.0 + (Math.Clamp(op.Amount, 6, 60) * 0.45) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
+        EffectOp.ReflectShield => 18.0 + (Math.Clamp(op.Percent, 0.15, 0.60) * 32.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 3.0),
+        EffectOp.ArmorBreak => 16.0 + (Math.Clamp(op.Percent, 0.15, 0.45) * 35.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
+        EffectOp.StatusDetonate => 22.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 16.0),
+        EffectOp.TimeRewind => 20.0 + (Math.Clamp(op.Percent, 0.15, 0.50) * 38.0),
+        EffectOp.SoulLink => 20.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 15.0),
+        EffectOp.GravityCrush => 20.0 + (Math.Clamp(op.Percent, 0.08, 0.25) * 90.0),
+        EffectOp.Overdrive => 22.0 + (Math.Clamp(op.Percent, 0.12, 0.45) * 34.0),
         EffectOp.PassiveTrigger => Math.Clamp(op.Chance, 0.10, 1.0) * 1.1 * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0),
         _ => 10.0
     };

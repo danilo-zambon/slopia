@@ -21,14 +21,16 @@ internal enum ActiveOverlay : byte
     NpcDialog = 4,
     SocialParty = 5,
     Trade = 6,
-    DungeonsAndRaids = 7
+    DungeonsAndRaids = 7,
+    PauseMenu = 8,
+    DeleteCharacterConfirm = 9
 }
 
 /// <summary>
 /// Tela principal (100×44) do cliente Slopia em SadConsole:
-/// - Visual Caves of Qud: viewport de sprites pixel-art 16×16 (32×34) + molduras CP437 ornamentadas e paleta abissal
+/// - Viewport de sprites pixel-art 32×32 de alta definição (32×34 células) + molduras ornamentadas
 /// - Suporte completo a Mouse + Teclado em todas as telas, menus, mapa e combate
-/// - Combate BTA com Fila de até 3 ações, Telegraphs [CONJURANDO], Aggro e Interrupção [0]
+/// - Combate BTA com Fila de até 3 ações, Mecânicas de Classe, Expansão de Domínio, Telegraphs e Interrupção [0]
 /// </summary>
 public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 {
@@ -36,8 +38,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     public const int ScreenHeight = 44;
     private const int ViewportWidth = 64;
     private const int ViewportHeight = 34;
-    private const int QudViewportCols = 32; // 32 * 16px = 512px == 64 * 8px
-    private const int QudViewportRows = 34; // 34 * 16px = 544px == 34 * 16px
+    private const int QudViewportCols = 32; // 32 * 32px (2x)
+    private const int QudViewportRows = 34;
 
     private readonly GameNetworkClient _network;
     private readonly List<ClassSummaryDto> _classes;
@@ -45,8 +47,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly ScreenSurface _mapSurface;
     private readonly ScreenSurface _combatStageSurface;
     private readonly ScreenSurface _combatPopupSurface;
-    private readonly LoopHeroCombatAnimator _combatAnimator = new();
-    private bool _useQudTiles = true;
+    private readonly BattleStageAnimator _combatAnimator = new();
 
     // Auto-Battle vem DESLIGADO por padrão!
     private bool _autoBattleEnabled;
@@ -67,6 +68,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private ChatChannel _chatChannel = ChatChannel.Global;
     private bool _npcTalkInputActive;
     private readonly StringBuilder _chatBuffer = new();
+    private readonly StringBuilder _deleteConfirmBuffer = new();
 
     private ActiveOverlay _overlay = ActiveOverlay.None;
     private int _inventoryCursor;
@@ -99,9 +101,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 "random",
                 "Aleatoria (Sorteio)",
                 "Destino Imprevisivel",
-                "Sorteia automaticamente sua Classe Especializada entre todas as 20 classes unicas!",
+                $"Sorteia automaticamente sua Classe Especializada entre todas as {classCatalog.All.Count} classes unicas!",
                 "???",
-                "Mecanica surpresa: o servidor sorteia uma das 20 classes unicas ao entrar!"),
+                $"Mecanica surpresa: o servidor sorteia uma das {classCatalog.All.Count} classes unicas ao entrar!",
+                "Destino",
+                ["Sorteio completo entre todas as classes", "Combinacao unica com Classe de Nascenca", "Descoberta imprevisivel de mecanicas"]),
             .. classCatalog.ToSummaries()
         ];
         _selectedClassIndex = 1; // Começa na primeira classe real; índice 0 = Aleatória (Sorteio)!
@@ -114,7 +118,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (idx >= 0) _selectedClassIndex = idx;
         }
 
-        // Superfície dedicada de sprites pixel-art 16×16 estilo Caves of Qud encaixada na viewport do mapa
+        // Superfície dedicada de sprites pixel-art 32×32 encaixada na viewport do mapa
         // Adapta-se automaticamente ao FontSize (1x, 2x ou 3x para monitores 4K!)
         var qudFont = QudTilesetFactory.CreateQudFont();
         var qudTilePixelSize = new Point(FontSize.X * 2, FontSize.Y);
@@ -131,8 +135,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         Children.Add(_mapSurface);
 
-        // Palco de animação de combate estilo Loop Hero (32×11 sprites Qud lado a lado!)
-        _combatStageSurface = new ScreenSurface(LoopHeroCombatAnimator.StageCols, LoopHeroCombatAnimator.StageRows)
+        // Palco de animação de combate lateral (32×11 sprites 32×32!)
+        _combatStageSurface = new ScreenSurface(BattleStageAnimator.StageCols, BattleStageAnimator.StageRows)
         {
             Font = qudFont,
             FontSize = qudTilePixelSize,
@@ -144,8 +148,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         Children.Add(_combatStageSurface);
 
-        // Camada transparente sobre o palco Loop Hero para números flutuantes nítidos (-42, CRIT!, +35 HP)
-        _combatPopupSurface = new ScreenSurface(ViewportWidth, LoopHeroCombatAnimator.StageRows)
+        // Camada transparente sobre o palco de combate para números flutuantes nítidos (-42, CRIT!, +35 Vida)
+        _combatPopupSurface = new ScreenSurface(ViewportWidth, BattleStageAnimator.StageRows)
         {
             Font = Font,
             FontSize = FontSize,
@@ -182,7 +186,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 _logHistory.RemoveAt(0);
         }
 
-        // Atualiza animações estilo Loop Hero e Auto-Battle (quando ligado)
+        // Atualiza animações da Arena de Combate e Combate Automático (quando ligado)
         var state = _network.GetFullStateSnapshot();
         if (state.Welcome is not null && state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing)
         {
@@ -369,17 +373,17 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private bool HandleExploreKeyboard(Keyboard keyboard, ClientStateSnapshot state)
     {
+        if (keyboard.IsKeyPressed(Keys.Escape))
+        {
+            _overlay = ActiveOverlay.PauseMenu;
+            return true;
+        }
+
         if (keyboard.IsKeyPressed(Keys.Enter))
         {
             _chatInputActive = true;
             _npcTalkInputActive = false;
             _chatBuffer.Clear();
-            return true;
-        }
-
-        if (keyboard.IsKeyPressed(Keys.V))
-        {
-            _useQudTiles = !_useQudTiles;
             return true;
         }
 
@@ -428,6 +432,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (_overlay == ActiveOverlay.SocialParty) return HandleSocialOverlayKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.Trade) return HandleTradeOverlayKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.DungeonsAndRaids) return HandleDungeonsAndRaidsKeyboard(keyboard, state);
+        if (_overlay == ActiveOverlay.PauseMenu) return HandlePauseMenuKeyboard(keyboard);
+        if (_overlay == ActiveOverlay.DeleteCharacterConfirm) return HandleDeleteConfirmKeyboard(keyboard);
 
         if (keyboard.IsKeyPressed(Keys.I)) { _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory; return true; }
         if (keyboard.IsKeyPressed(Keys.C)) { _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character; return true; }
@@ -627,7 +633,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         var inBattle = state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
-        _mapSurface.IsVisible = !inBattle && _overlay == ActiveOverlay.None && _useQudTiles;
+        _mapSurface.IsVisible = !inBattle && _overlay == ActiveOverlay.None;
         _combatStageSurface.IsVisible = inBattle;
         _combatPopupSurface.IsVisible = inBattle;
 
@@ -635,6 +641,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (inBattle)
             RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome);
+        else if (_overlay == ActiveOverlay.PauseMenu)
+            RenderPauseMenuOverlay(state);
+        else if (_overlay == ActiveOverlay.DeleteCharacterConfirm)
+            RenderDeleteConfirmOverlay(state);
         else if (_overlay == ActiveOverlay.Inventory && state.Sheet is not null)
             RenderInventoryOverlay(state.Sheet);
         else if (_overlay == ActiveOverlay.Character && state.Sheet is not null)
@@ -693,20 +703,174 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _selectedClassIndex = 0;
         }, isActive: _selectedClassIndex == 0, tooltip: "Definir classe escolhida aleatoriamente ao entrar!");
 
-        this.Print(16, 19, $"Arquetipo ({_selectedClassIndex}/{_classes.Count - 1}): {AsciiUiHelpers.Truncate(cls.Archetype, 58)}", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(16, 19, $"Arquetipo ({_selectedClassIndex}/{_classes.Count - 1}): {AsciiUiHelpers.Truncate(cls.Archetype, 34)} | Recurso: {AsciiUiHelpers.Truncate(cls.ResourceName, 18)}", QudTheme.AccentCyan, QudTheme.PanelBg);
         this.Print(16, 20, AsciiUiHelpers.Truncate(cls.Lore, 72), QudTheme.TextMuted, QudTheme.PanelBg);
-        if (!string.IsNullOrWhiteSpace(cls.UniqueMechanic))
-            this.Print(16, 21, AsciiUiHelpers.Truncate($"Mecanica: {cls.UniqueMechanic}", 72), QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(16, 22, "(Classe de Nascenca e 15 pontos de atributos tambem sao sorteados!)", QudTheme.TextDim, QudTheme.PanelBg);
+        if (cls.UniqueMechanics is { Count: > 0 })
+        {
+            for (var m = 0; m < Math.Min(3, cls.UniqueMechanics.Count); m++)
+            {
+                this.Print(16, 21 + m, AsciiUiHelpers.Truncate($"* {cls.UniqueMechanics[m]}", 72), m == 0 ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(cls.UniqueMechanic))
+        {
+            this.Print(16, 21, AsciiUiHelpers.Truncate($"Mecanicas: {cls.UniqueMechanic}", 72), QudTheme.AccentGold, QudTheme.PanelBg);
+        }
 
-        AddRowHotspot(12, 24, 74, () => _loginFieldIndex = 2);
-        this.Print(14, 24, $"{(_loginFieldIndex == 2 ? ">" : " ")} Servidor (WS):", _loginFieldIndex == 2 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(35, 24, AsciiUiHelpers.ToSafeAscii(_serverUrl) + (_loginFieldIndex == 2 ? "_" : ""), QudTheme.TextPrimary, QudTheme.HeaderBg);
+        AddRowHotspot(12, 25, 74, () => _loginFieldIndex = 2);
+        this.Print(14, 25, $"{(_loginFieldIndex == 2 ? ">" : " ")} Servidor (WS):", _loginFieldIndex == 2 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(35, 25, AsciiUiHelpers.ToSafeAscii(_serverUrl) + (_loginFieldIndex == 2 ? "_" : ""), QudTheme.TextPrimary, QudTheme.HeaderBg);
 
-        AddButton(34, 28, ">>> ENTRAR NO MUNDO <<<", QudTheme.AccentEmerald, TriggerLoginConnect, fixedWidth: 27);
+        AddButton(34, 29, ">>> ENTRAR NO MUNDO <<<", QudTheme.AccentEmerald, TriggerLoginConnect, fixedWidth: 27);
 
-        this.Print(14, 32, "Mouse ou Teclado: Clique nos campos/botoes ou use [TAB/Setas/ENTER]", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(14, 33, "Mouse ou Teclado: Clique nos campos/botoes ou use [TAB/Setas/ENTER]", QudTheme.TextMuted, QudTheme.PanelBg);
         this.Print(14, 35, $"Status: {AsciiUiHelpers.Truncate(_network.StatusText, 68)}", QudTheme.AccentAmber, QudTheme.PanelBg);
+    }
+
+    private bool HandlePauseMenuKeyboard(Keyboard keyboard)
+    {
+        if (keyboard.IsKeyPressed(Keys.D1) || keyboard.IsKeyPressed(Keys.Enter))
+        {
+            _overlay = ActiveOverlay.None;
+            return true;
+        }
+        if (keyboard.IsKeyPressed(Keys.D2) || keyboard.IsKeyPressed(Keys.L))
+        {
+            LogoutToCharacterSelect();
+            return true;
+        }
+        if (keyboard.IsKeyPressed(Keys.D3) || keyboard.IsKeyPressed(Keys.Q))
+        {
+            _network.Disconnect();
+            Game.Instance.MonoGameInstance.Exit();
+            return true;
+        }
+        if (keyboard.IsKeyPressed(Keys.D4))
+        {
+            _deleteConfirmBuffer.Clear();
+            _overlay = ActiveOverlay.DeleteCharacterConfirm;
+            return true;
+        }
+        return true;
+    }
+
+    private bool HandleDeleteConfirmKeyboard(Keyboard keyboard)
+    {
+        if (keyboard.IsKeyPressed(Keys.Enter))
+        {
+            var typed = _deleteConfirmBuffer.ToString().Trim();
+            if (typed.Equals("excluir", StringComparison.OrdinalIgnoreCase))
+            {
+                _network.EnqueueSend(new DeleteCharacterIntent(typed));
+                _deleteConfirmBuffer.Clear();
+                _overlay = ActiveOverlay.None;
+            }
+            return true;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.Back))
+        {
+            if (_deleteConfirmBuffer.Length > 0)
+                _deleteConfirmBuffer.Length--;
+            return true;
+        }
+
+        foreach (var key in keyboard.KeysPressed)
+        {
+            if (key.Character >= 32 && key.Character <= 126 && _deleteConfirmBuffer.Length < 16)
+            {
+                _deleteConfirmBuffer.Append(key.Character);
+            }
+        }
+        return true;
+    }
+
+    private void LogoutToCharacterSelect()
+    {
+        _overlay = ActiveOverlay.None;
+        _autoBattleEnabled = false;
+        _chatInputActive = false;
+        _npcTalkInputActive = false;
+        _chatBuffer.Clear();
+        _optimisticQueue.Clear();
+        _combatAnimator.Reset();
+        _logHistory.Clear();
+        _network.Disconnect();
+    }
+
+    private void RenderPauseMenuOverlay(ClientStateSnapshot state)
+    {
+        var world = state.World;
+        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "MENU DO JOGO & TROCA DE PERSONAGEM", QudTheme.BorderGold);
+
+        this.Print(4, 4, "OPCOES DA SESSAO ATUAL:", QudTheme.AccentCyan, QudTheme.PanelBg);
+        if (world is not null)
+        {
+            this.Print(4, 6, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(4, 7, $"Classes:    {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            if (world.CombatLockSeconds > 0)
+            {
+                this.Print(4, 9, $"[AVISO] Trava de Combate PvP ativa ({world.CombatLockSeconds}s)!", QudTheme.AccentCrimson, QudTheme.DangerBg);
+                this.Print(4, 10, "Ao sair agora, seu personagem permanecera no mundo ate o fim da trava.", QudTheme.AccentAmber, QudTheme.PanelBg);
+            }
+        }
+
+        AddButton(12, 13, "[1] Continuar Jogando", QudTheme.AccentEmerald, () => _overlay = ActiveOverlay.None, fixedWidth: 42);
+        AddButton(12, 16, "[2] Sair / Trocar de Personagem", QudTheme.AccentGold, LogoutToCharacterSelect, fixedWidth: 42, tooltip: "Voltar a tela inicial para escolher ou criar outro personagem");
+        AddButton(12, 19, "[3] Fechar Jogo", QudTheme.AccentAmber, () =>
+        {
+            _network.Disconnect();
+            Game.Instance.MonoGameInstance.Exit();
+        }, fixedWidth: 42, tooltip: "Encerrar o cliente de Slopia com seguranca");
+        AddButton(12, 22, "[4] Excluir Personagem (Permanente)", QudTheme.AccentCrimson, () =>
+        {
+            _deleteConfirmBuffer.Clear();
+            _overlay = ActiveOverlay.DeleteCharacterConfirm;
+        }, fixedWidth: 42, tooltip: "Apaga permanentemente este personagem (pede digitacao de 'excluir')");
+
+        this.Print(4, 27, "Seu progresso, inventario, habilidades e ouro sao salvos no servidor", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(4, 28, "automaticamente ao sair para trocar de personagem.", QudTheme.TextMuted, QudTheme.PanelBg);
+        AddButton(52, 33, "[ESC] Voltar", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+    }
+
+    private void RenderDeleteConfirmOverlay(ClientStateSnapshot state)
+    {
+        var world = state.World;
+        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "EXCLUIR PERSONAGEM - ACAO IRREVERSIVEL", QudTheme.BorderCrimson);
+
+        this.Print(4, 4, "ATENCAO! ESTA ACAO NAO PODE SER DESFEITA!", QudTheme.AccentCrimson, QudTheme.DangerBg);
+        if (world is not null)
+        {
+            this.Print(4, 7, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(4, 8, $"Ouro: {world.Gold}g  |  Classes: {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        }
+
+        this.Print(4, 11, "Todos os equipamentos, inventario, ouro, arvore de habilidades", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(4, 12, "e progresso de raides deste personagem serao APAGADOS para sempre.", QudTheme.TextMuted, QudTheme.PanelBg);
+
+        this.Print(4, 16, "Digite exatamente a palavra  excluir  abaixo para confirmar:", QudTheme.AccentAmber, QudTheme.PanelBg);
+
+        var typed = _deleteConfirmBuffer.ToString();
+        var isValid = typed.Trim().Equals("excluir", StringComparison.OrdinalIgnoreCase);
+
+        this.Print(4, 18, $"> {AsciiUiHelpers.ToSafeAscii(typed)}_".PadRight(56), isValid ? QudTheme.AccentCrimson : QudTheme.TextPrimary, QudTheme.HeaderBg);
+        this.Print(4, 20, isValid ? "Confirmacao valida! Clique no botao vermelho ou aperte [ENTER]." : "Aguardando digitacao exata de 'excluir'...", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, QudTheme.PanelBg);
+
+        AddButton(8, 24, "[ENTER] CONFIRMAR EXCLUSAO PERMANENTE", isValid ? QudTheme.AccentCrimson : QudTheme.TextDim, () =>
+        {
+            if (isValid)
+            {
+                _network.EnqueueSend(new DeleteCharacterIntent(typed.Trim()));
+                _deleteConfirmBuffer.Clear();
+                _overlay = ActiveOverlay.None;
+            }
+        }, isActive: isValid, fixedWidth: 48, tooltip: "Exclui permanentemente o personagem apos digitar 'excluir'");
+
+        AddButton(20, 28, "[ESC] Cancelar e Voltar", QudTheme.AccentEmerald, () =>
+        {
+            _deleteConfirmBuffer.Clear();
+            _overlay = ActiveOverlay.PauseMenu;
+        }, fixedWidth: 26);
     }
 
     private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world, InstanceStateMessage? instanceState)
@@ -716,8 +880,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var mapW = usingInstance ? instanceState!.MapWidth : welcome.MapWidth;
         var mapH = usingInstance ? instanceState!.MapHeight : welcome.MapHeight;
 
-        var viewW = _useQudTiles ? QudViewportCols : ViewportWidth;
-        var viewH = _useQudTiles ? QudViewportRows : ViewportHeight;
+        var viewW = QudViewportCols;
+        var viewH = QudViewportRows;
 
         var camX = Math.Clamp(world.Self.X - (viewW / 2), 0, Math.Max(0, mapW - viewW));
         var camY = Math.Clamp(world.Self.Y - (viewH / 2), 0, Math.Max(0, mapH - viewH));
@@ -744,14 +908,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _hoverInfoText = InspectMapTileTooltip(hoverWx, hoverWy, world, tileRows);
         }
 
-        if (_useQudTiles)
-        {
-            RenderQudSpriteViewport(world, tileRows, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
-        }
-        else
-        {
-            RenderClassicAsciiViewport(world, tileRows, camX, camY, pulseOn);
-        }
+        RenderQudSpriteViewport(world, tileRows, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
 
         // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites Qud!)
         if (world.ActiveEvent is not null)
@@ -780,8 +937,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var surf = _mapSurface.Surface;
         surf.Clear();
 
-        // 1. Terreno Caves of Qud 16×16 com ondas de água defasadas por posição (efeito vivo!)
+        // 1. Terreno e Objetos 32×32 animados (água, lava, portais, árvores ao vento, baús cintilantes, cristais, armadilhas!)
         var wavePhase = (int)(_elapsedSeconds * 2.5);
+        var entityPhase = (int)(_elapsedSeconds * 3.0);
         for (var vy = 0; vy < QudViewportRows; vy++)
         {
             var my = camY + vy;
@@ -793,48 +951,54 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var mx = camX + vx;
                 if (mx < 0 || mx >= row.Length) continue;
                 var tile = TileGlyphs.FromChar(row[mx]);
-                var tileAnim = tile == TileType.Water ? (((mx + my + wavePhase) % 2) == 0) : animFrame;
+                var tileAnim = tile is TileType.Water or TileType.Lava ? (((mx + my + wavePhase) % 2) == 0) : animFrame;
                 var glyph = QudTilesetFactory.PickTerrainGlyph(tile, mx, my, tileAnim);
+                var objAnimB = ((mx + my + wavePhase) % 2) == 1;
+                var glyphIndex = QudTilesetFactory.GetAnimatedGlyph(glyph, objAnimB);
                 var (fg, bg) = GetQudTerrainColors(tile, mx, my);
                 if (tile == TileType.TreasureChest && pulseOn)
                     fg = Color.White;
-                surf.SetGlyph(vx, vy, (int)glyph, fg, bg);
+                else if (tile == TileType.Crystal && animFrame)
+                    fg = Color.White;
+                surf.SetGlyph(vx, vy, glyphIndex, fg, bg);
             }
         }
 
-        // 1b. Partículas ambientes vivas no mundo (vaga-lumes, esporos, areia, brasas)
-        for (var p = 0; p < 10; p++)
+        // 1b. Partículas ambientes vivas no mundo (vaga-lumes, esporos, neve, brasas, runas)
+        for (var p = 0; p < 12; p++)
         {
             var px = (int)(((_elapsedSeconds * (1.6 + (p % 3) * 0.5)) + (p * 9)) % QudViewportCols);
             var py = (int)(((_elapsedSeconds * (0.7 + (p % 2) * 0.4)) + (p * 5)) % QudViewportRows);
             var curTile = (camY + py < tileRows.Length && camX + px < tileRows[camY + py].Length)
                 ? TileGlyphs.FromChar(tileRows[camY + py][camX + px])
                 : TileType.Grass;
-            if (curTile is TileType.Grass or TileType.Swamp or TileType.Sand or TileType.PvpGround or TileType.DungeonFloor)
+            if (curTile is TileType.Grass or TileType.Swamp or TileType.Sand or TileType.PvpGround or TileType.DungeonFloor or TileType.Snow or TileType.RuinsFloor or TileType.AbyssGround)
             {
                 var moteCol = world.CurrentBiome switch
                 {
                     BiomeType.Swamp => QudTheme.AccentEmerald,
                     BiomeType.Desert => QudTheme.AccentGold,
-                    BiomeType.PvpFrontier => QudTheme.AccentCrimson,
+                    BiomeType.Tundra => Color.White,
+                    BiomeType.Volcano or BiomeType.PvpFrontier => QudTheme.AccentCrimson,
+                    BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => QudTheme.AccentMagenta,
                     _ => QudTheme.AccentCyan
                 };
                 surf.SetGlyph(px, py, (int)QudGlyph.FxAmbientMote, moteCol, surf.GetBackground(px, py));
             }
         }
 
-        // 2. Marcador de Evento Mundial (Farol pulsante)
+        // 2. Marcador de Evento Mundial (Farol pulsante animado)
         if (world.ActiveEvent is not null)
         {
             var ex = world.ActiveEvent.CenterX - camX;
             var ey = world.ActiveEvent.CenterY - camY;
             if (ex >= 0 && ex < QudViewportCols && ey >= 0 && ey < QudViewportRows)
             {
-                surf.SetGlyph(ex, ey, (int)QudGlyph.EventBeacon, pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta, QudTheme.DangerBg);
+                surf.SetGlyph(ex, ey, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.EventBeacon, pulseOn), pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta, QudTheme.DangerBg);
             }
         }
 
-        // 3. Monstros & Bosses (sprites 16×16 individuais)
+        // 3. Monstros, Guardiões de Baú & Criaturas Pacíficas (sprites 32×32 animados!)
         foreach (var monster in world.Monsters)
         {
             if (monster.InBattleId is not null) continue;
@@ -843,22 +1007,30 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
             {
                 var mGlyph = QudTilesetFactory.PickMonsterGlyph(monster);
-                var mFg = mGlyph switch
-                {
-                    QudGlyph.BossRaid => QudTheme.AccentCrimson,
-                    QudGlyph.BossDungeon => QudTheme.AccentMagenta,
-                    QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra => QudTheme.AccentEmerald,
-                    QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic => QudTheme.AccentMagenta,
-                    QudGlyph.MonsterGolem => QudTheme.AccentGold,
-                    QudGlyph.MonsterWolf => QudTheme.TextPrimary,
-                    _ => QudTheme.AccentAmber
-                };
+                var mAnimB = ((entityPhase + monster.X + monster.Y) % 2) == 1;
+                var mFg = !monster.IsAggressive
+                    ? QudTheme.AccentCyan
+                    : (monster.IsChestGuard
+                        ? (pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta)
+                        : (mGlyph switch
+                        {
+                            QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon => QudTheme.AccentCrimson,
+                            QudGlyph.BossDungeon or QudGlyph.MonsterSpider => QudTheme.AccentMagenta,
+                            QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent => QudTheme.AccentEmerald,
+                            QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic or QudGlyph.MonsterKnight or QudGlyph.MonsterBat => QudTheme.AccentMagenta,
+                            QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton => Color.White,
+                            QudGlyph.MonsterElemental => QudTheme.AccentCyan,
+                            QudGlyph.MonsterFireBeast => QudTheme.AccentCrimson,
+                            QudGlyph.MonsterGolem or QudGlyph.MonsterGargoyle => QudTheme.AccentGold,
+                            QudGlyph.MonsterWolf => QudTheme.TextPrimary,
+                            _ => QudTheme.AccentAmber
+                        }));
                 var bg = surf.GetBackground(sx, sy);
-                surf.SetGlyph(sx, sy, (int)mGlyph, mFg, bg);
+                surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(mGlyph, mAnimB), mFg, bg);
             }
         }
 
-        // 4. NPCs da Vila e Eventos
+        // 4. NPCs da Vila e Eventos (sprites 32×32 animados!)
         if (world.Npcs is not null)
         {
             foreach (var npc in world.Npcs)
@@ -868,6 +1040,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
                 {
                     var nGlyph = QudTilesetFactory.PickNpcGlyph(npc.Role);
+                    var nAnimB = ((entityPhase + npc.X + npc.Y) % 2) == 1;
                     var nFg = npc.Role switch
                     {
                         NpcRole.Merchant => QudTheme.AccentGold,
@@ -878,12 +1051,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                         _ => QudTheme.AccentCyan
                     };
                     var bg = surf.GetBackground(sx, sy);
-                    surf.SetGlyph(sx, sy, (int)nGlyph, nFg, bg);
+                    surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(nGlyph, nAnimB), nFg, bg);
                 }
             }
         }
 
-        // 5. Corpses PvP (%) — Crânio e costelas estilo Tibia/Qud
+        // 5. Espólios PvP (%) — Crânio e costelas com chama espectral animada
         if (world.Corpses is not null)
         {
             foreach (var corpse in world.Corpses)
@@ -892,12 +1065,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var sy = corpse.Y - camY;
                 if (sx >= 0 && sx < QudViewportCols && sy >= 0 && sy < QudViewportRows)
                 {
-                    surf.SetGlyph(sx, sy, (int)QudGlyph.CorpseRibcage, pulseOn ? QudTheme.AccentMagenta : QudTheme.AccentCrimson, QudTheme.DangerBg);
+                    surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.CorpseRibcage, pulseOn), pulseOn ? QudTheme.AccentMagenta : QudTheme.AccentCrimson, QudTheme.DangerBg);
                 }
             }
         }
 
-        // 6. Outros Jogadores
+        // 6. Outros Jogadores (animados!)
         foreach (var p in world.Players)
         {
             if (p.Id == world.Self.Id) continue;
@@ -907,24 +1080,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var isParty = p.PartyId is not null && p.PartyId == world.Self.PartyId;
                 var pGlyph = isParty ? QudGlyph.PartyAlly : QudGlyph.OtherPlayer;
+                var pAnimB = ((entityPhase + p.X) % 2) == 1;
                 var fg = p.IsDisconnectedCombatLocked
                     ? QudTheme.AccentCrimson
                     : (p.InBattleId is not null ? QudTheme.AccentMagenta : (isParty ? QudTheme.AccentEmerald : QudTheme.AccentCyan));
                 var bg = surf.GetBackground(sx, sy);
-                surf.SetGlyph(sx, sy, (int)pGlyph, fg, bg);
+                surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(pGlyph, pAnimB), fg, bg);
             }
         }
 
-        // 7. Jogador Local (HeroSelf — icônico andarilho Qud dourado/ciano!)
+        // 7. Jogador Local (HeroSelf — sprite 32×32 animado!)
         var selfSx = world.Self.X - camX;
         var selfSy = world.Self.Y - camY;
         if (selfSx >= 0 && selfSx < QudViewportCols && selfSy >= 0 && selfSy < QudViewportRows)
         {
             var bg = surf.GetBackground(selfSx, selfSy);
-            surf.SetGlyph(selfSx, selfSy, (int)QudGlyph.HeroSelf, QudTheme.AccentGold, bg);
+            var heroAnimB = (entityPhase % 2) == 1;
+            surf.SetGlyph(selfSx, selfSy, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.HeroSelf, heroAnimB), QudTheme.AccentGold, bg);
         }
 
-        // 8. Batalhas Ativas (Espadas Cruzadas pulsantes!)
+        // 8. Batalhas Ativas (Espadas Cruzadas pulsantes e animadas!)
         foreach (var marker in world.Battles)
         {
             var sx = marker.X - camX;
@@ -933,7 +1108,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var fg = marker.IsPvp ? (pulseOn ? QudTheme.AccentCrimson : QudTheme.AccentMagenta) : (pulseOn ? QudTheme.AccentGold : QudTheme.AccentCrimson);
                 var bg = pulseOn ? QudTheme.DangerBg : QudTheme.VoidBg;
-                surf.SetGlyph(sx, sy, (int)QudGlyph.BattleSwords, fg, bg);
+                surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(QudGlyph.BattleSwords, pulseOn), fg, bg);
             }
         }
 
@@ -949,69 +1124,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         surf.IsDirty = true;
-    }
-
-    private void RenderClassicAsciiViewport(WorldSnapshotMessage world, string[] tileRows, int camX, int camY, bool pulseOn)
-    {
-        for (var vy = 0; vy < ViewportHeight; vy++)
-        {
-            var my = camY + vy;
-            if (my >= tileRows.Length) break;
-            var row = tileRows[my];
-            for (var vx = 0; vx < ViewportWidth; vx++)
-            {
-                var mx = camX + vx;
-                if (mx >= row.Length) break;
-                var ch = row[mx];
-                var (fg, bg) = GetQudTerrainColors(TileGlyphs.FromChar(ch), mx, my);
-                this.SetGlyph(vx + 1, vy + 1, ch, fg, bg);
-            }
-        }
-
-        foreach (var m in world.Monsters.Where(x => x.InBattleId is null))
-        {
-            var sx = m.X - camX; var sy = m.Y - camY;
-            if (sx >= 0 && sx < ViewportWidth && sy >= 0 && sy < ViewportHeight)
-                this.SetGlyph(sx + 1, sy + 1, m.Glyph, QudTheme.AccentAmber, QudTheme.VoidBg);
-        }
-
-        if (world.Npcs is not null)
-        {
-            foreach (var n in world.Npcs)
-            {
-                var sx = n.X - camX; var sy = n.Y - camY;
-                if (sx >= 0 && sx < ViewportWidth && sy >= 0 && sy < ViewportHeight)
-                    this.SetGlyph(sx + 1, sy + 1, n.Glyph, QudTheme.AccentGold, QudTheme.VoidBg);
-            }
-        }
-
-        if (world.Corpses is not null)
-        {
-            foreach (var c in world.Corpses)
-            {
-                var sx = c.X - camX; var sy = c.Y - camY;
-                if (sx >= 0 && sx < ViewportWidth && sy >= 0 && sy < ViewportHeight)
-                    this.SetGlyph(sx + 1, sy + 1, '%', pulseOn ? QudTheme.AccentMagenta : QudTheme.AccentCrimson, QudTheme.DangerBg);
-            }
-        }
-
-        foreach (var p in world.Players.Where(x => x.Id != world.Self.Id))
-        {
-            var sx = p.X - camX; var sy = p.Y - camY;
-            if (sx >= 0 && sx < ViewportWidth && sy >= 0 && sy < ViewportHeight)
-                this.SetGlyph(sx + 1, sy + 1, '@', QudTheme.AccentCyan, QudTheme.VoidBg);
-        }
-
-        var selfSx = world.Self.X - camX; var selfSy = world.Self.Y - camY;
-        if (selfSx >= 0 && selfSx < ViewportWidth && selfSy >= 0 && selfSy < ViewportHeight)
-            this.SetGlyph(selfSx + 1, selfSy + 1, '@', QudTheme.AccentGold, QudTheme.VoidBg);
-
-        foreach (var b in world.Battles)
-        {
-            var sx = b.X - camX; var sy = b.Y - camY;
-            if (sx >= 0 && sx < ViewportWidth && sy >= 0 && sy < ViewportHeight)
-                this.SetGlyph(sx + 1, sy + 1, 'X', pulseOn ? QudTheme.AccentGold : QudTheme.AccentCrimson, QudTheme.DangerBg);
-        }
     }
 
     private void RenderInventoryOverlay(CharacterSheetMessage sheet)
@@ -1117,7 +1229,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderCharacterOverlay(CharacterSheetMessage sheet)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "FICHA DE PERSONAGEM & ATRIBUTOS FF7", QudTheme.BorderBright);
+        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "FICHA DE PERSONAGEM & ATRIBUTOS", QudTheme.BorderBright);
 
         this.Print(2, 2, $"{AsciiUiHelpers.ToSafeAscii(sheet.Name)} | Nivel {sheet.Level} | XP: {sheet.Xp}/{sheet.XpToNextLevel} | {sheet.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
         this.Print(2, 4, $"Classe de Nascenca (Aleatoria):  {AsciiUiHelpers.ToSafeAscii(sheet.BirthClassName)}", QudTheme.AccentCyan, QudTheme.PanelBg);
@@ -1176,12 +1288,21 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var borderCol = battle.PvpMode == PvpMode.OpenWorldPvp ? QudTheme.BorderCrimson : (battle.IsPvp ? QudTheme.BorderViolet : QudTheme.AccentAmber);
         AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, battleTitle, borderCol);
 
-        // Linha 1: Cabeçalho de Chefe/Fase ou dica da Arena
+        // Linha 1: Cabeçalho de Chefe/Fase, Domínio Ativo ou Recurso de Classe
         if (battle.BossState is not null)
         {
             var bs = battle.BossState;
             var aggro = string.IsNullOrWhiteSpace(bs.TopThreatTargetName) ? "-" : bs.TopThreatTargetName;
             this.Print(2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
+        }
+        else if (battle.ActiveDomain is { RemainingTurns: > 0 } dom)
+        {
+            this.Print(2, 1, AsciiUiHelpers.Truncate($"[DOMINIO ATIVO] {dom.Name} ({dom.RemainingTurns}t) | Clique no alvo p/ mirar!", 62).PadRight(62), QudTheme.AccentMagenta, QudTheme.HeaderBg);
+        }
+        else if (selfCombatant is not null)
+        {
+            var resLine = $"{AsciiUiHelpers.Truncate(selfCombatant.ResourceName, 20)}: {selfCombatant.ClassCharges}/{selfCombatant.MaxClassCharges}  |  Clique no inimigo p/ mirar!";
+            this.Print(2, 1, AsciiUiHelpers.Truncate(resLine, 62).PadRight(62), QudTheme.AccentCyan, QudTheme.PanelBg);
         }
         else
         {
@@ -1192,9 +1313,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var livingEnemies = enemies.Where(c => c.IsAlive).ToList();
         var selectedId = livingEnemies.Count > 0 ? livingEnemies[_selectedEnemyIndex % livingEnemies.Count].Id : null;
 
-        // ===== PALCO ANIMADO ESTILO LOOP HERO (Rows 2..12) =====
+        // ===== PALCO ANIMADO DE COMBATE (Rows 2..12) =====
         Point? hoveredStageCell = null;
-        if (_mouseOnScreen && _mouseCell.X >= 1 && _mouseCell.X <= ViewportWidth && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + LoopHeroCombatAnimator.StageRows)
+        if (_mouseOnScreen && _mouseCell.X >= 1 && _mouseCell.X <= ViewportWidth && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + BattleStageAnimator.StageRows)
         {
             hoveredStageCell = new Point((_mouseCell.X - 1) / 2, _mouseCell.Y - 2);
         }
@@ -1233,11 +1354,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var a = allies[i];
             var isSelf = a.Id == selfId;
             var atbPct = (int)Math.Round(100.0 * a.Atb / Math.Max(1, a.AtbMax));
-            var statusTag = a.IsDefending
-                ? " [D]"
-                : (!string.IsNullOrWhiteSpace(a.ActiveFormName)
-                    ? " [F]"
-                    : (a.ShieldHp > 0 ? $" [E{a.ShieldHp}]" : (a.IsSummon ? " [I]" : "")));
+            var statusTag = a.HasCounterStance
+                ? " [CT]"
+                : (a.IsDefending
+                    ? " [D]"
+                    : (!string.IsNullOrWhiteSpace(a.ActiveFormName)
+                        ? " [F]"
+                        : (a.ShieldHp > 0 ? $" [E{a.ShieldHp}]" : (a.IsSummon ? " [I]" : (a.ClassCharges > 0 ? $" [C{a.ClassCharges}]" : "")))));
             var line = $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, 9)} {a.Hp}/{a.MaxHp} BTA:{atbPct,3}%{statusTag}";
             this.Print(2, 14 + i, AsciiUiHelpers.Truncate(line, 30), !a.IsAlive ? QudTheme.TextDim : (isSelf ? QudTheme.AccentGold : QudTheme.AccentCyan), QudTheme.PanelBg);
         }
@@ -1249,7 +1372,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var hovered = livingIdx >= 0 && AddRowHotspot(33, 14 + i, 31, () => _selectedEnemyIndex = livingIdx, $"Mirar em {e.Name}");
             var isSel = e.Id == selectedId;
             var atbPct = (int)Math.Round(100.0 * e.Atb / Math.Max(1, e.AtbMax));
-            var line = $"{(isSel ? ">" : " ")}{AsciiUiHelpers.Truncate(e.Name, 11)} {e.Hp}/{e.MaxHp} {atbPct,3}%";
+            var markTag = e.IsMarked ? "!" : "";
+            var line = $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, 10)} {e.Hp}/{e.MaxHp} {atbPct,3}%";
             var bg = hovered ? QudTheme.HoverBg : (isSel ? QudTheme.SelectedBg : QudTheme.PanelBg);
             this.Print(33, 14 + i, AsciiUiHelpers.Truncate(line, 31).PadRight(31), !e.IsAlive ? QudTheme.TextDim : (isSel ? QudTheme.AccentGold : QudTheme.AccentAmber), bg);
         }
@@ -1426,7 +1550,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         AddButton(68, 31, "[M] Masmorras & Raides", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 30);
 
-        AddButton(68, 33, _useQudTiles ? "[V] Sprites" : "[V] ASCII", QudTheme.BorderBright, () => _useQudTiles = !_useQudTiles, fixedWidth: 14, tooltip: "Alternar Sprites 16px / ASCII");
+        AddButton(68, 33, "[ESC] Sair/Tro", QudTheme.AccentAmber, () => _overlay = ActiveOverlay.PauseMenu, fixedWidth: 14, tooltip: "Abrir menu para trocar de personagem ou sair do jogo");
         AddButton(83, 33, "[F11] Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 15, tooltip: "Alternar Tela Cheia (ideal para 4K!)");
         this.Print(68, 34, $"AutoBTA:{(_autoBattleEnabled ? "LIG" : "DES")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
     }
@@ -1509,6 +1633,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TileType.DungeonFloor => QudTheme.DungeonFloor,
         TileType.TreasureChest => QudTheme.TreasureChest,
         TileType.TrapTile => QudTheme.TrapTile,
+        TileType.Snow => QudTheme.Snow,
+        TileType.Lava => QudTheme.Lava,
+        TileType.RuinsFloor => QudTheme.RuinsFloor,
+        TileType.AbyssGround => QudTheme.AbyssGround,
+        TileType.Crystal => QudTheme.Crystal,
+        TileType.Bridge => QudTheme.Bridge,
         _ => QudTheme.Grass
     };
 
@@ -1525,11 +1655,15 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private static string FormatBiomeLabel(BiomeType biome) => biome switch
     {
-        BiomeType.Town => "Vila Segura",
-        BiomeType.Plains => "Planicies",
-        BiomeType.Forest => "Floresta",
-        BiomeType.Swamp => "Pantano",
-        BiomeType.Desert => "Deserto",
+        BiomeType.Town => "Cidade Segura",
+        BiomeType.Plains => "Planicies (Nv.1-6)",
+        BiomeType.Forest => "Floresta (Nv.6-15)",
+        BiomeType.Swamp => "Pantano (Nv.14-25)",
+        BiomeType.Desert => "Deserto (Nv.24-38)",
+        BiomeType.Tundra => "Tundra Glacial (Nv.35-50)",
+        BiomeType.Volcano => "Vulcao (Nv.48-65)",
+        BiomeType.ArcaneRuins => "Ruinas Arcanas (Nv.62-78)",
+        BiomeType.CorruptedAbyss => "Abismo (Nv.76-95)",
         BiomeType.PvpFrontier => "Fronteira PvP",
         _ => "Slopia"
     };

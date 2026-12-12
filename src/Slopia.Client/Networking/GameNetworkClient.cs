@@ -32,7 +32,7 @@ public sealed record ClientStateSnapshot(
 public sealed class GameNetworkClient : IAsyncDisposable
 {
     private readonly object _stateLock = new();
-    private readonly Channel<ClientMessage> _outbound = Channel.CreateUnbounded<ClientMessage>();
+    private Channel<ClientMessage> _outbound = Channel.CreateUnbounded<ClientMessage>();
     private readonly ConcurrentQueue<UiLogEntry> _logs = new();
 
     private ClientWebSocket? _socket;
@@ -64,10 +64,55 @@ public sealed class GameNetworkClient : IAsyncDisposable
         if (IsConnecting || IsConnected)
             return;
 
+        _outbound = Channel.CreateUnbounded<ClientMessage>();
         IsConnecting = true;
         StatusText = $"Conectando a {serverUrl}...";
         _cts = new CancellationTokenSource();
         _networkTask = Task.Run(() => RunNetworkLoopAsync(serverUrl, playerName, specializedClassId, _cts.Token));
+    }
+
+    /// <summary>
+    /// Desconecta de forma limpa do servidor e limpa o estado local para permitir trocar de personagem!
+    /// </summary>
+    public void Disconnect(string? statusTextOverride = null)
+    {
+        var cts = _cts;
+        _cts = null;
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+                // Ignorar erro de cancelamento
+            }
+        }
+
+        IsConnecting = false;
+        IsConnected = false;
+        StatusText = statusTextOverride ?? "Desconectado — escolha ou crie outro personagem.";
+
+        lock (_stateLock)
+        {
+            Welcome = null;
+            LatestWorld = null;
+            CharacterSheet = null;
+            ActiveBattle = null;
+            Party = null;
+            PendingPartyInvite = null;
+            ActiveTrade = null;
+            PendingTradeFromId = null;
+            PendingTradeFromName = null;
+            PendingDuelInvite = null;
+            ActiveNpcDialog = null;
+            ActiveWorldEvent = null;
+            InstanceState = null;
+            RaidProgress = [];
+        }
+
+        while (_logs.TryDequeue(out _)) { }
     }
 
     public void EnqueueSend(ClientMessage message)
@@ -286,6 +331,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
                     InstanceState = instMsg.Instance is not null ? instMsg : null;
                     if (instMsg.RaidProgress is not null)
                         RaidProgress = instMsg.RaidProgress;
+                    break;
+
+                case CharacterDeletedMessage deleted:
+                    Disconnect(deleted.Message);
                     break;
 
                 case LogMessage log:

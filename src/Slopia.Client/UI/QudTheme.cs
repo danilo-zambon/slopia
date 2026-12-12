@@ -3,8 +3,8 @@ using SadRogue.Primitives;
 namespace Slopia.Client.UI;
 
 /// <summary>
-/// Paleta de cores inspirada em Caves of Qud: fundo abissal azul-ardósia (#0A1118),
-/// molduras turquesa/aço, acentos âmbar/latão e luminância alta para entidades.
+/// Paleta visual de Slopia: fundo abissal azul-ardósia (#0A1118),
+/// molduras turquesa/aço, acentos âmbar/latão e luminância alta para entidades e biomas.
 /// </summary>
 public static class QudTheme
 {
@@ -33,20 +33,26 @@ public static class QudTheme
     public static readonly Color AccentCrimson = new(232, 84, 84);
     public static readonly Color AccentMagenta = new(206, 118, 226);
 
-    // Cores de terreno Caves of Qud (Foreground, Background)
-    public static readonly (Color Fg, Color Bg) Grass = (new(72, 142, 92), new(12, 24, 19));
-    public static readonly (Color Fg, Color Bg) GrassAlt = (new(92, 162, 102), new(12, 24, 19));
-    public static readonly (Color Fg, Color Bg) Tree = (new(76, 178, 98), new(14, 30, 22));
-    public static readonly (Color Fg, Color Bg) Water = (new(82, 178, 226), new(14, 38, 62));
-    public static readonly (Color Fg, Color Bg) StoneWall = (new(124, 150, 164), new(24, 36, 46));
-    public static readonly (Color Fg, Color Bg) Road = (new(178, 144, 94), new(28, 22, 16));
-    public static readonly (Color Fg, Color Bg) TownFloor = (new(126, 144, 146), new(18, 27, 34));
-    public static readonly (Color Fg, Color Bg) PvpGround = (new(182, 74, 74), new(32, 13, 16));
-    public static readonly (Color Fg, Color Bg) DungeonPortal = (new(196, 120, 252), new(26, 14, 42));
-    public static readonly (Color Fg, Color Bg) Swamp = (new(128, 162, 68), new(18, 26, 15));
-    public static readonly (Color Fg, Color Bg) Sand = (new(212, 174, 102), new(34, 27, 15));
-    public static readonly (Color Fg, Color Bg) Mountain = (new(164, 182, 192), new(24, 32, 40));
-    public static readonly (Color Fg, Color Bg) DungeonFloor = (new(92, 114, 128), new(13, 18, 25));
-    public static readonly (Color Fg, Color Bg) TreasureChest = (new(242, 198, 72), new(34, 26, 14));
-    public static readonly (Color Fg, Color Bg) TrapTile = (new(236, 102, 72), new(30, 16, 16));
+    // Cores dos biomas e terrenos de Slopia (Foreground, Background)
+    public static readonly (Color Fg, Color Bg) Grass = (new(76, 156, 98), new(12, 26, 20));
+    public static readonly (Color Fg, Color Bg) GrassAlt = (new(98, 178, 110), new(13, 28, 21));
+    public static readonly (Color Fg, Color Bg) Tree = (new(84, 194, 108), new(14, 32, 22));
+    public static readonly (Color Fg, Color Bg) Water = (new(90, 194, 242), new(14, 42, 68));
+    public static readonly (Color Fg, Color Bg) StoneWall = (new(138, 166, 180), new(24, 36, 48));
+    public static readonly (Color Fg, Color Bg) Road = (new(194, 158, 104), new(30, 24, 17));
+    public static readonly (Color Fg, Color Bg) TownFloor = (new(138, 158, 164), new(19, 30, 38));
+    public static readonly (Color Fg, Color Bg) PvpGround = (new(192, 84, 82), new(34, 14, 17));
+    public static readonly (Color Fg, Color Bg) DungeonPortal = (new(212, 134, 255), new(28, 14, 46));
+    public static readonly (Color Fg, Color Bg) Swamp = (new(138, 178, 76), new(19, 28, 15));
+    public static readonly (Color Fg, Color Bg) Sand = (new(224, 186, 112), new(38, 30, 16));
+    public static readonly (Color Fg, Color Bg) Mountain = (new(174, 194, 206), new(26, 34, 44));
+    public static readonly (Color Fg, Color Bg) DungeonFloor = (new(102, 126, 142), new(14, 20, 28));
+    public static readonly (Color Fg, Color Bg) TreasureChest = (new(248, 210, 82), new(38, 28, 14));
+    public static readonly (Color Fg, Color Bg) TrapTile = (new(244, 110, 78), new(34, 16, 16));
+    public static readonly (Color Fg, Color Bg) Snow = (new(208, 232, 248), new(22, 36, 52));
+    public static readonly (Color Fg, Color Bg) Lava = (new(252, 124, 48), new(58, 16, 10));
+    public static readonly (Color Fg, Color Bg) RuinsFloor = (new(158, 132, 224), new(22, 18, 38));
+    public static readonly (Color Fg, Color Bg) AbyssGround = (new(178, 78, 158), new(26, 11, 28));
+    public static readonly (Color Fg, Color Bg) Crystal = (new(134, 236, 255), new(20, 28, 48));
+    public static readonly (Color Fg, Color Bg) Bridge = (new(204, 154, 92), new(42, 28, 16));
 }

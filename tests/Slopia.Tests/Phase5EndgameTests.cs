@@ -45,8 +45,13 @@ public sealed class Phase5EndgameTests
 
             Assert.True(soloInst.IsWalkable(soloInst.EntranceSpawn.X, soloInst.EntranceSpawn.Y));
             Assert.Equal(TileType.DungeonPortal, soloInst.GetTile(soloInst.ExitPortalPos.X, soloInst.ExitPortalPos.Y));
-            Assert.Equal(TileType.TreasureChest, soloInst.GetTile(20, 4));
-            Assert.True(soloMonsters.Count >= 4);
+            Assert.True(soloInst.ChestPositions.Count >= 2);
+            foreach (var chest in soloInst.ChestPositions)
+            {
+                Assert.Equal(TileType.TreasureChest, soloInst.GetTile(chest.X, chest.Y));
+                Assert.Contains(soloMonsters, m => m.GuardedChestPos == chest);
+            }
+            Assert.True(soloMonsters.Count >= 5);
 
             var soloBoss = soloMonsters.Single(m => m.IsDungeonBoss);
             var groupBoss = groupMonsters.Single(m => m.IsDungeonBoss);
@@ -100,15 +105,57 @@ public sealed class Phase5EndgameTests
             var obsSnap = snapTick.Where(m => m.PlayerId == overworldObserver.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().First();
             Assert.DoesNotContain(obsSnap.Players, p => p.Id == leader.Record.Id);
 
-            // Saqueia o Baú do Tesouro [$] em (20, 4)
+            // Encontra um baú protegido no mapa da instância e confirma que o Guardião bloqueia o saque até ser derrotado!
+            var leaderSnap = sim.StepTick().Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().FirstOrDefault()
+                             ?? sim.StepTick().Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().First();
+            Assert.NotNull(instMsg.TileRows);
+            GridPos chestPos = default;
+            for (var ry = 0; ry < instMsg.MapHeight; ry++)
+                for (var rx = 0; rx < instMsg.MapWidth; rx++)
+                    if (instMsg.TileRows[ry][rx] == '$')
+                        chestPos = new GridPos(rx, ry);
+            Assert.NotEqual(default, chestPos);
+
+            // Tentar abrir o baú enquanto o Guardião está vivo DEVE ser bloqueado e iniciar combate com o Guardião!
             var goldBeforeChest = leader.Record.Gold;
             var invBeforeChest = leader.Record.Inventory.Count;
-            leader.Record.X = 20;
-            leader.Record.Y = 4;
+            leader.Record.X = chestPos.X;
+            leader.Record.Y = chestPos.Y;
+            sim.EnqueueCommand(leader.Record.Id, new InteractIntent());
+            var guardOut = sim.StepTick();
+            Assert.Contains(guardOut, m => m.PlayerId == leader.Record.Id && m.Message is ErrorMessage);
+            Assert.Equal(goldBeforeChest, leader.Record.Gold);
+
+            // Derrota o Guardião do Baú em grupo!
+            var guardBattle = guardOut.Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<BattleStateMessage>().FirstOrDefault();
+            Assert.NotNull(guardBattle);
+            ally.Record.X = chestPos.X;
+            ally.Record.Y = chestPos.Y;
+            sim.EnqueueCommand(ally.Record.Id, new JoinBattleIntent(guardBattle.Battle.BattleId));
+            sim.StepTick();
+            BattleEndedMessage? guardEnded = null;
+            for (var t = 0; t < 900 && guardEnded is null; t++)
+            {
+                if (t % 8 == 0)
+                {
+                    sim.EnqueueCommand(leader.Record.Id, new BattleActionIntent(guardBattle.Battle.BattleId, BattleActionType.Attack, null));
+                    sim.EnqueueCommand(ally.Record.Id, new BattleActionIntent(guardBattle.Battle.BattleId, BattleActionType.Attack, null));
+                }
+                var tickOut = sim.StepTick();
+                guardEnded ??= tickOut.Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<BattleEndedMessage>().FirstOrDefault();
+            }
+            Assert.NotNull(guardEnded);
+            Assert.Equal(BattleOutcome.AlliesWon, guardEnded.Outcome);
+
+            // Agora sem guardiões vivos, o baú pode ser saqueado com recompensas ricas!
+            var goldAfterGuard = leader.Record.Gold;
+            var invAfterGuard = leader.Record.Inventory.Count;
+            leader.Record.X = chestPos.X;
+            leader.Record.Y = chestPos.Y;
             sim.EnqueueCommand(leader.Record.Id, new InteractIntent());
             sim.StepTick();
-            Assert.True(leader.Record.Gold > goldBeforeChest);
-            Assert.Equal(invBeforeChest + 1, leader.Record.Inventory.Count);
+            Assert.True(leader.Record.Gold > goldAfterGuard);
+            Assert.True(leader.Record.Inventory.Count > invAfterGuard);
 
             // Tentar saquear o mesmo baú novamente não duplica loot!
             var goldAfterFirst = leader.Record.Gold;
@@ -116,9 +163,12 @@ public sealed class Phase5EndgameTests
             sim.StepTick();
             Assert.Equal(goldAfterFirst, leader.Record.Gold);
 
-            // Enfrenta e derrota o Boss Final em (39, 14)
-            leader.Record.X = 39; leader.Record.Y = 14;
-            ally.Record.X = 39; ally.Record.Y = 14;
+            // Enfrenta e derrota o Boss Final (encontra posição via snapshot da instância)
+            var bossSnap = sim.StepTick().Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().FirstOrDefault()
+                           ?? sim.StepTick().Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().First();
+            var bossMob = bossSnap.Monsters.OrderByDescending(m => m.MaxHp).First();
+            leader.Record.X = bossMob.X; leader.Record.Y = bossMob.Y;
+            ally.Record.X = bossMob.X; ally.Record.Y = bossMob.Y;
             sim.EnqueueCommand(leader.Record.Id, new InteractIntent());
             var startBattleOut = sim.StepTick();
             var bMsg = startBattleOut.Where(m => m.PlayerId == leader.Record.Id).Select(m => m.Message).OfType<BattleStateMessage>().FirstOrDefault();
@@ -212,11 +262,14 @@ public sealed class Phase5EndgameTests
             Assert.NotNull(sharedInstId);
             Assert.All(players, p => Assert.Equal(sharedInstId, p.InstanceId));
 
-            // Posiciona equipe na Arena do Boss (31, 14) e inicia o confronto de Raid
+            // Posiciona equipe na Arena do Boss (encontra posição exata do Chefe de Raide) e inicia o confronto
+            var raidSnap = sim.StepTick().Where(m => m.PlayerId == players[0].Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().FirstOrDefault()
+                           ?? sim.StepTick().Where(m => m.PlayerId == players[0].Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().First();
+            var raidBossMob = raidSnap.Monsters.First();
             foreach (var p in players)
             {
-                p.Record.X = 31;
-                p.Record.Y = 14;
+                p.Record.X = raidBossMob.X;
+                p.Record.Y = raidBossMob.Y;
             }
 
             sim.EnqueueCommand(players[0].Record.Id, new InteractIntent());
@@ -296,7 +349,7 @@ public sealed class Phase5EndgameTests
     public void BalanceAudit_Level1To100ProgressionAndPowerBudgetScaleSmoothly()
     {
         var classes = ClassCatalog.LoadDefault();
-        Assert.Equal(20, classes.All.Count);
+        Assert.Equal(24, classes.All.Count);
 
         var prevXp = 0;
         var prevHp = 0;

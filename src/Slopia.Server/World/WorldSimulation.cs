@@ -21,6 +21,7 @@ public sealed class ConnectedPlayer
     public string? InstanceId { get; set; }
     public GridPos ReturnOverworldPos { get; set; }
     public long CombatLockUntilTick { get; set; }
+    public long PostBattleSafeUntilTick { get; set; }
     public bool IsDisconnected { get; set; }
     public ZoneType LastZoneType { get; set; } = ZoneType.SafeTown;
     public BiomeType LastBiome { get; set; } = BiomeType.Town;
@@ -58,8 +59,15 @@ public sealed class WorldMonster
     public required DerivedStats Derived { get; init; }
     public List<SkillDefinition> Skills { get; init; } = [];
     public int Hp { get; set; }
+    public int Mp { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int HomeX { get; set; }
+    public int HomeY { get; set; }
+    public bool IsAggressive { get; init; } = true;
+    public int AggroRadius { get; init; } = 5;
+    public long AggroCooldownUntilTick { get; set; }
+    public GridPos? GuardedChestPos { get; init; }
     public string? InBattleId { get; set; }
     public string? InstanceId { get; set; }
     public bool IsDungeonBoss { get; init; }
@@ -80,7 +88,9 @@ public sealed class WorldMonster
         Level,
         Hp,
         Derived.MaxHp,
-        InBattleId);
+        InBattleId,
+        IsAggressive,
+        GuardedChestPos.HasValue);
 }
 
 public readonly record struct OutboundMessage(string PlayerId, ServerMessage Message);
@@ -91,9 +101,9 @@ public readonly record struct OutboundMessage(string PlayerId, ServerMessage Mes
 /// </summary>
 public sealed partial class WorldSimulation
 {
-    private const int TargetMonsterCount = 18;
-    private const int MonsterRespawnIntervalTicks = 100; // 5s
-    private const int MonsterWanderIntervalTicks = 45;
+    private const int TargetMonsterCount = 90;
+    private const int MonsterRespawnIntervalTicks = 80;  // 4s
+    private const int MonsterAiIntervalTicks = 16;       // 0.8s (perseguição/patrulha fluida)
     private const int TownRegenIntervalTicks = 40;
     private const int EconomyRestockIntervalTicks = 600; // 30s
     private const int CorpseCleanupIntervalTicks = 40;   // 2s
@@ -125,16 +135,16 @@ public sealed partial class WorldSimulation
         int mapSeed = 1337,
         int? rngSeed = null,
         PvpBalanceConfig? pvpConfig = null,
-        int worldEventIntervalTicks = 1800)
+        int worldEventIntervalTicks = 18000) // ~15 minutos (eventos esporádicos!)
     {
         _database = database;
         _classes = classes;
         _aiDispatcher = aiDispatcher;
         _pvpConfig = pvpConfig ?? PvpBalanceConfig.LoadDefault();
         _worldEventIntervalTicks = worldEventIntervalTicks;
-        _nextWorldEventTick = worldEventIntervalTicks;
         Map = new ProceduralMapGenerator(mapSeed);
         _rng = rngSeed.HasValue ? new Random(rngSeed.Value) : new Random();
+        _nextWorldEventTick = ComputeSporadicNextEventDelay(worldEventIntervalTicks);
 
         InitializeNpcsAndEconomyLocked();
         foreach (var corpse in _database.LoadActiveCorpses(DateTimeOffset.UtcNow))
@@ -359,9 +369,9 @@ public sealed partial class WorldSimulation
                 }
             }
 
-            if (CurrentTick % MonsterWanderIntervalTicks == 0)
+            if (CurrentTick % MonsterAiIntervalTicks == 0)
             {
-                WanderMonstersLocked();
+                StepMonstersAiLocked(outbox);
             }
 
             if (CurrentTick % MonsterRespawnIntervalTicks == 0 && _monsters.Values.Count(m => m.InstanceId is null) < TargetMonsterCount)
@@ -501,7 +511,46 @@ public sealed partial class WorldSimulation
             case EnterRaidIntent enterRaid:
                 HandleEnterRaidLocked(player, enterRaid, outbox);
                 break;
+
+            case DeleteCharacterIntent deleteChar:
+                HandleDeleteCharacterLocked(player, deleteChar.ConfirmationText, outbox);
+                break;
         }
+    }
+
+    private void HandleDeleteCharacterLocked(ConnectedPlayer player, string confirmationText, List<OutboundMessage> outbox)
+    {
+        if (!string.Equals(confirmationText?.Trim(), "excluir", StringComparison.OrdinalIgnoreCase))
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Para confirmar a exclusão permanente, digite exatamente 'excluir'.")));
+            return;
+        }
+
+        if (player.InBattleId is not null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Não é possível excluir o personagem durante uma batalha.")));
+            return;
+        }
+
+        var lockRem = GetRemainingCombatLockSecondsLocked(player);
+        if (lockRem > 0)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"Aguarde a trava de combate PvP encerrar ({lockRem}s) antes de excluir o personagem.")));
+            return;
+        }
+
+        var playerId = player.Record.Id;
+        var playerName = player.Record.Name;
+
+        CancelActiveTradeForPlayerLocked(playerId, outbox, $"{playerName} foi excluído; troca cancelada.");
+        RemovePlayerFromPartyLocked(player, outbox, reason: "foi excluído");
+        _players.Remove(playerId);
+
+        _database.DeletePlayerAtomic(playerId);
+
+        var msg = $"Personagem '{playerName}' excluído permanentemente com sucesso.";
+        outbox.Add(new OutboundMessage(playerId, new CharacterDeletedMessage(playerName, msg)));
+        BroadcastLogLocked(outbox, "system", $"{playerName} deixou Slopia permanentemente.", excludePlayerId: playerId);
     }
 
     private void HandleIdentifyItemLocked(ConnectedPlayer player, string itemId, List<OutboundMessage> outbox)
@@ -875,10 +924,10 @@ public sealed partial class WorldSimulation
         {
             player.LastBiome = newBiome;
             player.LastZoneType = newZone;
-            var label = ProceduralMapGenerator.GetBiomeLabelPtBr(newBiome);
+            var label = Map.GetRegionNameAt(targetX, targetY);
             var category = newZone == ZoneType.OpenPvp ? "pvp" : "system";
             var extra = newZone == ZoneType.OpenPvp
-                ? $" (ATENCAO: PvP aberto estilo Tibia! Combat Lock {_pvpConfig.CombatLockSeconds}s + drop parcial de itens/ouro!)"
+                ? $" (ATENCAO: PvP Aberto! Trava de Combate {_pvpConfig.CombatLockSeconds}s + risco de perda parcial de itens/ouro!)"
                 : "";
             outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Região: {label}{extra}")));
         }
@@ -991,7 +1040,7 @@ public sealed partial class WorldSimulation
             player.Record.Hp = player.Derived.MaxHp;
             player.Record.Mp = player.Derived.MaxMp;
             _database.SavePlayer(player.Record);
-            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "Você descansou na Vila Segura. HP e MP totalmente restaurados!")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Você descansou em {Map.GetRegionNameAt(player.Record.X, player.Record.Y)}. Vida e Mana totalmente restauradas!")));
             return;
         }
 
@@ -1056,9 +1105,9 @@ public sealed partial class WorldSimulation
                 Level = monster.Level,
                 Stats = monster.Stats,
                 Derived = monster.Derived,
-                Hp = monster.Hp,
+                Hp = monster.Hp > 0 ? monster.Hp : monster.Derived.MaxHp,
                 MaxHp = monster.Derived.MaxHp,
-                Mp = monster.Derived.MaxMp,
+                Mp = monster.Mp > 0 ? monster.Mp : monster.Derived.MaxMp,
                 MaxMp = monster.Derived.MaxMp,
                 Atb = _rng.Next(50, 250)
             };
@@ -1169,6 +1218,7 @@ public sealed partial class WorldSimulation
                 else if (!c.IsPlayer && _monsters.TryGetValue(c.Id, out var monster))
                 {
                     monster.Hp = c.Hp;
+                    monster.Mp = c.Mp;
                 }
             }
 
@@ -1230,7 +1280,12 @@ public sealed partial class WorldSimulation
             }
             else if (_monsters.TryGetValue(enemy.Id, out var monster))
             {
+                // Ao encerrar batalha sem derrota do inimigo (fuga, derrota do jogador ou desconexão),
+                // o inimigo recupera totalmente Vida e Mana e recebe breve recarga de aggro!
                 monster.InBattleId = null;
+                monster.Hp = monster.Derived.MaxHp;
+                monster.Mp = monster.Derived.MaxMp;
+                monster.AggroCooldownUntilTick = CurrentTick + 100;
             }
         }
 
@@ -1239,6 +1294,7 @@ public sealed partial class WorldSimulation
         foreach (var player in allyPlayers)
         {
             player.InBattleId = null;
+            player.PostBattleSafeUntilTick = CurrentTick + 40; // 2s de respiro pós-combate contra emboscadas em cadeia
 
             string summary;
             if (battle.Outcome == BattleOutcome.AlliesWon)
@@ -1285,12 +1341,19 @@ public sealed partial class WorldSimulation
                     player.InstanceId = null;
                     outbox.Add(new OutboundMessage(player.Record.Id, new InstanceStateMessage(null, Map.Width, Map.Height, null, _database.LoadPlayerRaidProgress(player.Record.Id))));
                 }
+
+                // Penalidade de morte PvE: perde 20% do XP atual e 15% do Ouro carregado (nunca abaixo de 0)
+                var lostXp = player.Record.Xp > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Xp * 0.20)) : 0;
+                var lostGold = player.Record.Gold > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Gold * 0.15)) : 0;
+                player.Record.Xp = Math.Max(0, player.Record.Xp - lostXp);
+                player.Record.Gold = Math.Max(0, player.Record.Gold - lostGold);
+
                 player.Record.X = Map.TownSpawn.X;
                 player.Record.Y = Map.TownSpawn.Y;
                 player.LastZoneType = ZoneType.SafeTown;
                 player.LastBiome = BiomeType.Town;
                 player.Record.Hp = Math.Max(1, player.Derived.MaxHp / 2);
-                summary = "Derrota! Você acordou na Vila Segura de Slopia com 50% de HP.";
+                summary = $"Derrota! Você perdeu {lostXp} XP e {lostGold}g de ouro, acordando na Vila Segura de Slopia com 50% de HP.";
             }
 
             _database.SavePlayer(player.Record);
@@ -1523,12 +1586,14 @@ public sealed partial class WorldSimulation
 
     private CombatantState CreatePlayerCombatant(ConnectedPlayer player, double initialAtb, CombatantSide side = CombatantSide.Allies)
     {
+        var specClass = _classes.GetRequired(player.Record.SpecializedClassId);
         var combatant = new CombatantState
         {
             Id = player.Record.Id,
             Name = player.Record.Name,
             Glyph = '@',
             IsPlayer = true,
+            ResourceName = string.IsNullOrWhiteSpace(specClass.ResourceName) ? "Energia" : specClass.ResourceName,
             Side = side,
             Level = player.Record.Level,
             Stats = player.TotalStats,
@@ -1545,18 +1610,52 @@ public sealed partial class WorldSimulation
 
     private void SpawnInitialMonsters()
     {
-        for (var i = 0; i < TargetMonsterCount; i++)
+        // Distribui criaturas vivas por todas as regiões do continente (das fracas às mais perigosas!)
+        (BiomeType Biome, int Count)[] regionalQuotas =
+        [
+            (BiomeType.Plains, 14),
+            (BiomeType.Forest, 13),
+            (BiomeType.Swamp, 11),
+            (BiomeType.Desert, 11),
+            (BiomeType.Tundra, 11),
+            (BiomeType.Volcano, 10),
+            (BiomeType.ArcaneRuins, 8),
+            (BiomeType.CorruptedAbyss, 8),
+            (BiomeType.PvpFrontier, 4)
+        ];
+
+        foreach (var (biome, count) in regionalQuotas)
         {
-            SpawnMonsterLocked();
+            for (var i = 0; i < count; i++)
+            {
+                SpawnMonsterInBiomeLocked(biome);
+            }
         }
     }
 
     private void SpawnMonsterLocked()
     {
-        var pos = Map.FindRandomWalkableInWildPve(_rng);
+        BiomeType[] wildBiomes =
+        [
+            BiomeType.Plains, BiomeType.Plains,
+            BiomeType.Forest, BiomeType.Forest,
+            BiomeType.Swamp,
+            BiomeType.Desert,
+            BiomeType.Tundra,
+            BiomeType.Volcano,
+            BiomeType.ArcaneRuins,
+            BiomeType.CorruptedAbyss
+        ];
+        var chosenBiome = wildBiomes[_rng.Next(wildBiomes.Length)];
+        SpawnMonsterInBiomeLocked(chosenBiome);
+    }
+
+    private void SpawnMonsterInBiomeLocked(BiomeType targetBiome)
+    {
+        var pos = Map.FindRandomWalkableInBiome(targetBiome, _rng);
         var biome = Map.GetBiome(pos.X, pos.Y);
 
-        var (name, glyph, color, level, stats, skills) = RollMonsterForBiome(biome);
+        var (name, glyph, color, level, stats, skills, isAggressive, aggroRadius) = RollMonsterForBiome(biome);
         var levelBracket = Math.Max(1, ((level - 1) / 5) * 5 + 1);
         var templateKey = $"{biome}:{name}:lv{levelBracket}".ToLowerInvariant();
         var cachedSkills = _database.TryGetBestiarySkills(templateKey);
@@ -1571,7 +1670,7 @@ public sealed partial class WorldSimulation
                 $"bestiary:{templateKey}");
         }
 
-        var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: 3 + level, armorDef: 1 + (level / 2));
+        var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: 3 + (int)(level * 0.95), armorDef: 1 + (int)(level * 0.55));
 
         var monster = new WorldMonster
         {
@@ -1584,150 +1683,375 @@ public sealed partial class WorldSimulation
             Derived = derived,
             Skills = skills,
             Hp = derived.MaxHp,
+            Mp = derived.MaxMp,
             X = pos.X,
-            Y = pos.Y
+            Y = pos.Y,
+            HomeX = pos.X,
+            HomeY = pos.Y,
+            IsAggressive = isAggressive,
+            AggroRadius = aggroRadius
         };
 
         _monsters[monster.Id] = monster;
     }
 
-    private (string Name, char Glyph, string Color, int Level, PrimaryStats Stats, List<SkillDefinition> Skills)
+    private (string Name, char Glyph, string Color, int Level, PrimaryStats Stats, List<SkillDefinition> Skills, bool IsAggressive, int AggroRadius)
         RollMonsterForBiome(BiomeType biome)
     {
-        return biome switch
+        static PrimaryStats ScaleStats(int lvl, double strM, double vitM, double magM, double sprM, double dexM, double lckM)
         {
-            BiomeType.Forest => _rng.Next(2) == 0
-                ? ("Lobo da Floresta", 'w', "#CCCCCC", _rng.Next(3, 6), new PrimaryStats(10, 8, 4, 5, 12, 7),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_mordida_veloz",
-                        Name = "Mordida Veloz",
-                        Description = "Ataque rápido que adianta o BTA do lobo.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.SingleEnemy,
-                        MpCost = 8,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.25 },
-                            new EffectOperation { Op = EffectOp.AtbShift, Delta = -140 }
-                        ]
-                    }])
-                : ("Ent Jovem", 'E', "#55CC55", _rng.Next(4, 7), new PrimaryStats(11, 13, 6, 7, 5, 4),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_casca_dura",
-                        Name = "Casca Reforcada",
-                        Description = "Cria escudo natural e aplica Barreira.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.Self,
-                        MpCost = 10,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.8, DurationTurns = 2 },
-                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 2, Potency = 0.35 }
-                        ]
-                    }]),
+            var b = 4 + (lvl * 0.72);
+            return new PrimaryStats(
+                Math.Max(4, (int)Math.Round(b * strM)),
+                Math.Max(4, (int)Math.Round(b * vitM)),
+                Math.Max(3, (int)Math.Round(b * magM)),
+                Math.Max(3, (int)Math.Round(b * sprM)),
+                Math.Max(4, (int)Math.Round(b * dexM)),
+                Math.Max(3, (int)Math.Round(b * lckM)));
+        }
 
-            BiomeType.Swamp => _rng.Next(2) == 0
-                ? ("Espectro do Pantano", 'S', "#AA77FF", _rng.Next(5, 9), new PrimaryStats(8, 9, 13, 10, 10, 6),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_toque_pantano",
-                        Name = "Névoa Tóxica",
-                        Description = "Envenena e retarda o alvo.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.SingleEnemy,
-                        Element = ElementType.Poison,
-                        MpCost = 10,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.20, DamageType = DamageType.Magical, Element = ElementType.Poison },
-                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.70, DurationTurns = 3, Potency = 0.12 }
-                        ]
-                    }])
-                : ("Hidra do Lodo", 'H', "#66DD77", _rng.Next(6, 10), new PrimaryStats(13, 14, 9, 8, 8, 5),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_cuspe_acido",
-                        Name = "Cuspe Ácido",
-                        Description = "Ácido corrosivo em área.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.AllEnemies,
-                        Element = ElementType.Poison,
-                        MpCost = 12,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 0.95, DamageType = DamageType.Magical, Element = ElementType.Poison },
-                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.50, DurationTurns = 2, Potency = 0.10 }
-                        ]
-                    }]),
-
-            BiomeType.Desert => ("Golem de Areia", 'G', "#EEBB66", _rng.Next(8, 12), new PrimaryStats(16, 17, 7, 9, 7, 5),
-                [new SkillDefinition
-                {
-                    Id = "mon_tempestade_areia",
-                    Name = "Tempestade de Areia",
-                    Description = "Cega os inimigos com areia escaldante.",
-                    Kind = SkillKind.Active,
-                    Target = SkillTarget.AllEnemies,
-                    Element = ElementType.Fire,
-                    MpCost = 14,
-                    Effects = [
-                        new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.15, Element = ElementType.Fire },
-                        new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.55, DurationTurns = 2, Potency = 0.35 }
-                    ]
-                }]),
-
-            _ => _rng.Next(2) == 0
-                ? ("Goblin Errante", 'g', "#FF6655", _rng.Next(1, 3), new PrimaryStats(6, 5, 3, 3, 7, 4),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_golpe_sujo",
-                        Name = "Golpe Sujo",
-                        Description = "Corte oportunista que atrasa o BTA.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.SingleEnemy,
-                        MpCost = 6,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.20 },
-                            new EffectOperation { Op = EffectOp.AtbShift, Delta = -100 }
-                        ]
-                    }])
-                : ("Slime Ácido", 's', "#66FF88", _rng.Next(1, 3), new PrimaryStats(5, 7, 5, 4, 5, 3),
-                    [new SkillDefinition
-                    {
-                        Id = "mon_gosma_toxica",
-                        Name = "Gosma Tóxica",
-                        Description = "Dispara gosma ácida que pode envenenar.",
-                        Kind = SkillKind.Active,
-                        Target = SkillTarget.SingleEnemy,
-                        Element = ElementType.Poison,
-                        MpCost = 6,
-                        Effects = [
-                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.15, DamageType = DamageType.Magical, Element = ElementType.Poison },
-                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.55, DurationTurns = 2, Potency = 0.10 }
-                        ]
-                    }])
-        };
-    }
-
-    private void WanderMonstersLocked()
-    {
-        var dirs = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
-        foreach (var monster in _monsters.Values)
+        switch (biome)
         {
-            if (monster.InstanceId is not null || monster.InBattleId is not null || monster.Hp <= 0)
-                continue;
-
-            if (_rng.NextDouble() > 0.35)
-                continue;
-
-            var (dx, dy) = dirs[_rng.Next(dirs.Length)];
-            var nx = monster.X + dx;
-            var ny = monster.Y + dy;
-
-            if (Map.IsWalkable(nx, ny) && Map.GetZoneType(nx, ny) == ZoneType.WildPve)
+            case BiomeType.Plains: // Nv. 1–6 (6 espécies: inclui criaturas pacíficas!)
             {
-                monster.X = nx;
-                monster.Y = ny;
+                var roll = _rng.Next(6);
+                var lvl = _rng.Next(1, 7);
+                return roll switch
+                {
+                    0 => ("Goblin Errante", 'g', "#FF6655", Math.Min(4, lvl), ScaleStats(Math.Min(4, lvl), 1.0, 0.9, 0.5, 0.5, 1.1, 0.8),
+                        [new SkillDefinition { Id = "mon_golpe_sujo", Name = "Golpe Sujo", Description = "Corte oportunista que atrasa BTA.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, MpCost = 6, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.20 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -100 }] }],
+                        true, 4),
+                    1 => ("Slime Acido", 's', "#66FF88", Math.Min(4, lvl), ScaleStats(Math.Min(4, lvl), 0.8, 1.1, 0.9, 0.8, 0.8, 0.6),
+                        [new SkillDefinition { Id = "mon_gosma_toxica", Name = "Gosma Toxica", Description = "Dispara gosma acida.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 6, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.12, DamageType = DamageType.Magical, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.50, DurationTurns = 2, Potency = 0.09 }] }],
+                        true, 4),
+                    2 => ("Cervo Luminoso", 'c', "#88EEFF", Math.Min(5, lvl), ScaleStats(Math.Min(5, lvl), 0.85, 0.95, 0.8, 1.0, 1.2, 1.2),
+                        [new SkillDefinition { Id = "mon_investida_luz", Name = "Chifre Luminoso", Description = "Investida defensiva de luz.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Holy, MpCost = 6, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.15, Element = ElementType.Holy }] }],
+                        false, 0), // PACÍFICO!
+                    3 => ("Slime Cristalino", 's', "#66DDFF", lvl, ScaleStats(lvl, 0.7, 1.15, 1.0, 1.0, 0.8, 1.1),
+                        [new SkillDefinition { Id = "mon_pulso_cristal", Name = "Pulso de Cristal", Description = "Escudo defensivo.", Kind = SkillKind.Active, Target = SkillTarget.Self, Element = ElementType.Arcane, MpCost = 7, Effects = [new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.4, DurationTurns = 2 }] }],
+                        false, 0), // PACÍFICO!
+                    4 => ("Javali das Planicies", 'j', "#CC8855", lvl, ScaleStats(lvl, 1.15, 1.15, 0.4, 0.5, 0.95, 0.7),
+                        [new SkillDefinition { Id = "mon_investida_javali", Name = "Investida Brutal", Description = "Arremetida que racha a armadura.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, MpCost = 7, Effects = [new EffectOperation { Op = EffectOp.ArmorBreak, ScalingStat = StatKind.Str, Multiplier = 1.15, Percent = 0.22, DurationTurns = 2 }] }],
+                        true, 4),
+                    _ => ("Morcego das Colinas", 'b', "#AA77CC", lvl, ScaleStats(lvl, 0.85, 0.80, 0.8, 0.7, 1.30, 0.9),
+                        [new SkillDefinition { Id = "mon_mordida_morcego", Name = "Presas Vampiras", Description = "Mordida veloz que drena Vida.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 6, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.14, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.35 }] }],
+                        true, 4)
+                };
+            }
+
+            case BiomeType.Forest: // Nv. 6–15 (6 espécies)
+            {
+                var lvl = _rng.Next(6, 16);
+                return _rng.Next(6) switch
+                {
+                    0 => ("Lobo da Floresta", 'w', "#CCCCCC", lvl, ScaleStats(lvl, 1.1, 0.9, 0.5, 0.6, 1.3, 0.9),
+                        [new SkillDefinition { Id = "mon_mordida_veloz", Name = "Mordida Veloz", Description = "Ataque rapido que atrasa BTA.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, MpCost = 8, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.25 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -140 }] }],
+                        true, 5),
+                    1 => ("Ent Jovem", 'E', "#55CC55", lvl, ScaleStats(lvl, 1.05, 1.35, 0.7, 0.9, 0.6, 0.6),
+                        [new SkillDefinition { Id = "mon_casca_dura", Name = "Casca Reforcada", Description = "Cria escudo natural e Barreira.", Kind = SkillKind.Active, Target = SkillTarget.Self, MpCost = 10, Effects = [new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.7, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 2, Potency = 0.35 }] }],
+                        false, 0), // PACÍFICO!
+                    2 => ("Aranha das Copas", 'a', "#BB77FF", lvl, ScaleStats(lvl, 0.95, 0.85, 1.0, 0.8, 1.25, 0.8),
+                        [new SkillDefinition { Id = "mon_teia_veneno", Name = "Teia Peconhenta", Description = "Envenena e retarda o alvo.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 9, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.18, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.65, DurationTurns = 2 }] }],
+                        true, 5),
+                    3 => ("Coruja Espectral", 'o', "#99EEFF", lvl, ScaleStats(lvl, 0.65, 0.85, 1.25, 1.15, 1.2, 1.1),
+                        [new SkillDefinition { Id = "mon_pio_arcano", Name = "Pio Drenante", Description = "Onda mistica que queima Mana.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Arcane, MpCost = 9, Effects = [new EffectOperation { Op = EffectOp.ManaBurn, ScalingStat = StatKind.Mag, Multiplier = 1.12, Amount = 16, Element = ElementType.Arcane }] }],
+                        false, 0), // PACÍFICO!
+                    4 => ("Serpente Esmeralda", 'n', "#44DD66", lvl, ScaleStats(lvl, 1.0, 0.85, 1.05, 0.8, 1.35, 0.9),
+                        [new SkillDefinition { Id = "mon_bote_esmeralda", Name = "Bote Esmeralda", Description = "Injeta veneno e detona toxinas.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 10, Effects = [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.70, DurationTurns = 3, Potency = 0.10 }, new EffectOperation { Op = EffectOp.StatusDetonate, ScalingStat = StatKind.Dex, Multiplier = 1.10, Element = ElementType.Poison }] }],
+                        true, 5),
+                    _ => ("Urso Pardo Alfa", 'U', "#B57A48", lvl, ScaleStats(lvl, 1.35, 1.35, 0.4, 0.7, 0.85, 0.7),
+                        [new SkillDefinition { Id = "mon_patada_urso", Name = "Postura do Urso", Description = "Golpe pesado e Contra-Postura feroz.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, MpCost = 10, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.28 }, new EffectOperation { Op = EffectOp.CounterStance, ScalingStat = StatKind.Str, Multiplier = 0.95, DurationTurns = 2 }] }],
+                        true, 5)
+                };
+            }
+
+            case BiomeType.Swamp: // Nv. 14–25 (6 espécies)
+            {
+                var lvl = _rng.Next(14, 26);
+                return _rng.Next(6) switch
+                {
+                    0 => ("Espectro do Pantano", 'S', "#AA77FF", lvl, ScaleStats(lvl, 0.75, 0.9, 1.35, 1.1, 1.05, 0.8),
+                        [new SkillDefinition { Id = "mon_toque_pantano", Name = "Nevoa Toxica", Description = "Envenena e corroe o alvo.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 11, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.22, DamageType = DamageType.Magical, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.70, DurationTurns = 3, Potency = 0.11 }] }],
+                        true, 5),
+                    1 => ("Hidra do Lodo", 'H', "#66DD77", lvl, ScaleStats(lvl, 1.2, 1.3, 0.9, 0.9, 0.8, 0.7),
+                        [new SkillDefinition { Id = "mon_cuspe_acido", Name = "Cuspe Acido", Description = "Acido corrosivo em area.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Poison, MpCost = 13, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.00, DamageType = DamageType.Magical, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.55, DurationTurns = 2, Potency = 0.10 }] }],
+                        true, 5),
+                    2 => ("Tartaruga de Musgo", 't', "#66CC88", lvl, ScaleStats(lvl, 0.85, 1.45, 0.6, 1.1, 0.5, 0.9),
+                        [new SkillDefinition { Id = "mon_carapaca", Name = "Carapaca Antiga", Description = "Ergue escudo refletor natural.", Kind = SkillKind.Active, Target = SkillTarget.Self, MpCost = 10, Effects = [new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Vit, Percent = 0.25, DurationTurns = 2 }] }],
+                        false, 0), // PACÍFICO!
+                    3 => ("Sapo Gigante Venenoso", 'f', "#55EE66", lvl, ScaleStats(lvl, 1.05, 1.20, 1.10, 0.9, 0.95, 0.8),
+                        [new SkillDefinition { Id = "mon_lingua_toxica", Name = "Detonacao Pantanosa", Description = "Estoura toxinas acumuladas.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 12, Effects = [new EffectOperation { Op = EffectOp.StatusDetonate, ScalingStat = StatKind.Mag, Multiplier = 1.24, Element = ElementType.Poison }] }],
+                        true, 5),
+                    4 => ("Esqueleto Afogado", 'k', "#C8D8D8", lvl, ScaleStats(lvl, 1.25, 0.95, 0.7, 0.7, 1.15, 0.8),
+                        [new SkillDefinition { Id = "mon_lamina_ferrugem", Name = "Corte Enferrujado", Description = "Estilhaca a defesa inimiga.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 11, Effects = [new EffectOperation { Op = EffectOp.ArmorBreak, ScalingStat = StatKind.Str, Multiplier = 1.22, Percent = 0.28, DurationTurns = 3, Element = ElementType.Shadow }] }],
+                        true, 5),
+                    _ => ("Sanguessuga Abissal", 'n', "#993377", lvl, ScaleStats(lvl, 0.9, 1.15, 1.15, 1.0, 0.95, 0.7),
+                        [new SkillDefinition { Id = "mon_sifao_lodo", Name = "Sifao Pantanoso", Description = "Drena Vida e queima Mana.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 12, Effects = [new EffectOperation { Op = EffectOp.ManaBurn, ScalingStat = StatKind.Mag, Multiplier = 1.12, Amount = 18, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.40 }] }],
+                        true, 5)
+                };
+            }
+
+            case BiomeType.Desert: // Nv. 24–38 (6 espécies)
+            {
+                var lvl = _rng.Next(24, 39);
+                return _rng.Next(6) switch
+                {
+                    0 => ("Golem de Areia", 'G', "#EEBB66", lvl, ScaleStats(lvl, 1.25, 1.35, 0.65, 0.9, 0.7, 0.6),
+                        [new SkillDefinition { Id = "mon_tempestade_areia", Name = "Tempestade de Areia", Description = "Cega os inimigos com areia escaldante.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Fire, MpCost = 14, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.15, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.55, DurationTurns = 2 }] }],
+                        true, 5),
+                    1 => ("Escorpiao Escarlate", 'e', "#FF7744", lvl, ScaleStats(lvl, 1.2, 0.95, 0.8, 0.8, 1.25, 1.0),
+                        [new SkillDefinition { Id = "mon_ferrao_solar", Name = "Ferrao Solar", Description = "Golpe rapido com veneno.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 13, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.28, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.75, DurationTurns = 3, Potency = 0.11 }] }],
+                        true, 5),
+                    2 => ("Espirito da Miragem", 'm', "#FFEE88", lvl, ScaleStats(lvl, 0.7, 0.9, 1.3, 1.2, 1.1, 1.1),
+                        [new SkillDefinition { Id = "mon_miragem_calor", Name = "Vento das Dunas", Description = "Vento arcano defensivo.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Fire, MpCost = 12, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.18, DamageType = DamageType.Magical, Element = ElementType.Fire }] }],
+                        false, 0), // PACÍFICO!
+                    3 => ("Basilisco das Dunas", 'n', "#DDAA33", lvl, ScaleStats(lvl, 1.20, 1.15, 1.0, 0.9, 1.15, 0.9),
+                        [new SkillDefinition { Id = "mon_olhar_basilisco", Name = "Olhar Petrificante", Description = "Atordoa com veneno escaldante.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 14, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.22, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.35, DurationTurns = 1 }] }],
+                        true, 5),
+                    4 => ("Mumia do Farao", 'k', "#EEDDAA", lvl, ScaleStats(lvl, 1.0, 1.25, 1.3, 1.15, 0.85, 0.85),
+                        [new SkillDefinition { Id = "mon_maldicao_farao", Name = "Maldicao das Dunas", Description = "Queima Mana e ergue Escudo Refletor.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 15, Effects = [new EffectOperation { Op = EffectOp.ManaBurn, ScalingStat = StatKind.Mag, Multiplier = 1.20, Amount = 22, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Spr, Percent = 0.28, DurationTurns = 2 }] }],
+                        true, 5),
+                    _ => ("Serpe da Tempestade", 'Q', "#FFCC44", lvl, ScaleStats(lvl, 1.1, 1.0, 1.25, 1.0, 1.3, 1.0),
+                        [new SkillDefinition { Id = "mon_raio_duna", Name = "Relampago das Dunas", Description = "Descarga eletrica que salta entre alvos.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Lightning, MpCost = 15, Effects = [new EffectOperation { Op = EffectOp.ChainBounce, ScalingStat = StatKind.Mag, Multiplier = 0.62, Count = 3, DamageType = DamageType.Magical, Element = ElementType.Lightning }] }],
+                        true, 5)
+                };
+            }
+
+            case BiomeType.Tundra: // Nv. 35–50 (6 espécies)
+            {
+                var lvl = _rng.Next(35, 51);
+                return _rng.Next(6) switch
+                {
+                    0 => ("Yeti Glacial", 'Y', "#AADDFF", lvl, ScaleStats(lvl, 1.35, 1.3, 0.7, 0.9, 0.8, 0.7),
+                        [new SkillDefinition { Id = "mon_avalanche", Name = "Avalanche Branca", Description = "Esmaga inimigos com gelo e Lentidao.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Ice, MpCost = 16, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.18, Element = ElementType.Ice }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.65, DurationTurns = 2 }] }],
+                        true, 5),
+                    1 => ("Valquiria da Nevasca", 'V', "#88CCFF", lvl, ScaleStats(lvl, 1.15, 1.0, 1.2, 1.1, 1.2, 0.95),
+                        [new SkillDefinition { Id = "mon_lanca_gelo", Name = "Lanca Glacial", Description = "Golpe gelido perfurante em cadeia.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Ice, MpCost = 16, Effects = [new EffectOperation { Op = EffectOp.ChainBounce, ScalingStat = StatKind.Mag, Multiplier = 0.65, Count = 3, DamageType = DamageType.Magical, Element = ElementType.Ice }] }],
+                        true, 5),
+                    2 => ("Raposa das Neves", 'r', "#E8F6FF", lvl, ScaleStats(lvl, 0.85, 0.9, 1.1, 1.1, 1.35, 1.2),
+                        [new SkillDefinition { Id = "mon_sopro_gelo", Name = "Sopro Invernal", Description = "Rajada fria defensiva.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Ice, MpCost = 14, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.20, DamageType = DamageType.Magical, Element = ElementType.Ice }] }],
+                        false, 0), // PACÍFICO!
+                    3 => ("Lobo Invernal Alfa", 'w', "#CCE8FF", lvl, ScaleStats(lvl, 1.25, 1.0, 0.7, 0.8, 1.4, 1.0),
+                        [new SkillDefinition { Id = "mon_furia_matilha", Name = "Bote da Matilha", Description = "Tres golpes velozes congelantes.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Ice, MpCost = 16, Effects = [new EffectOperation { Op = EffectOp.CloneStrike, ScalingStat = StatKind.Dex, Multiplier = 0.56, Count = 3, Element = ElementType.Ice }] }],
+                        true, 5),
+                    4 => ("Elemental de Geada", 'L', "#66EEFF", lvl, ScaleStats(lvl, 0.8, 1.15, 1.4, 1.2, 1.0, 0.9),
+                        [new SkillDefinition { Id = "mon_espelho_gelo", Name = "Espelho de Geada", Description = "Reflete dano e retarda atacantes.", Kind = SkillKind.Active, Target = SkillTarget.Self, Element = ElementType.Ice, MpCost = 15, Effects = [new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Mag, Percent = 0.34, DurationTurns = 3, Element = ElementType.Ice }] }],
+                        true, 5),
+                    _ => ("Mamute Congelado", 'G', "#BBDDEE", lvl, ScaleStats(lvl, 1.4, 1.55, 0.5, 0.9, 0.65, 0.7),
+                        [new SkillDefinition { Id = "mon_pisao_mamute", Name = "Pisao Glacial", Description = "Racha a armadura e ergue escudo.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Ice, MpCost = 16, Effects = [new EffectOperation { Op = EffectOp.ArmorBreak, ScalingStat = StatKind.Str, Multiplier = 1.25, Percent = 0.30, DurationTurns = 3, Element = ElementType.Ice }] }],
+                        false, 0) // PACÍFICO!
+                };
+            }
+
+            case BiomeType.Volcano: // Nv. 48–65 (5 espécies)
+            {
+                var lvl = _rng.Next(48, 66);
+                return _rng.Next(5) switch
+                {
+                    0 => ("Salamandra de Magma", 'F', "#FF5533", lvl, ScaleStats(lvl, 1.25, 1.15, 1.25, 1.0, 1.05, 0.85),
+                        [new SkillDefinition { Id = "mon_jato_lava", Name = "Jato de Magma", Description = "Incendeia toda a equipe com lava.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Fire, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.22, DamageType = DamageType.Magical, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.75, DurationTurns = 3, Potency = 0.10 }] }],
+                        true, 6),
+                    1 => ("Colosso de Obsidiana", 'O', "#CC4422", lvl, ScaleStats(lvl, 1.4, 1.45, 0.8, 1.0, 0.75, 0.75),
+                        [new SkillDefinition { Id = "mon_martelo_vulcao", Name = "Impacto Vulcanico", Description = "Esmaga o alvo com chance de atordoamento.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Fire, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.38, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.40, DurationTurns = 1 }] }],
+                        true, 5),
+                    2 => ("Dragao Jovem Igneo", 'Q', "#FF4411", lvl, ScaleStats(lvl, 1.35, 1.3, 1.35, 1.05, 1.15, 1.0),
+                        [new SkillDefinition { Id = "mon_sopro_draconico", Name = "Sopro Incandescente", Description = "Queima e detona chamas no alvo.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Fire, MpCost = 20, Effects = [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.80, DurationTurns = 3, Potency = 0.10 }, new EffectOperation { Op = EffectOp.StatusDetonate, ScalingStat = StatKind.Mag, Multiplier = 1.28, Element = ElementType.Fire }] }],
+                        true, 6),
+                    3 => ("Demonio das Cinzas", 'M', "#EE3344", lvl, ScaleStats(lvl, 1.35, 1.1, 1.2, 0.95, 1.25, 0.9),
+                        [new SkillDefinition { Id = "mon_pacto_cinzas", Name = "Furia das Cinzas", Description = "Pacto sangrento flamejante em sobrecarga.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Fire, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.BloodPact, ScalingStat = StatKind.Str, Multiplier = 1.42, Percent = 0.10, Element = ElementType.Fire }] }],
+                        true, 6),
+                    _ => ("Gargula Vulcanica", 'y', "#AA5544", lvl, ScaleStats(lvl, 1.2, 1.35, 1.0, 1.1, 1.05, 0.85),
+                        [new SkillDefinition { Id = "mon_asa_pedra", Name = "Estilhacar Magma", Description = "Quebra armadura e ergue escudo refletor.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Fire, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.ArmorBreak, ScalingStat = StatKind.Str, Multiplier = 1.24, Percent = 0.30, DurationTurns = 3, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Vit, Percent = 0.25, DurationTurns = 2 }] }],
+                        true, 5)
+                };
+            }
+
+            case BiomeType.ArcaneRuins: // Nv. 62–78 (5 espécies)
+            {
+                var lvl = _rng.Next(62, 79);
+                return _rng.Next(5) switch
+                {
+                    0 => ("Sentinela Runica", 'R', "#CC88FF", lvl, ScaleStats(lvl, 1.1, 1.2, 1.4, 1.25, 1.15, 0.95),
+                        [new SkillDefinition { Id = "mon_feixe_runico", Name = "Feixe Runico", Description = "Descarga arcana que silencia e atrasa BTA.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Arcane, MpCost = 20, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.35, DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.50, DurationTurns = 2 }] }],
+                        true, 6),
+                    1 => ("Arquimago Esquecido", 'W', "#AA66FF", lvl, ScaleStats(lvl, 0.85, 1.0, 1.5, 1.3, 1.2, 1.0),
+                        [new SkillDefinition { Id = "mon_espiral_astral", Name = "Espiral Astral", Description = "Relampagos arcanos em cadeia.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Lightning, MpCost = 22, Effects = [new EffectOperation { Op = EffectOp.ChainBounce, ScalingStat = StatKind.Mag, Multiplier = 0.72, Count = 3, DamageType = DamageType.Magical, Element = ElementType.Lightning }] }],
+                        true, 6),
+                    2 => ("Gargula Arcana", 'y', "#BB88EE", lvl, ScaleStats(lvl, 1.15, 1.35, 1.25, 1.25, 1.1, 0.9),
+                        [new SkillDefinition { Id = "mon_prisma_gargula", Name = "Prisma Refletor", Description = "Reflete 38% do dano recebido.", Kind = SkillKind.Active, Target = SkillTarget.Self, Element = ElementType.Arcane, MpCost = 20, Effects = [new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Mag, Percent = 0.38, DurationTurns = 3, Element = ElementType.Arcane }] }],
+                        true, 5),
+                    3 => ("Lich das Reliquias", 'k', "#9955FF", lvl, ScaleStats(lvl, 0.8, 1.1, 1.55, 1.35, 1.15, 1.05),
+                        [new SkillDefinition { Id = "mon_colapso_lich", Name = "Colapso de Mana", Description = "Queima Mana e esmaga por Gravidade.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 22, Effects = [new EffectOperation { Op = EffectOp.ManaBurn, ScalingStat = StatKind.Mag, Multiplier = 1.18, Amount = 28, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.GravityCrush, Percent = 0.14 }] }],
+                        true, 6),
+                    _ => ("Automato Estelar", 'L', "#77CCFF", lvl, ScaleStats(lvl, 1.3, 1.35, 1.3, 1.15, 1.2, 0.95),
+                        [new SkillDefinition { Id = "mon_sobrecarga_estelar", Name = "Sobrecarga Estelar", Description = "Entra em Sobrecarga e dispara raios.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Lightning, MpCost = 22, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.28, DamageType = DamageType.Magical, Element = ElementType.Lightning }, new EffectOperation { Op = EffectOp.Overdrive, ScalingStat = StatKind.Mag, Percent = 0.24, DurationTurns = 2 }] }],
+                        true, 6)
+                };
+            }
+
+            case BiomeType.CorruptedAbyss: // Nv. 76–95 (5 espécies)
+            {
+                var lvl = _rng.Next(76, 96);
+                return _rng.Next(5) switch
+                {
+                    0 => ("Cavaleiro do Abismo", 'D', "#FF2266", lvl, ScaleStats(lvl, 1.45, 1.3, 1.2, 1.15, 1.25, 1.0),
+                        [new SkillDefinition { Id = "mon_corte_abissal", Name = "Corte Abissal", Description = "Lamina sombria que executa alvos feridos e drena vida.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 24, Effects = [new EffectOperation { Op = EffectOp.Execute, ScalingStat = StatKind.Str, Multiplier = 1.35, Percent = 0.35, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.30 }] }],
+                        true, 6),
+                    1 => ("Devorador do Vazio", 'Z', "#DD33FF", lvl, ScaleStats(lvl, 1.2, 1.25, 1.5, 1.35, 1.25, 1.05),
+                        [new SkillDefinition { Id = "mon_fenda_vazio", Name = "Fenda do Vazio", Description = "Expansao sombria em area.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Shadow, MpCost = 26, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.32, DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -200 }] }],
+                        true, 6),
+                    2 => ("Dragao do Eclipse", 'Q', "#CC1155", lvl, ScaleStats(lvl, 1.45, 1.4, 1.45, 1.2, 1.2, 1.05),
+                        [new SkillDefinition { Id = "mon_gravidade_eclipse", Name = "Sopro do Eclipse", Description = "Colapso Gravitacional em area.", Kind = SkillKind.Active, Target = SkillTarget.AllEnemies, Element = ElementType.Shadow, MpCost = 26, Effects = [new EffectOperation { Op = EffectOp.GravityCrush, Percent = 0.16 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.65, DurationTurns = 3, Potency = 0.10 }] }],
+                        true, 6),
+                    3 => ("Lorde Demonio Menor", 'M', "#FF1144", lvl, ScaleStats(lvl, 1.5, 1.25, 1.35, 1.15, 1.3, 1.0),
+                        [new SkillDefinition { Id = "mon_sentenca_demonio", Name = "Sentenca Demoniaca", Description = "Pacto Sangrento que estilhaca defesas.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Shadow, MpCost = 24, Effects = [new EffectOperation { Op = EffectOp.BloodPact, ScalingStat = StatKind.Str, Multiplier = 1.48, Percent = 0.10, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ArmorBreak, Percent = 0.35, DurationTurns = 3 }] }],
+                        true, 6),
+                    _ => ("Aranha do Vazio", 'a', "#BB22EE", lvl, ScaleStats(lvl, 1.25, 1.1, 1.35, 1.15, 1.45, 1.1),
+                        [new SkillDefinition { Id = "mon_marca_vazio", Name = "Teia do Vazio", Description = "Marca a presa e detona maldicoes.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Poison, MpCost = 24, Effects = [new EffectOperation { Op = EffectOp.MarkTarget, Potency = 0.35, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.StatusDetonate, ScalingStat = StatKind.Dex, Multiplier = 1.32, Element = ElementType.Poison }] }],
+                        true, 6)
+                };
+            }
+
+            default: // PvpFrontier (Nv. 50–85, 4 espécies)
+            {
+                var lvl = _rng.Next(50, 86);
+                return _rng.Next(4) switch
+                {
+                    0 => ("Corsario da Fronteira", 'B', "#FF4444", lvl, ScaleStats(lvl, 1.3, 1.2, 1.0, 1.0, 1.25, 1.0),
+                        [new SkillDefinition { Id = "mon_emboscada_pvp", Name = "Corte da Fronteira", Description = "Golpe feroz de corsario veterano.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Physical, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.35 }] }],
+                        true, 6),
+                    1 => ("Mercenario das Cinzas", 'B', "#EE6633", lvl, ScaleStats(lvl, 1.35, 1.15, 0.85, 0.9, 1.3, 1.0),
+                        [new SkillDefinition { Id = "mon_quebra_merc", Name = "Golpe Mercenario", Description = "Quebra armadura e prepara execucao.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Physical, MpCost = 18, Effects = [new EffectOperation { Op = EffectOp.ArmorBreak, ScalingStat = StatKind.Str, Multiplier = 1.30, Percent = 0.30, DurationTurns = 3 }] }],
+                        true, 6),
+                    2 => ("Cacador Renegado", 'B', "#DD5566", lvl, ScaleStats(lvl, 1.2, 1.05, 0.9, 0.95, 1.45, 1.1),
+                        [new SkillDefinition { Id = "mon_marca_renegado", Name = "Tiro Marcado", Description = "Marca o alvo e dispara rajada dupla.", Kind = SkillKind.Active, Target = SkillTarget.SingleEnemy, Element = ElementType.Physical, MpCost = 19, Effects = [new EffectOperation { Op = EffectOp.MarkTarget, Potency = 0.30, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.CloneStrike, ScalingStat = StatKind.Dex, Multiplier = 0.68, Count = 2 }] }],
+                        true, 6),
+                    _ => ("Cavaleiro Renegado", 'D', "#CC3344", lvl, ScaleStats(lvl, 1.35, 1.35, 0.95, 1.05, 1.1, 0.95),
+                        [new SkillDefinition { Id = "mon_postura_renegado", Name = "Contra-Guarda Negra", Description = "Ativa Contra-Postura e Escudo Refletor.", Kind = SkillKind.Active, Target = SkillTarget.Self, Element = ElementType.Shadow, MpCost = 19, Effects = [new EffectOperation { Op = EffectOp.CounterStance, ScalingStat = StatKind.Str, Multiplier = 1.10, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.ReflectShield, ScalingStat = StatKind.Vit, Percent = 0.28, DurationTurns = 2 }] }],
+                        true, 6)
+                };
             }
         }
+    }
+
+    private void StepMonstersAiLocked(List<OutboundMessage> outbox)
+    {
+        var dirs = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
+
+        foreach (var monster in _monsters.Values.ToList())
+        {
+            if (monster.InBattleId is not null || monster.Hp <= 0)
+                continue;
+
+            WorldInstance? inst = monster.InstanceId is not null && _instances.TryGetValue(monster.InstanceId, out var foundInst)
+                ? foundInst
+                : null;
+
+            // 1. Monstros AGRESSIVOS caçam jogadores próximos fora de Cidades Seguras e atacam por conta própria!
+            if (monster.IsAggressive && monster.AggroRadius > 0 && CurrentTick >= monster.AggroCooldownUntilTick)
+            {
+                var mPos = new GridPos(monster.X, monster.Y);
+                ConnectedPlayer? targetPlayer = null;
+                var bestDist = int.MaxValue;
+
+                foreach (var p in _players.Values)
+                {
+                    if (p.IsDisconnected || p.InBattleId is not null || p.InstanceId != monster.InstanceId || p.Record.Hp <= 0 || CurrentTick < p.PostBattleSafeUntilTick)
+                        continue;
+
+                    if (inst is null && Map.GetZoneType(p.Record.X, p.Record.Y) == ZoneType.SafeTown)
+                        continue;
+
+                    var dist = mPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y));
+                    if (dist <= monster.AggroRadius && dist < bestDist)
+                    {
+                        // Guardiões de Baú não abandonam o baú longe demais!
+                        if (monster.GuardedChestPos is { } chestPos &&
+                            chestPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)) > monster.AggroRadius + 2)
+                        {
+                            continue;
+                        }
+
+                        bestDist = dist;
+                        targetPlayer = p;
+                    }
+                }
+
+                if (targetPlayer is not null)
+                {
+                    if (bestDist <= 1)
+                    {
+                        outbox.Add(new OutboundMessage(
+                            targetPlayer.Record.Id,
+                            new LogMessage("combat", $"[EMBOSCADA!] {monster.Name} (Nv.{monster.Level}) atacou você por conta própria!")));
+                        StartMonsterBattleLocked(targetPlayer, monster, outbox);
+                        continue;
+                    }
+
+                    // Dá 1 passo inteligente em direção ao jogador (sem entrar em Cidade Segura!)
+                    var stepDx = Math.Sign(targetPlayer.Record.X - monster.X);
+                    var stepDy = Math.Sign(targetPlayer.Record.Y - monster.Y);
+                    (int Dx, int Dy)[] candidates = Math.Abs(targetPlayer.Record.X - monster.X) >= Math.Abs(targetPlayer.Record.Y - monster.Y)
+                        ? [(stepDx, 0), (0, stepDy)]
+                        : [(0, stepDy), (stepDx, 0)];
+
+                    foreach (var (dx, dy) in candidates)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        var nx = monster.X + dx;
+                        var ny = monster.Y + dy;
+                        if (CanMonsterStepTo(monster, inst, nx, ny))
+                        {
+                            monster.X = nx;
+                            monster.Y = ny;
+                            break;
+                        }
+                    }
+
+                    // Se alcançou alcance de ataque após o passo, inicia batalha imediatamente!
+                    if (new GridPos(monster.X, monster.Y).ManhattanDistance(new GridPos(targetPlayer.Record.X, targetPlayer.Record.Y)) <= 1)
+                    {
+                        outbox.Add(new OutboundMessage(
+                            targetPlayer.Record.Id,
+                            new LogMessage("combat", $"[EMBOSCADA!] {monster.Name} (Nv.{monster.Level}) alcançou você e iniciou combate!")));
+                        StartMonsterBattleLocked(targetPlayer, monster, outbox);
+                    }
+                    continue;
+                }
+            }
+
+            // 2. Patrulha / movimentação ambiente (Guardiões de Baú e Chefes mantêm-se próximos ao posto)
+            if (monster.IsRaidBoss || monster.IsDungeonBoss)
+                continue;
+
+            var wanderChance = monster.GuardedChestPos.HasValue ? 0.20 : 0.30;
+            if (_rng.NextDouble() > wanderChance)
+                continue;
+
+            var (wdx, wdy) = dirs[_rng.Next(dirs.Length)];
+            var wx = monster.X + wdx;
+            var wy = monster.Y + wdy;
+            var maxLeash = monster.GuardedChestPos.HasValue ? 2 : 8;
+            if (new GridPos(wx, wy).ManhattanDistance(new GridPos(monster.HomeX, monster.HomeY)) <= maxLeash &&
+                CanMonsterStepTo(monster, inst, wx, wy))
+            {
+                monster.X = wx;
+                monster.Y = wy;
+            }
+        }
+    }
+
+    private bool CanMonsterStepTo(WorldMonster monster, WorldInstance? inst, int x, int y)
+    {
+        if (inst is not null)
+        {
+            var tile = inst.GetTile(x, y);
+            return inst.IsWalkable(x, y) && tile != TileType.DungeonPortal && tile != TileType.TreasureChest;
+        }
+
+        return Map.IsWalkable(x, y) &&
+               Map.GetZoneType(x, y) != ZoneType.SafeTown &&
+               Map.GetTile(x, y) != TileType.DungeonPortal;
     }
 
     private CharacterSheetMessage BuildCharacterSheetLocked(ConnectedPlayer player)

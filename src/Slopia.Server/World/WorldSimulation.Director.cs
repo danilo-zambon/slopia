@@ -36,6 +36,15 @@ public sealed partial class WorldSimulation
     private long _nextWorldEventTick;
     private int _worldEventSeq;
 
+    private long ComputeSporadicNextEventDelay(int baseIntervalTicks)
+    {
+        if (baseIntervalTicks <= 0)
+            return long.MaxValue / 4;
+        // Intervalo esporádico com variação orgânica de 0.85x a 1.55x
+        var factor = 0.85 + (_rng.NextDouble() * 0.70);
+        return Math.Max(600, (long)Math.Round(baseIntervalTicks * factor));
+    }
+
     public WorldEventType ActiveEventType => _activeWorldEvent?.Type ?? WorldEventType.None;
 
     public WorldEventSummaryDto? GetActiveWorldEventSummary()
@@ -99,7 +108,7 @@ public sealed partial class WorldSimulation
         {
             case WorldEventType.TownInvasion:
             {
-                var cx = 18;
+                var cx = Map.Cities[0].MaxX + 2;
                 var cy = Map.TownSpawn.Y;
                 ev = new ActiveWorldEventState
                 {
@@ -166,7 +175,7 @@ public sealed partial class WorldSimulation
 
             default: // NpcInDistress
             {
-                var cx = 23;
+                var cx = Map.Cities[0].MaxX + 7;
                 var cy = Map.TownSpawn.Y;
                 var npcId = $"npc_caravana_{_worldEventSeq}";
                 ev = new ActiveWorldEventState
@@ -274,8 +283,13 @@ public sealed partial class WorldSimulation
             Derived = derived,
             Skills = [skill],
             Hp = derived.MaxHp,
+            Mp = derived.MaxMp,
             X = x,
             Y = y,
+            HomeX = x,
+            HomeY = y,
+            IsAggressive = true,
+            AggroRadius = 5,
             WorldEventId = eventId,
             EventType = eventType,
             GuaranteedRarePlusDrop = guaranteedRarePlusDrop
@@ -324,7 +338,7 @@ public sealed partial class WorldSimulation
         var completed = _activeWorldEvent;
         CleanupEventEntitiesLocked(completed);
         _activeWorldEvent = null;
-        _nextWorldEventTick = CurrentTick + _worldEventIntervalTicks;
+        _nextWorldEventTick = CurrentTick + ComputeSporadicNextEventDelay(_worldEventIntervalTicks);
 
         var (goldReward, xpReward, repReward, grantDefenderDiscount) = completed.Type switch
         {
@@ -366,7 +380,7 @@ public sealed partial class WorldSimulation
         var expired = _activeWorldEvent;
         CleanupEventEntitiesLocked(expired);
         _activeWorldEvent = null;
-        _nextWorldEventTick = CurrentTick + _worldEventIntervalTicks;
+        _nextWorldEventTick = CurrentTick + ComputeSporadicNextEventDelay(_worldEventIntervalTicks);
         _database.SaveWorldState("active_event", "null");
 
         // Se a invasão não foi contida, reduz temporariamente estoque da vila (preços sobem pela oferta/demanda!)

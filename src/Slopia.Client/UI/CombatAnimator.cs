@@ -40,12 +40,13 @@ internal sealed class FloatingCombatPopup
 }
 
 /// <summary>
-/// Motor de animação de combate BTA com palco lateral 32×11 em sprites 16×16:
-/// - Seleção de inimigo perfeitamente alinhada SOBRE o sprite do alvo (com moldura lateral > <)
-/// - Animações próprias para cada tipo de habilidade: Corte, Fogo, Gelo, Raio, Meteoro, Domínio,
-///   Invocação, Transformação, Devorador/Dreno, Cura, Escudo, Maldição, Cronomancia e Anomalia!
+/// Motor de animação de combate BTA com palco lateral 32×11 em sprites 32×32 de alta definição:
+/// - Seleção de inimigo alinhada SOBRE o sprite do alvo (com moldura lateral > <)
+/// - Animações próprias para cada mecânica: Corte, Fogo, Gelo, Raio, Meteoro, Expansão de Domínio,
+///   Invocação, Transformação, Dreno/Roubo, Cura, Escudo, Contra-Postura, Marca, Cargas, Maldição,
+///   Cronomancia e Anomalia!
 /// </summary>
-public sealed class LoopHeroCombatAnimator
+public sealed class BattleStageAnimator
 {
     public const int StageCols = 32;
     public const int StageRows = 11;
@@ -136,7 +137,7 @@ public sealed class LoopHeroCombatAnimator
         stageSurface.Clear();
 
         var shakeX = _shakeTimer > 0 ? (((int)(_elapsed * 60) % 2 == 0) ? 1 : -1) : 0;
-        DrawStageBackdrop(stageSurface, biome, battle.PvpMode == PvpMode.OpenWorldPvp, battle.ActiveTelegraph is not null);
+        DrawStageBackdrop(stageSurface, biome, battle.PvpMode == PvpMode.OpenWorldPvp, battle.ActiveTelegraph is not null, battle.ActiveDomain);
 
         var positions = ComputeSlotPositions(battle, selfId);
         var self = battle.Combatants.FirstOrDefault(c => c.Id == selfId);
@@ -242,10 +243,21 @@ public sealed class LoopHeroCombatAnimator
             }
             else
             {
-                fg = glyph == QudGlyph.BossRaid ? QudTheme.AccentCrimson : (glyph == QudGlyph.BossDungeon ? QudTheme.AccentMagenta : QudTheme.AccentAmber);
+                fg = glyph switch
+                {
+                    QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon or QudGlyph.MonsterFireBeast => QudTheme.AccentCrimson,
+                    QudGlyph.BossDungeon or QudGlyph.MonsterSpider or QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic or QudGlyph.MonsterKnight or QudGlyph.MonsterBat => QudTheme.AccentMagenta,
+                    QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent => QudTheme.AccentEmerald,
+                    QudGlyph.MonsterElemental => QudTheme.AccentCyan,
+                    QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton => Color.White,
+                    _ => QudTheme.AccentAmber
+                };
             }
 
-            stageSurface.SetGlyph(drawX, drawY, (int)glyph, fg, bg);
+            // Animação 2-quadros viva em batalha para herói, aliados, invocações, inimigos e chefes!
+            var unitAnimFrameB = c.IsAlive && (((int)((_elapsed * 3.5) + idx) % 2) == 1);
+            var animatedGlyphIdx = QudTilesetFactory.GetAnimatedGlyph(glyph, unitAnimFrameB);
+            stageSurface.SetGlyph(drawX, drawY, animatedGlyphIdx, fg, bg);
 
             // Colchetes de mira diretamente nos lados esquerdo e direito DO PRÓPRIO SPRITE (mesma linha drawY!)
             if (isSelectedEnemy)
@@ -264,11 +276,29 @@ public sealed class LoopHeroCombatAnimator
                 popupSurface.Print(rightUiX, drawY, "]", QudTheme.AccentCyan, Color.Transparent);
             }
 
-            // Escudo / Defesa visual ao lado da unidade
-            if (c.IsAlive && (c.IsDefending || c.ShieldHp > 0 || anim.DefendPulseTimer > 0))
+            // Escudo / Escudo Refletor / Contra-Postura / Marca / Armadura Quebrada ao redor da unidade
+            if (c.IsAlive && c.HasCounterStance)
+            {
+                var ringX = Math.Clamp(drawX + (isAllyVisual ? 1 : -1), 0, StageCols - 1);
+                stageSurface.SetGlyph(ringX, drawY, (int)QudGlyph.FxCounterRing, QudTheme.AccentGold, stageSurface.GetBackground(ringX, drawY));
+            }
+            else if (c.IsAlive && c.HasReflectShield)
+            {
+                var shieldX = Math.Clamp(drawX + (isAllyVisual ? 1 : -1), 0, StageCols - 1);
+                stageSurface.SetGlyph(shieldX, drawY, (int)QudGlyph.FxShieldAura, ((int)(_elapsed * 6) % 2 == 0) ? QudTheme.AccentMagenta : Color.White, stageSurface.GetBackground(shieldX, drawY));
+            }
+            else if (c.IsAlive && (c.IsDefending || c.ShieldHp > 0 || anim.DefendPulseTimer > 0))
             {
                 var shieldX = Math.Clamp(drawX + (isAllyVisual ? 1 : -1), 0, StageCols - 1);
                 stageSurface.SetGlyph(shieldX, drawY, (int)QudGlyph.FxShieldAura, QudTheme.AccentCyan, stageSurface.GetBackground(shieldX, drawY));
+            }
+
+            if (c.IsAlive && (c.IsMarked || c.IsArmorBroken) && drawY - 1 >= 0)
+            {
+                var topCol = c.IsMarked
+                    ? (((int)(_elapsed * 6) % 2 == 0) ? QudTheme.AccentCrimson : QudTheme.AccentGold)
+                    : QudTheme.AccentAmber;
+                stageSurface.SetGlyph(drawX, drawY - 1, (int)QudGlyph.FxMarkReticle, topCol, stageSurface.GetBackground(drawX, drawY - 1));
             }
         }
 
@@ -411,6 +441,23 @@ public sealed class LoopHeroCombatAnimator
                 AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentEmerald, Math.Min(StageCols - 1, tPos.X + 1), tPos.Y, Math.Min(StageCols - 1, tPos.X + 1), Math.Max(1, tPos.Y - 2), 0.38, 0.14);
                 break;
 
+            case "counter":
+                actorAnim.DefendPulseTimer = 0.65;
+                _shakeTimer = 0.14;
+                AddFx(QudGlyph.FxCounterRing, QudTheme.AccentGold, aPos.X, aPos.Y, aPos.X, aPos.Y, 0.45, 0.0, new Color(46, 36, 12));
+                AddFx(QudGlyph.FxSlash2, Color.White, aPos.X, aPos.Y, tPos.X, tPos.Y, 0.28, 0.08);
+                break;
+
+            case "mark":
+                AddFx(QudGlyph.FxMarkReticle, QudTheme.AccentCrimson, tPos.X, Math.Max(0, tPos.Y - 2), tPos.X, tPos.Y, 0.45, 0.0);
+                AddFx(QudGlyph.FxMarkReticle, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.35, 0.16);
+                break;
+
+            case "charge":
+                AddFx(QudGlyph.FxChargeOrb, QudTheme.AccentGold, aPos.X, Math.Min(StageRows - 1, aPos.Y + 1), aPos.X, Math.Max(0, aPos.Y - 2), 0.45, 0.0);
+                AddFx(QudGlyph.FxAmbientMote, QudTheme.AccentCyan, aPos.X - 1, aPos.Y, aPos.X + 1, aPos.Y, 0.35, 0.08);
+                break;
+
             case "shield":
             case "defend":
                 actorAnim.DefendPulseTimer = 0.55;
@@ -490,8 +537,8 @@ public sealed class LoopHeroCombatAnimator
         {
             "heal" or "summon" => QudTheme.AccentEmerald,
             "shield" or "defend" or "chrono" => QudTheme.AccentCyan,
-            "transform" or "interrupt" or "anomaly" => QudTheme.AccentGold,
-            "devour" or "domain" or "curse" => QudTheme.AccentMagenta,
+            "transform" or "interrupt" or "anomaly" or "counter" or "charge" => QudTheme.AccentGold,
+            "devour" or "domain" or "curse" or "mark" => QudTheme.AccentMagenta,
             "miss" => QudTheme.TextMuted,
             _ => ev.IsCrit ? QudTheme.AccentGold : QudTheme.AccentCrimson
         };
@@ -522,34 +569,58 @@ public sealed class LoopHeroCombatAnimator
         });
     }
 
-    private void DrawStageBackdrop(ICellSurface surf, BiomeType biome, bool isOpenPvp, bool telegraphActive)
+    private void DrawStageBackdrop(ICellSurface surf, BiomeType biome, bool isOpenPvp, bool telegraphActive, ActiveDomainDto? activeDomain)
     {
+        var domainBg = activeDomain is not null
+            ? activeDomain.Element switch
+            {
+                ElementType.Holy => new Color(36, 32, 16),
+                ElementType.Fire => new Color(44, 16, 12),
+                ElementType.Ice => new Color(16, 30, 48),
+                ElementType.Lightning => new Color(24, 24, 48),
+                _ => new Color(32, 14, 48)
+            }
+            : (Color?)null;
+
         var skyBg = _domainFlashTimer > 0
             ? _domainFlashColor
-            : (isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28)));
+            : (domainBg ?? (isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28))));
+
         var groundBg = biome switch
         {
             BiomeType.Forest => new Color(14, 28, 20),
             BiomeType.Swamp => new Color(18, 25, 14),
-            BiomeType.Desert => new Color(32, 24, 14),
-            BiomeType.PvpFrontier => new Color(30, 12, 15),
-            _ => new Color(15, 23, 30)
+            BiomeType.Desert => new Color(34, 26, 14),
+            BiomeType.Tundra => new Color(20, 34, 48),
+            BiomeType.Volcano => new Color(40, 16, 12),
+            BiomeType.ArcaneRuins => new Color(22, 18, 38),
+            BiomeType.CorruptedAbyss => new Color(26, 11, 28),
+            BiomeType.PvpFrontier => new Color(32, 13, 16),
+            _ => new Color(15, 24, 31)
         };
         var groundGlyph = biome switch
         {
             BiomeType.Forest or BiomeType.Plains => QudGlyph.Grass1,
             BiomeType.Swamp => QudGlyph.Swamp,
             BiomeType.Desert => QudGlyph.Sand1,
+            BiomeType.Tundra => QudGlyph.Snow,
+            BiomeType.Volcano => QudGlyph.Lava1,
+            BiomeType.ArcaneRuins => QudGlyph.RuinsFloor,
+            BiomeType.CorruptedAbyss => QudGlyph.AbyssGround,
             BiomeType.PvpFrontier => QudGlyph.PvpGround,
             _ => QudGlyph.DungeonFloor
         };
         var groundFg = biome switch
         {
-            BiomeType.Forest or BiomeType.Plains => new Color(46, 94, 62),
-            BiomeType.Swamp => new Color(84, 108, 46),
-            BiomeType.Desert => new Color(148, 118, 66),
-            BiomeType.PvpFrontier => new Color(128, 46, 48),
-            _ => new Color(56, 74, 88)
+            BiomeType.Forest or BiomeType.Plains => new Color(52, 104, 68),
+            BiomeType.Swamp => new Color(92, 118, 52),
+            BiomeType.Desert => new Color(162, 128, 72),
+            BiomeType.Tundra => new Color(142, 178, 208),
+            BiomeType.Volcano => new Color(188, 78, 38),
+            BiomeType.ArcaneRuins => new Color(118, 96, 174),
+            BiomeType.CorruptedAbyss => new Color(136, 56, 122),
+            BiomeType.PvpFrontier => new Color(138, 52, 54),
+            _ => new Color(62, 82, 96)
         };
 
         for (var y = 0; y < StageRows; y++)
@@ -562,18 +633,44 @@ public sealed class LoopHeroCombatAnimator
                 }
                 else
                 {
-                    var showTex = ((x * 7 + y * 13) % 5) == 0;
-                    surf.SetGlyph(x, y, showTex ? (int)groundGlyph : (int)QudGlyph.Empty, groundFg, groundBg);
+                    var showTex = ((x * 7 + y * 13) % 4) == 0;
+                    var cellBg = domainBg.HasValue && ((x + y) % 5 == 0) ? domainBg.Value : groundBg;
+                    var texGlyph = groundGlyph == QudGlyph.Lava1 && (((int)(_elapsed * 2.5) + x + y) % 2 == 1)
+                        ? (int)QudGlyph.Lava2
+                        : (int)groundGlyph;
+                    surf.SetGlyph(x, y, showTex ? texGlyph : (int)QudGlyph.Empty, groundFg, cellBg);
                 }
             }
         }
 
-        for (var p = 0; p < 6; p++)
+        // Objetos cênicos animados no horizonte da arena (árvores ao vento, cristais pulsantes, pilares/faróis)
+        var propFrameB = ((int)(_elapsed * 2.5) % 2) == 1;
+        var (propGlyph, propCol) = biome switch
         {
-            var px = (int)(((_elapsed * (2.5 + p * 0.6)) + (p * 7)) % StageCols);
+            BiomeType.Forest or BiomeType.Plains or BiomeType.Swamp => (QudGlyph.Tree1, QudTheme.Tree.Fg),
+            BiomeType.Tundra or BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => (QudGlyph.Crystal, QudTheme.Crystal.Fg),
+            BiomeType.Volcano or BiomeType.PvpFrontier => (QudGlyph.EventBeacon, QudTheme.AccentCrimson),
+            _ => (QudGlyph.Crystal, QudTheme.AccentGold)
+        };
+        int[] propCols = [2, 11, 20, 29];
+        for (var i = 0; i < propCols.Length; i++)
+        {
+            var px = propCols[i];
+            var fB = (i % 2 == 0) ? propFrameB : !propFrameB;
+            surf.SetGlyph(px, 1, QudTilesetFactory.GetAnimatedGlyph(propGlyph, fB), propCol, skyBg);
+        }
+
+        // Runas flutuantes quando uma Expansão de Domínio está ativa na arena!
+        var particleCount = activeDomain is not null ? 10 : 6;
+        for (var p = 0; p < particleCount; p++)
+        {
+            var px = (int)(((_elapsed * (2.5 + p * 0.5)) + (p * 7)) % StageCols);
             var py = (int)(Math.Abs(Math.Sin(_elapsed * 1.4 + p)) * (StageRows - 2)) + 1;
-            var pCol = (isOpenPvp || telegraphActive) ? QudTheme.AccentCrimson : (biome == BiomeType.Desert ? QudTheme.AccentGold : QudTheme.AccentCyan);
-            surf.SetGlyph(px, py, (int)QudGlyph.FxAmbientMote, pCol, surf.GetBackground(px, py));
+            var glyph = activeDomain is not null && p % 2 == 0 ? QudGlyph.FxDomainRing : QudGlyph.FxAmbientMote;
+            var pCol = activeDomain is not null
+                ? GetElementColor(activeDomain.Element, "domain")
+                : ((isOpenPvp || telegraphActive || biome == BiomeType.Volcano) ? QudTheme.AccentCrimson : (biome == BiomeType.Desert ? QudTheme.AccentGold : QudTheme.AccentCyan));
+            surf.SetGlyph(px, py, (int)glyph, pCol, surf.GetBackground(px, py));
         }
     }
 

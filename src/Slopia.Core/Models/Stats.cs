@@ -116,13 +116,13 @@ public static class StatsCalculator
         int bonusMp = 0)
     {
         var clampedLevel = Math.Clamp(level, 1, 100);
-        var maxHp = 60 + (clampedLevel * 12) + (stats.Vit * 8) + bonusHp;
-        var maxMp = 20 + (clampedLevel * 4) + (stats.Mag * 4) + (stats.Spr * 2) + bonusMp;
+        var maxHp = 75 + (clampedLevel * 14) + (stats.Vit * 9) + bonusHp;
+        var maxMp = 28 + (clampedLevel * 5) + (stats.Mag * 4) + (stats.Spr * 3) + bonusMp;
         var atk = stats.Str + weaponAtk;
         var def = stats.Vit + armorDef;
         var matk = stats.Mag + weaponMatk;
         var mdef = stats.Spr + armorMdef;
-        var critChance = Math.Clamp(0.03 + (stats.Lck * 0.0025), 0.03, 0.65);
+        var critChance = Math.Clamp(0.04 + (stats.Lck * 0.0025), 0.04, 0.65);
         var evadeChance = Math.Clamp(0.02 + (stats.Dex * 0.0020) + (stats.Lck * 0.0008), 0.02, 0.55);
         var atbRate = BaseAtbPerTick * (1.0 + (stats.Dex * 0.015));
 

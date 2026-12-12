@@ -18,9 +18,25 @@ public static class ProceduralItemGenerator
             "mago" => ("Cajado de Aprendiz", HandRule.TwoHanded, 3, 10),
             "clerigo" => ("Maca Devota", HandRule.OneHanded, 5, 8),
             "guardiao" => ("Espada Curta da Guarda", HandRule.OneHanded, 6, 1),
-            "cacador" => ("Arco de Caça", HandRule.TwoHanded, 10, 2),
-            "necromante" => ("Foice Etérea", HandRule.TwoHanded, 5, 10),
-            "cronomante" => ("Ampulheta Rúnica", HandRule.OneHanded, 4, 8),
+            "cacador" => ("Arco de Caca", HandRule.TwoHanded, 10, 2),
+            "necromante" => ("Foice Eterea", HandRule.TwoHanded, 5, 10),
+            "cronomante" => ("Ampulheta Runica", HandRule.OneHanded, 4, 9),
+            "treinador_bestas" => ("Cajado do Domador", HandRule.OneHanded, 5, 8),
+            "paladino" => ("Lamina Templaria", HandRule.OneHanded, 7, 4),
+            "monge" => ("Manoplas de Aura", HandRule.TwoHanded, 9, 4),
+            "feiticeiro" => ("Grimorio Selado", HandRule.TwoHanded, 4, 11),
+            "bardo" => ("Alaude Arcano", HandRule.TwoHanded, 4, 9),
+            "arqueiro" => ("Arco Longo Preciso", HandRule.TwoHanded, 10, 2),
+            "assassino" => ("Adaga Silenciosa", HandRule.OneHanded, 8, 2),
+            "xama" => ("Totem Tribal", HandRule.OneHanded, 5, 8),
+            "ilusionista" => ("Orbe de Espelhos", HandRule.OneHanded, 3, 9),
+            "ninja" => ("Kunai de Aco", HandRule.OneHanded, 7, 3),
+            "barbaro" => ("Machado Pesado", HandRule.TwoHanded, 12, 0),
+            "pirata" => ("Sabre Corsario", HandRule.OneHanded, 8, 2),
+            "alquimista" => ("Luvas de Transmutacao", HandRule.OneHanded, 4, 9),
+            "espadachim_espiritual" => ("Katana Espiritual", HandRule.OneHanded, 9, 3),
+            "cavaleiro_draconico" => ("Lanca Draconica", HandRule.TwoHanded, 11, 3),
+            "invocador_espiritos" => ("Sino Astral", HandRule.OneHanded, 4, 10),
             _ => ("Lamina do Viajante", HandRule.OneHanded, 6, 3)
         };
 
@@ -43,7 +59,7 @@ public static class ProceduralItemGenerator
     {
         return classId switch
         {
-            "guardiao" or "guerreiro" or "clerigo" => new ItemInstance
+            "guardiao" or "guerreiro" or "clerigo" or "paladino" => new ItemInstance
             {
                 Id = $"itm_{Guid.NewGuid():N}"[..14],
                 Name = "Escudo de Madeira Reforcada",
@@ -57,7 +73,7 @@ public static class ProceduralItemGenerator
                 BonusHp = 15,
                 BonusStats = new PrimaryStats(0, 1, 0, 0, 0, 0)
             },
-            "ladino" => new ItemInstance
+            "ladino" or "assassino" or "ninja" or "pirata" => new ItemInstance
             {
                 Id = $"itm_{Guid.NewGuid():N}"[..14],
                 Name = "Adaga Secundaria",
@@ -261,14 +277,14 @@ public static class ProceduralItemGenerator
     private static SkillDefinition RollItemSkill(ItemRarity rarity, Random rng)
     {
         var idSuffix = Guid.NewGuid().ToString("N")[..6];
-        var pick = rng.Next(4);
+        var pick = rng.Next(7);
         return pick switch
         {
             0 => new SkillDefinition
             {
                 Id = $"itm_brasa_{idSuffix}",
                 Name = "Faisca Incandescente",
-                Description = "Passiva de item: 25% de chance ao acertar de aplicar Queimadura.",
+                Description = "Passiva de item: chance ao acertar de aplicar Queimadura.",
                 Kind = SkillKind.Passive,
                 Target = SkillTarget.Self,
                 Element = ElementType.Fire,
@@ -287,7 +303,7 @@ public static class ProceduralItemGenerator
             {
                 Id = $"itm_eco_{idSuffix}",
                 Name = "Eco Temporal",
-                Description = "Passiva de item: 25% de chance ao iniciar turno de adiantar BTA (+140).",
+                Description = "Passiva de item: chance ao iniciar turno de adiantar BTA (+140).",
                 Kind = SkillKind.Passive,
                 Target = SkillTarget.Self,
                 Element = ElementType.Arcane,
@@ -297,7 +313,7 @@ public static class ProceduralItemGenerator
                     {
                         Op = EffectOp.PassiveTrigger,
                         TriggerEvent = PassiveTriggerEvent.OnTurnStart,
-                        Chance = 0.25,
+                        Chance = 0.28,
                         TriggeredEffects = [new EffectOperation { Op = EffectOp.AtbShift, Delta = 140 }]
                     }
                 ]
@@ -306,18 +322,71 @@ public static class ProceduralItemGenerator
             {
                 Id = $"itm_escudo_{idSuffix}",
                 Name = "Pulso Protetor",
-                Description = "Skill de item: Cria escudo absorvedor em si mesmo.",
+                Description = "Tecnica de reliquia: cria escudo absorvedor e contra-postura!",
                 Kind = SkillKind.Active,
                 Target = SkillTarget.Self,
                 Element = ElementType.Holy,
                 MpCost = 10,
-                Effects = [new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.8, DurationTurns = 2 }]
+                Effects =
+                [
+                    new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.6, DurationTurns = 2 },
+                    new EffectOperation { Op = EffectOp.CounterStance, ScalingStat = StatKind.Str, Multiplier = 1.15, DurationTurns = 2 }
+                ]
+            },
+            3 => new SkillDefinition
+            {
+                Id = $"itm_cadeia_{idSuffix}",
+                Name = "Centelha em Cadeia",
+                Description = "Tecnica de reliquia: relampago arcano que salta 3 vezes entre inimigos!",
+                Kind = SkillKind.Active,
+                Target = SkillTarget.SingleEnemy,
+                Element = ElementType.Lightning,
+                MpCost = 12,
+                Effects = [new EffectOperation { Op = EffectOp.ChainBounce, ScalingStat = StatKind.Mag, Multiplier = 0.65, Count = 3, DamageType = DamageType.Magical, Element = ElementType.Lightning }]
+            },
+            4 => new SkillDefinition
+            {
+                Id = $"itm_marca_{idSuffix}",
+                Name = "Selo da Vulnerabilidade",
+                Description = "Tecnica de reliquia: marca o alvo (+30% dano) e gera +1 carga de classe!",
+                Kind = SkillKind.Active,
+                Target = SkillTarget.SingleEnemy,
+                Element = ElementType.Arcane,
+                MpCost = 10,
+                Effects =
+                [
+                    new EffectOperation { Op = EffectOp.MarkTarget, Potency = 0.30, DurationTurns = 3 },
+                    new EffectOperation { Op = EffectOp.GainCharge, Amount = 1 }
+                ]
+            },
+            5 => new SkillDefinition
+            {
+                Id = $"itm_carga_{idSuffix}",
+                Name = "Catalisador de Reliquia",
+                Description = "Passiva de item: ao acertar critico, gera +1 carga de classe e +8 Mana!",
+                Kind = SkillKind.Passive,
+                Target = SkillTarget.Self,
+                Element = ElementType.Arcane,
+                Effects =
+                [
+                    new EffectOperation
+                    {
+                        Op = EffectOp.PassiveTrigger,
+                        TriggerEvent = PassiveTriggerEvent.OnCrit,
+                        Chance = 0.65,
+                        TriggeredEffects =
+                        [
+                            new EffectOperation { Op = EffectOp.GainCharge, Amount = 1 },
+                            new EffectOperation { Op = EffectOp.RestoreMp, Amount = 8 }
+                        ]
+                    }
+                ]
             },
             _ => new SkillDefinition
             {
                 Id = $"itm_dreno_{idSuffix}",
                 Name = "Sifao Vital",
-                Description = "Skill de item: Dano arcano que drena 35% como cura.",
+                Description = "Tecnica de reliquia: dano sombrio que drena 35% como cura.",
                 Kind = SkillKind.Active,
                 Target = SkillTarget.SingleEnemy,
                 Element = ElementType.Shadow,

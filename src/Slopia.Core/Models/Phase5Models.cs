@@ -104,13 +104,13 @@ public static class EndgameCatalog
         new(1, 10, "dg_01_10", "Cripta da Floresta Musgosa", BiomeType.Forest, "Guardiao de Raizes", 'R', "Catacumbas tomadas por raizes ancestrais."),
         new(11, 20, "dg_11_20", "Fosso do Pantano Putrido", BiomeType.Swamp, "Matriarca do Lodo", 'M', "Galerias submersas de acido e nevoa toxica."),
         new(21, 30, "dg_21_30", "Templo das Dunas Calcinadas", BiomeType.Desert, "Colosso Solar", 'C', "Ruinas solares vigiadas por golens de obsidiana."),
-        new(31, 40, "dg_31_40", "Forja dos Ecos Partidos", BiomeType.Desert, "Ferreiro de Cinzas", 'F', "Forjas vulcanicas onde armas antigas ganharam vida."),
-        new(41, 50, "dg_41_50", "Bastião da Fronteira Sombria", BiomeType.Swamp, "Lorde da Vigilia", 'L', "Fortaleza corrompida na divisa das terras selvagens."),
-        new(51, 60, "dg_51_60", "Observatorio do Tempo Fraturado", BiomeType.Forest, "Sentinela Cronica", 'T', "Torres onde os relogios giram em sentido inverso."),
-        new(61, 70, "dg_61_70", "Cavernas do Abismo Carmesim", BiomeType.Desert, "Draco de Magma", 'D', "Fendas vulcanicas profundas de calor extremo."),
-        new(71, 80, "dg_71_80", "Catedral do Eclipse Silencioso", BiomeType.Swamp, "Arcebispo do Veu", 'A', "Nave gotica envolta em escuridao primordial."),
-        new(81, 90, "dg_81_90", "Pinaculo da Tempestade Arcana", BiomeType.Forest, "Arquimago Estelar", 'W', "Espiral flutuante varrida por raios arcanos."),
-        new(91, 100, "dg_91_100", "Camara do Genesis de Slopia", BiomeType.PvpFrontier, "Avatar do Caos Antigo", 'Z', "O coracao primordial onde o continente foi forjado.")
+        new(31, 40, "dg_31_40", "Cidadela da Geada Eterna", BiomeType.Tundra, "Soberano do Gelo", 'F', "Fortaleza congelada sob tempestades de neve."),
+        new(41, 50, "dg_41_50", "Forja dos Ecos Vulcanicos", BiomeType.Volcano, "Ferreiro de Cinzas", 'L', "Forjas vulcanicas onde armas antigas ganharam vida."),
+        new(51, 60, "dg_51_60", "Observatorio do Tempo Fraturado", BiomeType.ArcaneRuins, "Sentinela Cronica", 'T', "Torres arcanas onde os relogios giram ao contrario."),
+        new(61, 70, "dg_61_70", "Cavernas do Abismo Carmesim", BiomeType.Volcano, "Draco de Magma", 'D', "Fendas vulcanicas profundas de calor extremo."),
+        new(71, 80, "dg_71_80", "Catedral do Eclipse Silencioso", BiomeType.CorruptedAbyss, "Arcebispo do Veu", 'A', "Nave gotica envolta em escuridao primordial."),
+        new(81, 90, "dg_81_90", "Pinaculo da Tempestade Arcana", BiomeType.ArcaneRuins, "Arquimago Estelar", 'W', "Espiral flutuante varrida por raios arcanos."),
+        new(91, 100, "dg_91_100", "Camara do Genesis de Slopia", BiomeType.CorruptedAbyss, "Avatar do Caos Antigo", 'Z', "O coracao primordial onde o continente foi forjado.")
     ];
 
     public static readonly IReadOnlyList<RaidDefinition> Raids =

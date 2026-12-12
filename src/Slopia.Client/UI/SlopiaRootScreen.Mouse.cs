@@ -86,7 +86,7 @@ public sealed partial class SlopiaRootScreen
                 }
             }
 
-            // Clique direto em um inimigo no Palco Loop Hero seleciona o alvo!
+            // Clique direto em um inimigo na Arena de Combate seleciona o alvo!
             if (_network.IsConnected && snap.Battle is not null &&
                 snap.Battle.Battle.Outcome == BattleOutcome.Ongoing &&
                 !string.IsNullOrWhiteSpace(_hoveredStageEnemyId))
@@ -180,7 +180,7 @@ public sealed partial class SlopiaRootScreen
         if (_mouseCell.X < 1 || _mouseCell.X > ViewportWidth || _mouseCell.Y < 1 || _mouseCell.Y > ViewportHeight)
             return false;
 
-        var vx = _useQudTiles ? (_mouseCell.X - 1) / 2 : (_mouseCell.X - 1);
+        var vx = (_mouseCell.X - 1) / 2;
         var vy = _mouseCell.Y - 1;
         worldX = _lastMapCamX + vx;
         worldY = _lastMapCamY + vy;
@@ -277,7 +277,10 @@ public sealed partial class SlopiaRootScreen
 
         var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
         if (monster is not null)
-            return $"[INIMIGO] {monster.Name} Nv.{monster.Level} (Vida {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
+        {
+            var tag = monster.IsChestGuard ? "GUARDIAO DE BAU" : (monster.IsAggressive ? "AGRESSIVO" : "PACIFICO");
+            return $"[{tag}] {monster.Name} Nv.{monster.Level} (Vida {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
+        }
 
         var player = world.Players.FirstOrDefault(p => p.Id != world.Self.Id && p.X == worldX && p.Y == worldY);
         if (player is not null)
@@ -301,6 +304,12 @@ public sealed partial class SlopiaRootScreen
                 TileType.Sand => "Dunas do Deserto",
                 TileType.Road => "Estrada Real",
                 TileType.DungeonFloor => "Piso de Masmorra",
+                TileType.Snow => "Tundra Glacial",
+                TileType.Lava => "Rio de Lava Ardente (Intransponivel)",
+                TileType.RuinsFloor => "Ruinas Arcanas Antigas",
+                TileType.AbyssGround => "Solo do Abismo Corrompido",
+                TileType.Crystal => "Monolito de Cristal Arcano",
+                TileType.Bridge => "Ponte Reforcada",
                 _ => "Planicies de Slopia"
             };
             return $"({worldX},{worldY}) {label}";
