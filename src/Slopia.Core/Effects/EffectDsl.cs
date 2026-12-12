@@ -89,6 +89,76 @@ public enum PassiveTriggerEvent : byte
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DomainRuleKind : byte
+{
+    Standard = 0,
+    GuaranteedHitSlash = 1,
+    SensoryOverload = 2,
+    BladeBarrage = 3,
+    ConquerorPressure = 4,
+    AlchemyMatrix = 5,
+    AntiMagicZone = 6,
+    TimeFreeze = 7,
+    ShadowMonarch = 8,
+    PsychicGravity = 9,
+    SacredSanctuary = 10
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DomainArenaTheme : byte
+{
+    Arcane = 0,
+    CosmicVoid = 1,
+    CrimsonShrine = 2,
+    BladeField = 3,
+    ShadowThrone = 4,
+    GoldenSanctuary = 5,
+    AlchemyCircle = 6,
+    FrozenClock = 7,
+    ConquerorStorm = 8,
+    AntiMagicAbyss = 9,
+    PsychicVortex = 10,
+    MoonlightGarden = 11
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DeityAspect : byte
+{
+    Sun = 0,
+    Mercy = 1,
+    Storm = 2,
+    Aegis = 3,
+    Eclipse = 4,
+    War = 5
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TrapKind : byte
+{
+    MirrorForce = 0,
+    StunSnare = 1,
+    CounterExplosion = 2,
+    DrainSeal = 3
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CaptureMode : byte
+{
+    None = 0,
+    Beast = 1,
+    Shadow = 2
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BindingVowKind : byte
+{
+    NoHealDoublePower = 0,
+    GlassCannonOverclock = 1,
+    MartyrShield = 2,
+    AbsoluteExecution = 3
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum EffectOp : byte
 {
     Damage,
@@ -122,11 +192,22 @@ public enum EffectOp : byte
     TimeRewind,
     SoulLink,
     GravityCrush,
-    Overdrive
+    Overdrive,
+    CaptureMonster,
+    SummonCaptured,
+    DivineIntervention,
+    SetTrap,
+    DomainBreak,
+    DelayedJudgment,
+    BindingVow,
+    AdaptiveWheel,
+    FateSwap,
+    EchoLoop,
+    PhaseShiftRule
 }
 
 /// <summary>
-/// Operação atômica da Effect DSL v1 (mesmo formato que a IA local produzirá na Fase 3).
+/// Operação atômica da Effect DSL v2 (suporta 37 operações executáveis determinísticas pelo servidor).
 /// </summary>
 public sealed class EffectOperation
 {
@@ -162,6 +243,19 @@ public sealed class EffectOperation
     public string? SummonName { get; init; }
     public string? TransformName { get; init; }
     public string? DomainName { get; init; }
+    public DomainRuleKind DomainRule { get; init; } = DomainRuleKind.Standard;
+    public DomainArenaTheme ArenaTheme { get; init; } = DomainArenaTheme.Arcane;
+
+    // DivineIntervention / SetTrap / CaptureMonster / SummonCaptured
+    public DeityAspect DeityAspect { get; init; } = DeityAspect.Sun;
+    public string? DeityName { get; init; }
+    public TrapKind TrapKind { get; init; } = TrapKind.MirrorForce;
+    public string? TrapName { get; init; }
+    public CaptureMode CaptureMode { get; init; } = CaptureMode.None;
+
+    // Mecânicas Complexas de Alta Raridade (DelayedJudgment / BindingVow / AdaptiveWheel / FateSwap / EchoLoop / PhaseShiftRule)
+    public BindingVowKind VowKind { get; init; } = BindingVowKind.NoHealDoublePower;
+    public string? SealName { get; init; }
 }
 
 /// <summary>
@@ -265,14 +359,137 @@ public static class SkillRankScaler
             Delta = scaledDelta,
             SummonName = op.SummonName,
             TransformName = op.TransformName,
-            DomainName = op.DomainName
+            DomainName = op.DomainName,
+            DomainRule = op.DomainRule,
+            ArenaTheme = op.ArenaTheme,
+            DeityAspect = op.DeityAspect,
+            DeityName = op.DeityName,
+            TrapKind = op.TrapKind,
+            TrapName = op.TrapName,
+            CaptureMode = op.CaptureMode,
+            VowKind = op.VowKind,
+            SealName = op.SealName
         };
     }
 }
 
 /// <summary>
-/// Avaliador determinístico de força (Poder) de uma SkillDefinition para organizar
-/// a árvore de habilidades do nível mais fraco até as Pedras Angulares e Anomalias.
+/// Avaliador determinístico de UNICIDADE E COMPLEXIDADE MECÂNICA de uma habilidade.
+/// A RARIDADE (Comum → Anomalia) depende exclusivamente da unicidade/complexidade dos efeitos,
+/// NÃO da força bruta! Uma skill utilitária ou tática super única pode ser Épica/Lendária/Mítica
+/// mesmo com baixo poder bruto e nível baixo de desbloqueio.
+/// </summary>
+public static class SkillComplexityEvaluator
+{
+    public static int CalculateComplexity(SkillDefinition skill)
+    {
+        if (skill.Effects.Count == 0)
+            return 4;
+
+        var total = 0.0;
+        var distinctOps = new HashSet<EffectOp>();
+
+        foreach (var op in skill.Effects)
+        {
+            distinctOps.Add(op.Op);
+            total += ScoreOperationComplexity(op);
+        }
+
+        // Bônus por sinergia multi-operação (efeitos compostos distintos elevam complexidade!)
+        if (distinctOps.Count == 2)
+            total += 5.0;
+        else if (distinctOps.Count >= 3)
+            total += 16.0;
+
+        // Skills assinatura icônicas ou que alteram regras de arena têm unicidade adicional
+        if (skill.Tags.Any(t => t.Equals("assinatura", StringComparison.OrdinalIgnoreCase) || t.Equals("canonica", StringComparison.OrdinalIgnoreCase)))
+            total += 4.0;
+
+        if (skill.Kind == SkillKind.Passive)
+            total += 2.0;
+
+        return Math.Clamp((int)Math.Round(total), 4, 140);
+    }
+
+    public static SkillRarity DetermineRarity(SkillDefinition skill, bool isAnomaly = false)
+    {
+        if (isAnomaly || skill.Tags.Any(t => t.Equals("anomalia", StringComparison.OrdinalIgnoreCase)))
+            return SkillRarity.Anomalia;
+
+        var c = CalculateComplexity(skill);
+        return c switch
+        {
+            >= 110 => SkillRarity.Mitica,
+            >= 86 => SkillRarity.Lendaria,
+            >= 44 => SkillRarity.Epica,
+            >= 26 => SkillRarity.Rara,
+            >= 14 => SkillRarity.Incomum,
+            _ => SkillRarity.Comum
+        };
+    }
+
+    private static double ScoreOperationComplexity(EffectOperation op) => op.Op switch
+    {
+        // Efeitos básicos / poder bruto puro -> baixa complexidade (Comum/Incomum mesmo com dano altíssimo!)
+        EffectOp.Damage => 6.0,
+        EffectOp.Heal => 7.0,
+        EffectOp.Shield => 8.0,
+        EffectOp.RestoreMp => 8.0,
+        EffectOp.ThreatMod => 9.0,
+        EffectOp.Lifesteal => 9.0,
+        EffectOp.StatMod => 14.0,
+        EffectOp.AtbShift => 14.0,
+        EffectOp.Dispel => 15.0,
+        EffectOp.ApplyStatus => op.Status is StatusEffectKind.Stop ? 26.0 : (op.Status is StatusEffectKind.Stun or StatusEffectKind.Silence ? 17.0 : 10.0),
+
+        // Efeitos táticos / interativos -> complexidade média (Rara)
+        EffectOp.GainCharge => 15.0,
+        EffectOp.MarkTarget => 26.0,
+        EffectOp.ArmorBreak => 26.0,
+        EffectOp.ManaBurn => 27.0,
+        EffectOp.Execute => 27.0,
+        EffectOp.ChainBounce => 28.0,
+        EffectOp.CloneStrike => 28.0,
+        EffectOp.CounterStance => 30.0,
+        EffectOp.ReflectShield => 30.0,
+        EffectOp.ConsumeCharge => 28.0,
+        EffectOp.StatusDetonate => 32.0,
+
+        // Efeitos únicos / imersivos de classe -> alta complexidade (Épica)
+        EffectOp.BloodPact => 35.0,
+        EffectOp.Overdrive => 34.0,
+        EffectOp.SoulLink => 38.0,
+        EffectOp.EquivalentExchange => 44.0,
+        EffectOp.Summon => 42.0,
+        EffectOp.SetTrap => 46.0,
+        EffectOp.CaptureMonster => 48.0,
+        EffectOp.SummonCaptured => 46.0,
+        EffectOp.StealSkill => 48.0,
+        EffectOp.DomainBreak => 46.0,
+
+        // Efeitos que transformam o personagem, o tempo ou as regras/arena do combate -> Épica / Lendária (se combinados)!
+        EffectOp.GravityCrush => 42.0,
+        EffectOp.TimeRewind => 44.0,
+        EffectOp.Transform => 46.0,
+        EffectOp.DivineIntervention => 54.0,
+        EffectOp.DomainExpand => op.DomainRule != DomainRuleKind.Standard ? 58.0 : 46.0,
+
+        // Mecânicas avançadas de altíssima complexidade (máquinas de estado, votos bilaterais, adaptação, inversão causal, eco recursivo e paradoxo condicional!) -> Lendária / Mítica!
+        EffectOp.DelayedJudgment => 82.0,
+        EffectOp.BindingVow => 84.0,
+        EffectOp.AdaptiveWheel => 86.0,
+        EffectOp.FateSwap => 88.0,
+        EffectOp.EchoLoop => 82.0,
+        EffectOp.PhaseShiftRule => 92.0,
+
+        EffectOp.PassiveTrigger => 4.0 + (op.TriggeredEffects?.Sum(ScoreOperationComplexity) ?? 6.0) * 0.95,
+        _ => 8.0
+    };
+}
+
+/// <summary>
+/// Avaliador determinístico de FORÇA BRUTA (capacidade real de vencer combates) de uma SkillDefinition.
+/// Define o NÍVEL DE DESBLOQUEIO (RequiredLevel 1..98) independentemente da raridade!
 /// </summary>
 public static class SkillPowerEvaluator
 {
@@ -293,19 +510,35 @@ public static class SkillPowerEvaluator
             total += ScoreOperation(op);
         }
 
-        var score = skill.Kind == SkillKind.Passive ? total * 1.15 : total * targetMult;
+        var score = skill.Kind == SkillKind.Passive ? total * 1.20 : total * targetMult;
         return Math.Max(10, (int)Math.Round(score));
+    }
+
+    /// <summary>
+    /// Mapeia o poder bruto (capacidade de vencer combates) diretamente para o nível de desbloqueio (1..98).
+    /// - Poder baixo (<= 40): Lv 1..25 (mesmo se for Épica/Lendária por efeito exótico!)
+    /// - Poder médio (41..75): Lv 26..65
+    /// - Poder altíssimo (76..104+): Lv 66..98 (mesmo se for Comum de dano bruto puro!)
+    /// </summary>
+    public static int DetermineRequiredLevel(int powerRating)
+    {
+        if (powerRating <= 18) return 1;
+        if (powerRating <= 22) return 3;
+        var scaled = (int)Math.Round((powerRating - 18) * 1.15);
+        return Math.Clamp(scaled, 1, 98);
     }
 
     private static double ScoreOperation(EffectOperation op) => op.Op switch
     {
-        EffectOp.Damage => Math.Clamp(op.Multiplier, 0.25, 4.0) * 18.0,
-        EffectOp.Execute => (Math.Clamp(op.Multiplier, 0.4, 4.0) * 20.0) + (Math.Clamp(op.Percent, 0.15, 0.60) * 24.0),
-        EffectOp.Heal => Math.Clamp(op.Multiplier, 0.25, 3.5) * 16.5,
-        EffectOp.Shield => Math.Clamp(op.Multiplier, 0.25, 3.0) * 15.0,
-        EffectOp.Summon => 22.0 + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 18.0) + (Math.Clamp(op.DurationTurns, 2, 6) * 3.0),
-        EffectOp.Transform => 24.0 + (Math.Clamp(op.Percent, 0.15, 0.85) * 38.0) + (Math.Clamp(op.DurationTurns, 2, 6) * 3.5),
-        EffectOp.StealSkill => 20.0 * Math.Clamp(op.Chance, 0.20, 1.0),
+        EffectOp.Damage => Math.Clamp(op.Multiplier, 0.25, 4.5) * 18.5,
+        EffectOp.Execute => (Math.Clamp(op.Multiplier, 0.4, 4.2) * 20.0) + (Math.Clamp(op.Percent, 0.15, 0.60) * 24.0),
+        EffectOp.Heal => Math.Clamp(op.Multiplier, 0.25, 3.8) * 16.5,
+        EffectOp.Shield => Math.Clamp(op.Multiplier, 0.25, 3.5) * 15.0,
+        EffectOp.Summon => 14.0 + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 18.0) + (Math.Clamp(op.DurationTurns, 2, 6) * 2.5),
+        EffectOp.SummonCaptured => 14.0 + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 19.0) + (Math.Clamp(op.DurationTurns, 2, 6) * 2.5),
+        EffectOp.Transform => 18.0 + (Math.Clamp(op.Percent, 0.15, 0.85) * 38.0) + (Math.Clamp(op.DurationTurns, 2, 6) * 3.0),
+        EffectOp.StealSkill => 14.0 * Math.Clamp(op.Chance, 0.20, 1.0),
+        EffectOp.CaptureMonster => 12.0 + (Math.Clamp(op.Chance, 0.20, 1.0) * 10.0),
         EffectOp.Lifesteal => 16.0 * Math.Clamp(op.Percent, 0.10, 0.80),
         EffectOp.ApplyStatus => (op.Status is StatusEffectKind.Stop or StatusEffectKind.Stun ? 16.0 : 10.5) * Math.Clamp(op.Chance, 0.10, 1.0) * Math.Clamp(op.DurationTurns, 1, 5) * 0.55,
         EffectOp.AtbShift => Math.Abs(op.Delta) / 22.0,
@@ -313,24 +546,33 @@ public static class SkillPowerEvaluator
         EffectOp.RestoreMp => Math.Clamp(op.Amount, 4, 80) * 0.45,
         EffectOp.Dispel => Math.Clamp(op.Count, 1, 3) * 8.0,
         EffectOp.ThreatMod => Math.Clamp(op.Flat, 10, 300) * 0.08,
-        EffectOp.GainCharge => 10.0 + (Math.Clamp(op.Amount, 1, 3) * 5.0),
-        EffectOp.ConsumeCharge => 16.0 + (Math.Clamp(op.Multiplier, 0.5, 4.0) * 20.0),
-        EffectOp.DomainExpand => 26.0 + (Math.Clamp(op.DurationTurns, 2, 6) * 4.0) + (Math.Clamp(op.Potency, 0.10, 0.50) * 35.0),
-        EffectOp.CounterStance => 18.0 + (Math.Clamp(op.Multiplier, 0.6, 3.0) * 14.0),
-        EffectOp.MarkTarget => 14.0 + (Math.Clamp(op.Potency, 0.15, 0.50) * 30.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 2.5),
-        EffectOp.CloneStrike => Math.Clamp(op.Count, 2, 4) * Math.Clamp(op.Multiplier, 0.35, 2.2) * 14.0,
-        EffectOp.BloodPact => 18.0 + (Math.Clamp(op.Multiplier, 0.6, 4.0) * 20.0),
-        EffectOp.EquivalentExchange => 22.0 + (Math.Clamp(op.Multiplier, 0.5, 3.5) * 16.0),
-        EffectOp.ChainBounce => Math.Clamp(op.Count, 2, 4) * Math.Clamp(op.Multiplier, 0.35, 2.5) * 13.5,
-        EffectOp.ManaBurn => 16.0 + (Math.Clamp(op.Amount, 6, 60) * 0.45) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
-        EffectOp.ReflectShield => 18.0 + (Math.Clamp(op.Percent, 0.15, 0.60) * 32.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 3.0),
-        EffectOp.ArmorBreak => 16.0 + (Math.Clamp(op.Percent, 0.15, 0.45) * 35.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
-        EffectOp.StatusDetonate => 22.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 16.0),
-        EffectOp.TimeRewind => 20.0 + (Math.Clamp(op.Percent, 0.15, 0.50) * 38.0),
-        EffectOp.SoulLink => 20.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 15.0),
-        EffectOp.GravityCrush => 20.0 + (Math.Clamp(op.Percent, 0.08, 0.25) * 90.0),
-        EffectOp.Overdrive => 22.0 + (Math.Clamp(op.Percent, 0.12, 0.45) * 34.0),
-        EffectOp.PassiveTrigger => Math.Clamp(op.Chance, 0.10, 1.0) * 1.1 * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0),
+        EffectOp.GainCharge => 8.0 + (Math.Clamp(op.Amount, 1, 3) * 4.5),
+        EffectOp.ConsumeCharge => 14.0 + (Math.Clamp(op.Multiplier, 0.5, 4.2) * 20.0),
+        EffectOp.DomainExpand => 16.0 + (Math.Clamp(op.DurationTurns, 2, 6) * 3.5) + (Math.Clamp(op.Potency, 0.10, 0.50) * 42.0),
+        EffectOp.DomainBreak => 14.0 + (Math.Clamp(op.Multiplier, 0.5, 3.5) * 17.0),
+        EffectOp.DivineIntervention => 18.0 + (Math.Clamp(op.Multiplier, 0.5, 3.5) * 20.0),
+        EffectOp.SetTrap => 12.0 + (Math.Clamp(op.Multiplier, 0.5, 3.2) * 14.0),
+        EffectOp.CounterStance => 14.0 + (Math.Clamp(op.Multiplier, 0.6, 3.2) * 14.0),
+        EffectOp.MarkTarget => 11.0 + (Math.Clamp(op.Potency, 0.15, 0.50) * 28.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 2.0),
+        EffectOp.CloneStrike => Math.Clamp(op.Count, 2, 5) * Math.Clamp(op.Multiplier, 0.35, 2.2) * 14.0,
+        EffectOp.BloodPact => 16.0 + (Math.Clamp(op.Multiplier, 0.6, 4.2) * 20.0),
+        EffectOp.EquivalentExchange => 16.0 + (Math.Clamp(op.Multiplier, 0.5, 3.5) * 16.0),
+        EffectOp.ChainBounce => Math.Clamp(op.Count, 2, 5) * Math.Clamp(op.Multiplier, 0.35, 2.5) * 13.5,
+        EffectOp.ManaBurn => 14.0 + (Math.Clamp(op.Amount, 6, 60) * 0.45) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
+        EffectOp.ReflectShield => 15.0 + (Math.Clamp(op.Percent, 0.15, 0.60) * 32.0) + (Math.Clamp(op.DurationTurns, 2, 5) * 3.0),
+        EffectOp.ArmorBreak => 14.0 + (Math.Clamp(op.Percent, 0.15, 0.45) * 35.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
+        EffectOp.StatusDetonate => 18.0 + (Math.Clamp(op.Multiplier, 0.5, 3.2) * 16.0),
+        EffectOp.TimeRewind => 16.0 + (Math.Clamp(op.Percent, 0.15, 0.50) * 38.0),
+        EffectOp.SoulLink => 16.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 15.0),
+        EffectOp.GravityCrush => 18.0 + (Math.Clamp(op.Percent, 0.08, 0.25) * 90.0),
+        EffectOp.Overdrive => 18.0 + (Math.Clamp(op.Percent, 0.12, 0.45) * 34.0),
+        EffectOp.DelayedJudgment => 16.0 + (Math.Clamp(op.Percent, 0.30, 1.0) * 34.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 14.0),
+        EffectOp.BindingVow => 18.0 + (Math.Clamp(op.DurationTurns, 2, 5) * 6.0) + (Math.Clamp(op.Potency, 0.15, 0.60) * 38.0),
+        EffectOp.AdaptiveWheel => 18.0 + (Math.Clamp(op.DurationTurns, 2, 6) * 5.5) + (Math.Clamp(op.Percent, 0.25, 0.60) * 30.0),
+        EffectOp.FateSwap => 16.0 + (Math.Clamp(op.Percent, 0.20, 0.65) * 35.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
+        EffectOp.EchoLoop => 16.0 + (Math.Clamp(op.Percent, 0.35, 0.85) * 38.0) + (Math.Clamp(op.DurationTurns, 1, 4) * 5.0),
+        EffectOp.PhaseShiftRule => 20.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 19.0) + (Math.Clamp(op.Percent, 0.12, 0.35) * 45.0),
+        EffectOp.PassiveTrigger => Math.Clamp(op.Chance, 0.15, 1.0) * 1.15 * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0),
         _ => 10.0
     };
 }

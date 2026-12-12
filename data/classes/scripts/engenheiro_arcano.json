@@ -1,0 +1,302 @@
+{
+  "classId": "engenheiro_arcano",
+  "roleSummary": "Engenheiro de controle de zona: preenche o lado aliado com Torres/Autômatos de disparo automático, planta minas e dispara raios Hextec.",
+  "schoolLabel": "Tecnomagia",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "BladeBarrage",
+  "defaultArenaTheme": "BladeField",
+  "internalReferenceGuide": "Inspirado em Arcane / League of Legends (Heimerdinger, Jayce, Viktor, Jinx) e Factorio: Torres Automatizadas (Turrets), Raio da Morte Hextec, Campo Gravitacional, Minas Mordedoras/Choque, Super Mega Míssil, Autômato Blindado, Sobrecarga de Cristal.",
+  "elements": [
+    "Lightning",
+    "Fire",
+    "Arcane"
+  ],
+  "actions": [
+    "Implantar:",
+    "Canhão",
+    "Raio",
+    "Mina",
+    "Sobrecarga",
+    "Escudo",
+    "Míssil",
+    "Disparo",
+    "Autômato",
+    "Bobina",
+    "Reator",
+    "Engrenagem"
+  ],
+  "epithets": [
+    "Hextec",
+    "de Choque",
+    "de Canhão",
+    "Orbital",
+    "Magnético",
+    "de Cristal",
+    "Automatizado",
+    "Voltaico",
+    "Explosivo",
+    "de Precisão",
+    "Modular",
+    "Supremo"
+  ],
+  "summons": [
+    "Torre de Canhão",
+    "Torre de Choque",
+    "Autômato Hextec",
+    "Drone Curativo"
+  ],
+  "transforms": [
+    "Reator em Sobrecarga",
+    "Armadura Hextec",
+    "Arquiteto Mecânico"
+  ],
+  "domains": [
+    "Fábrica de Torres",
+    "Campo Eletromagnético",
+    "Oficina Hextec"
+  ],
+  "signatureOps": [
+    "Summon",
+    "SetTrap",
+    "ChainBounce",
+    "ConsumeCharge",
+    "Shield"
+  ],
+  "signatureSkills": [
+    {
+      "id": "eng_sig_drone_medico",
+      "name": "Implantar: Drone Reparador",
+      "description": "Lança drone de suporte que cura todos os aliados automaticamente por 4 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Drone Reparador",
+          "scalingStat": "Mag",
+          "multiplier": 1.05,
+          "durationTurns": 4,
+          "element": "Holy",
+          "damageType": "Magical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_raio_morte",
+      "name": "Raio Laser Hextec",
+      "description": "Feixe contínuo de cristal que queima Mana e atravessa armaduras!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 1.4,
+          "percent": 0.32,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "ManaBurn",
+          "scalingStat": "Mag",
+          "multiplier": 0.7,
+          "amount": 22,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_bobina_tesla",
+      "name": "Bobina de Arco Voltaico",
+      "description": "Descarga elétrica salta entre 4 inimigos com chance de Atordoar!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Mag",
+          "multiplier": 0.76,
+          "count": 4,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.35,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_escudo_magnetico",
+      "name": "Campo Defletor Coletivo",
+      "description": "Ergue escudo magnético absorvedor e Escudo Refletor em toda a equipe!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Lightning",
+      "mpCost": 19,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "Shield",
+          "scalingStat": "Mag",
+          "multiplier": 1.65,
+          "durationTurns": 3,
+          "element": "Lightning"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Mag",
+          "percent": 0.35,
+          "durationTurns": 2,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_super_missil",
+      "name": "Super Mega Míssil Hextec",
+      "description": "Explode todos os inimigos e EXECUTA alvos abaixo de 40% HP!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Mag",
+          "multiplier": 1.7,
+          "percent": 0.4,
+          "damageType": "Magical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_automato_colosso",
+      "name": "Implantar: Autômato Blindado",
+      "description": "Constrói golem mecânico pesadíssimo de alto dano por 5 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Autômato Hextec",
+          "scalingStat": "Mag",
+          "multiplier": 1.55,
+          "durationTurns": 5,
+          "element": "Lightning",
+          "damageType": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_armadura_hextec",
+      "name": "Ativar Armadura Hextec",
+      "description": "Veste exoesqueleto energizado (+54% poder, Aceleração, Escudo e +3 Cargas)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 25,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Armadura Hextec",
+          "percent": 0.54,
+          "durationTurns": 5,
+          "element": "Lightning"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "eng_sig_canhao_orbital",
+      "name": "Protocolo: Bateria Orbital",
+      "description": "MUDA A ARENA para Campo de Artilharia (disparos extras a cada ação aliada) + descarga total!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Lightning",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Bateria Orbital Hextec",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Lightning",
+          "domainRule": "BladeBarrage",
+          "arenaTheme": "BladeField"
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.7,
+          "damageType": "Magical",
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

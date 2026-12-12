@@ -1,0 +1,320 @@
+{
+  "classId": "guardiao",
+  "roleSummary": "Tanque supremo que alterna formas reativas do escudo, aprisiona inimigos, reflete golpes e protege todo o grupo em Raides.",
+  "schoolLabel": "Escudo",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "SacredSanctuary",
+  "defaultArenaTheme": "GoldenSanctuary",
+  "internalReferenceGuide": "Inspirado em The Rising of the Shield Hero (Naofumi: Escudo Aéreo, Prisão de Escudos, Escudo Meteoro, Dama de Ferro, Escudo da Ira / Chama Negra, Escudo de Víbora/Quimera) e Tibia Knight (Exeta Res, Exori Gran, Utamo Tempo).",
+  "elements": [
+    "Physical",
+    "Holy",
+    "Fire"
+  ],
+  "actions": [
+    "Escudo",
+    "Prisão",
+    "Muralha",
+    "Égide",
+    "Desafio",
+    "Impacto",
+    "Barreira",
+    "Choque",
+    "Dama",
+    "Fortaleza",
+    "Guarda",
+    "Bastião"
+  ],
+  "epithets": [
+    "Aéreo",
+    "da Ira",
+    "Meteoro",
+    "de Ferro",
+    "Espelhado",
+    "Inabalável",
+    "Sísmico",
+    "da Vanguarda",
+    "de Espinhos",
+    "do Bastião",
+    "Soberano",
+    "Absoluto"
+  ],
+  "summons": [
+    "Torre de Escudos",
+    "Golem de Ferro",
+    "Sentinela Real"
+  ],
+  "transforms": [
+    "Escudo da Ira",
+    "Bastião Imortal",
+    "Colosso de Titânio"
+  ],
+  "domains": [
+    "Prisão de Escudos",
+    "Cidadela Inabalável",
+    "Muralha Absoluta"
+  ],
+  "signatureOps": [
+    "ReflectShield",
+    "CounterStance",
+    "Shield",
+    "ThreatMod",
+    "BloodPact"
+  ],
+  "signatureSkills": [
+    {
+      "id": "gua_sig_prisao",
+      "name": "Prisão de Escudos",
+      "description": "Cerca o inimigo em uma gaiola de escudos causando Atordoamento e -300 BTA!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Vit",
+          "multiplier": 1.05,
+          "damageType": "Physical",
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.7,
+          "durationTurns": 1
+        },
+        {
+          "op": "AtbShift",
+          "delta": -300
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_meteoro",
+      "name": "Escudo Meteoro Coletivo",
+      "description": "Cúpula cintilante protege TODOS os aliados com escudo massivo e Barreira Mágica!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "Shield",
+          "scalingStat": "Vit",
+          "multiplier": 1.8,
+          "durationTurns": 3,
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "MBarrier",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_dama_ferro",
+      "name": "Dama de Ferro",
+      "description": "Fecha armadilha de ferro colosso que quebra armadura e executa inimigos encurralados!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Vit",
+          "multiplier": 1.35,
+          "percent": 0.38,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Vit",
+          "multiplier": 1.45,
+          "percent": 0.35,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_escudo_ira",
+      "name": "Despertar: Escudo da Ira",
+      "description": "Libera o Escudo Amaldiçoado da Ira: +48% poder, Escudo Refletor 45% e chama sombria!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Escudo da Ira",
+          "percent": 0.48,
+          "durationTurns": 4,
+          "element": "Fire"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Vit",
+          "percent": 0.45,
+          "durationTurns": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_chama_ira",
+      "name": "Sacrifício de Sangue da Ira",
+      "description": "Pacto extremo do Escudo da Ira: sacrifica 18% HP por explosão flamejante avassaladora!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "BloodPact",
+          "scalingStat": "Vit",
+          "multiplier": 2.25,
+          "percent": 0.18,
+          "damageType": "Magical",
+          "element": "Fire"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Burn",
+          "chance": 0.9,
+          "durationTurns": 3,
+          "potency": 0.16
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_giro_titan",
+      "name": "Giro Sísmico do Bastião",
+      "description": "Onda de choque em área que atinge todos os inimigos e atrai toda a ameaça!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Physical",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Vit",
+          "multiplier": 1.35,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "ThreatMod",
+          "flat": 200,
+          "multiplier": 1.8
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_espelho_real",
+      "name": "Escudo Espelho Supremo",
+      "description": "Todo o grupo reflete 45% do dano sofrido e ganha Barreira física/mágica.",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Vit",
+          "percent": 0.45,
+          "durationTurns": 3,
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Barrier",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "gua_sig_bastiao_eterno",
+      "name": "Domínio: Cidadela Absoluta",
+      "description": "Transforma a arena em fortaleza impenetrável que regenera o grupo e provoca todos.",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Cidadela Absoluta",
+          "durationTurns": 5,
+          "potency": 0.3,
+          "element": "Holy",
+          "domainRule": "SacredSanctuary",
+          "arenaTheme": "GoldenSanctuary"
+        },
+        {
+          "op": "ThreatMod",
+          "flat": 220,
+          "multiplier": 2
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

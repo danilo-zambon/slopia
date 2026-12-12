@@ -1,0 +1,362 @@
+{
+  "classId": "feiticeiro",
+  "roleSummary": "Rei da manipulação de arena e regras de combate: expande Domínios temáticos que alteram o palco inteiro e aplica técnicas espaciais/amaldiçoadas icônicas.",
+  "schoolLabel": "Domínio",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "SensoryOverload",
+  "defaultArenaTheme": "CosmicVoid",
+  "internalReferenceGuide": "Inspirado em Jujutsu Kaisen: Expansão de Domínio — Vazio Ilimitado (Gojo — muda arena para espaço cósmico + Sobrecarga Sensorial/Stop/Silence), Santuário Malevolente (Sukuna — muda arena para santuário carmesim + acerto garantido + cortes automáticos todo turno), Fulgor Negro (Black Flash), Energia Reversa, Domínio Simples, Boogie Woogie (troca posição + cega + atrasa BTA), Relação 7:3 (Nanami), Azul (Atração), Vermelho (Repulsão), Vazio Roxo (Hollow Purple), Corte que Divide o Mundo, Dez Sombras (Mahoraga/Cães Divinos).",
+  "elements": [
+    "Arcane",
+    "Shadow",
+    "Fire",
+    "Holy"
+  ],
+  "actions": [
+    "Domínio:",
+    "Fulgor",
+    "Energia",
+    "Corte",
+    "Vazio",
+    "Santuário",
+    "Atração",
+    "Repulsão",
+    "Selo",
+    "Lâmina",
+    "Voto",
+    "Sombras"
+  ],
+  "epithets": [
+    "Ilimitado",
+    "Malevolente",
+    "Negro",
+    "Reverso",
+    "Roxo",
+    "Simples",
+    "Espacial",
+    "Maldito",
+    "do Eclipse",
+    "Dimensional",
+    "da Alma",
+    "Absoluto"
+  ],
+  "summons": [
+    "Cão Divino Sombrio",
+    "General Adaptativo",
+    "Espírito Maldito"
+  ],
+  "transforms": [
+    "Zona do Fulgor Negro",
+    "Despertar do Infinito",
+    "Rei das Maldições"
+  ],
+  "domains": [
+    "Vazio Ilimitado",
+    "Santuário Malevolente",
+    "Jardim das Sombras"
+  ],
+  "signatureOps": [
+    "DomainExpand",
+    "GravityCrush",
+    "CloneStrike",
+    "CounterStance",
+    "Dispel"
+  ],
+  "signatureSkills": [
+    {
+      "id": "fei_sig_boogie_woogie",
+      "name": "Boogie Woogie (Troca Instantânea)",
+      "description": "Palma súbita que troca posições, cega o inimigo e atrasa -320 BTA!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 10,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Dex",
+          "multiplier": 0.8,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Blind",
+          "chance": 0.8,
+          "durationTurns": 2,
+          "potency": 0.35
+        },
+        {
+          "op": "AtbShift",
+          "delta": -320
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_relacao_73",
+      "name": "Técnica da Relação 7:3",
+      "description": "Cria um ponto fraco forçado no alvo (+38% dano recebido e quebra de defesa)!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 13,
+      "atbCost": 1000,
+      "visualFx": "mark",
+      "effects": [
+        {
+          "op": "MarkTarget",
+          "potency": 0.38,
+          "durationTurns": 3
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 1.15,
+          "percent": 0.28,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_energia_reversa",
+      "name": "Técnica de Energia Reversa",
+      "description": "Multiplica energia negativa por si mesma gerando cura intensa e purificando 2 penalidades!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "Heal",
+          "scalingStat": "Mag",
+          "multiplier": 1.95,
+          "element": "Holy"
+        },
+        {
+          "op": "Dispel",
+          "dispelKind": "debuff",
+          "count": 2
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_azul_atracao",
+      "name": "Lapso: Azul (Atração Infinita)",
+      "description": "Campo gravitacional puxa todos os inimigos arrancando % da Vida atual e atrasando BTA!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "GravityCrush",
+          "percent": 0.16,
+          "element": "Arcane"
+        },
+        {
+          "op": "AtbShift",
+          "delta": -200
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_vermelho_repulsao",
+      "name": "Reversão: Vermelho (Repulsão)",
+      "description": "Explosão repulsiva violenta que dissipa proteções inimigas e gera +2 Energia Maldita!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Mag",
+          "multiplier": 1.65,
+          "damageType": "Magical",
+          "element": "Fire"
+        },
+        {
+          "op": "Dispel",
+          "dispelKind": "buff",
+          "count": 2
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_vazio_roxo",
+      "name": "Técnica Imaginária: Vazio Roxo",
+      "description": "Colisão de Azul e Vermelho que consome Energia Maldita, aniquila buffs e rasga toda a arena!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "Dispel",
+          "dispelKind": "buff",
+          "count": 3
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.85,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 0.7,
+          "percent": 0.38,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_santuario_malevolente",
+      "name": "Expansão de Domínio: Santuário Malevolente",
+      "description": "MUDA A ARENA para o Santuário Carmesim: ACERTO GARANTIDO (ignora esquiva) e chuva automática de cortes em todos todo turno!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Santuário Malevolente",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Shadow",
+          "domainRule": "GuaranteedHitSlash",
+          "arenaTheme": "CrimsonShrine"
+        },
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Mag",
+          "multiplier": 0.7,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_vazio_ilimitado",
+      "name": "Expansão de Domínio: Vazio Ilimitado",
+      "description": "MUDA A ARENA para o Espaço Cósmico Infinito: Sobrecarga Sensorial (-45% BTA inimigo, Paralisia Temporal e Silêncio)!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Vazio Ilimitado",
+          "durationTurns": 5,
+          "potency": 0.36,
+          "element": "Arcane",
+          "domainRule": "SensoryOverload",
+          "arenaTheme": "CosmicVoid"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stop",
+          "chance": 0.65,
+          "durationTurns": 1
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Silence",
+          "chance": 0.8,
+          "durationTurns": 2
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "fei_sig_corte_mundo",
+      "name": "Corte que Divide o Mundo",
+      "description": "Corte espacial absoluto que atravessa escudos, estilhaça armadura e executa o alvo!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "Dispel",
+          "dispelKind": "buff",
+          "count": 2
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Mag",
+          "multiplier": 1.85,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

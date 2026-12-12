@@ -22,7 +22,9 @@ public sealed class SkillTreeNode
     public string IconSymbol { get; init; } = "*";
     public List<string>? ParentNodeIds { get; init; }
     public int PowerRating { get; init; }
+    public int ComplexityRating { get; init; }
     public bool IsRareAnomaly { get; init; }
+    public bool IsSignatureSkill { get; init; }
 
     public IEnumerable<string> GetEffectiveParentIds()
     {
@@ -49,6 +51,17 @@ public sealed class BaseClassDefinition
     public List<string> ThematicKeywords { get; init; } = [];
     public List<string> ForbiddenThemes { get; init; } = [];
     public List<SkillTreeNode> StarterTree { get; init; } = [];
+}
+
+public sealed class CapturedCompanion
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public char Glyph { get; init; } = '&';
+    public int Level { get; init; } = 1;
+    public ElementType Element { get; init; } = ElementType.Physical;
+    public CaptureMode Mode { get; init; } = CaptureMode.Beast;
+    public string SignatureSkillName { get; init; } = "Investida Feroz";
 }
 
 public sealed record ClassSummaryDto(

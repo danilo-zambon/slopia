@@ -1,0 +1,293 @@
+{
+  "classId": "xama",
+  "roleSummary": "Híbrido elemental versátil que preenche o campo com totens de ataque/cura, acelera aliados e encadeia raios.",
+  "schoolLabel": "Xamanismo",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "AlchemyMatrix",
+  "defaultArenaTheme": "ConquerorStorm",
+  "internalReferenceGuide": "Inspirado em Shaman de World of Warcraft (Totens de Cura/Fogo/Trovão, Chain Lightning, Bloodlust/Heroism, Spirit Link Totem, Lava Burst) e Shaman King (Fusão Espiritual / Oversoul).",
+  "elements": [
+    "Lightning",
+    "Fire",
+    "Holy",
+    "Ice"
+  ],
+  "actions": [
+    "Totem",
+    "Cadeia",
+    "Fusão",
+    "Explosão",
+    "Chuva",
+    "Espírito",
+    "Trovão",
+    "Rito",
+    "Fúria",
+    "Chamado",
+    "Onda",
+    "Vento"
+  ],
+  "epithets": [
+    "de Trovão",
+    "da Vida",
+    "de Magma",
+    "Ancestral",
+    "do Lobo",
+    "Elemental",
+    "da Tempestade",
+    "Espiritual",
+    "Tribal",
+    "Vulcânica",
+    "Sagrada",
+    "Primordial"
+  ],
+  "summons": [
+    "Totem de Trovão",
+    "Totem da Vida",
+    "Totem de Magma",
+    "Espírito do Lobo"
+  ],
+  "transforms": [
+    "Fusão Espiritual (Oversoul)",
+    "Lobo Ancestral",
+    "Avatar Elemental"
+  ],
+  "domains": [
+    "Círculo dos Totens",
+    "Tempestade Ancestral",
+    "Vale dos Espíritos"
+  ],
+  "signatureOps": [
+    "Summon",
+    "ChainBounce",
+    "SoulLink",
+    "Overdrive",
+    "StatusDetonate"
+  ],
+  "signatureSkills": [
+    {
+      "id": "xam_sig_totem_vida",
+      "name": "Plantar Totem da Vida",
+      "description": "Invoca Totem sagrado que cura todos os aliados automaticamente por 4 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Totem da Vida",
+          "scalingStat": "Spr",
+          "multiplier": 1.1,
+          "durationTurns": 4,
+          "element": "Holy",
+          "damageType": "Magical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_elo_totem",
+      "name": "Totem de Elo Espiritual",
+      "description": "Equaliza a porcentagem de Vida de todo o grupo e aplica cura coletiva!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "SoulLink",
+          "scalingStat": "Spr",
+          "multiplier": 1.2,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_heroismo",
+      "name": "Grito Ancestral (Heroísmo)",
+      "description": "Acelera TODO o grupo em Sobrecarga (+28% poder e +260 BTA)!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Lightning",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "Overdrive",
+          "scalingStat": "Mag",
+          "percent": 0.28,
+          "durationTurns": 3,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_estouro_lava",
+      "name": "Estouro de Lava",
+      "description": "Explode Queimaduras ativas no alvo com dano ígneo crítico garantido!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "StatusDetonate",
+          "scalingStat": "Mag",
+          "multiplier": 1.55,
+          "element": "Fire"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Burn",
+          "chance": 0.8,
+          "durationTurns": 3,
+          "potency": 0.14
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_totem_magma",
+      "name": "Plantar Totem de Magma",
+      "description": "Invoca Totem vulcânico que incinera os inimigos por 5 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Totem de Magma",
+          "scalingStat": "Mag",
+          "multiplier": 1.3,
+          "durationTurns": 5,
+          "element": "Fire",
+          "damageType": "Magical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_oversoul",
+      "name": "Fusão Espiritual (Oversoul)",
+      "description": "Funde sua alma ao Espírito Ancestral (+52% poder elemental, Escudo e Aceleração)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Fusão Espiritual",
+          "percent": 0.52,
+          "durationTurns": 5,
+          "element": "Lightning"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_tempestade_ancestral",
+      "name": "Tempestade dos 4 Elementos",
+      "description": "Cadeia de 4 descargas elementais que atordoa e consome Espíritos Ancestrais!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Mag",
+          "multiplier": 0.82,
+          "count": 4,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.45,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "xam_sig_vale_espiritos",
+      "name": "Domínio: Vale dos Espíritos",
+      "description": "Converte dano elemental em cura/MP para todo o grupo e invoca Espírito do Lobo!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Vale dos Espíritos",
+          "durationTurns": 5,
+          "potency": 0.32,
+          "element": "Lightning",
+          "domainRule": "AlchemyMatrix",
+          "arenaTheme": "ConquerorStorm"
+        },
+        {
+          "op": "Summon",
+          "summonName": "Espírito do Lobo",
+          "scalingStat": "Mag",
+          "multiplier": 1.4,
+          "durationTurns": 5,
+          "element": "Lightning",
+          "damageType": "Magical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

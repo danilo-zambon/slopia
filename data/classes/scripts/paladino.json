@@ -1,0 +1,315 @@
+{
+  "classId": "paladino",
+  "roleSummary": "Híbrido marcial-sagrado que mantém auras, protege aliados com Imposição de Mãos e pune inimigos com Martelos da Luz.",
+  "schoolLabel": "Templário",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "SacredSanctuary",
+  "defaultArenaTheme": "GoldenSanctuary",
+  "internalReferenceGuide": "Inspirado em Paladinos de Diablo II/III/IV e World of Warcraft: Martelo Abençoado (Blessed Hammer), Imposição de Mãos (Lay on Hands), Consagração (Consecration), Escudo Divino (Divine Shield), Ira Vingativa (Avenging Wrath / Asas Douradas), Veredito do Templário.",
+  "elements": [
+    "Holy",
+    "Fire",
+    "Physical"
+  ],
+  "actions": [
+    "Martelo",
+    "Veredito",
+    "Imposição",
+    "Consagração",
+    "Escudo",
+    "Lâmina",
+    "Juramento",
+    "Aura",
+    "Cruzada",
+    "Julgamento",
+    "Selo",
+    "Luz"
+  ],
+  "epithets": [
+    "Abençoado",
+    "da Aurora",
+    "Templário",
+    "Divino",
+    "Vingativo",
+    "do Sol",
+    "Sagrado",
+    "da Honra",
+    "Radiante",
+    "da Fé",
+    "Incorruptível",
+    "Celeste"
+  ],
+  "summons": [
+    "Cavaleiro Solar",
+    "Grifo Dourado",
+    "Guardião da Aurora"
+  ],
+  "transforms": [
+    "Ira Vingativa",
+    "Templário Radiante",
+    "Avatar da Aurora"
+  ],
+  "domains": [
+    "Solo Consagrado",
+    "Altar da Aurora",
+    "Bastião Solar"
+  ],
+  "signatureOps": [
+    "ConsumeCharge",
+    "DomainExpand",
+    "Heal",
+    "CounterStance",
+    "ReflectShield"
+  ],
+  "signatureSkills": [
+    {
+      "id": "pal_sig_martelo",
+      "name": "Martelos Abençoados",
+      "description": "Martelos giratórios de luz ricocheteiam entre 3 inimigos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Str",
+          "multiplier": 0.72,
+          "count": 3,
+          "damageType": "Magical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_escudo_divino",
+      "name": "Escudo Divino",
+      "description": "Invoca cúpula dourada impenetrável com Escudo massivo e Escudo Refletor!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "Shield",
+          "scalingStat": "Spr",
+          "multiplier": 2.3,
+          "durationTurns": 3,
+          "element": "Holy"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Spr",
+          "percent": 0.4,
+          "durationTurns": 2,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_veredito",
+      "name": "Veredito do Templário",
+      "description": "Consome todos os Selos de Luz em golpe esmagador que quebra armaduras!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.55,
+          "damageType": "Physical",
+          "element": "Holy"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 0.75,
+          "percent": 0.3,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_consagracao",
+      "name": "Consagração da Arena",
+      "description": "Consagra o campo inteiro em luz dourada: cura aliados todo turno e cega inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Solo Consagrado",
+          "durationTurns": 4,
+          "potency": 0.28,
+          "element": "Holy",
+          "domainRule": "SacredSanctuary",
+          "arenaTheme": "GoldenSanctuary"
+        },
+        {
+          "op": "Damage",
+          "scalingStat": "Spr",
+          "multiplier": 1.05,
+          "damageType": "Magical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_martelo_justica",
+      "name": "Martelo da Justiça",
+      "description": "Arremessa martelo solar que atordoa o inimigo e atrasa -260 BTA.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Str",
+          "multiplier": 1.3,
+          "damageType": "Physical",
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.72,
+          "durationTurns": 1
+        },
+        {
+          "op": "AtbShift",
+          "delta": -260
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_ira_vingativa",
+      "name": "Asas da Ira Vingativa",
+      "description": "Abre asas douradas (+52% poder, Aceleração, +2 Selos de Luz e Escudo)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Ira Vingativa",
+          "percent": 0.52,
+          "durationTurns": 5,
+          "element": "Holy"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_sacrificio_luz",
+      "name": "Aura do Sacrifício Coletivo",
+      "description": "Equaliza a vida do grupo inteiro com Elo Espiritual e ergue Barreira Mágica!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "SoulLink",
+          "scalingStat": "Spr",
+          "multiplier": 1.2,
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "MBarrier",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "pal_sig_cruzada_final",
+      "name": "Cruzada da Aurora Suprema",
+      "description": "Consagra a arena e consome todos os Selos em julgamento devastador sobre todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Altar da Aurora",
+          "durationTurns": 5,
+          "potency": 0.35,
+          "element": "Holy",
+          "domainRule": "SacredSanctuary",
+          "arenaTheme": "GoldenSanctuary"
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.7,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

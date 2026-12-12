@@ -129,7 +129,8 @@ public sealed record CharacterSheetMessage(
     List<string> UnlockedNodeIds,
     int Gold = 0,
     Dictionary<string, int>? SkillNodeRanks = null,
-    List<string>? EquippedActiveSkillIds = null) : ServerMessage;
+    List<string>? EquippedActiveSkillIds = null,
+    List<CapturedCompanion>? CapturedCompanions = null) : ServerMessage;
 
 public sealed record BattleStateMessage(BattleSnapshotDto Battle) : ServerMessage;
 

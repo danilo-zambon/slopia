@@ -5,11 +5,13 @@ namespace Slopia.Core.Classes;
 
 /// <summary>
 /// Construtor determinístico da Teia de Habilidades (10×10 por classe × 2 = 200 nós).
-/// - Garante 100% de habilidades ÚNICAS (zero nomes repetidos e assinaturas mecânicas distintas entre raridades!)
-/// - Profundamente temático para cada uma das 24 classes, combinando suas 3+ mecânicas exclusivas + temas da classe
-/// - Usa todas as 31 operações da Effect DSL (incluindo ManaBurn, ReflectShield, ArmorBreak, StatusDetonate,
-///   TimeRewind, SoulLink, GravityCrush, Overdrive, DomainExpand, CounterStance, MarkTarget, CloneStrike, etc.)
-/// - Raridades Lendária, Mítica e ANOMALIA são realmente escassas e muito mais fortes!
+/// - Carrega o script dedicado de cada uma das 36 classes (data/classes/scripts/{classId}.json)
+/// - Mistura habilidades IGUAIS/canônicas (SignatureSkills do script) com habilidades BASEADAS 100% únicas
+/// - Regra de Ouro de Raridade vs. Nível:
+///     * RARIDADE (Comum → Anomalia) = determinada pela UNICIDADE E COMPLEXIDADE MECÂNICA do efeito (SkillComplexityEvaluator),
+///       independentemente de a skill ser forte ou fraca em dano bruto!
+///     * NÍVEL DE DESBLOQUEIO (RequiredLevel 1..98) = determinado pela FORÇA BRUTA (SkillPowerEvaluator — capacidade real de vencer combates)!
+/// - Garante 200 nomes 100% únicos por personagem (zero duplicatas!).
 /// </summary>
 public static class MassiveSkillTreeBuilder
 {
@@ -23,33 +25,21 @@ public static class MassiveSkillTreeBuilder
 
     public const int BranchesPerTree = GridCols;
     public const int RowsPerTree = GridRows;
+    public const int TargetPassivesPerTree = 60;
+    public const int TargetActivesPerTree = 40;
 
     public const double AnomalyChancePerEligibleNode = 0.0007;
-    public const double MythicChancePerOuterNode = 0.022;
 
-    private sealed record ClassThemeProfile(
-        string SchoolLabel,
-        DamageType PrimaryDamageType,
-        ElementType[] Elements,
-        string[] Actions,
-        string[] Epithets,
-        string[] Summons,
-        string[] Transforms,
-        string[] Domains,
-        EffectOp[] SignatureOps);
-
-    private sealed record SynthesizedSkill(
-        string Name,
-        string Description,
+    private sealed record CandidateNodeSkill(
+        SkillDefinition Skill,
         string SchoolTag,
-        string Icon,
-        string VisualFx,
-        bool IsPassive,
-        SkillTarget Target,
-        ElementType Element,
-        int BaseMp,
-        List<EffectOperation> Effects,
-        string MechanicalSignature);
+        string IconSymbol,
+        int PowerRating,
+        int ComplexityRating,
+        SkillRarity Rarity,
+        int RequiredLevel,
+        bool IsSignature,
+        bool IsAnomaly);
 
     public static List<SkillTreeNode> BuildCharacter200NodeTree(
         BaseClassDefinition birthClass,
@@ -59,20 +49,18 @@ public static class MassiveSkillTreeBuilder
         var nodes = new List<SkillTreeNode>(TotalNodesPerCharacter);
         var isPureblood = birthClass.Id.Equals(specializedClass.Id, StringComparison.OrdinalIgnoreCase);
 
-        // Garante unicidade global de nomes e assinaturas em todos os 200 nós do personagem!
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var usedSignaturesPerRarity = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var characterAnomalyAwarded = false;
 
         nodes.AddRange(BuildClass100NodeWeb(
             birthClass, treeSlot: 0, isPurebloodMastery: false,
             treeSeed: unchecked(treeSeed * 31 + 17),
-            usedNames, usedSignaturesPerRarity, ref characterAnomalyAwarded));
+            usedNames, ref characterAnomalyAwarded));
 
         nodes.AddRange(BuildClass100NodeWeb(
             specializedClass, treeSlot: 1, isPurebloodMastery: isPureblood,
             treeSeed: unchecked(treeSeed * 97 + 53),
-            usedNames, usedSignaturesPerRarity, ref characterAnomalyAwarded));
+            usedNames, ref characterAnomalyAwarded));
 
         return nodes;
     }
@@ -100,21 +88,18 @@ public static class MassiveSkillTreeBuilder
         bool isPurebloodMastery,
         int treeSeed,
         HashSet<string> usedNames,
-        HashSet<string> usedSignaturesPerRarity,
         ref bool characterAnomalyAwarded)
     {
-        var result = new List<SkillTreeNode>(NodesPerTree);
         var primaryStat = cls.PrimaryStats.Count > 0 ? cls.PrimaryStats[0] : StatKind.Str;
         var secondaryStat = cls.PrimaryStats.Count > 1 ? cls.PrimaryStats[1] : primaryStat;
         var prefix = isPurebloodMastery ? $"{cls.Id}_m" : cls.Id;
-        var profile = GetClassThemeProfile(cls.Id);
+        var script = ResolveClassScript(cls);
 
         var starterRoot = !isPurebloodMastery ? cls.StarterTree.FirstOrDefault(n => n.ParentNodeId is null) : null;
         var starterChildren = !isPurebloodMastery
             ? cls.StarterTree.Where(n => n.ParentNodeId is not null).ToList()
             : [];
 
-        // Pré-registra nomes das skills iniciais de classes.json para nunca colidir
         if (starterRoot is not null) usedNames.Add(starterRoot.Skill.Name);
         foreach (var sc in starterChildren.Take(2)) usedNames.Add(sc.Skill.Name);
 
@@ -134,14 +119,38 @@ public static class MassiveSkillTreeBuilder
             }
         }
 
-        var rng = new Random(treeSeed ^ ComputeDeterministicSeed(prefix));
-        var mythicAwardedInTree = false;
-        var legendariesInTree = 0;
+        // Lista de células da teia excluindo os 3 slots iniciais, ordenadas do centro (anel 0..5) para fora!
+        var nonStarterCells = new List<(int X, int Y, int Ring, int Manhattan)>(NodesPerTree);
+        for (var y = 0; y < GridRows; y++)
+        {
+            for (var x = 0; x < GridCols; x++)
+            {
+                if (x == OriginCol && y == OriginRow && starterRoot is not null) continue;
+                if (x == OriginCol + 1 && y == OriginRow && starterChildren.Count >= 1) continue;
+                if (x == OriginCol && y == OriginRow + 1 && starterChildren.Count >= 2) continue;
 
-        // Gera uma permutação determinística de 144 pares (Ação × Epíteto) exclusivos desta árvore!
-        var namePairs = new List<(int A, int E)>(profile.Actions.Length * profile.Epithets.Length);
-        for (var a = 0; a < profile.Actions.Length; a++)
-            for (var e = 0; e < profile.Epithets.Length; e++)
+                var ring = RingDistance(x, y);
+                var manhattan = Math.Abs(x - OriginCol) + Math.Abs(y - OriginRow);
+                nonStarterCells.Add((x, y, ring, manhattan));
+            }
+        }
+
+        var rng = new Random(treeSeed ^ ComputeDeterministicSeed(prefix));
+        nonStarterCells.Sort((a, b) =>
+        {
+            var rCmp = a.Ring.CompareTo(b.Ring);
+            if (rCmp != 0) return rCmp;
+            var mCmp = a.Manhattan.CompareTo(b.Manhattan);
+            if (mCmp != 0) return mCmp;
+            return ((a.X * 17 + a.Y * 31) ^ treeSeed).CompareTo((b.X * 17 + b.Y * 31) ^ treeSeed);
+        });
+
+        // Gera permutação determinística de 144 pares (Ação × Epíteto) do script da classe
+        var actions = script.Actions.Count > 0 ? script.Actions : ["Golpe", "Corte", "Técnica", "Pulso", "Foco", "Lâmina", "Impulso", "Postura", "Onda", "Selo", "Choque", "Ruptura"];
+        var epithets = script.Epithets.Count > 0 ? script.Epithets : ["Marcial", "Arcano", "Veloz", "Soberano", "Feroz", "Supremo", "Ancestral", "Eterno", "Mortal", "Divino", "Sombrio", "Celeste"];
+        var namePairs = new List<(int A, int E)>(actions.Count * epithets.Count);
+        for (var a = 0; a < actions.Count; a++)
+            for (var e = 0; e < epithets.Count; e++)
                 namePairs.Add((a, e));
         for (var i = namePairs.Count - 1; i > 0; i--)
         {
@@ -150,425 +159,903 @@ public static class MassiveSkillTreeBuilder
         }
         var pairCursor = 0;
 
-        var rarityIndexCounters = new Dictionary<SkillRarity, int>();
-        int NextIndexFor(SkillRarity r)
+        // 1. Coleta primeiro TODAS as SignatureSkills (IGUAIS ao anime/jogo) do script da classe!
+        var candidates = new List<CandidateNodeSkill>(nonStarterCells.Count);
+        foreach (var sig in script.SignatureSkills)
         {
-            var cur = rarityIndexCounters.TryGetValue(r, out var val) ? val : 0;
-            rarityIndexCounters[r] = cur + 1;
-            return cur;
+            if (candidates.Count >= nonStarterCells.Count)
+                break;
+
+            var uniqueName = ReserveUniqueName(sig.Name, cls.Name, usedNames, isPurebloodMastery);
+            var clonedTags = new List<string>(sig.Tags);
+            if (!clonedTags.Contains(cls.Id, StringComparer.OrdinalIgnoreCase)) clonedTags.Add(cls.Id);
+            if (!clonedTags.Contains("assinatura", StringComparer.OrdinalIgnoreCase)) clonedTags.Add("assinatura");
+
+            var cloned = new SkillDefinition
+            {
+                Id = $"sk_{prefix}_{sig.Id}",
+                Name = uniqueName,
+                Description = sig.Description,
+                Kind = sig.Kind,
+                Target = sig.Target,
+                Element = sig.Element,
+                MpCost = sig.MpCost,
+                AtbCost = sig.Kind == SkillKind.Passive ? 0 : 1000,
+                VisualFx = sig.VisualFx,
+                Effects = [.. sig.Effects],
+                Tags = clonedTags
+            };
+
+            var pwr = SkillPowerEvaluator.CalculatePower(cloned);
+            var cmplx = SkillComplexityEvaluator.CalculateComplexity(cloned);
+            var rarity = SkillComplexityEvaluator.DetermineRarity(cloned);
+            var reqLvl = SkillPowerEvaluator.DetermineRequiredLevel(pwr);
+
+            candidates.Add(new CandidateNodeSkill(
+                cloned,
+                script.SchoolLabel,
+                PickIconForSkill(cloned, rarity, isSignature: true),
+                pwr,
+                cmplx,
+                rarity,
+                reqLvl,
+                IsSignature: true,
+                IsAnomaly: false));
         }
 
-        for (var y = 0; y < GridRows; y++)
+        // 1.5. Injeta 2 Obras-Primas de ALTÍSSIMA COMPLEXIDADE (Lendária & Mítica) exclusivas do perfil da classe,
+        //      usando as mecânicas avançadas (Sentença Retardada, Voto Vinculativo, Roda da Adaptação, Inversão Causal,
+        //      Eco Recursivo e Paradoxo de Domínio)!
+        foreach (var complexSk in BuildComplexMasterpieceSkills(cls, script, primaryStat, secondaryStat, isPurebloodMastery, usedNames))
         {
-            for (var x = 0; x < GridCols; x++)
+            if (candidates.Count >= nonStarterCells.Count)
+                break;
+
+            var pwr = SkillPowerEvaluator.CalculatePower(complexSk);
+            var cmplx = SkillComplexityEvaluator.CalculateComplexity(complexSk);
+            var rarity = SkillComplexityEvaluator.DetermineRarity(complexSk);
+            var reqLvl = SkillPowerEvaluator.DetermineRequiredLevel(pwr);
+
+            candidates.Add(new CandidateNodeSkill(
+                complexSk,
+                script.SchoolLabel,
+                PickIconForSkill(complexSk, rarity, isSignature: true),
+                pwr,
+                cmplx,
+                rarity,
+                reqLvl,
+                IsSignature: true,
+                IsAnomaly: false));
+        }
+
+        // 2. Preenche o restante da teia com habilidades BASEADAS no script da classe
+        //    mantendo a proporção EXATA de 60% PASSIVAS / 40% ATIVAS por árvore (60 Passivas + 40 Ativas = 100 nós),
+        //    intercaladas uniformemente do nível 1 ao nível 98 e espalhadas por TODAS as raridades!
+        var starterPassiveCount = (starterRoot?.Skill.Kind == SkillKind.Passive ? 1 : 0)
+                                  + starterChildren.Take(2).Count(sc => sc.Skill.Kind == SkillKind.Passive);
+        var starterActiveCount = (starterRoot?.Skill.Kind == SkillKind.Active ? 1 : 0)
+                                 + starterChildren.Take(2).Count(sc => sc.Skill.Kind == SkillKind.Active);
+
+        var fixedPassives = starterPassiveCount + candidates.Count(c => c.Skill.Kind == SkillKind.Passive);
+        var fixedActives = starterActiveCount + candidates.Count(c => c.Skill.Kind == SkillKind.Active);
+
+        var remaining = nonStarterCells.Count - candidates.Count;
+        var neededPassives = Math.Clamp(TargetPassivesPerTree - fixedPassives, 0, remaining);
+        var neededActives = Math.Max(0, remaining - neededPassives);
+
+        var passivesBuilt = 0;
+        var activesBuilt = 0;
+
+        for (var i = 0; i < remaining; i++)
+        {
+            var progress = remaining <= 1 ? 0.5 : (double)i / (remaining - 1); // 0.0 -> 1.0 (escala de força bruta!)
+            var isAnomaly = false;
+            if (!characterAnomalyAwarded && progress >= 0.72 && activesBuilt < neededActives && rng.NextDouble() < AnomalyChancePerEligibleNode * 2.5)
             {
-                var nodeId = gridIds[x, y];
-                var ring = RingDistance(x, y);
-                var manhattan = Math.Abs(x - OriginCol) + Math.Abs(y - OriginRow);
-                var parentIds = ResolveWebParents(gridIds, x, y);
-                var primaryParent = parentIds.Count > 0 ? parentIds[0] : null;
-
-                if (x == OriginCol && y == OriginRow && starterRoot is not null)
-                {
-                    var pwr = Math.Clamp(SkillPowerEvaluator.CalculatePower(starterRoot.Skill), 12, 22);
-                    result.Add(new SkillTreeNode
-                    {
-                        NodeId = starterRoot.NodeId,
-                        ClassId = cls.Id,
-                        Tier = 1,
-                        RequiredLevel = 1,
-                        ParentNodeId = null,
-                        ParentNodeIds = [],
-                        Skill = starterRoot.Skill,
-                        Rarity = SkillRarity.Comum,
-                        MaxRank = 5,
-                        TreeSlot = treeSlot,
-                        BranchIndex = x,
-                        RowIndex = y,
-                        BranchName = string.Empty,
-                        InspirationTag = cls.Name,
-                        IconSymbol = "+",
-                        PowerRating = pwr,
-                        IsRareAnomaly = false
-                    });
-                    continue;
-                }
-
-                if (x == OriginCol + 1 && y == OriginRow && starterChildren.Count >= 1)
-                {
-                    var st = starterChildren[0];
-                    var pwr = Math.Clamp(SkillPowerEvaluator.CalculatePower(st.Skill), 20, 30);
-                    result.Add(CreateStarterChildNode(st, cls, treeSlot, x, y, parentIds, pwr));
-                    continue;
-                }
-
-                if (x == OriginCol && y == OriginRow + 1 && starterChildren.Count >= 2)
-                {
-                    var st = starterChildren[1];
-                    var pwr = Math.Clamp(SkillPowerEvaluator.CalculatePower(st.Skill), 20, 30);
-                    result.Add(CreateStarterChildNode(st, cls, treeSlot, x, y, parentIds, pwr));
-                    continue;
-                }
-
-                var isOuterNode = ring >= 5;
-                var isAnomaly = false;
-                if (!characterAnomalyAwarded && ring >= 4 && rng.NextDouble() < AnomalyChancePerEligibleNode)
-                {
-                    isAnomaly = true;
-                    characterAnomalyAwarded = true;
-                }
-
-                var rarity = DetermineRarity(ring, manhattan, isOuterNode, isAnomaly, rng, ref mythicAwardedInTree, ref legendariesInTree);
-                var reqLevel = DetermineRequiredLevel(ring, manhattan, rarity);
-                var tier = Math.Clamp(ring == 0 ? 1 : ring, 1, 5);
-                var maxRank = rarity switch
-                {
-                    SkillRarity.Mitica => 1,
-                    SkillRarity.Anomalia => 3,
-                    SkillRarity.Lendaria => 3,
-                    _ => 5
-                };
-
-                var rarityMult = rarity switch
-                {
-                    SkillRarity.Comum => 0.60,
-                    SkillRarity.Incomum => 0.88,
-                    SkillRarity.Rara => 1.22,
-                    SkillRarity.Epica => 1.58,
-                    SkillRarity.Lendaria => 2.10,
-                    SkillRarity.Mitica => 2.70,
-                    SkillRarity.Anomalia => 3.25,
-                    _ => 0.80
-                };
-                var distanceScale = 0.72 + (ring * 0.14) + (manhattan * 0.03) + (isPurebloodMastery ? 0.06 : 0.0);
-                var effectiveScale = Math.Round(rarityMult * distanceScale, 2);
-
-                var stat = (x + y) % 3 == 0 ? secondaryStat : primaryStat;
-                var slotSeq = NextIndexFor(rarity);
-
-                var synth = SynthesizeUniqueThematicSkill(
-                    cls, profile, rarity, stat, secondaryStat, effectiveScale,
-                    slotSeq, isPurebloodMastery, namePairs, ref pairCursor,
-                    usedNames, usedSignaturesPerRarity, rng);
-
-                var mpCost = synth.IsPassive
-                    ? 0
-                    : Math.Clamp(synth.BaseMp + (ring * 3) + (rarity >= SkillRarity.Lendaria ? 6 : 0), 5, 82);
-
-                var tags = new List<string> { cls.Id, rarity.ToString().ToLowerInvariant(), synth.SchoolTag.ToLowerInvariant() };
-                if (isAnomaly) tags.Add("anomalia");
-                if (rarity == SkillRarity.Mitica) tags.Add("pedra_angular");
-
-                var skill = new SkillDefinition
-                {
-                    Id = $"sk_{nodeId}",
-                    Name = synth.Name,
-                    Description = synth.Description,
-                    Kind = synth.IsPassive ? SkillKind.Passive : SkillKind.Active,
-                    Target = synth.IsPassive ? SkillTarget.Self : synth.Target,
-                    Element = synth.Element,
-                    MpCost = mpCost,
-                    AtbCost = 1000,
-                    VisualFx = isAnomaly ? "anomaly" : synth.VisualFx,
-                    Effects = synth.Effects,
-                    Tags = tags
-                };
-
-                var rawEval = SkillPowerEvaluator.CalculatePower(skill);
-                var rarityFloorBonus = rarity switch
-                {
-                    SkillRarity.Comum => 0,
-                    SkillRarity.Incomum => 8,
-                    SkillRarity.Rara => 22,
-                    SkillRarity.Epica => 40,
-                    SkillRarity.Lendaria => 70,
-                    SkillRarity.Mitica => 115,
-                    SkillRarity.Anomalia => 160,
-                    _ => 0
-                };
-                var minPowerForRing = (ring * 16) + (manhattan * 2) + rarityFloorBonus + 8;
-                var powerRating = isAnomaly
-                    ? Math.Max(rawEval + 65, 220 + (ring * 8))
-                    : Math.Max(rawEval + (rarity >= SkillRarity.Lendaria ? 24 : 0), minPowerForRing);
-
-                result.Add(new SkillTreeNode
-                {
-                    NodeId = nodeId,
-                    ClassId = cls.Id,
-                    Tier = tier,
-                    RequiredLevel = reqLevel,
-                    ParentNodeId = primaryParent,
-                    ParentNodeIds = parentIds,
-                    Skill = skill,
-                    Rarity = rarity,
-                    MaxRank = maxRank,
-                    TreeSlot = treeSlot,
-                    BranchIndex = x,
-                    RowIndex = y,
-                    BranchName = string.Empty,
-                    InspirationTag = isAnomaly ? "Anomalia Proibida" : $"{cls.Name} | {synth.SchoolTag}",
-                    IconSymbol = isAnomaly ? "!" : (rarity == SkillRarity.Mitica ? "#" : synth.Icon),
-                    PowerRating = powerRating,
-                    IsRareAnomaly = isAnomaly
-                });
+                isAnomaly = true;
+                characterAnomalyAwarded = true;
             }
+
+            // Intercalação proporcional (Bresenham): distribui Ativas e Passivas igualmente em TODOS os níveis!
+            bool shouldBePassive;
+            if (isAnomaly)
+            {
+                shouldBePassive = false;
+            }
+            else if (passivesBuilt >= neededPassives)
+            {
+                shouldBePassive = false;
+            }
+            else if (activesBuilt >= neededActives)
+            {
+                shouldBePassive = true;
+            }
+            else
+            {
+                var targetPassivesSoFar = (int)Math.Round(((double)(i + 1) * neededPassives) / remaining);
+                shouldBePassive = passivesBuilt < targetPassivesSoFar;
+            }
+
+            var stat = i % 3 == 0 ? secondaryStat : primaryStat;
+            var seq = shouldBePassive ? passivesBuilt : activesBuilt;
+            var cand = SynthesizeBasedSkill(
+                cls, script, stat, secondaryStat, progress, seq, shouldBePassive, isAnomaly,
+                isPurebloodMastery, actions, epithets, namePairs, ref pairCursor, usedNames, rng);
+            candidates.Add(cand);
+
+            if (cand.Skill.Kind == SkillKind.Passive) passivesBuilt++;
+            else activesBuilt++;
+        }
+
+        // 3. Ordena TODOS os candidatos pela FORÇA BRUTA (PowerRating / RequiredLevel)
+        //    para posicionar os mais fracos perto do centro (4,4) e os mais poderosos nas bordas!
+        //    (Raridade continua livre em todas as camadas, guiada pela complexidade do efeito!)
+        candidates.Sort((a, b) =>
+        {
+            var pCmp = a.PowerRating.CompareTo(b.PowerRating);
+            if (pCmp != 0) return pCmp;
+            return a.ComplexityRating.CompareTo(b.ComplexityRating);
+        });
+
+        var result = new List<SkillTreeNode>(NodesPerTree);
+
+        // Adiciona os 3 nós iniciais (se não for árvore Maestria)
+        if (starterRoot is not null)
+        {
+            var pwr = SkillPowerEvaluator.CalculatePower(starterRoot.Skill);
+            var cmplx = SkillComplexityEvaluator.CalculateComplexity(starterRoot.Skill);
+            var rarity = SkillComplexityEvaluator.DetermineRarity(starterRoot.Skill);
+            result.Add(new SkillTreeNode
+            {
+                NodeId = starterRoot.NodeId,
+                ClassId = cls.Id,
+                Tier = 1,
+                RequiredLevel = 1,
+                ParentNodeId = null,
+                ParentNodeIds = [],
+                Skill = starterRoot.Skill,
+                Rarity = rarity,
+                MaxRank = MaxRankForRarity(rarity),
+                TreeSlot = treeSlot,
+                BranchIndex = OriginCol,
+                RowIndex = OriginRow,
+                BranchName = string.Empty,
+                InspirationTag = $"{cls.Name} | Assinatura",
+                IconSymbol = "+",
+                PowerRating = pwr,
+                ComplexityRating = cmplx,
+                IsRareAnomaly = false,
+                IsSignatureSkill = true
+            });
+        }
+
+        if (starterChildren.Count >= 1)
+        {
+            var pIds = ResolveWebParents(gridIds, OriginCol + 1, OriginRow);
+            result.Add(CreateStarterChildNode(starterChildren[0], cls, treeSlot, OriginCol + 1, OriginRow, pIds));
+        }
+
+        if (starterChildren.Count >= 2)
+        {
+            var pIds = ResolveWebParents(gridIds, OriginCol, OriginRow + 1);
+            result.Add(CreateStarterChildNode(starterChildren[1], cls, treeSlot, OriginCol, OriginRow + 1, pIds));
+        }
+
+        // Mapeia os candidatos ordenados por força para as células ordenadas por distância do centro!
+        for (var idx = 0; idx < nonStarterCells.Count && idx < candidates.Count; idx++)
+        {
+            var (x, y, ring, _) = nonStarterCells[idx];
+            var cand = candidates[idx];
+            var nodeId = gridIds[x, y];
+            var parentIds = ResolveWebParents(gridIds, x, y);
+            var primaryParent = parentIds.Count > 0 ? parentIds[0] : null;
+
+            // Garante Id único por nó na árvore
+            var finalSkill = new SkillDefinition
+            {
+                Id = $"sk_{nodeId}",
+                Name = cand.Skill.Name,
+                Description = cand.Skill.Description,
+                Kind = cand.Skill.Kind,
+                Target = cand.Skill.Target,
+                Element = cand.Skill.Element,
+                MpCost = cand.Skill.MpCost,
+                AtbCost = cand.Skill.AtbCost,
+                VisualFx = cand.Skill.VisualFx,
+                Effects = cand.Skill.Effects,
+                Tags = cand.Skill.Tags
+            };
+
+            var tier = Math.Clamp((cand.RequiredLevel / 20) + 1, 1, 5);
+            var tagLabel = cand.IsAnomaly
+                ? "Anomalia Proibida"
+                : (cand.IsSignature ? $"{cls.Name} | Assinatura" : $"{cls.Name} | {cand.SchoolTag}");
+
+            result.Add(new SkillTreeNode
+            {
+                NodeId = nodeId,
+                ClassId = cls.Id,
+                Tier = tier,
+                RequiredLevel = cand.RequiredLevel,
+                ParentNodeId = primaryParent,
+                ParentNodeIds = parentIds,
+                Skill = finalSkill,
+                Rarity = cand.Rarity,
+                MaxRank = MaxRankForRarity(cand.Rarity),
+                TreeSlot = treeSlot,
+                BranchIndex = x,
+                RowIndex = y,
+                BranchName = string.Empty,
+                InspirationTag = tagLabel,
+                IconSymbol = cand.IconSymbol,
+                PowerRating = cand.PowerRating,
+                ComplexityRating = cand.ComplexityRating,
+                IsRareAnomaly = cand.IsAnomaly,
+                IsSignatureSkill = cand.IsSignature
+            });
         }
 
         return result;
     }
 
-    private static SynthesizedSkill SynthesizeUniqueThematicSkill(
+    private static CandidateNodeSkill SynthesizeBasedSkill(
         BaseClassDefinition cls,
-        ClassThemeProfile profile,
-        SkillRarity rarity,
+        ClassScriptDefinition script,
         StatKind stat,
         StatKind secStat,
-        double scale,
-        int slotSeq,
+        double powerProgress, // 0.0 (nível 1) .. 1.0 (nível 98)
+        int seq,
+        bool buildPassive,
+        bool isAnomaly,
         bool isPurebloodMastery,
+        IReadOnlyList<string> actions,
+        IReadOnlyList<string> epithets,
         List<(int A, int E)> namePairs,
         ref int pairCursor,
         HashSet<string> usedNames,
-        HashSet<string> usedSignaturesPerRarity,
         Random rng)
     {
-        // Anomalias proibidas ultra-raras (sempre únicas!)
-        if (rarity == SkillRarity.Anomalia)
+        var elems = script.Elements.Count > 0 ? script.Elements : (cls.PreferredElements.Count > 0 ? cls.PreferredElements : [ElementType.Physical]);
+        var elem = elems[(seq + (int)(powerProgress * 10)) % elems.Count];
+        var dmgType = script.PrimaryDamageType;
+
+        if (isAnomaly)
         {
             var anomIdx = rng.Next(4);
             var (aName, aDesc, aFx, aTarget, aElem, aEffects) = anomIdx switch
             {
-                0 => ("Fenda do Vazio Proibido", "ANOMALIA: Rasga a arena com gravidade extrema, rouba tecnica inimiga e atrasa todos!",
+                0 => ("Paradoxo da Usurpação Proibida", "ANOMALIA: Inverte a posse de Domínios inimigos (ou estende aliado +2t com 1.65x dano), rouba técnica e gira Roda da Adaptação!",
                     "anomaly", SkillTarget.AllEnemies, ElementType.Arcane,
                     new List<EffectOperation>
                     {
-                        new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(1.45 * scale, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane },
-                        new() { Op = EffectOp.GravityCrush, Percent = 0.22 },
+                        new() { Op = EffectOp.PhaseShiftRule, ScalingStat = stat, Multiplier = 1.90, Percent = 0.22, DamageType = DamageType.Magical, Element = ElementType.Arcane },
+                        new() { Op = EffectOp.AdaptiveWheel, DurationTurns = 5, Percent = 0.50, Element = ElementType.Arcane },
                         new() { Op = EffectOp.StealSkill, Chance = 0.95 }
                     }),
-                1 => ("Coroa da Quimera Primordial", "ANOMALIA: Transformacao suprema, invoca Dragao Astral e ergue Escudo Refletor!",
+                1 => ("Roda da Quimera Adaptativa", "ANOMALIA: Ativa Roda da Adaptação (-50% dano elemental + cura 12%/giro), Eco Recursivo x2 e invoca Dragão Astral!",
                     "transform", SkillTarget.Self, ElementType.Holy,
                     new List<EffectOperation>
                     {
-                        new() { Op = EffectOp.Transform, TransformName = "Quimera Primordial", Percent = 0.65, DurationTurns = 5, Element = ElementType.Holy },
-                        new() { Op = EffectOp.Summon, SummonName = "Dragao Astral", ScalingStat = stat, Multiplier = Math.Round(1.15 * scale, 2), DurationTurns = 5, Element = ElementType.Arcane, DamageType = DamageType.Magical },
-                        new() { Op = EffectOp.ReflectShield, ScalingStat = stat, Percent = 0.45, DurationTurns = 4, Element = ElementType.Holy }
+                        new() { Op = EffectOp.AdaptiveWheel, DurationTurns = 5, Percent = 0.50, Element = ElementType.Holy },
+                        new() { Op = EffectOp.EchoLoop, DurationTurns = 2, Percent = 0.75, Element = ElementType.Holy },
+                        new() { Op = EffectOp.Summon, SummonName = "Dragão Astral", ScalingStat = stat, Multiplier = 1.65, DurationTurns = 5, Element = ElementType.Arcane, DamageType = DamageType.Magical }
                     }),
-                2 => ("Eclipse do Fim dos Tempos", "ANOMALIA: Executa inimigos feridos, congela o tempo e drena 60% do dano!",
-                    "anomaly", SkillTarget.AllEnemies, ElementType.Shadow,
+                2 => ("Sentença Causal do Fim dos Tempos", "ANOMALIA: Inverte debuffs/buffs/HP/BTA com o alvo, imprime Sentença Retardada (90% dano acumulado) e congela o tempo!",
+                    "anomaly", SkillTarget.SingleEnemy, ElementType.Shadow,
                     new List<EffectOperation>
                     {
-                        new() { Op = EffectOp.Execute, ScalingStat = stat, Multiplier = Math.Round(1.38 * scale, 2), Percent = 0.45, DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.72, DurationTurns = 2 },
-                        new() { Op = EffectOp.Lifesteal, Percent = 0.60 }
+                        new() { Op = EffectOp.FateSwap, Percent = 0.55, Element = ElementType.Shadow },
+                        new() { Op = EffectOp.DelayedJudgment, SealName = "Sentença do Fim", ScalingStat = stat, Multiplier = 1.65, Percent = 0.90, DurationTurns = 2, Element = ElementType.Shadow },
+                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.75, DurationTurns = 2 }
                     }),
-                _ => ("Voto do Soberano Absoluto", "ANOMALIA: Dissipa protecoes, estilhaca armaduras e desfere golpe critico atordoante!",
+                _ => ("Voto do Soberano de Duas Faces", "ANOMALIA: Voto Vinculativo extremo (+55% dano/+25% Crit/sem cura), Eco Recursivo x2 e Ruptura de Domínio!",
                     "anomaly", SkillTarget.AllEnemies, ElementType.Holy,
                     new List<EffectOperation>
                     {
-                        new() { Op = EffectOp.Dispel, DispelKind = "buff", Count = 3 },
-                        new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = Math.Round(1.42 * scale, 2), Percent = 0.40, DurationTurns = 4, DamageType = profile.PrimaryDamageType, Element = ElementType.Holy },
-                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.75, DurationTurns = 2 }
+                        new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.NoHealDoublePower, DurationTurns = 4, Potency = 0.55, Element = ElementType.Holy },
+                        new() { Op = EffectOp.EchoLoop, DurationTurns = 2, Percent = 0.75, Element = ElementType.Holy },
+                        new() { Op = EffectOp.DomainBreak, ScalingStat = stat, Multiplier = 1.95, DamageType = dmgType, Element = ElementType.Holy }
                     })
             };
 
             var finalAnomName = ReserveUniqueName(aName, cls.Name, usedNames, isPurebloodMastery);
-            return new SynthesizedSkill(finalAnomName, aDesc, "Anomalia", "!", aFx, false, aTarget, aElem, 26, aEffects, $"anom:{anomIdx}");
+            var skill = new SkillDefinition
+            {
+                Id = $"anom_{seq}",
+                Name = finalAnomName,
+                Description = aDesc,
+                Kind = SkillKind.Active,
+                Target = aTarget,
+                Element = aElem,
+                MpCost = 30,
+                AtbCost = 1000,
+                VisualFx = aFx,
+                Effects = aEffects,
+                Tags = [cls.Id, "anomalia", script.SchoolLabel.ToLowerInvariant()]
+            };
+            var anomPwr = Math.Max(140, SkillPowerEvaluator.CalculatePower(skill));
+            var anomCmplx = SkillComplexityEvaluator.CalculateComplexity(skill);
+            return new CandidateNodeSkill(skill, "Anomalia", "!", anomPwr, anomCmplx, SkillRarity.Anomalia, SkillPowerEvaluator.DetermineRequiredLevel(anomPwr), false, true);
         }
 
-        // Seleciona nome 100% único combinando o vocabulário temático exclusivo da classe!
-        var baseName = PickUniqueThematicName(profile, rarity, isPurebloodMastery, namePairs, ref pairCursor, usedNames, cls.Name);
-        var elem = profile.Elements[(slotSeq + (int)rarity) % profile.Elements.Length];
-        var dmgType = profile.PrimaryDamageType;
-        var sigOp = profile.SignatureOps[(slotSeq + (int)rarity) % profile.SignatureOps.Length];
+        // Escolhe nome 100% único do vocabulário temático da classe
+        var name = PickUniqueThematicName(actions, epithets, isPurebloodMastery, namePairs, ref pairCursor, usedNames, cls.Name);
 
-        // Cada raridade tem arquétipos mecânicos distintos para NUNCA repetir o mesmo efeito em raridades diferentes!
-        return rarity switch
+        // Escala de FORÇA BRUTA baseada exclusivamente na progressão de nível (0.75 -> 4.45!)
+        // Note que a COMPLEXIDADE (que define a raridade!) é independente de powerProgress!
+        var rawMult = Math.Round(0.75 + (powerProgress * 3.70), 2);
+        var midMult = Math.Round(0.65 + (powerProgress * 2.50), 2);
+        var lowMult = Math.Round(0.55 + (powerProgress * 1.55), 2);
+
+        var summonName = script.Summons.Count > 0 ? script.Summons[seq % script.Summons.Count] : $"Espírito de {cls.Name}";
+        var formName = script.Transforms.Count > 0 ? script.Transforms[seq % script.Transforms.Count] : $"Despertar de {cls.Name}";
+        var domName = script.Domains.Count > 0 ? script.Domains[seq % script.Domains.Count] : $"Domínio de {cls.Name}";
+
+        // Variedade rica de famílias mecânicas (separadas em Passivas e Ativas para garantir exatamente 60% Passivas / 40% Ativas
+        // bem distribuídas por TODAS as raridades e TODOS os níveis!):
+        SkillDefinition built;
+        if (buildPassive)
         {
-            SkillRarity.Comum => BuildCommonSkill(baseName, cls, profile, stat, secStat, elem, dmgType, scale, slotSeq),
-            SkillRarity.Incomum => BuildUncommonSkill(baseName, cls, profile, stat, secStat, elem, dmgType, sigOp, scale, slotSeq),
-            SkillRarity.Rara => BuildRareSkill(baseName, cls, profile, stat, secStat, elem, dmgType, sigOp, scale, slotSeq),
-            SkillRarity.Epica => BuildEpicSkill(baseName, cls, profile, stat, secStat, elem, dmgType, sigOp, scale, slotSeq),
-            SkillRarity.Lendaria => BuildLegendarySkill(baseName, cls, profile, stat, secStat, elem, dmgType, sigOp, scale, slotSeq),
-            _ => BuildMythicSkill(baseName, cls, profile, stat, secStat, elem, dmgType, sigOp, scale, slotSeq)
+            built = BuildBasedPassive(name, cls, script, stat, secStat, elem, dmgType, summonName, powerProgress, seq);
+        }
+        else
+        {
+            var pattern = seq % 21;
+            built = pattern switch
+            {
+            // [SIMPLES — Poder bruto puro: Comum/Incomum mesmo no Lv 80+!]
+            0 => MakeSkill(name, $"Golpe direto de {cls.Name} escalado em {PtBrLabels.FormatStat(stat)} com puro poder bruto de {PtBrLabels.FormatElement(elem)}.",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 6 + (int)(powerProgress * 22), "slash",
+                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = rawMult, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            1 => MakeSkill(name, $"Onda ampla de {cls.Name} que atinge todos os inimigos com força direta de {PtBrLabels.FormatElement(elem)}.",
+                SkillKind.Active, SkillTarget.AllEnemies, elem, 10 + (int)(powerProgress * 24), "fire",
+                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(rawMult * 0.72, 2), DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            2 => MakeSkill(name, $"Restauração direta de {cls.Name} focada em recuperar alta quantidade de Vida.",
+                SkillKind.Active, powerProgress > 0.55 ? SkillTarget.AllAllies : SkillTarget.SingleAlly, ElementType.Holy, 8 + (int)(powerProgress * 18), "heal",
+                [new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Clamp(Math.Round(rawMult * 0.85, 2), 0.70, 3.60), Element = ElementType.Holy }], cls.Id, script.SchoolLabel),
+
+            3 => MakeSkill(name, $"Barreira sólida de {cls.Name} que ergue um escudo protetor resistente.",
+                SkillKind.Active, powerProgress > 0.65 ? SkillTarget.AllAllies : SkillTarget.Self, elem, 8 + (int)(powerProgress * 18), "shield",
+                [new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Clamp(Math.Round(rawMult * 0.92, 2), 0.75, 3.45), DurationTurns = 3, Element = elem }], cls.Id, script.SchoolLabel),
+
+            4 => MakeSkill(name, $"Golpe elemental de {cls.Name} que causa dano direto e aplica {(elem == ElementType.Ice ? "Lentidão" : "Queimadura")}.",
+                SkillKind.Active, powerProgress >= 0.64 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 9 + (int)(powerProgress * 20), elem == ElementType.Ice ? "ice" : "fire",
+                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = midMult, DamageType = dmgType, Element = elem },
+                 new() { Op = EffectOp.ApplyStatus, Status = elem == ElementType.Ice ? StatusEffectKind.Slow : StatusEffectKind.Burn, Chance = 0.70, DurationTurns = 3, Potency = 0.12 }], cls.Id, script.SchoolLabel),
+
+            5 => MakeSkill(name, $"Toque drenante de {cls.Name}: converte 32% do dano causado em cura própria.",
+                SkillKind.Active, powerProgress >= 0.64 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 9 + (int)(powerProgress * 20), "devour",
+                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = midMult, DamageType = dmgType, Element = elem },
+                 new() { Op = EffectOp.Lifesteal, Percent = 0.32 }], cls.Id, script.SchoolLabel),
+
+            // [TÁTICAS — Complexidade Rara]
+            6 => MakeSkill(name, $"Quebra-guarda de {cls.Name}: estilhaça DEF/MDEF inimiga (-30%) e gera +1 {cls.ResourceName}.",
+                SkillKind.Active, powerProgress >= 0.64 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 10 + (int)(powerProgress * 18), "slash",
+                [new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = midMult, Percent = 0.30, DurationTurns = 3, DamageType = dmgType, Element = elem },
+                 new() { Op = EffectOp.GainCharge, Amount = 1, Element = elem }], cls.Id, script.SchoolLabel),
+
+            7 => MakeSkill(name, $"Marca tática de {cls.Name}: expõe ponto vital (+34% dano recebido) e recua BTA inimigo.",
+                SkillKind.Active, powerProgress >= 0.65 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 9 + (int)(powerProgress * 16), "mark",
+                [new() { Op = EffectOp.MarkTarget, Potency = 0.34, DurationTurns = 3 },
+                 new() { Op = EffectOp.AtbShift, Delta = -160 - (int)(powerProgress * 220) }], cls.Id, script.SchoolLabel),
+
+            8 => MakeSkill(name, $"Combo múltiplo de {cls.Name}: desfere {(powerProgress > 0.55 ? 4 : 3)} impactos rápidos de {PtBrLabels.FormatElement(elem)}.",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 11 + (int)(powerProgress * 18), "slash",
+                [new() { Op = EffectOp.CloneStrike, ScalingStat = stat, Multiplier = Math.Round(lowMult * 0.75, 2), Count = powerProgress > 0.55 ? 4 : 3, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            9 => MakeSkill(name, $"Descarga em cadeia de {cls.Name} ricocheteando entre {(powerProgress > 0.55 ? 4 : 3)} inimigos.",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 11 + (int)(powerProgress * 18), "lightning",
+                [new() { Op = EffectOp.ChainBounce, ScalingStat = stat, Multiplier = Math.Round(lowMult * 0.78, 2), Count = powerProgress > 0.55 ? 4 : 3, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            10 => MakeSkill(name, $"Postura reativa de {cls.Name}: apara o próximo ataque, contra-ataca e gera +1 {cls.ResourceName}.",
+                SkillKind.Active, SkillTarget.Self, elem, 10 + (int)(powerProgress * 16), "counter",
+                [new() { Op = EffectOp.CounterStance, ScalingStat = stat, Multiplier = midMult, DurationTurns = 2, Element = elem },
+                 new() { Op = EffectOp.GainCharge, Amount = powerProgress >= 0.70 ? 2 : 1, Element = elem }], cls.Id, script.SchoolLabel),
+
+            11 => MakeSkill(name, $"Escudo espelhado de {cls.Name}: devolve {26 + (int)(powerProgress * 26)}% do dano ao agressor.",
+                SkillKind.Active, powerProgress >= 0.68 ? SkillTarget.AllAllies : SkillTarget.Self, elem, 10 + (int)(powerProgress * 16), "shield",
+                [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = Math.Round(0.26 + powerProgress * 0.26, 2), DurationTurns = 3, Element = elem }], cls.Id, script.SchoolLabel),
+
+            12 => MakeSkill(name, $"Liberação de {cls.ResourceName}: consome cargas acumuladas para explosão concentrada de {cls.Name}!",
+                SkillKind.Active, powerProgress > 0.65 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 12 + (int)(powerProgress * 18), "anomaly",
+                [new() { Op = EffectOp.ConsumeCharge, ScalingStat = stat, Multiplier = Math.Round(midMult * 0.96, 2), DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            13 => MakeSkill(name, $"Detonação de estados de {cls.Name}: explode penalidades e marcas ativas no alvo!",
+                SkillKind.Active, powerProgress >= 0.70 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 11 + (int)(powerProgress * 18), "meteor",
+                [new() { Op = EffectOp.StatusDetonate, ScalingStat = stat, Multiplier = midMult, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            14 => MakeSkill(name, $"Execução letal de {cls.Name}: DOBRO de dano em inimigos abaixo de 40% Vida!",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 12 + (int)(powerProgress * 18), "slash",
+                [new() { Op = EffectOp.Execute, ScalingStat = stat, Multiplier = Math.Round(midMult * 1.05, 2), Percent = 0.40, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            15 => MakeSkill(name, $"Queima de Mana de {cls.Name}: drena Mana inimiga convertendo em dano.",
+                SkillKind.Active, powerProgress >= 0.70 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 10 + (int)(powerProgress * 16), "devour",
+                [new() { Op = EffectOp.ManaBurn, ScalingStat = stat, Multiplier = midMult, Amount = 16 + (int)(powerProgress * 30), Element = elem }], cls.Id, script.SchoolLabel),
+
+            // [ÚNICAS / COMPLEXAS — Épica em QUALQUER faixa de poder!]
+            16 => BuildClassSignatureFlavorSkill(name, cls, script, stat, secStat, elem, dmgType, lowMult, midMult, summonName, powerProgress, seq),
+
+            17 => MakeSkill(name, $"Pacto de risco de {cls.Name}: sacrifica 13% HP por impacto amplificado!",
+                SkillKind.Active, powerProgress >= 0.72 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 11 + (int)(powerProgress * 16), "meteor",
+                [new() { Op = EffectOp.BloodPact, ScalingStat = stat, Multiplier = Math.Round(midMult * 1.05, 2), Percent = 0.13, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            18 => MakeSkill(name, $"Troca tática de {cls.Name}: purifica penalidades, converte energia em dano e recupera Vida!",
+                SkillKind.Active, powerProgress >= 0.72 ? SkillTarget.AllEnemies : SkillTarget.SingleEnemy, elem, 12 + (int)(powerProgress * 16), "domain",
+                [new() { Op = EffectOp.EquivalentExchange, ScalingStat = stat, Multiplier = midMult, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel),
+
+            19 => MakeSkill(name, $"Foco acelerado de {cls.Name}: adianta +{160 + (int)(powerProgress * 220)} BTA e amplifica {PtBrLabels.FormatStat(stat)}!",
+                SkillKind.Active, powerProgress >= 0.68 ? SkillTarget.AllAllies : SkillTarget.Self, elem, 9 + (int)(powerProgress * 14), "chrono",
+                [new() { Op = EffectOp.AtbShift, Delta = 160 + (int)(powerProgress * 220) },
+                 new() { Op = EffectOp.StatMod, ScalingStat = stat, Percent = Math.Round(0.16 + powerProgress * 0.24, 2), DurationTurns = 3 }], cls.Id, script.SchoolLabel),
+
+            _ => powerProgress >= 0.82
+                ? MakeSkill(name, $"Expansão de Domínio de {cls.Name}: transforma a arena em [{domName}] aplicando [{PtBrLabels.FormatDomainRule(script.DefaultDomainRule)}]!",
+                    SkillKind.Active, SkillTarget.AllEnemies, elem, 24, "domain",
+                    [new() { Op = EffectOp.DomainExpand, DomainName = domName, DurationTurns = 5, Potency = Math.Round(0.24 + powerProgress * 0.12, 2), Element = elem, DomainRule = script.DefaultDomainRule, ArenaTheme = script.DefaultArenaTheme }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Despertar de {cls.Name}: assume [{formName}] (+{24 + (int)(powerProgress * 34)}% poder, Escudo e Aceleração)!",
+                    SkillKind.Active, SkillTarget.Self, elem, 14 + (int)(powerProgress * 12), "transform",
+                    [new() { Op = EffectOp.Transform, TransformName = formName, Percent = Math.Round(0.24 + powerProgress * 0.34, 2), DurationTurns = 4, Element = elem }], cls.Id, script.SchoolLabel)
+            };
+        }
+
+        var pwr = SkillPowerEvaluator.CalculatePower(built);
+        var cmplx = SkillComplexityEvaluator.CalculateComplexity(built);
+        var rarity = SkillComplexityEvaluator.DetermineRarity(built);
+        var reqLvl = SkillPowerEvaluator.DetermineRequiredLevel(pwr);
+
+        return new CandidateNodeSkill(
+            built,
+            script.SchoolLabel,
+            PickIconForSkill(built, rarity, isSignature: false),
+            pwr,
+            cmplx,
+            rarity,
+            reqLvl,
+            IsSignature: false,
+            IsAnomaly: false);
+    }
+
+    /// <summary>
+    /// Gera habilidades BASEADAS diretamente na mecânica imersiva exclusiva da classe (Captura, Panteão, Armadilha, Antimagia, Invocação, Roubo, Tempo).
+    /// </summary>
+    private static SkillDefinition BuildClassSignatureFlavorSkill(
+        string name, BaseClassDefinition cls, ClassScriptDefinition script, StatKind stat, StatKind secStat,
+        ElementType elem, DamageType dmgType, double lowMult, double midMult, string summonName, double progress, int seq)
+    {
+        if (script.CaptureMode != CaptureMode.None)
+        {
+            if (seq % 2 == 0)
+            {
+                var label = script.CaptureMode == CaptureMode.Beast ? "captura monstros enfraquecidos ou ao vencer" : "extrai a sombra de monstros derrotados";
+                return MakeSkill(name, $"Técnica de {cls.Name}: {label} para lutar na sua equipe nas próximas batalhas!",
+                    SkillKind.Active, SkillTarget.SingleEnemy, elem, 10 + (int)(progress * 10), "summon",
+                    [new() { Op = EffectOp.CaptureMonster, CaptureMode = script.CaptureMode, Chance = Math.Round(0.65 + progress * 0.35, 2), Percent = Math.Round(0.28 + progress * 0.20, 2), Element = elem },
+                     new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = lowMult, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel);
+            }
+
+            return MakeSkill(name, $"Comando de {cls.Name}: invoca um companheiro capturado/extraído (ou [{summonName}]) para a arena!",
+                SkillKind.Active, SkillTarget.Self, elem, 11 + (int)(progress * 12), "summon",
+                [new() { Op = EffectOp.SummonCaptured, CaptureMode = script.CaptureMode, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(lowMult, 0.75, 1.80), DurationTurns = progress > 0.55 ? 5 : 4, Element = elem, DamageType = dmgType }], cls.Id, script.SchoolLabel);
+        }
+
+        if (script.SignatureOps.Contains(EffectOp.DivineIntervention))
+        {
+            var aspect = (DeityAspect)(seq % 6);
+            var deityName = aspect switch
+            {
+                DeityAspect.Sun => "Sol Invicto",
+                DeityAspect.Mercy => "Deusa da Misericórdia",
+                DeityAspect.Storm => "Senhor da Tempestade",
+                DeityAspect.Aegis => "Titã da Égide",
+                DeityAspect.Eclipse => "Juiz do Eclipse",
+                _ => "Deus da Guerra"
+            };
+            var tgt = aspect is DeityAspect.Mercy or DeityAspect.Aegis or DeityAspect.War ? SkillTarget.AllAllies : SkillTarget.AllEnemies;
+            return MakeSkill(name, $"Prece de {cls.Name}: invoca [{deityName}] ({PtBrLabels.FormatDeityAspect(aspect)})!",
+                SkillKind.Active, tgt, elem, 13 + (int)(progress * 15), "heal",
+                [new() { Op = EffectOp.DivineIntervention, DeityName = deityName, DeityAspect = aspect, ScalingStat = secStat, Multiplier = midMult, Element = elem }], cls.Id, script.SchoolLabel);
+        }
+
+        if (script.SignatureOps.Contains(EffectOp.SetTrap))
+        {
+            var trapKind = (TrapKind)(seq % 4);
+            return MakeSkill(name, $"Armadilha de {cls.Name}: planta [{PtBrLabels.FormatTrapKind(trapKind)}] disparada quando o inimigo agir!",
+                SkillKind.Active, SkillTarget.Self, elem, 10 + (int)(progress * 14), "shield",
+                [new() { Op = EffectOp.SetTrap, TrapName = name, TrapKind = trapKind, ScalingStat = stat, Multiplier = midMult, DurationTurns = 3, Element = elem }], cls.Id, script.SchoolLabel);
+        }
+
+        if (script.SignatureOps.Contains(EffectOp.DomainBreak))
+        {
+            return MakeSkill(name, $"Ruptura de {cls.Name}: estilhaça qualquer Domínio ativo na arena e golpeia com força ampliada!",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 11 + (int)(progress * 14), "anomaly",
+                [new() { Op = EffectOp.DomainBreak, ScalingStat = stat, Multiplier = midMult, DamageType = dmgType, Element = elem }], cls.Id, script.SchoolLabel);
+        }
+
+        if (script.SignatureOps.Contains(EffectOp.StealSkill))
+        {
+            return MakeSkill(name, $"Mimetismo de {cls.Name}: golpeia e tenta ROUBAR uma técnica ativa do inimigo!",
+                SkillKind.Active, SkillTarget.SingleEnemy, elem, 10 + (int)(progress * 12), "devour",
+                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = lowMult, DamageType = dmgType, Element = elem },
+                 new() { Op = EffectOp.StealSkill, Chance = Math.Round(0.55 + progress * 0.40, 2) }], cls.Id, script.SchoolLabel);
+        }
+
+        if (script.SignatureOps.Contains(EffectOp.TimeRewind))
+        {
+            return MakeSkill(name, $"Reversão temporal de {cls.Name}: rebobina ferimentos, purifica penalidades e adianta BTA!",
+                SkillKind.Active, SkillTarget.Self, ElementType.Arcane, 12 + (int)(progress * 12), "chrono",
+                [new() { Op = EffectOp.TimeRewind, Percent = Math.Round(0.22 + progress * 0.24, 2) },
+                 new() { Op = EffectOp.AtbShift, Delta = 140 + (int)(progress * 160) }], cls.Id, script.SchoolLabel);
+        }
+
+        return MakeSkill(name, $"Invocação de {cls.Name}: conjura [{summonName}] na arena para lutar por {(progress > 0.55 ? 5 : 4)} turnos!",
+            SkillKind.Active, SkillTarget.Self, elem, 12 + (int)(progress * 14), "summon",
+            [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(lowMult, 0.75, 1.85), DurationTurns = progress > 0.55 ? 5 : 4, Element = elem, DamageType = dmgType }], cls.Id, script.SchoolLabel);
+    }
+
+    private static SkillDefinition BuildBasedPassive(
+        string name, BaseClassDefinition cls, ClassScriptDefinition script, StatKind stat, StatKind secStat,
+        ElementType elem, DamageType dmgType, string summonName, double progress, int seq)
+    {
+        var pMult = Math.Round(0.75 + (progress * 3.60), 2);
+        var pMid = Math.Round(0.65 + (progress * 2.55), 2);
+        var pChance = Math.Round(0.34 + (progress * 0.64), 2);
+        var pHighChance = Math.Round(0.46 + (progress * 0.54), 2);
+
+        // 16 famílias de passivas tematicamente variadas cobrindo TODAS as raridades (Comum, Incomum, Rara, Épica)
+        // e escalando suavemente de Nível 1 até Nível 98!
+        return (seq % 16) switch
+        {
+            // [COMUNS — efeito simples e direto, podendo ser fortíssimas em níveis altos!]
+            0 => MakeSkill(name, $"Passiva de {cls.Name}: ao acertar, {Math.Round(pChance * 100)}% de chance de golpe bônus direto de {PtBrLabels.FormatElement(elem)}.",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "slash",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = pChance,
+                    TriggeredEffects = [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = pMult, DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            1 => progress >= 0.36
+                ? MakeSkill(name, $"Passiva de {cls.Name}: no início do turno, restaura +{12 + (int)(progress * 48)} Mana e ergue escudo protetor.",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "heal",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.RestoreMp, Amount = 12 + (int)(progress * 48) },
+                                            new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Round(0.55 + (progress * 1.95), 2), DurationTurns = 3, Element = elem }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: no início do turno, restaura +{8 + (int)(progress * 38)} de Mana.",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "heal",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.RestoreMp, Amount = 8 + (int)(progress * 38) }] }], cls.Id, script.SchoolLabel),
+
+            2 => MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, ergue escudo protetor escalado em {PtBrLabels.FormatStat(secStat)}.",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "shield",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = pChance,
+                    TriggeredEffects = [new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Clamp(Math.Round(pMult * 0.95, 2), 0.70, 3.45), DurationTurns = 3, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            3 => MakeSkill(name, $"Passiva de {cls.Name}: ao acertar crítico, recupera Vida instantaneamente.",
+                SkillKind.Passive, SkillTarget.Self, ElementType.Holy, 0, "heal",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = pHighChance,
+                    TriggeredEffects = [new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Clamp(Math.Round(pMult * 0.95, 2), 0.70, 3.65), Element = ElementType.Holy }] }], cls.Id, script.SchoolLabel),
+
+            // [INCOMUNS — utilidade tática de ritmo, atributo, cargas e status!]
+            4 => progress >= 0.36
+                ? MakeSkill(name, $"Passiva de {cls.Name}: no início do turno, acumula +{(progress >= 0.70 ? 2 : 1)} {cls.ResourceName} e cura parte da Vida.",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "charge",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.GainCharge, Amount = progress >= 0.70 ? 2 : 1, Element = elem },
+                                            new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Round(0.55 + (progress * 1.95), 2), Element = ElementType.Holy }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: no início do turno, chance de acumular +1 {cls.ResourceName}.",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "charge",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.GainCharge, Amount = 1, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            5 => progress >= 0.36
+                ? MakeSkill(name, $"Passiva de {cls.Name}: ao crítico, adianta +{160 + (int)(progress * 260)} BTA e desfere golpe adicional!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "chrono",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.AtbShift, Delta = 160 + (int)(progress * 260) },
+                                            new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(0.55 + (progress * 1.90), 2), DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: ao crítico, adianta +{140 + (int)(progress * 220)} na barra BTA!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "chrono",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = pHighChance,
+                        TriggeredEffects = [new() { Op = EffectOp.AtbShift, Delta = 140 + (int)(progress * 220) }] }], cls.Id, script.SchoolLabel),
+
+            6 => progress >= 0.36
+                ? MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, amplifica +{16 + (int)(progress * 24)}% {PtBrLabels.FormatStat(stat)} e ergue escudo!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "transform",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = pChance,
+                        TriggeredEffects = [new() { Op = EffectOp.StatMod, ScalingStat = stat, Percent = Math.Round(0.16 + progress * 0.24, 2), DurationTurns = 3 },
+                                            new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Round(0.55 + (progress * 1.95), 2), DurationTurns = 3, Element = elem }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, amplifica +{14 + (int)(progress * 24)}% {PtBrLabels.FormatStat(stat)} por 3 turnos!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "transform",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = pChance,
+                        TriggeredEffects = [new() { Op = EffectOp.StatMod, ScalingStat = stat, Percent = Math.Round(0.14 + progress * 0.24, 2), DurationTurns = 3 }] }], cls.Id, script.SchoolLabel),
+
+            7 => progress >= 0.36
+                ? MakeSkill(name, $"Passiva de {cls.Name}: ao acertar, aplica {(elem == ElementType.Ice ? "Lentidão" : "Queimadura")} e causa dano elemental bônus!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, elem == ElementType.Ice ? "ice" : "fire",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = pChance,
+                        TriggeredEffects = [new() { Op = EffectOp.ApplyStatus, Status = elem == ElementType.Ice ? StatusEffectKind.Slow : StatusEffectKind.Burn, Chance = 0.80, DurationTurns = 3, Potency = Math.Round(0.10 + progress * 0.10, 2) },
+                                            new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(0.55 + (progress * 1.90), 2), DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: ao acertar, aplica {(elem == ElementType.Ice ? "Lentidão" : "Queimadura")} contínua no alvo.",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, elem == ElementType.Ice ? "ice" : "fire",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = pChance,
+                        TriggeredEffects = [new() { Op = EffectOp.ApplyStatus, Status = elem == ElementType.Ice ? StatusEffectKind.Slow : StatusEffectKind.Burn, Chance = 0.75, DurationTurns = 3, Potency = Math.Round(0.08 + progress * 0.10, 2) }] }], cls.Id, script.SchoolLabel),
+
+            // [RARAS — efeitos interativos táticos de classe!]
+            8 => MakeSkill(name, $"Passiva de {cls.Name}: ao acertar, estilhaça -{22 + (int)(progress * 20)}% da armadura inimiga!",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "slash",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = pChance,
+                    TriggeredEffects = progress >= 0.45
+                        ? [new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = pMid, Percent = Math.Round(0.24 + progress * 0.20, 2), DurationTurns = 3, DamageType = dmgType, Element = elem },
+                           new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(0.45 + (progress * 1.35), 2), DamageType = dmgType, Element = elem }]
+                        : [new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = pMid, Percent = Math.Round(0.22 + progress * 0.18, 2), DurationTurns = 3, DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            9 => MakeSkill(name, $"Passiva de {cls.Name}: ao crítico, marca fraqueza no alvo (+{24 + (int)(progress * 20)}% dano de toda a equipe)!",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "mark",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = pHighChance,
+                    TriggeredEffects = progress >= 0.40
+                        ? [new() { Op = EffectOp.MarkTarget, Potency = Math.Round(0.24 + progress * 0.20, 2), DurationTurns = 3 },
+                           new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(0.55 + (progress * 1.80), 2), DamageType = dmgType, Element = elem }]
+                        : [new() { Op = EffectOp.MarkTarget, Potency = Math.Round(0.24 + progress * 0.18, 2), DurationTurns = 3 }] }], cls.Id, script.SchoolLabel),
+
+            10 => MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, entra em Contra-Postura revidando automaticamente!",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "counter",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = pChance,
+                    TriggeredEffects = progress >= 0.45
+                        ? [new() { Op = EffectOp.CounterStance, ScalingStat = stat, Multiplier = pMid, DurationTurns = 2, Element = elem },
+                           new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Round(0.50 + (progress * 1.65), 2), DurationTurns = 3, Element = elem }]
+                        : [new() { Op = EffectOp.CounterStance, ScalingStat = stat, Multiplier = pMid, DurationTurns = 2, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            11 => MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, ergue Escudo Refletor devolvendo {24 + (int)(progress * 26)}% ao agressor!",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "shield",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = pChance,
+                    TriggeredEffects = progress >= 0.45
+                        ? [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = Math.Round(0.24 + progress * 0.26, 2), DurationTurns = 3, Element = elem },
+                           new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Round(0.50 + (progress * 1.65), 2), Element = ElementType.Holy }]
+                        : [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = Math.Round(0.24 + progress * 0.24, 2), DurationTurns = 2, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            12 => MakeSkill(name, $"Passiva de {cls.Name}: ao abater um inimigo, dispara cadeia elemental saltando entre inimigos restantes!",
+                SkillKind.Passive, SkillTarget.Self, elem, 0, "lightning",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = pHighChance,
+                    TriggeredEffects = [new() { Op = EffectOp.ChainBounce, ScalingStat = stat, Multiplier = Math.Round(pMid * 0.72, 2), Count = progress > 0.55 ? 4 : 3, DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel),
+
+            // [ÉPICAS — gatilhos exclusivos e profundos da identidade da classe!]
+            13 => script.CaptureMode != CaptureMode.None
+                ? MakeSkill(name, $"Passiva de {cls.Name}: ao abater um inimigo, convoca automaticamente um companheiro capturado (ou [{summonName}])!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "summon",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = pHighChance,
+                        TriggeredEffects = progress >= 0.65
+                            ? [new() { Op = EffectOp.SummonCaptured, CaptureMode = script.CaptureMode, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(pMid * 0.85, 0.75, 2.20), DurationTurns = 5, Element = elem, DamageType = dmgType },
+                               new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Round(pMid * 0.65, 2), Element = ElementType.Holy }]
+                            : [new() { Op = EffectOp.SummonCaptured, CaptureMode = script.CaptureMode, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(pMid * 0.85, 0.75, 1.85), DurationTurns = 4, Element = elem, DamageType = dmgType }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: ao abater um inimigo, invoca [{summonName}] na arena por 4 turnos!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "summon",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = pHighChance,
+                        TriggeredEffects = progress >= 0.65
+                            ? [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(pMid * 0.85, 0.75, 2.20), DurationTurns = 5, Element = elem, DamageType = dmgType },
+                               new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Round(pMid * 0.65, 2), Element = ElementType.Holy }]
+                            : [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(pMid * 0.85, 0.75, 1.85), DurationTurns = 4, Element = elem, DamageType = dmgType }] }], cls.Id, script.SchoolLabel),
+
+            14 => MakeSkill(name, $"Passiva de {cls.Name}: ao sofrer dano, rebobina {18 + (int)(progress * 26)}% da Vida perdida e purifica penalidades!",
+                SkillKind.Passive, SkillTarget.Self, ElementType.Arcane, 0, "chrono",
+                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = Math.Round(0.30 + progress * 0.52, 2),
+                    TriggeredEffects = progress >= 0.65
+                        ? [new() { Op = EffectOp.TimeRewind, Percent = Math.Round(0.22 + progress * 0.24, 2) },
+                           new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Round(pMid * 0.90, 2), DurationTurns = 3, Element = ElementType.Arcane }]
+                        : [new() { Op = EffectOp.TimeRewind, Percent = Math.Round(0.18 + progress * 0.24, 2) }] }], cls.Id, script.SchoolLabel),
+
+            _ => script.SignatureOps.Contains(EffectOp.SetTrap)
+                ? MakeSkill(name, $"Passiva de {cls.Name}: no início do turno, posiciona Armadilha Oculta automática contra o próximo atacante!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "trap",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = Math.Round(0.30 + progress * 0.52, 2),
+                        TriggeredEffects = progress >= 0.65
+                            ? [new() { Op = EffectOp.SetTrap, TrapName = name, TrapKind = (TrapKind)(seq % 4), ScalingStat = stat, Multiplier = pMid, DurationTurns = 3, Element = elem },
+                               new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Round(pMid * 0.70, 2), DurationTurns = 3, Element = elem }]
+                            : [new() { Op = EffectOp.SetTrap, TrapName = name, TrapKind = (TrapKind)(seq % 4), ScalingStat = stat, Multiplier = pMid, DurationTurns = 3, Element = elem }] }], cls.Id, script.SchoolLabel)
+                : MakeSkill(name, $"Passiva de {cls.Name}: ao crítico, executa Troca Equivalente purificando debuffs, causando dano e curando-se!",
+                    SkillKind.Passive, SkillTarget.Self, elem, 0, "domain",
+                    [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = pChance,
+                        TriggeredEffects = progress >= 0.65
+                            ? [new() { Op = EffectOp.EquivalentExchange, ScalingStat = stat, Multiplier = pMid, DamageType = dmgType, Element = elem },
+                               new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = Math.Round(pMid * 0.65, 2), DamageType = dmgType, Element = elem }]
+                            : [new() { Op = EffectOp.EquivalentExchange, ScalingStat = stat, Multiplier = pMid, DamageType = dmgType, Element = elem }] }], cls.Id, script.SchoolLabel)
         };
     }
 
-    private static SynthesizedSkill BuildCommonSkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, double scale, int seq)
+    /// <summary>
+    /// Gera 2 habilidades de altíssima complexidade exclusivas da classe (1 PASSIVA Lendária + 1 ATIVA Lendária/Mítica),
+    /// garantindo que tanto Passivas quanto Ativas alcancem as raridades mais altas com mecânicas exclusivas e profundas!
+    /// </summary>
+    private static List<SkillDefinition> BuildComplexMasterpieceSkills(
+        BaseClassDefinition cls,
+        ClassScriptDefinition script,
+        StatKind stat,
+        StatKind secStat,
+        bool isMastery,
+        HashSet<string> usedNames)
     {
-        var m = Math.Clamp(Math.Round(0.85 * scale, 2), 0.60, 1.15);
-        return (seq % 10) switch
+        var elem = script.Elements.Count > 0 ? script.Elements[0] : ElementType.Arcane;
+        var dmgType = script.PrimaryDamageType;
+        var list = new List<SkillDefinition>(2);
+
+        // 1 PASSIVA Lendária/Mítica + 1 ATIVA Lendária/Mítica exclusivas do perfil da classe!
+        var (legendaryPassive, mythicActive) = cls.Id.ToLowerInvariant() switch
         {
-            0 => new(name, $"Tecnica basica de {cls.Name}: golpe direto de {PtBrLabels.FormatElement(elem)} que gera +1 {cls.ResourceName}.", profile.SchoolLabel, "/", "slash", false, SkillTarget.SingleEnemy, elem, 7,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.GainCharge, Amount = 1 }], "com:dmg_chg"),
-            1 => new(name, $"Estocada tatica de {cls.Name} com leve atraso no BTA inimigo.", profile.SchoolLabel, ">", "slash", false, SkillTarget.SingleEnemy, elem, 7,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.AtbShift, Delta = -90 }], "com:dmg_atb"),
-            2 => new(name, $"Postura simples de {cls.Name} que ergue um escudo protetor leve.", profile.SchoolLabel, "#", "shield", false, SkillTarget.Self, elem, 8,
-                [new() { Op = EffectOp.Shield, ScalingStat = secStat, Multiplier = Math.Clamp(m * 1.05, 0.65, 1.2), Element = elem }], "com:shield"),
-            3 => new(name, $"Respiracao basica de {cls.Name} que restaura pequena quantidade de Vida.", profile.SchoolLabel, "+", "heal", false, SkillTarget.Self, ElementType.Holy, 8,
-                [new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = Math.Clamp(m * 0.95, 0.55, 1.1), Element = ElementType.Holy }], "com:heal"),
-            4 => new(name, $"Foco inicial de {cls.Name}: adianta o proprio BTA e concede +{PtBrLabels.FormatStat(stat)}.", profile.SchoolLabel, ">", "chrono", false, SkillTarget.Self, elem, 7,
-                [new() { Op = EffectOp.AtbShift, Delta = 140 }, new() { Op = EffectOp.StatMod, ScalingStat = stat, Percent = 0.12, DurationTurns = 2 }], "com:focus"),
-            5 => new(name, $"Golpe elementar de {cls.Name} com pequena chance de Queimadura.", profile.SchoolLabel, "*", "fire", false, SkillTarget.SingleEnemy, elem, 8,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.35, DurationTurns = 2, Potency = 0.07 }], "com:burn"),
-            6 => new(name, $"Corte preciso de {cls.Name} com pequena chance de Lentidao.", profile.SchoolLabel, "~", "ice", false, SkillTarget.SingleEnemy, elem, 8,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.35, DurationTurns = 2 }], "com:slow"),
-            7 => new(name, $"Passiva basica de {cls.Name}: pequena chance ao iniciar turno de recuperar Mana.", profile.SchoolLabel, "+", "heal", true, SkillTarget.Self, elem, 0,
-                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 0.35, TriggeredEffects = [new() { Op = EffectOp.RestoreMp, Amount = 6 }] }], "com:pas_mp"),
-            8 => new(name, $"Passiva de treino de {cls.Name}: chance ao acertar de acumular +1 {cls.ResourceName}.", profile.SchoolLabel, ".", "charge", true, SkillTarget.Self, elem, 0,
-                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = 0.25, TriggeredEffects = [new() { Op = EffectOp.GainCharge, Amount = 1 }] }], "com:pas_chg"),
-            _ => new(name, $"Toque drenante simples de {cls.Name} que recupera 20% do dano em Vida.", profile.SchoolLabel, "%", "devour", false, SkillTarget.SingleEnemy, elem, 8,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.Lifesteal, Percent = 0.20 }], "com:drain")
+            "feiticeiro" => (
+                MakeComplexPassive(ReserveUniqueName("Roda da Adaptação Contínua", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao sofrer dano, 65% de chance de ativar a Roda da Adaptação (5t): reduz -48% dano futuro daquele elemento, cura 12% HP e amplia +30% seu revide!",
+                    ElementType.Holy, "domain", PassiveTriggerEvent.OnDamaged, 0.65,
+                    [new() { Op = EffectOp.AdaptiveWheel, DurationTurns = 5, Percent = 0.48, Element = ElementType.Holy }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Paradoxo do Domínio Invertido", cls.Name, usedNames, isMastery),
+                    "PARADOXO (3 RAMOS): Se houver Domínio inimigo, ROUBA sua posse (+2t)! Se aliado, 1.65x dano + Paralisia! Sem domínio, converte cargas em Escudo + Gravidade!",
+                    SkillTarget.AllEnemies, ElementType.Arcane, 26, "anomaly",
+                    [new() { Op = EffectOp.PhaseShiftRule, ScalingStat = stat, Multiplier = 1.65, Percent = 0.20, DamageType = dmgType, Element = ElementType.Arcane },
+                     new() { Op = EffectOp.GainCharge, Amount = 2, Element = ElementType.Arcane }], cls.Id)
+            ),
+
+            "monge" or "guerreiro" or "barbaro" or "ceifador_serra" or "campeao_olimpo" => (
+                MakeComplexPassive(ReserveUniqueName("Voto Instintivo do Poder", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao acertar crítico, 65% de chance de firmar Voto Vinculativo (3t): bloqueia curas em troca de +55% Dano, +25% Crítico e +2 Cargas/turno!",
+                    elem, "transform", PassiveTriggerEvent.OnCrit, 0.65,
+                    [new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.NoHealDoublePower, DurationTurns = 3, Potency = 0.55, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Pacto do Ceifador Absoluto", cls.Name, usedNames, isMastery),
+                    "CONTRATO MÍTICO (4t): Sacrifica 22% HP -> Crítico Garantido ignorando Barreiras abaixo de 50% HP + Eco Recursivo repetindo sua próxima técnica sem gastar Mana!",
+                    SkillTarget.Self, elem, 24, "anomaly",
+                    [new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.AbsoluteExecution, DurationTurns = 4, Potency = 0.50, Element = elem },
+                     new() { Op = EffectOp.EchoLoop, DurationTurns = 1, Percent = 0.70, Element = elem }], cls.Id)
+            ),
+
+            "guardiao" or "paladino" or "cacador_cinzas" => (
+                MakeComplexPassive(ReserveUniqueName("Voto Reativo do Mártir", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao sofrer dano, 60% de chance de ativar Voto do Mártir (3t): absorve 40% do dano da equipe com Escudo Refletor 45% e Contra-Postura!",
+                    elem, "shield", PassiveTriggerEvent.OnDamaged, 0.60,
+                    [new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.MartyrShield, DurationTurns = 3, Potency = 0.45, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Roda da Égide Adaptativa", cls.Name, usedNames, isMastery),
+                    "MÍTICA (5t): Adapta-se a cada elemento sofrido (-50% dano futuro + cura 12%/giro) e ativa Voto do Mártir protegendo a equipe inteira!",
+                    SkillTarget.Self, ElementType.Holy, 26, "anomaly",
+                    [new() { Op = EffectOp.AdaptiveWheel, DurationTurns = 5, Percent = 0.50, Element = ElementType.Holy },
+                     new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.MartyrShield, DurationTurns = 3, Potency = 0.45, Element = ElementType.Holy }], cls.Id)
+            ),
+
+            "assassino" or "duelista_arcanos" or "necromante" or "cacador" or "lanca_aerea" => (
+                MakeComplexPassive(ReserveUniqueName("Selo Automático da Sentença", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao acertar crítico, 70% de chance de imprimir Sentença Retardada (2t): grava 75% do dano aliado e detona ignorando Escudos!",
+                    elem, "mark", PassiveTriggerEvent.OnCrit, 0.70,
+                    [new() { Op = EffectOp.DelayedJudgment, SealName = "Sentença Crítica", ScalingStat = stat, Multiplier = 1.05, Percent = 0.75, DurationTurns = 2, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Sentença Inescapável do Abismo", cls.Name, usedNames, isMastery),
+                    "MÍTICA: Planta Sentença Retardada (85% dano gravado, 1.5x se Marcado) e prepara Eco Recursivo para duplicar seu próximo combo sem gastar Mana!",
+                    SkillTarget.SingleEnemy, elem, 24, "anomaly",
+                    [new() { Op = EffectOp.DelayedJudgment, SealName = "Sentença do Abismo", ScalingStat = stat, Multiplier = 1.40, Percent = 0.85, DurationTurns = 2, Element = elem },
+                     new() { Op = EffectOp.EchoLoop, DurationTurns = 1, Percent = 0.65, Element = elem }], cls.Id)
+            ),
+
+            "cronomante" or "ilusionista" or "alquimista" or "invocador_espiritos" or "ladino" => (
+                MakeComplexPassive(ReserveUniqueName("Reflexo de Inversão Causal", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao sofrer dano, 55% de chance de disparar Inversão Causal: transfere debuffs para o atacante, rouba até 2 buffs dele e inverte BTA!",
+                    elem, "chrono", PassiveTriggerEvent.OnDamaged, 0.55,
+                    [new() { Op = EffectOp.FateSwap, Percent = 0.45, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Paradoxo do Destino Invertido", cls.Name, usedNames, isMastery),
+                    "MÍTICA: Executa Inversão Causal completa (debuffs/buffs/HP/BTA) e ativa Eco Recursivo para repetir sua próxima magia sem custo de Mana!",
+                    SkillTarget.SingleEnemy, elem, 24, "anomaly",
+                    [new() { Op = EffectOp.FateSwap, Percent = 0.55, Element = elem },
+                     new() { Op = EffectOp.EchoLoop, DurationTurns = 1, Percent = 0.70, Element = elem }], cls.Id)
+            ),
+
+            "mago" or "bardo" or "ninja" or "guerreiro_ki" or "espadachim_espiritual" or "xama" or "engenheiro_arcano" => (
+                MakeComplexPassive(ReserveUniqueName("Eco Espiral do Abate", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao abater um inimigo, 85% de chance de armar Eco Recursivo: sua próxima habilidade ativa repete automaticamente com 70% poder e 0 MP!",
+                    elem, "chrono", PassiveTriggerEvent.OnKill, 0.85,
+                    [new() { Op = EffectOp.EchoLoop, DurationTurns = 1, Percent = 0.70, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Sobrecarga do Voto Relâmpago", cls.Name, usedNames, isMastery),
+                    "CONTRATO MÍTICO (4t): Sofre +30% dano recebido em troca de +60% velocidade BTA, -50% custo de Mana em todas as skills e Eco Recursivo x2 pronto!",
+                    SkillTarget.Self, elem, 22, "anomaly",
+                    [new() { Op = EffectOp.BindingVow, VowKind = BindingVowKind.GlassCannonOverclock, DurationTurns = 4, Potency = 0.60, Element = elem },
+                     new() { Op = EffectOp.EchoLoop, DurationTurns = 2, Percent = 0.65, Element = elem }], cls.Id)
+            ),
+
+            _ => (
+                MakeComplexPassive(ReserveUniqueName("Roda da Convergência Passiva", cls.Name, usedNames, isMastery),
+                    "PASSIVA LENDÁRIA: Ao sofrer dano, 60% de chance de girar a Roda da Adaptação (4t): reduz -48% dano futuro daquele elemento e cura +12% HP!",
+                    elem, "domain", PassiveTriggerEvent.OnDamaged, 0.60,
+                    [new() { Op = EffectOp.AdaptiveWheel, DurationTurns = 4, Percent = 0.48, Element = elem }], cls.Id),
+                MakeComplexSkill(ReserveUniqueName("Paradoxo das Três Regras", cls.Name, usedNames, isMastery),
+                    "MÍTICA (3 RAMOS): Rouba Domínio inimigo (+2t); OU amplifica Domínio aliado (1.65x + Paralisia); OU converte Cargas em Escudo Coletivo + Gravidade!",
+                    SkillTarget.AllEnemies, elem, 24, "anomaly",
+                    [new() { Op = EffectOp.PhaseShiftRule, ScalingStat = stat, Multiplier = 1.55, Percent = 0.20, DamageType = dmgType, Element = elem },
+                     new() { Op = EffectOp.GainCharge, Amount = 2, Element = elem }], cls.Id)
+            )
         };
+
+        list.Add(legendaryPassive);
+        list.Add(mythicActive);
+        return list;
     }
 
-    private static SynthesizedSkill BuildUncommonSkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, EffectOp sigOp, double scale, int seq)
-    {
-        var m = Math.Clamp(Math.Round(1.02 * scale, 2), 0.80, 1.45);
-        return (seq % 10) switch
+    private static SkillDefinition MakeComplexPassive(
+        string name, string desc, ElementType elem, string vfx, PassiveTriggerEvent triggerEvent, double chance,
+        List<EffectOperation> triggered, string classId) => new()
         {
-            0 => new(name, $"Quebra-defesa de {cls.Name}: reduz DEF/MDEF do alvo (-22%) e golpeia.", profile.SchoolLabel, "/", "slash", false, SkillTarget.SingleEnemy, elem, 10,
-                [new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = m, Percent = 0.22, DurationTurns = 2, DamageType = dmgType, Element = elem }], "inc:armbrk"),
-            1 => new(name, $"Dreno de Mana de {cls.Name}: queima Mana do inimigo e causa dano magico.", profile.SchoolLabel, "%", "devour", false, SkillTarget.SingleEnemy, elem, 10,
-                [new() { Op = EffectOp.ManaBurn, ScalingStat = stat, Multiplier = m * 0.92, Amount = 14, Element = elem }], "inc:mburn"),
-            2 => new(name, $"Postura reativa de {cls.Name}: bloqueia impacto e revida com contra-golpe!", profile.SchoolLabel, "#", "counter", false, SkillTarget.Self, elem, 11,
-                [new() { Op = EffectOp.CounterStance, ScalingStat = stat, Multiplier = m * 1.05, DurationTurns = 2, Element = elem }, new() { Op = EffectOp.GainCharge, Amount = 1 }], "inc:counter"),
-            3 => new(name, $"Marca tatica de {cls.Name}: revela fraqueza do alvo (+25% dano) e gera +1 {cls.ResourceName}.", profile.SchoolLabel, "!", "mark", false, SkillTarget.SingleEnemy, elem, 10,
-                [new() { Op = EffectOp.MarkTarget, Potency = 0.25, DurationTurns = 3 }, new() { Op = EffectOp.GainCharge, Amount = 1 }], "inc:mark"),
-            4 => new(name, $"Combo duplo de {cls.Name}: 2 golpes rapidos de {PtBrLabels.FormatElement(elem)}.", profile.SchoolLabel, "X", "slash", false, SkillTarget.SingleEnemy, elem, 11,
-                [new() { Op = EffectOp.CloneStrike, ScalingStat = stat, Multiplier = Math.Round(m * 0.56, 2), Count = 2, DamageType = dmgType, Element = elem }], "inc:clone2"),
-            5 => new(name, $"Descarga em cadeia de {cls.Name} saltando entre 2 inimigos.", profile.SchoolLabel, "*", "lightning", false, SkillTarget.SingleEnemy, elem, 11,
-                [new() { Op = EffectOp.ChainBounce, ScalingStat = stat, Multiplier = Math.Round(m * 0.62, 2), Count = 2, DamageType = dmgType, Element = elem }], "inc:chain2"),
-            6 => new(name, $"Escudo Refletor de {cls.Name}: devolve 25% do dano sofrido ao atacante.", profile.SchoolLabel, "#", "shield", false, SkillTarget.Self, elem, 11,
-                [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = 0.25, DurationTurns = 2, Element = elem }], "inc:reflect"),
-            7 => new(name, $"Cura e purificacao de {cls.Name}: restaura Vida e remove 1 penalidade.", profile.SchoolLabel, "+", "heal", false, SkillTarget.SingleAlly, ElementType.Holy, 10,
-                [new() { Op = EffectOp.Heal, ScalingStat = secStat, Multiplier = m, Element = ElementType.Holy }, new() { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 1 }], "inc:heal_disp"),
-            8 => new(name, $"Golpe venenoso de {cls.Name} que aplica Veneno continuo.", profile.SchoolLabel, "~", "curse", false, SkillTarget.SingleEnemy, ElementType.Poison, 10,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m * 0.95, DamageType = dmgType, Element = ElementType.Poison }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.72, DurationTurns = 3, Potency = 0.10 }], "inc:poison"),
-            _ => new(name, $"Passiva de {cls.Name}: ao critico, adianta BTA (+160) e recupera Mana.", profile.SchoolLabel, ">", "chrono", true, SkillTarget.Self, elem, 0,
-                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = 0.70, TriggeredEffects = [new() { Op = EffectOp.AtbShift, Delta = 160 }, new() { Op = EffectOp.RestoreMp, Amount = 8 }] }], "inc:pas_crit")
+            Id = "tmp_complex_p",
+            Name = name,
+            Description = desc,
+            Kind = SkillKind.Passive,
+            Target = SkillTarget.Self,
+            Element = elem,
+            MpCost = 0,
+            AtbCost = 0,
+            VisualFx = vfx,
+            Effects =
+            [
+                new EffectOperation
+                {
+                    Op = EffectOp.PassiveTrigger,
+                    TriggerEvent = triggerEvent,
+                    Chance = chance,
+                    TriggeredEffects = triggered
+                }
+            ],
+            Tags = [classId, "assinatura", "complexa"]
         };
-    }
 
-    private static SynthesizedSkill BuildRareSkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, EffectOp sigOp, double scale, int seq)
-    {
-        var m = Math.Clamp(Math.Round(1.08 * scale, 2), 0.95, 1.95);
-        var summonName = profile.Summons[seq % profile.Summons.Length];
-        return (seq % 12) switch
+    private static SkillDefinition MakeComplexSkill(
+        string name, string desc, SkillTarget target, ElementType elem, int mp, string vfx,
+        List<EffectOperation> effects, string classId) => new()
         {
-            0 => new(name, $"Invocacao de {cls.Name}: conjura [{summonName}] para lutar por 4 turnos!", profile.SchoolLabel, "&", "summon", false, SkillTarget.Self, elem, 14,
-                [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(m * 0.80, 0.85, 1.5), DurationTurns = 4, Element = elem, DamageType = dmgType }, new() { Op = EffectOp.GainCharge, Amount = 1 }], "rar:summon"),
-            1 => new(name, $"Detonacao de Status de {cls.Name}: explode Queimaduras/Venenos ativos no alvo!", profile.SchoolLabel, "*", "meteor", false, SkillTarget.SingleEnemy, elem, 14,
-                [new() { Op = EffectOp.StatusDetonate, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }], "rar:detonate"),
-            2 => new(name, $"Elo Espiritual de {cls.Name}: cura e protege voce e o aliado mais ferido!", profile.SchoolLabel, "+", "heal", false, SkillTarget.Self, ElementType.Holy, 14,
-                [new() { Op = EffectOp.SoulLink, ScalingStat = secStat, Multiplier = m * 0.92, Element = ElementType.Holy }], "rar:soullink"),
-            3 => new(name, $"Sobrecarga de {cls.Name}: acelera o ritmo (+260 BTA, Aceleracao e +{PtBrLabels.FormatStat(stat)})!", profile.SchoolLabel, ">", "chrono", false, SkillTarget.Self, elem, 13,
-                [new() { Op = EffectOp.Overdrive, ScalingStat = stat, Percent = 0.24, DurationTurns = 3, Element = elem }], "rar:overdrive"),
-            4 => new(name, $"Colapso Gravitacional de {cls.Name}: esmaga por % da Vida atual e atrasa BTA!", profile.SchoolLabel, "O", "domain", false, SkillTarget.SingleEnemy, elem, 15,
-                [new() { Op = EffectOp.GravityCrush, Percent = 0.16, Element = elem }], "rar:gravity"),
-            5 => new(name, $"Rebobinar de {cls.Name}: restaura Vida perdida, purifica penalidade e adianta BTA!", profile.SchoolLabel, "+", "chrono", false, SkillTarget.Self, ElementType.Arcane, 14,
-                [new() { Op = EffectOp.TimeRewind, Percent = 0.34 }], "rar:rewind"),
-            6 => new(name, $"Descarga de {cls.ResourceName}: consome cargas acumuladas para explosao de {cls.Name}!", profile.SchoolLabel, "X", "anomaly", false, SkillTarget.SingleEnemy, elem, 15,
-                [new() { Op = EffectOp.ConsumeCharge, ScalingStat = stat, Multiplier = m * 1.05, DamageType = dmgType, Element = elem }], "rar:consume"),
-            7 => new(name, $"Rajada tripla de {cls.Name}: 3 impactos sincronizados de {PtBrLabels.FormatElement(elem)}!", profile.SchoolLabel, "X", "slash", false, SkillTarget.SingleEnemy, elem, 15,
-                [new() { Op = EffectOp.CloneStrike, ScalingStat = stat, Multiplier = Math.Round(m * 0.50, 2), Count = 3, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.GainCharge, Amount = 1 }], "rar:clone3"),
-            8 => new(name, $"Cadeia Elemental de {cls.Name}: salta 3 vezes entre os inimigos com atordoamento!", profile.SchoolLabel, "*", "lightning", false, SkillTarget.SingleEnemy, elem, 15,
-                [new() { Op = EffectOp.ChainBounce, ScalingStat = stat, Multiplier = Math.Round(m * 0.56, 2), Count = 3, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.32, DurationTurns = 1 }], "rar:chain3"),
-            9 => new(name, $"Furto Arcano de {cls.Name}: golpeia e tem 70% de chance de ROUBAR tecnica inimiga!", profile.SchoolLabel, "%", "devour", false, SkillTarget.SingleEnemy, elem, 14,
-                [new() { Op = EffectOp.Damage, ScalingStat = stat, Multiplier = m * 0.92, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.StealSkill, Chance = 0.70 }], "rar:steal"),
-            10 => new(name, $"Troca Equivalente de {cls.Name}: purifica debuffs e converte em golpe + cura!", profile.SchoolLabel, "%", "domain", false, SkillTarget.SingleEnemy, elem, 14,
-                [new() { Op = EffectOp.EquivalentExchange, ScalingStat = stat, Multiplier = m, DamageType = dmgType, Element = elem }], "rar:exchange"),
-            _ => new(name, $"Passiva avancada de {cls.Name}: ao sofrer dano, ergue Escudo Refletor e gera +1 carga!", profile.SchoolLabel, "#", "shield", true, SkillTarget.Self, elem, 0,
-                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = 0.45, TriggeredEffects = [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = 0.30, DurationTurns = 2 }, new() { Op = EffectOp.GainCharge, Amount = 1 }] }], "rar:pas_ref")
+            Id = "tmp_complex",
+            Name = name,
+            Description = desc,
+            Kind = SkillKind.Active,
+            Target = target,
+            Element = elem,
+            MpCost = mp,
+            AtbCost = 1000,
+            VisualFx = vfx,
+            Effects = effects,
+            Tags = [classId, "assinatura", "complexa"]
         };
-    }
 
-    private static SynthesizedSkill BuildEpicSkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, EffectOp sigOp, double scale, int seq)
-    {
-        var m = Math.Clamp(Math.Round(1.12 * scale, 2), 1.15, 2.45);
-        var domName = profile.Domains[seq % profile.Domains.Length];
-        var formName = profile.Transforms[seq % profile.Transforms.Length];
-        var summonName = profile.Summons[(seq + 1) % profile.Summons.Length];
-
-        return (seq % 10) switch
+    private static SkillDefinition MakeSkill(
+        string name, string desc, SkillKind kind, SkillTarget target, ElementType elem, int mp, string vfx,
+        List<EffectOperation> effects, string classId, string school) => new()
         {
-            0 => new(name, $"Expansao de Dominio de {cls.Name}: ergue [{domName}] por 4 turnos e gera +2 {cls.ResourceName}!", profile.SchoolLabel, "O", "domain", false, SkillTarget.AllEnemies, elem, 20,
-                [new() { Op = EffectOp.DomainExpand, DomainName = domName, DurationTurns = 4, Potency = 0.26, Element = elem }, new() { Op = EffectOp.GainCharge, Amount = 2 }], "epi:domain"),
-            1 => new(name, $"Despertar de {cls.Name}: assume [{formName}] (+44% poder, Escudo e Aceleracao)!", profile.SchoolLabel, "@", "transform", false, SkillTarget.Self, elem, 21,
-                [new() { Op = EffectOp.Transform, TransformName = formName, Percent = 0.44, DurationTurns = 4, Element = elem }, new() { Op = EffectOp.GainCharge, Amount = 2 }], "epi:transform"),
-            2 => new(name, $"Pacto Sangrento de {cls.Name}: sacrifica 14% HP por golpe avassalador + Quebra-Armadura!", profile.SchoolLabel, "X", "meteor", false, SkillTarget.SingleEnemy, elem, 17,
-                [new() { Op = EffectOp.BloodPact, ScalingStat = stat, Multiplier = m, Percent = 0.14, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ArmorBreak, Percent = 0.32, DurationTurns = 3 }], "epi:pact"),
-            3 => new(name, $"Execucao Suprema de {cls.Name}: DOBRO de dano abaixo de 40% Vida + Marca mortal!", profile.SchoolLabel, "X", "slash", false, SkillTarget.SingleEnemy, elem, 18,
-                [new() { Op = EffectOp.MarkTarget, Potency = 0.35, DurationTurns = 3 }, new() { Op = EffectOp.Execute, ScalingStat = stat, Multiplier = m * 0.96, Percent = 0.40, DamageType = dmgType, Element = elem }], "epi:exec"),
-            4 => new(name, $"Tempestade em Area de {cls.Name}: dano massivo em todos + Queima de Mana!", profile.SchoolLabel, "*", "meteor", false, SkillTarget.AllEnemies, elem, 20,
-                [new() { Op = EffectOp.ManaBurn, ScalingStat = stat, Multiplier = m * 0.88, Amount = 24, Element = elem }, new() { Op = EffectOp.AtbShift, Delta = -180 }], "epi:aoe_mburn"),
-            5 => new(name, $"Invocacao Elite de {cls.Name}: conjura [{summonName}] e ativa Elo Espiritual!", profile.SchoolLabel, "&", "summon", false, SkillTarget.Self, elem, 20,
-                [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(m * 0.65, 1.0, 1.7), DurationTurns = 5, Element = elem, DamageType = dmgType }, new() { Op = EffectOp.SoulLink, ScalingStat = secStat, Multiplier = m * 0.72 }], "epi:sum_link"),
-            6 => new(name, $"Ruptura de {cls.ResourceName}: consome cargas em explosao em area com Detonacao!", profile.SchoolLabel, "X", "anomaly", false, SkillTarget.AllEnemies, elem, 20,
-                [new() { Op = EffectOp.ConsumeCharge, ScalingStat = stat, Multiplier = m * 0.95, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.StatusDetonate, ScalingStat = stat, Multiplier = m * 0.65, Element = elem }], "epi:cons_det"),
-            7 => new(name, $"Muralha Refletora Coletiva de {cls.Name}: todo o grupo reflete 38% do dano e ganha Barreira!", profile.SchoolLabel, "#", "shield", false, SkillTarget.AllAllies, ElementType.Holy, 19,
-                [new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = 0.38, DurationTurns = 3, Element = ElementType.Holy }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3 }], "epi:team_ref"),
-            8 => new(name, $"Cataclismo em Cadeia de {cls.Name}: 4 saltos elementais + Colapso Gravitacional!", profile.SchoolLabel, "*", "lightning", false, SkillTarget.SingleEnemy, elem, 19,
-                [new() { Op = EffectOp.ChainBounce, ScalingStat = stat, Multiplier = Math.Round(m * 0.48, 2), Count = 4, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.GravityCrush, Percent = 0.14 }], "epi:chain_grav"),
-            _ => new(name, $"Passiva Epica de {cls.Name}: ao abater inimigo, Rebobina Vida (+35%) e ganha Sobrecarga!", profile.SchoolLabel, "+", "chrono", true, SkillTarget.Self, elem, 0,
-                [new() { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = 0.90, TriggeredEffects = [new() { Op = EffectOp.TimeRewind, Percent = 0.35 }, new() { Op = EffectOp.Overdrive, ScalingStat = stat, Percent = 0.25, DurationTurns = 3 }] }], "epi:pas_kill")
+            Id = "tmp",
+            Name = name,
+            Description = desc,
+            Kind = kind,
+            Target = kind == SkillKind.Passive ? SkillTarget.Self : target,
+            Element = elem,
+            MpCost = kind == SkillKind.Passive ? 0 : Math.Clamp(mp, 4, 82),
+            AtbCost = kind == SkillKind.Passive ? 0 : 1000,
+            VisualFx = vfx,
+            Effects = effects,
+            Tags = [classId, school.ToLowerInvariant()]
         };
-    }
 
-    private static SynthesizedSkill BuildLegendarySkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, EffectOp sigOp, double scale, int seq)
+    private static int MaxRankForRarity(SkillRarity rarity) => rarity switch
     {
-        var m = Math.Clamp(Math.Round(1.18 * scale, 2), 1.55, 3.10);
-        var domName = profile.Domains[(seq + 1) % profile.Domains.Length];
-        var formName = profile.Transforms[(seq + 1) % profile.Transforms.Length];
-        var summonName = profile.Summons[(seq + 2) % profile.Summons.Length];
+        SkillRarity.Mitica => 2,
+        SkillRarity.Anomalia => 3,
+        SkillRarity.Lendaria => 3,
+        _ => 5
+    };
 
-        return (seq % 6) switch
-        {
-            0 => new(name, $"LENDARIA ({cls.Name}): Expande [{domName}], estilhaca armaduras (-38%) e drena Mana!", profile.SchoolLabel, "O", "domain", false, SkillTarget.AllEnemies, elem, 24,
-                [new() { Op = EffectOp.DomainExpand, DomainName = domName, DurationTurns = 5, Potency = 0.32, Element = elem }, new() { Op = EffectOp.ArmorBreak, ScalingStat = stat, Multiplier = m * 0.72, Percent = 0.38, DurationTurns = 4, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ManaBurn, Amount = 30, ScalingStat = stat, Multiplier = 0.70, Element = elem }], "len:dom_brk"),
-            1 => new(name, $"LENDARIA ({cls.Name}): Assume [{formName}] (+54%), entra em Contra-Postura e Sobrecarga!", profile.SchoolLabel, "@", "transform", false, SkillTarget.Self, elem, 24,
-                [new() { Op = EffectOp.Transform, TransformName = formName, Percent = 0.54, DurationTurns = 5, Element = elem }, new() { Op = EffectOp.CounterStance, ScalingStat = stat, Multiplier = m * 0.80, DurationTurns = 3, Element = elem }, new() { Op = EffectOp.Overdrive, ScalingStat = stat, Percent = 0.30, DurationTurns = 3 }], "len:form_cnt"),
-            2 => new(name, $"LENDARIA ({cls.Name}): Consome todo {cls.ResourceName} em Execucao em area com Dreno Vital!", profile.SchoolLabel, "X", "anomaly", false, SkillTarget.AllEnemies, elem, 25,
-                [new() { Op = EffectOp.ConsumeCharge, ScalingStat = stat, Multiplier = m * 0.90, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.Execute, ScalingStat = stat, Multiplier = m * 0.75, Percent = 0.42, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.Lifesteal, Percent = 0.45 }], "len:cons_exec"),
-            3 => new(name, $"LENDARIA ({cls.Name}): 4 golpes sincronizados + Colapso Gravitacional + Marca +40%!", profile.SchoolLabel, "*", "lightning", false, SkillTarget.SingleEnemy, elem, 24,
-                [new() { Op = EffectOp.MarkTarget, Potency = 0.40, DurationTurns = 4 }, new() { Op = EffectOp.CloneStrike, ScalingStat = stat, Multiplier = Math.Round(m * 0.45, 2), Count = 4, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.GravityCrush, Percent = 0.18 }], "len:clone_grav"),
-            4 => new(name, $"LENDARIA ({cls.Name}): Invoca [{summonName}] supremo, aplica Escudo Refletor e Elo Espiritual!", profile.SchoolLabel, "&", "summon", false, SkillTarget.Self, elem, 24,
-                [new() { Op = EffectOp.Summon, SummonName = summonName, ScalingStat = stat, Multiplier = Math.Clamp(m * 0.58, 1.2, 1.9), DurationTurns = 5, Element = elem, DamageType = dmgType }, new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = 0.42, DurationTurns = 3 }, new() { Op = EffectOp.SoulLink, ScalingStat = secStat, Multiplier = m * 0.65 }], "len:sum_ref"),
-            _ => new(name, $"LENDARIA ({cls.Name}): Troca Equivalente suprema + Rebobinar Tempo + Paralisia Temporal!", profile.SchoolLabel, "!", "chrono", false, SkillTarget.AllEnemies, elem, 25,
-                [new() { Op = EffectOp.EquivalentExchange, ScalingStat = stat, Multiplier = m * 0.85, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.58, DurationTurns = 2 }, new() { Op = EffectOp.AtbShift, Delta = -280 }], "len:ex_stop")
-        };
-    }
-
-    private static SynthesizedSkill BuildMythicSkill(
-        string name, BaseClassDefinition cls, ClassThemeProfile profile, StatKind stat, StatKind secStat,
-        ElementType elem, DamageType dmgType, EffectOp sigOp, double scale, int seq)
+    private static string PickIconForSkill(SkillDefinition skill, SkillRarity rarity, bool isSignature)
     {
-        var m = Math.Clamp(Math.Round(1.24 * scale, 2), 2.10, 3.60);
-        var domName = profile.Domains[profile.Domains.Length - 1];
-        var formName = profile.Transforms[profile.Transforms.Length - 1];
-
-        return (seq % 2) switch
-        {
-            0 => new($"Apice: {name}", $"MITICA RARA ({cls.Name}): Expande [{domName}], consome {cls.ResourceName} e esmaga todos com Gravidade!", profile.SchoolLabel, "#", "anomaly", false, SkillTarget.AllEnemies, elem, 28,
-                [new() { Op = EffectOp.DomainExpand, DomainName = domName, DurationTurns = 5, Potency = 0.36, Element = elem }, new() { Op = EffectOp.ConsumeCharge, ScalingStat = stat, Multiplier = m * 0.85, DamageType = dmgType, Element = elem }, new() { Op = EffectOp.GravityCrush, Percent = 0.22 }], "mit:apex_dom"),
-            _ => new($"Apice: {name}", $"MITICA RARA ({cls.Name}): Assume [{formName}] (+62%), Escudo Refletor 50% e Sobrecarga maxima!", profile.SchoolLabel, "#", "transform", false, SkillTarget.Self, elem, 28,
-                [new() { Op = EffectOp.Transform, TransformName = formName, Percent = 0.62, DurationTurns = 5, Element = elem }, new() { Op = EffectOp.ReflectShield, ScalingStat = secStat, Percent = 0.50, DurationTurns = 4 }, new() { Op = EffectOp.Overdrive, ScalingStat = stat, Percent = 0.38, DurationTurns = 4 }], "mit:apex_form")
-        };
+        if (rarity == SkillRarity.Anomalia) return "!";
+        if (rarity == SkillRarity.Mitica) return "#";
+        if (skill.Effects.Any(e => e.Op is EffectOp.PhaseShiftRule or EffectOp.FateSwap)) return "?";
+        if (skill.Effects.Any(e => e.Op is EffectOp.BindingVow or EffectOp.AdaptiveWheel or EffectOp.DelayedJudgment or EffectOp.EchoLoop)) return "%";
+        if (skill.Effects.Any(e => e.Op == EffectOp.DomainExpand)) return "O";
+        if (skill.Effects.Any(e => e.Op == EffectOp.DivineIntervention)) return "+";
+        if (skill.Effects.Any(e => e.Op is EffectOp.CaptureMonster or EffectOp.SummonCaptured or EffectOp.Summon)) return "&";
+        if (skill.Effects.Any(e => e.Op == EffectOp.Transform)) return "@";
+        if (skill.Effects.Any(e => e.Op == EffectOp.SetTrap)) return "^";
+        if (skill.Effects.Any(e => e.Op is EffectOp.CounterStance or EffectOp.ReflectShield)) return "#";
+        if (skill.Kind == SkillKind.Passive) return ".";
+        return isSignature ? "*" : "/";
     }
 
     private static string PickUniqueThematicName(
-        ClassThemeProfile profile,
-        SkillRarity rarity,
+        IReadOnlyList<string> actions,
+        IReadOnlyList<string> epithets,
         bool isPurebloodMastery,
         List<(int A, int E)> namePairs,
         ref int pairCursor,
@@ -579,15 +1066,15 @@ public static class MassiveSkillTreeBuilder
         {
             var (aIdx, eIdx) = namePairs[pairCursor % namePairs.Count];
             pairCursor++;
-            var candidate = $"{profile.Actions[aIdx]} {profile.Epithets[eIdx]}";
-            if (isPurebloodMastery && rarity >= SkillRarity.Rara)
+            var candidate = $"{actions[aIdx]} {epithets[eIdx]}";
+            if (isPurebloodMastery)
                 candidate += " +";
 
             if (usedNames.Add(candidate))
                 return candidate;
         }
 
-        return ReserveUniqueName($"{profile.Actions[0]} {profile.Epithets[0]}", className, usedNames, isPurebloodMastery);
+        return ReserveUniqueName($"{actions[0]} {epithets[0]}", className, usedNames, isPurebloodMastery);
     }
 
     private static string ReserveUniqueName(string baseName, string className, HashSet<string> usedNames, bool isMastery)
@@ -614,7 +1101,7 @@ public static class MassiveSkillTreeBuilder
     }
 
     private static SkillTreeNode CreateStarterChildNode(
-        SkillTreeNode st, BaseClassDefinition cls, int treeSlot, int x, int y, List<string> webParents, int power)
+        SkillTreeNode st, BaseClassDefinition cls, int treeSlot, int x, int y, List<string> webParents)
     {
         var parents = new List<string>(webParents);
         if (!string.IsNullOrWhiteSpace(st.ParentNodeId) &&
@@ -623,25 +1110,31 @@ public static class MassiveSkillTreeBuilder
             parents.Insert(0, st.ParentNodeId);
         }
 
+        var pwr = SkillPowerEvaluator.CalculatePower(st.Skill);
+        var cmplx = SkillComplexityEvaluator.CalculateComplexity(st.Skill);
+        var rarity = SkillComplexityEvaluator.DetermineRarity(st.Skill);
+
         return new SkillTreeNode
         {
             NodeId = st.NodeId,
             ClassId = cls.Id,
             Tier = 1,
-            RequiredLevel = st.RequiredLevel,
+            RequiredLevel = Math.Min(st.RequiredLevel, Math.Max(1, SkillPowerEvaluator.DetermineRequiredLevel(pwr))),
             ParentNodeId = parents.Count > 0 ? parents[0] : st.ParentNodeId,
             ParentNodeIds = parents,
             Skill = st.Skill,
-            Rarity = SkillRarity.Incomum,
-            MaxRank = 5,
+            Rarity = rarity,
+            MaxRank = MaxRankForRarity(rarity),
             TreeSlot = treeSlot,
             BranchIndex = x,
             RowIndex = y,
             BranchName = string.Empty,
-            InspirationTag = cls.Name,
+            InspirationTag = $"{cls.Name} | Assinatura",
             IconSymbol = "*",
-            PowerRating = power,
-            IsRareAnomaly = false
+            PowerRating = pwr,
+            ComplexityRating = cmplx,
+            IsRareAnomaly = false,
+            IsSignatureSkill = true
         };
     }
 
@@ -679,251 +1172,19 @@ public static class MassiveSkillTreeBuilder
         return parents;
     }
 
-    private static SkillRarity DetermineRarity(
-        int ring, int manhattan, bool isOuterNode, bool isAnomaly, Random rng,
-        ref bool mythicAwardedInTree, ref int legendariesInTree)
+    private static ClassScriptDefinition ResolveClassScript(BaseClassDefinition cls)
     {
-        if (isAnomaly) return SkillRarity.Anomalia;
+        var loaded = ClassScriptRegistry.Default.GetOrNull(cls.Id);
+        if (loaded is not null)
+            return loaded;
 
-        var roll = rng.NextDouble();
-        if (ring <= 1) return roll < 0.22 ? SkillRarity.Incomum : SkillRarity.Comum;
-        if (ring == 2) return roll < 0.14 ? SkillRarity.Rara : (roll < 0.56 ? SkillRarity.Incomum : SkillRarity.Comum);
-        if (ring == 3) return roll < 0.16 ? SkillRarity.Epica : (roll < 0.72 ? SkillRarity.Rara : SkillRarity.Incomum);
-        if (ring == 4)
+        return new ClassScriptDefinition
         {
-            if (legendariesInTree < 2 && roll < 0.055) { legendariesInTree++; return SkillRarity.Lendaria; }
-            return roll < 0.34 ? SkillRarity.Epica : SkillRarity.Rara;
-        }
-
-        if (isOuterNode && !mythicAwardedInTree && roll < MythicChancePerOuterNode)
-        {
-            mythicAwardedInTree = true;
-            return SkillRarity.Mitica;
-        }
-        if (legendariesInTree < 3 && roll < 0.12) { legendariesInTree++; return SkillRarity.Lendaria; }
-        return roll < 0.50 ? SkillRarity.Epica : SkillRarity.Rara;
-    }
-
-    private static int DetermineRequiredLevel(int ring, int manhattan, SkillRarity rarity)
-    {
-        if (rarity is SkillRarity.Mitica or SkillRarity.Anomalia)
-            return Math.Clamp(85 + Math.Max(0, manhattan - 4) * 2, 85, 98);
-        if (rarity == SkillRarity.Lendaria)
-            return Math.Clamp(68 + Math.Max(0, manhattan - 4) * 3, 68, 92);
-        return ring switch
-        {
-            0 => 1,
-            1 => manhattan <= 1 ? 2 : 5,
-            2 => 10 + (manhattan * 2),
-            3 => 26 + (manhattan * 3),
-            4 => 50 + (manhattan * 3),
-            _ => Math.Min(90, 70 + (manhattan * 2))
+            ClassId = cls.Id,
+            RoleSummary = cls.Lore,
+            SchoolLabel = cls.Name,
+            PrimaryDamageType = cls.PrimaryStats.Contains(StatKind.Mag) || cls.PrimaryStats.Contains(StatKind.Spr) ? DamageType.Magical : DamageType.Physical,
+            Elements = cls.PreferredElements.Count > 0 ? [.. cls.PreferredElements] : [ElementType.Physical]
         };
     }
-
-    // =========================================================================
-    // PERFIS TEMÁTICOS PROFUNDOS PARA TODAS AS 24 CLASSES (12×12 = 144 NOMES ÚNICOS/CLASSE!)
-    // =========================================================================
-    private static ClassThemeProfile GetClassThemeProfile(string classId) => classId.ToLowerInvariant() switch
-    {
-        "guerreiro" => new("Marcial", DamageType.Physical, [ElementType.Physical, ElementType.Fire],
-            ["Postura", "Corte", "Lamina", "Golpe", "Guilhotina", "Folego", "Investida", "Estocada", "Impacto", "Ruptura", "Grito", "Talho"],
-            ["de Aco", "da Vanguarda", "Incandescente", "do Colosso", "Implacavel", "da Forja", "do Campeao", "da Guerra", "Cortante", "Rubro", "Soberano", "Feroz"],
-            ["Espirito de Guerra", "Estandarte Vivo", "Sentinela de Aco"],
-            ["Aspecto da Guerra", "Folego Total", "Campeao Imortal"],
-            ["Arena de Aco", "Campo de Batalha", "Forja da Guerra"],
-            [EffectOp.CounterStance, EffectOp.ArmorBreak, EffectOp.Execute, EffectOp.ConsumeCharge]),
-
-        "ladino" => new("Emboscada", DamageType.Physical, [ElementType.Shadow, ElementType.Poison, ElementType.Physical],
-            ["Adaga", "Passo", "Emboscada", "Estocada", "Furto", "Corte", "Sombra", "Golpe", "Truque", "Puncao", "Giro", "Ataque"],
-            ["Oculta", "Peconhenta", "Silenciosa", "da Noite", "Furtiva", "do Beco", "Vital", "Relampago", "Venosa", "Traicoeira", "da Neblina", "Mortal"],
-            ["Sombra Cumplice", "Corvo Ladino", "Miragem Urbana"],
-            ["Sombra Perfeita", "Mestre dos Becos", "Fantasma Noturno"],
-            ["Veia das Sombras", "Beco sem Saida", "Neblina Oculta"],
-            [EffectOp.MarkTarget, EffectOp.StealSkill, EffectOp.CloneStrike, EffectOp.StatusDetonate]),
-
-        "mago" => new("Arcano", DamageType.Magical, [ElementType.Fire, ElementType.Ice, ElementType.Lightning, ElementType.Arcane],
-            ["Orbe", "Meteoro", "Nevasca", "Relampago", "Feixe", "Runa", "Chama", "Explosao", "Tormenta", "Prisma", "Vortice", "Cometa"],
-            ["Arcano", "Estelar", "Glacial", "Igneo", "da Ruptura", "Cristalino", "do Grimorio", "Etereo", "Supremo", "Celeste", "Elemental", "Cataclismico"],
-            ["Elemental de Fogo", "Elemental de Gelo", "Elemental Arcano"],
-            ["Forma Arcana", "Sobrecarga Eterea", "Arquimago Desperto"],
-            ["Dominio do Grimorio", "Circulo Elemental", "Ceu de Meteoros"],
-            [EffectOp.ChainBounce, EffectOp.DomainExpand, EffectOp.ManaBurn, EffectOp.ConsumeCharge]),
-
-        "clerigo" => new("Sagrado", DamageType.Magical, [ElementType.Holy, ElementType.Arcane],
-            ["Prece", "Bencao", "Luz", "Milagre", "Santuario", "Muralha", "Purificacao", "Halo", "Julgamento", "Cantico", "Graca", "Aura"],
-            ["Divina", "da Aurora", "Curativa", "Celeste", "do Santuario", "Radiante", "da Fe", "Purificadora", "Sagrada", "Eterna", "Solar", "Misericordiosa"],
-            ["Serafim Solar", "Querubim da Luz", "Anjo Guardiao"],
-            ["Forma Solar", "Avatar da Graca", "Serafim Encarnado"],
-            ["Santuario da Luz", "Catedral Eterea", "Alvorada Eterna"],
-            [EffectOp.SoulLink, EffectOp.DomainExpand, EffectOp.ReflectShield, EffectOp.ConsumeCharge]),
-
-        "guardiao" => new("Baluarte", DamageType.Physical, [ElementType.Physical, ElementType.Holy],
-            ["Escudo", "Muralha", "Bastiao", "Impacto", "Guarda", "Fortaleza", "Provocacao", "Choque", "Egide", "Postura", "Bloquear", "Armadura"],
-            ["de Ferro", "Inabalavel", "Sismica", "da Cidadela", "Protetora", "de Titanio", "da Vanguarda", "Firme", "do Colosso", "Solar", "Blindada", "Eterna"],
-            ["Golem de Aco", "Sentinela Real", "Torre Viva"],
-            ["Colosso de Ferro", "Bastiao Vivo", "Fortaleza Encarnada"],
-            ["Circulo da Fortaleza", "Bastiao da Vanguarda", "Muralha Absoluta"],
-            [EffectOp.CounterStance, EffectOp.ReflectShield, EffectOp.ArmorBreak, EffectOp.ThreatMod]),
-
-        "cacador" => new("Caca", DamageType.Physical, [ElementType.Physical, ElementType.Poison, ElementType.Lightning],
-            ["Rastreio", "Flecha", "Armadilha", "Bote", "Disparo", "Rede", "Laco", "Cacada", "Presa", "Tiro", "Emboscada", "Assobio"],
-            ["da Presa", "Selvagem", "Peconhenta", "da Mata", "Certeira", "do Falcao", "Silvestre", "Feroz", "Rastreadora", "da Matilha", "Veloz", "Letal"],
-            ["Lobo Cacador", "Aguia Dourada", "Pantera da Mata"],
-            ["Cacador Alfa", "Espirito da Selva", "Predador Supremo"],
-            ["Territorio de Caca", "Bosque de Armadilhas", "Cerco Selvagem"],
-            [EffectOp.MarkTarget, EffectOp.Summon, EffectOp.StatusDetonate, EffectOp.CloneStrike]),
-
-        "necromante" => new("Necromancia", DamageType.Magical, [ElementType.Shadow, ElementType.Poison, ElementType.Arcane],
-            ["Extracao", "Dreno", "Praga", "Foice", "Chamado", "Maldicao", "Lamento", "Pacto", "Ossada", "Colheita", "Sifao", "Legiao"],
-            ["Sombria", "dos Caidos", "Necrotica", "do Monarca", "Abissal", "de Almas", "Profana", "do Tumulo", "Esqueletica", "Espectral", "da Morte", "Soberana"],
-            ["Soldado Sombrio", "Cavaleiro Sombrio", "General Sombrio", "Dragao de Ossos"],
-            ["Soberano Sombrio", "Monarca das Cinzas", "Lorde do Abismo"],
-            ["Dominio do Monarca", "Cemiterio Etereo", "Trono das Sombras"],
-            [EffectOp.Summon, EffectOp.DomainExpand, EffectOp.BloodPact, EffectOp.GravityCrush]),
-
-        "cronomante" => new("Temporal", DamageType.Magical, [ElementType.Arcane, ElementType.Ice, ElementType.Lightning],
-            ["Pulso", "Fenda", "Eco", "Paradoxo", "Ampulheta", "Colapso", "Rebobinar", "Espiral", "Relogio", "Salto", "Distorcao", "Ponteiro"],
-            ["Temporal", "do Futuro", "Atemporal", "das Eras", "Cronico", "Eterno", "Invertido", "do Instante", "Infinito", "do Destino", "Estelar", "Absoluto"],
-            ["Eco Temporal", "Guardiao do Relogio", "Clone do Futuro"],
-            ["Forma Atemporal", "Senhor das Eras", "Avatar do Tempo"],
-            ["Dominio da Ampulheta", "Relogio Parado", "Horizonte das Eras"],
-            [EffectOp.TimeRewind, EffectOp.Overdrive, EffectOp.DomainExpand, EffectOp.CloneStrike]),
-
-        "treinador_bestas" => new("Bestas", DamageType.Magical, [ElementType.Fire, ElementType.Ice, ElementType.Lightning, ElementType.Holy],
-            ["Chamado", "Vinculo", "Investida", "Rugido", "Evolucao", "Garra", "Matilha", "Simbiose", "Presas", "Alento", "Sopro", "Tropa"],
-            ["das Feras", "Elemental", "da Matilha", "Alfa", "de Brasas", "Glacial", "Relampago", "Selvagem", "do Domador", "Sagrada", "Primordial", "Soberana"],
-            ["Lobo das Brasas", "Tartaruga Glacial", "Coruja Relampago", "Fenix Sagrada", "Dragao Elemental"],
-            ["Forma Alfa", "Simbiose Bestial", "Soberano das Feras"],
-            ["Santuario das Feras", "Vale Primordial", "Reino da Matilha"],
-            [EffectOp.Summon, EffectOp.ChainBounce, EffectOp.SoulLink, EffectOp.ConsumeCharge]),
-
-        "paladino" => new("Templario", DamageType.Physical, [ElementType.Holy, ElementType.Fire, ElementType.Physical],
-            ["Lamina", "Juramento", "Egide", "Veredito", "Consagracao", "Escudo", "Estrela", "Luz", "Cruzada", "Bencao", "Martelo", "Sentenca"],
-            ["da Aurora", "Templaria", "Sagrada", "do Sol", "Divina", "da Honra", "Radiante", "Purificadora", "Dourada", "da Fe", "Celeste", "Incorruptivel"],
-            ["Guardiao Celeste", "Cavaleiro Solar", "Grifo Dourado"],
-            ["Templario Radiante", "Avatar da Aurora", "Paladino Solar"],
-            ["Consagracao Solar", "Altar da Aurora", "Bastiao Divino"],
-            [EffectOp.CounterStance, EffectOp.DomainExpand, EffectOp.ReflectShield, EffectOp.ConsumeCharge]),
-
-        "monge" => new("Aura", DamageType.Physical, [ElementType.Physical, ElementType.Lightning, ElementType.Holy],
-            ["Punho", "Palma", "Voto", "Fluxo", "Corrente", "Chute", "Meditar", "Impacto", "Rajada", "Golpe", "Selo", "Furia"],
-            ["de Aura", "do Relampago", "Elastico", "de Restricao", "Dourado", "Interior", "das Mil Maos", "Veloz", "Espiritual", "Puro", "Zen", "Absoluto"],
-            ["Estatua Dourada", "Espirito Marcial", "Avatar de Aura"],
-            ["Aura Relampago", "Mestre Iluminado", "Corpo de Aura"],
-            ["Templo de Aura", "Circulo Zen", "Arena do Voto"],
-            [EffectOp.BloodPact, EffectOp.CounterStance, EffectOp.ConsumeCharge, EffectOp.Overdrive]),
-
-        "feiticeiro" => new("Dominio", DamageType.Magical, [ElementType.Shadow, ElementType.Arcane, ElementType.Fire],
-            ["Lamina", "Fenda", "Centelha", "Dominio", "Ruptura", "Selo", "Raio", "Maldicao", "Vortice", "Grimorio", "Corte", "Colapso"],
-            ["Anuladora", "Negra", "Dimensional", "Maldita", "do Eclipse", "Espacial", "Reversa", "Arcana", "Proibida", "do Veu", "Sombria", "Suprema"],
-            ["Espirito da Chama", "Demonio Selado", "Sombra do Grimorio"],
-            ["Forma Anuladora", "Uniao Espiritual", "Soberano Maldito"],
-            ["Dominio da Ruptura", "Dominio do Eclipse", "Santuario Maldito"],
-            [EffectOp.DomainExpand, EffectOp.ManaBurn, EffectOp.CloneStrike, EffectOp.GravityCrush]),
-
-        "bardo" => new("Melodia", DamageType.Magical, [ElementType.Holy, ElementType.Arcane, ElementType.Lightning],
-            ["Sinfonia", "Acorde", "Cantico", "Solo", "Melodia", "Balada", "Harmonia", "Ressonancia", "Refrao", "Serenata", "Hino", "Cadencia"],
-            ["Heroica", "Dissonante", "Relampago", "da Mana", "de Regeneracao", "Eterea", "da Vitoria", "Celeste", "Sonora", "Acelerada", "Encantada", "Eterna"],
-            ["Musa Eterea", "Coro Astral", "Harpa Viva"],
-            ["Maestro Astral", "Forma Sinfonica", "Lenda dos Palcos"],
-            ["Sinfonia Eterna", "Palco Celestial", "Onda Harmonica"],
-            [EffectOp.DomainExpand, EffectOp.Overdrive, EffectOp.ChainBounce, EffectOp.SoulLink]),
-
-        "arqueiro" => new("Precisao", DamageType.Physical, [ElementType.Physical, ElementType.Lightning, ElementType.Ice, ElementType.Fire],
-            ["Flecha", "Disparo", "Chuva", "Tiro", "Olho", "Seta", "Saraivada", "Aljava", "Voo", "Perfurar", "Arco", "Forja"],
-            ["Relampago", "Glacial", "de Aguia", "Perfurante", "de Execucao", "Infinita", "Solar", "Veloz", "Certeira", "Espectral", "Carregada", "Estelar"],
-            ["Falcao de Vento", "Sentinela Arqueira", "Espada Flutuante"],
-            ["Atirador Astral", "Olho Supremo", "Mestre da Forja"],
-            ["Forja Infinita", "Chuva Eterna", "Horizonte de Flechas"],
-            [EffectOp.MarkTarget, EffectOp.DomainExpand, EffectOp.ConsumeCharge, EffectOp.ArmorBreak]),
-
-        "assassino" => new("Execucao", DamageType.Physical, [ElementType.Shadow, ElementType.Poison],
-            ["Selo", "Danca", "Lamina", "Corte", "Execucao", "Ceifador", "Estocada", "Sombra", "Beijo", "Fio", "Emboscada", "Passo"],
-            ["da Morte", "Fantasma", "Letal", "Silenciosa", "Peconhenta", "Oculta", "Carmesim", "do Crepusculo", "Fatal", "Venenosa", "Final", "Abissal"],
-            ["Sombra Ceifadora", "Clone da Morte", "Espectro Letal"],
-            ["Sombra Letal", "Ceifador Oculto", "Anjo da Morte"],
-            ["Nevoa da Morte", "Arena Silenciosa", "Eclipse Letal"],
-            [EffectOp.Execute, EffectOp.MarkTarget, EffectOp.StatusDetonate, EffectOp.CloneStrike]),
-
-        "xama" => new("Espiritual", DamageType.Magical, [ElementType.Lightning, ElementType.Fire, ElementType.Holy, ElementType.Ice],
-            ["Totem", "Cadeia", "Chuva", "Furia", "Espirito", "Trovao", "Chamado", "Rito", "Vento", "Terra", "Relampago", "Danca"],
-            ["de Trovao", "da Vida", "Ancestral", "dos Elementos", "do Lobo", "da Tempestade", "Tribal", "Vulcanica", "Espiritual", "Sagrada", "Selvagem", "Primordial"],
-            ["Totem de Trovao", "Totem da Vida", "Totem de Magma", "Espirito do Lobo"],
-            ["Lobo Ancestral", "Fusao Espiritual", "Avatar Elemental"],
-            ["Circulo dos Totens", "Tempestade Ancestral", "Vale dos Espiritos"],
-            [EffectOp.Summon, EffectOp.ChainBounce, EffectOp.SoulLink, EffectOp.StatusDetonate]),
-
-        "ilusionista" => new("Miragem", DamageType.Magical, [ElementType.Arcane, ElementType.Shadow],
-            ["Espelho", "Miragem", "Labirinto", "Roubo", "Reflexo", "Mimetismo", "Troca", "Ilusao", "Prisma", "Engano", "Fantasma", "Mascara"],
-            ["Mental", "Viva", "Ilusorio", "do Destino", "Perfeito", "Fantasma", "Refletido", "Arcano", "Espectral", "Invertido", "Enganoso", "Infinito"],
-            ["Miragem Viva", "Espelho Astral", "Duplo Ilusorio"],
-            ["Forma Fantasma", "Mestre dos Espelhos", "Miragem Suprema"],
-            ["Labirinto de Espelhos", "Salao das Miragens", "Teatro Ilusorio"],
-            [EffectOp.StealSkill, EffectOp.ReflectShield, EffectOp.DomainExpand, EffectOp.CloneStrike]),
-
-        "ninja" => new("Ninjutsu", DamageType.Physical, [ElementType.Shadow, ElementType.Lightning, ElementType.Fire, ElementType.Arcane],
-            ["Clone", "Selo", "Corte", "Espiral", "Chama", "Passo", "Kunai", "Shuriken", "Fumaca", "Relampago", "Manto", "Tecnica"],
-            ["das Sombras", "da Substituicao", "de Vento", "Negra", "Relampago", "da Tempestade", "Fantasma", "Shinobi", "de Chakra", "Silenciosa", "Veloz", "Secreta"],
-            ["Clone Sombrio", "Clone de Raio", "Sapo Invocado"],
-            ["Manto Relampago", "Modo Sabio", "Sombra Suprema"],
-            ["Nevoa Shinobi", "Campo de Selos", "Tormenta de Chakra"],
-            [EffectOp.Summon, EffectOp.CloneStrike, EffectOp.CounterStance, EffectOp.ConsumeCharge]),
-
-        "barbaro" => new("Furia", DamageType.Physical, [ElementType.Physical, ElementType.Fire],
-            ["Machado", "Pacto", "Onda", "Terremoto", "Rugido", "Decapitar", "Furia", "Impacto", "Esmagar", "Salto", "Sangue", "Golpe"],
-            ["Sedento", "Sangrento", "Sismico", "Indomavel", "Brutal", "da Furia", "Selvagem", "Colossal", "Vulcanico", "Devastador", "Implacavel", "Primitivo"],
-            ["Espirito Berserker", "Lobo Sangrento", "Tita de Pedra"],
-            ["Furia Indomavel", "Berserker Rubro", "Tita Primordial"],
-            ["Arena de Sangue", "Solo Rachado", "Furia Eterna"],
-            [EffectOp.BloodPact, EffectOp.ConsumeCharge, EffectOp.ArmorBreak, EffectOp.Execute]),
-
-        "pirata" => new("Corsario", DamageType.Physical, [ElementType.Fire, ElementType.Lightning, ElementType.Physical],
-            ["Canhao", "Vontade", "Revestimento", "Pilhagem", "Sabre", "Polvora", "Tiro", "Sorte", "Abordagem", "Tormenta", "Ancora", "Bomba"],
-            ["do Conquistador", "de Aco", "em Cadeia", "do Corsario", "Explosiva", "da Tempestade", "de Ouro", "dos Mares", "Furtiva", "Pesada", "Relampago", "Soberana"],
-            ["Papagaio Igneo", "Canhao Fantasma", "Tripulante Espectral"],
-            ["Capitao Tormenta", "Rei dos Mares", "Conquistador Supremo"],
-            ["Vontade do Conquistador", "Mar em Tormenta", "Conves de Fogo"],
-            [EffectOp.DomainExpand, EffectOp.CounterStance, EffectOp.ChainBounce, EffectOp.StealSkill]),
-
-        "alquimista" => new("Alquimia", DamageType.Magical, [ElementType.Arcane, ElementType.Fire, ElementType.Poison],
-            ["Transmutacao", "Circulo", "Troca", "Frasco", "Catalise", "Elixir", "Formula", "Sintese", "Pedra", "Reacao", "Destilacao", "Alquimia"],
-            ["Equivalente", "da Pedra", "Filosofal", "em Cadeia", "Alquimica", "Cristalina", "Volatil", "Aurea", "Transmutada", "Pura", "Suprema", "Eterna"],
-            ["Homunculo", "Golem Alquimico", "Quimera Sintetica"],
-            ["Forma Filosofal", "Alquimista Supremo", "Corpo de Cristal"],
-            ["Circulo da Pedra", "Laboratorio Astral", "Matriz Equivalente"],
-            [EffectOp.EquivalentExchange, EffectOp.DomainExpand, EffectOp.StatusDetonate, EffectOp.ChainBounce]),
-
-        "espadachim_espiritual" => new("Espada", DamageType.Physical, [ElementType.Arcane, ElementType.Shadow, ElementType.Ice],
-            ["Lua", "Corte", "Postura", "Liberacao", "Lamina", "Pressao", "Fio", "Onda", "Katana", "Sentenca", "Vortice", "Espirito"],
-            ["Cortante", "Iaijutsu", "da Alma", "Negra", "Crescente", "Espiritual", "Lunar", "Glacial", "Desperta", "Dimensional", "Soberana", "Final"],
-            ["Espirito da Katana", "Lobo Lunar", "Sombra da Lamina"],
-            ["Lamina Desperta", "Liberacao Final", "Avatar da Lua"],
-            ["Mar de Laminas", "Jardim Lunar", "Dominio Espiritual"],
-            [EffectOp.CounterStance, EffectOp.ConsumeCharge, EffectOp.CloneStrike, EffectOp.Execute]),
-
-        "cavaleiro_draconico" => new("Draconico", DamageType.Physical, [ElementType.Fire, ElementType.Lightning, ElementType.Physical],
-            ["Salto", "Sopro", "Lanca", "Escamas", "Devorar", "Rugido", "Asas", "Mergulho", "Chama", "Garra", "Meteoro", "Furia"],
-            ["Meteorico", "do Dragao", "Draconico", "Igneo", "Relampago", "das Cinzas", "de Obsidiana", "Ardente", "Celeste", "do Dragao Rei", "Vulcanico", "Ancestral"],
-            ["Filhote de Dragao", "Serpe Ignea", "Dragao de Raio"],
-            ["Dragao Rei", "Aspecto Draconico", "Soberano dos Ceus"],
-            ["Ninho do Dragao", "Ceu em Chamas", "Dominio Draconico"],
-            [EffectOp.Execute, EffectOp.ChainBounce, EffectOp.BloodPact, EffectOp.ConsumeCharge]),
-
-        "invocador_espiritos" => new("Avatar", DamageType.Magical, [ElementType.Arcane, ElementType.Holy, ElementType.Lightning],
-            ["Manifestar", "Rajada", "Selo", "Sincronia", "Julgamento", "Vinculo", "Espirito", "Avatar", "Arcano", "Destino", "Oraculo", "Fusao"],
-            ["Astral", "do Destino", "Sincronizada", "Estelar", "Dourado", "dos Arcanos", "Espiritual", "Celeste", "Cosmico", "Soberano", "Infinito", "Supremo"],
-            ["Guardiao Astral", "Avatar Dourado", "Espirito Estelar", "Tita do Taro"],
-            ["Fusao Astral", "Avatar Supremo", "Despertar Cosmico"],
-            ["Dominio Estelar", "Catedral do Destino", "Plano Astral"],
-            [EffectOp.Summon, EffectOp.CloneStrike, EffectOp.MarkTarget, EffectOp.GravityCrush]),
-
-        _ => new("Marcial", DamageType.Physical, [ElementType.Physical, ElementType.Fire],
-            ["Golpe", "Corte", "Postura", "Impacto", "Lamina", "Furia", "Investida", "Escudo", "Quebra", "Estocada", "Salto", "Grito"],
-            ["de Aco", "Feroz", "Soberano", "Veloz", "Pesado", "Preciso", "Mortal", "Ardente", "Firme", "Heroico", "Brutal", "Supremo"],
-            ["Guardiao Espectral", "Sentinela de Aco", "Espirito Marcial"],
-            ["Aspecto Heroico", "Forma Suprema", "Lenda Viva"],
-            ["Arena Heroica", "Campo de Aco", "Dominio Marcial"],
-            [EffectOp.CounterStance, EffectOp.ArmorBreak, EffectOp.Execute, EffectOp.ConsumeCharge])
-    };
 }

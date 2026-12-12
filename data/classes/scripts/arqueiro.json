@@ -1,0 +1,297 @@
+{
+  "classId": "arqueiro",
+  "roleSummary": "Atirador de precisão e projetor de armas lendárias que culmina numa Realidade de Bolso disparando espadas infinitas todo turno.",
+  "schoolLabel": "Projeção",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "BladeBarrage",
+  "defaultArenaTheme": "BladeField",
+  "internalReferenceGuide": "Inspirado em Fate/stay night (Archer EMIYA / Gilgamesh): Unlimited Blade Works (Forja de Lâminas Infinitas — muda arena para colinas crepusculares com espadas cravadas e engrenagens + chuva automática de espadas!), Traçar/Projeção (Trace On), Flecha Espiral (Caladbolg), Escudo das Sete Pétalas (Rho Aias), Portão do Tesouro (Gate of Babylon), Lâminas Gêmeas (Kanshou & Bakuya).",
+  "elements": [
+    "Physical",
+    "Fire",
+    "Lightning",
+    "Arcane"
+  ],
+  "actions": [
+    "Traçar:",
+    "Flecha",
+    "Chuva",
+    "Forja",
+    "Lâmina",
+    "Disparo",
+    "Portão",
+    "Saraivada",
+    "Escudo",
+    "Olho",
+    "Seta",
+    "Projeção"
+  ],
+  "epithets": [
+    "Infinita",
+    "Espiral",
+    "Fantasma",
+    "das Sete Pétalas",
+    "do Tesouro",
+    "Perfurante",
+    "Gêmea",
+    "de Águia",
+    "Crepuscular",
+    "Relâmpago",
+    "Carregada",
+    "Estelar"
+  ],
+  "summons": [
+    "Espada Flutuante",
+    "Sentinela da Forja",
+    "Lâmina Projetada"
+  ],
+  "transforms": [
+    "Traçado Perfeito",
+    "Mestre da Forja",
+    "Atirador Astral"
+  ],
+  "domains": [
+    "Forja de Lâminas Infinitas",
+    "Portão das Mil Armas",
+    "Colina das Espadas"
+  ],
+  "signatureOps": [
+    "DomainExpand",
+    "MarkTarget",
+    "CloneStrike",
+    "ConsumeCharge",
+    "ArmorBreak"
+  ],
+  "signatureSkills": [
+    {
+      "id": "arq_sig_laminas_gemeas",
+      "name": "Lâminas Gêmeas: Asa de Garça",
+      "description": "Combo triplo com espadas gêmeas projetadas que geram +1 Projeção!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.65,
+          "count": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_olho_falcao",
+      "name": "Mira Absoluta: Olho de Águia",
+      "description": "Marca o alvo a longa distância (+38% dano recebido por todo o grupo) e adianta +180 BTA.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 11,
+      "atbCost": 1000,
+      "visualFx": "mark",
+      "effects": [
+        {
+          "op": "MarkTarget",
+          "potency": 0.38,
+          "durationTurns": 4
+        },
+        {
+          "op": "AtbShift",
+          "delta": 180
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_flecha_explosiva",
+      "name": "Flecha Fantasma Quebrada",
+      "description": "Consome toda Projeção disparando uma arma lendária que explode todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Dex",
+          "multiplier": 1.55,
+          "damageType": "Physical",
+          "element": "Fire"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Dex",
+          "multiplier": 0.65,
+          "percent": 0.32,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_portao_armas",
+      "name": "Portão das Mil Armas",
+      "description": "Abre portais dourados disparando armas que saltam entre 4 inimigos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 19,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Dex",
+          "multiplier": 0.78,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_tiro_execucao",
+      "name": "Disparo da Estrela Cadente",
+      "description": "Flecha de energia concentrada que executa inimigos abaixo de 40% HP!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Dex",
+          "multiplier": 1.8,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_espada_flutuante",
+      "name": "Invocar Lâminas Autônomas",
+      "description": "Projeta espadas flutuantes que atacam sozinhas por 4 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Espada Flutuante",
+          "scalingStat": "Dex",
+          "multiplier": 1.25,
+          "durationTurns": 4,
+          "element": "Arcane",
+          "damageType": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_forja_infinita",
+      "name": "Realidade de Bolso: Forja de Lâminas Infinitas",
+      "description": "MUDA A ARENA para a Colina de Espadas: dispara lâminas projetadas extras TODA VEZ que aliados agem!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Forja de Lâminas Infinitas",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Fire",
+          "domainRule": "BladeBarrage",
+          "arenaTheme": "BladeField"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "arq_sig_chuva_espadas",
+      "name": "Chuva Suprema da Forja",
+      "description": "Consome projeções dentro da colina de espadas em saraivada de 4 impactos perfurantes!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.75,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Fire"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Dex",
+          "multiplier": 0.7,
+          "percent": 0.36,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

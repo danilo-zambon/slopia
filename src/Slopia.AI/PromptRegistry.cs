@@ -1,4 +1,5 @@
 using System.Text;
+using Slopia.Core.Classes;
 using Slopia.Core.Models;
 
 namespace Slopia.AI;
@@ -62,6 +63,21 @@ public sealed class PromptRegistry
         user.AppendLine($"- Recurso Exclusivo da Classe: {targetClass.ResourceName}");
         if (targetClass.UniqueMechanics is { Count: > 0 })
             user.AppendLine($"- Mecânicas Exclusivas da Classe (use-as como base, junto com temas da classe): {string.Join(" | ", targetClass.UniqueMechanics)}");
+
+        // Injeta o script dedicado de referências e skills canônicas da classe (uso interno para guiar a IA — nunca citar nomes externos na saída!)
+        var classScript = ClassScriptRegistry.Default.GetOrNull(targetClass.Id);
+        if (classScript is not null)
+        {
+            user.AppendLine($"- Papel Imersivo da Classe: {classScript.RoleSummary}");
+            if (!string.IsNullOrWhiteSpace(classScript.InternalReferenceGuide))
+                user.AppendLine($"- Guia Interno de Referências (NÃO citar nomes de animes/jogos reais na saída): {classScript.InternalReferenceGuide}");
+            user.AppendLine($"- Regra de Domínio/Arena Padrão: {classScript.DefaultDomainRule} ({classScript.DefaultArenaTheme}) | Modo Captura: {classScript.CaptureMode}");
+            if (classScript.SignatureSkills.Count > 0)
+            {
+                var samples = string.Join(", ", classScript.SignatureSkills.Take(5).Select(s => s.Name));
+                user.AppendLine($"- Exemplos de Habilidades Canônicas da Classe (crie novas misturando canônicas e baseadas): {samples}");
+            }
+        }
         user.AppendLine($"- Stats principais: {string.Join(", ", targetClass.PrimaryStats)}");
         user.AppendLine($"- Elementos preferidos: {string.Join(", ", targetClass.PreferredElements)}");
         user.AppendLine($"- Palavras-chave temáticas: {string.Join(", ", targetClass.ThematicKeywords)}");

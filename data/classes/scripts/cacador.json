@@ -1,0 +1,294 @@
+{
+  "classId": "cacador",
+  "roleSummary": "Especialista em preparar o terreno com armadilhas reais, quebrar carapaças de chefes e coordenar ataques com companheiros animais.",
+  "schoolLabel": "Caçada",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "BladeBarrage",
+  "defaultArenaTheme": "BladeField",
+  "internalReferenceGuide": "Inspirado em Monster Hunter: Armadilha de Choque (Shock Trap), Bomba de Barril Explosiva, Quebra de Partes (Partbreaker/Tenderize), Companheiro Palico/Palamute, Disparo Perfurante do Dragão (Dragon Piercer), Munição Paralisante/Venenosa.",
+  "elements": [
+    "Physical",
+    "Lightning",
+    "Poison",
+    "Fire"
+  ],
+  "actions": [
+    "Armadilha",
+    "Disparo",
+    "Quebra",
+    "Bomba",
+    "Marca",
+    "Rastreio",
+    "Lança",
+    "Choque",
+    "Bote",
+    "Rede",
+    "Flecha",
+    "Emboscada"
+  ],
+  "epithets": [
+    "de Choque",
+    "de Barril",
+    "da Presa",
+    "do Dragão",
+    "Perfurante",
+    "Peçonhenta",
+    "da Matilha",
+    "do Falcão",
+    "Selvagem",
+    "do Predador",
+    "Certeira",
+    "Mortal"
+  ],
+  "summons": [
+    "Felino Caçador",
+    "Cão de Caça",
+    "Falcão Dourado"
+  ],
+  "transforms": [
+    "Instinto do Predador",
+    "Caçador Mestre",
+    "Foco Absoluto"
+  ],
+  "domains": [
+    "Território de Armadilhas",
+    "Campo de Cerco",
+    "Bosque da Caçada"
+  ],
+  "signatureOps": [
+    "SetTrap",
+    "MarkTarget",
+    "ArmorBreak",
+    "Summon",
+    "StatusDetonate"
+  ],
+  "signatureSkills": [
+    {
+      "id": "cac_sig_bomba_barril",
+      "name": "Bomba de Barril Grande",
+      "description": "Planta barril explosivo que detona quando o inimigo agir, queimando e quebrando armadura!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "SetTrap",
+          "trapName": "Bomba de Barril",
+          "trapKind": "CounterExplosion",
+          "scalingStat": "Dex",
+          "multiplier": 1.55,
+          "durationTurns": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_companheiro",
+      "name": "Chamar Felino Caçador",
+      "description": "Invoca seu companheiro de caça para atacar e apoiar com cura por 4 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Felino Caçador",
+          "scalingStat": "Dex",
+          "multiplier": 1.05,
+          "durationTurns": 4,
+          "element": "Holy",
+          "damageType": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_perfurador_dragao",
+      "name": "Perfurador de Dragões",
+      "description": "Disparo carregado que atravessa toda a carapaça quebrando defesa e consumindo Foco!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Dex",
+          "multiplier": 1.55,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Dex",
+          "multiplier": 0.8,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_bomba_claridade",
+      "name": "Cápsula de Clarão",
+      "description": "Ofusca todos os inimigos com Cegueira e atrasa seu BTA!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 12,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ApplyStatus",
+          "status": "Blind",
+          "chance": 0.85,
+          "durationTurns": 3,
+          "potency": 0.4
+        },
+        {
+          "op": "AtbShift",
+          "delta": -220
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_veneno_detona",
+      "name": "Munição Explosiva de Toxina",
+      "description": "Detona venenos, marcas e queimaduras ativas no monstro em grande explosão.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Poison",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "StatusDetonate",
+          "scalingStat": "Dex",
+          "multiplier": 1.5,
+          "element": "Poison"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_cao_caca",
+      "name": "Montaria: Cão de Caça",
+      "description": "Invoca Cão de Caça ultrarrápido e acelera seu próprio BTA.",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 17,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Cão de Caça",
+          "scalingStat": "Dex",
+          "multiplier": 1.2,
+          "durationTurns": 4,
+          "element": "Lightning",
+          "damageType": "Physical"
+        },
+        {
+          "op": "AtbShift",
+          "delta": 220
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_tiro_wyvern",
+      "name": "Disparo Incendiário de Wyvern",
+      "description": "Explosão concentrada de altíssimo impacto que executa monstros gravemente feridos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.95,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cac_sig_cerco_mestre",
+      "name": "Domínio: Cerco do Caçador",
+      "description": "Cobre a arena de armadilhas e projéteis que disparam a cada ação aliada!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Lightning",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Cerco do Caçador",
+          "durationTurns": 4,
+          "potency": 0.28,
+          "element": "Physical",
+          "domainRule": "BladeBarrage",
+          "arenaTheme": "BladeField"
+        },
+        {
+          "op": "SetTrap",
+          "trapName": "Armadilha Suprema",
+          "trapKind": "StunSnare",
+          "scalingStat": "Dex",
+          "multiplier": 1.35,
+          "durationTurns": 3,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

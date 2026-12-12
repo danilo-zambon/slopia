@@ -1,0 +1,302 @@
+{
+  "classId": "ladino",
+  "roleSummary": "Especialista em roubar e adaptar habilidades inimigas, manipular BTA e detonar fraquezas com venenos e fios sombrios.",
+  "schoolLabel": "Predação",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "AlchemyMatrix",
+  "defaultArenaTheme": "Arcane",
+  "internalReferenceGuide": "Inspirado em Tensei Shitara Slime Datta Ken (Rimuru Tempest): Predador/Gula/Belzebu (roubar técnicas inimigas), Grande Sábio/Rafael (análise, aceleração de pensamento, purificação), Fio de Aço Pegajoso, Chama Negra, Megiddo (raios de luz/água de precisão), Regeneração Ultra-Rápida.",
+  "elements": [
+    "Shadow",
+    "Poison",
+    "Arcane",
+    "Fire"
+  ],
+  "actions": [
+    "Predação",
+    "Fio",
+    "Análise",
+    "Corte",
+    "Absorção",
+    "Gula",
+    "Lâmina",
+    "Sombra",
+    "Pulso",
+    "Toxina",
+    "Chama",
+    "Passo"
+  ],
+  "epithets": [
+    "Voraz",
+    "do Sábio",
+    "Pegajosa",
+    "Negra",
+    "Adaptativa",
+    "de Belzebu",
+    "Espectral",
+    "Peçonhenta",
+    "Celeste",
+    "Furtiva",
+    "do Abismo",
+    "Soberana"
+  ],
+  "summons": [
+    "Lobo da Tempestade",
+    "Clone de Essência",
+    "Espírito Devorador"
+  ],
+  "transforms": [
+    "Forma do Soberano",
+    "Modo Desperto da Gula",
+    "Avatar da Tempestade"
+  ],
+  "domains": [
+    "Estômago Dimensional",
+    "Campo de Análise",
+    "Céu de Raios Cortantes"
+  ],
+  "signatureOps": [
+    "StealSkill",
+    "MarkTarget",
+    "StatusDetonate",
+    "EquivalentExchange",
+    "Lifesteal"
+  ],
+  "signatureSkills": [
+    {
+      "id": "lad_sig_analise",
+      "name": "Análise do Sábio",
+      "description": "Analisa a estrutura do inimigo marcando fraqueza (+35% dano) e purificando 2 debuffs próprios.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 10,
+      "atbCost": 1000,
+      "visualFx": "mark",
+      "effects": [
+        {
+          "op": "MarkTarget",
+          "potency": 0.35,
+          "durationTurns": 4
+        },
+        {
+          "op": "Dispel",
+          "dispelKind": "debuff",
+          "count": 2
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_chama_negra",
+      "name": "Chamas Negras Devoradoras",
+      "description": "Invoca fogo negro implacável que queima, drena Mana e rouba essência.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "ManaBurn",
+          "scalingStat": "Dex",
+          "multiplier": 1.2,
+          "amount": 20,
+          "element": "Shadow"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Burn",
+          "chance": 0.8,
+          "durationTurns": 3,
+          "potency": 0.15
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_gula",
+      "name": "Gula Absoluta",
+      "description": "Devoramento sombrio que rouba técnica (90%), suga vida e ganha +2 Essência.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "devour",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Dex",
+          "multiplier": 1.35,
+          "damageType": "Magical",
+          "element": "Shadow"
+        },
+        {
+          "op": "StealSkill",
+          "chance": 0.9
+        },
+        {
+          "op": "Lifesteal",
+          "percent": 0.4
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_regen_ultra",
+      "name": "Regeneração Instantânea",
+      "description": "Rebobina ferimentos corporais recuperando 38% HP e removendo penalidades.",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "TimeRewind",
+          "percent": 0.38
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_trovao_negro",
+      "name": "Relâmpago Negro em Cadeia",
+      "description": "Descarga sombria que ricocheteia 3 vezes entre os inimigos com chance de atordoar.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Dex",
+          "multiplier": 0.78,
+          "count": 3,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.35,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_ira_divina",
+      "name": "Fúria Solar: Chuva de Lentes",
+      "description": "Dispara feixes de luz cirúrgicos perfurando todos os inimigos e executando alvos feridos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Dex",
+          "multiplier": 1.55,
+          "percent": 0.4,
+          "damageType": "Magical",
+          "element": "Holy"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Dex",
+          "multiplier": 0.75,
+          "percent": 0.32,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_belzebu",
+      "name": "Rei da Gula: Devorar Mundo",
+      "description": "Expande o Estômago Dimensional, devora técnicas e esmaga todos com Gravidade!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Estômago Dimensional",
+          "durationTurns": 4,
+          "potency": 0.3,
+          "element": "Shadow",
+          "domainRule": "AlchemyMatrix",
+          "arenaTheme": "ShadowThrone"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.2,
+          "element": "Shadow"
+        },
+        {
+          "op": "StealSkill",
+          "chance": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "lad_sig_detonacao",
+      "name": "Colapso de Toxinas",
+      "description": "Detona Venenos, Queimaduras e Marcas acumuladas no alvo em explosão súbita.",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Poison",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "StatusDetonate",
+          "scalingStat": "Dex",
+          "multiplier": 1.55,
+          "element": "Poison"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

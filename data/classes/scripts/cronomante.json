@@ -1,0 +1,302 @@
+{
+  "classId": "cronomante",
+  "roleSummary": "Controlador absoluto da barra BTA: congela inimigos, acelera aliados, rebobina dano e repete golpes através de ecos temporais.",
+  "schoolLabel": "Cronomancia",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "TimeFreeze",
+  "defaultArenaTheme": "FrozenClock",
+  "internalReferenceGuide": "Inspirado em Magos do Tempo de Final Fantasy (Haste/Slow/Stop/Quick/Meteor), JoJo (The World / Bites the Dust / King Crimson — Parar o Tempo, Apagar/Rebobinar Tempo) e Steins;Gate (Salto Temporal / Linha Mundial).",
+  "elements": [
+    "Arcane",
+    "Ice",
+    "Lightning"
+  ],
+  "actions": [
+    "Parada",
+    "Rebobinar",
+    "Pulso",
+    "Eco",
+    "Salto",
+    "Fenda",
+    "Ampulheta",
+    "Colapso",
+    "Espiral",
+    "Relógio",
+    "Acelerar",
+    "Paradoxo"
+  ],
+  "epithets": [
+    "Temporal",
+    "do Mundo",
+    "das Eras",
+    "do Futuro",
+    "Invertido",
+    "Atemporal",
+    "Infinito",
+    "do Instante",
+    "Congelado",
+    "Cronológico",
+    "do Destino",
+    "Absoluto"
+  ],
+  "summons": [
+    "Eco do Futuro",
+    "Guardião do Relógio",
+    "Clone Temporal"
+  ],
+  "transforms": [
+    "Senhor das Eras",
+    "Forma Atemporal",
+    "Avatar do Tempo"
+  ],
+  "domains": [
+    "Relógio Congelado",
+    "Domínio da Ampulheta",
+    "Horizonte Parado"
+  ],
+  "signatureOps": [
+    "TimeRewind",
+    "DomainExpand",
+    "AtbShift",
+    "Overdrive",
+    "CloneStrike"
+  ],
+  "signatureSkills": [
+    {
+      "id": "cro_sig_rebobinar",
+      "name": "Rebobinar Linha Temporal",
+      "description": "Volta segundos no relógio restaurando 40% da Vida/Mana e apagando penalidades!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "TimeRewind",
+          "percent": 0.4
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_apagar_tempo",
+      "name": "Salto Temporal: Apagar Instante",
+      "description": "Entra em Sobrecarga (+350 BTA) e prepara Contra-Postura prevendo o futuro!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "Overdrive",
+          "scalingStat": "Dex",
+          "percent": 0.25,
+          "durationTurns": 3,
+          "element": "Arcane"
+        },
+        {
+          "op": "CounterStance",
+          "scalingStat": "Mag",
+          "multiplier": 1.2,
+          "durationTurns": 2,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_eco_futuro",
+      "name": "Ecos de Três Eras",
+      "description": "Atinge o inimigo simultaneamente com 3 ecos de si mesmo do passado, presente e futuro!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 17,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Mag",
+          "multiplier": 0.72,
+          "count": 3,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "AtbShift",
+          "delta": -180
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_parada_mundo",
+      "name": "Parada Temporal: O Mundo Imóvel",
+      "description": "Transforma a arena no Relógio Congelado: trava BTA dos inimigos e acelera aliados em +35%!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Ice",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "O Mundo Imóvel",
+          "durationTurns": 4,
+          "potency": 0.32,
+          "element": "Ice",
+          "domainRule": "TimeFreeze",
+          "arenaTheme": "FrozenClock"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stop",
+          "chance": 0.55,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_rebobinar_grupo",
+      "name": "Retorno Temporal Coletivo",
+      "description": "Rebobina o tempo de TODOS os aliados restaurando Vida e purificando maldições!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Arcane",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "TimeRewind",
+          "percent": 0.38
+        },
+        {
+          "op": "SoulLink",
+          "scalingStat": "Mag",
+          "multiplier": 0.95,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_meteoro_tempo",
+      "name": "Meteoro do Fim das Eras",
+      "description": "Invoca meteoros fora do tempo que esmagam todos os inimigos com Gravidade!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Mag",
+          "multiplier": 1.7,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.18,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_senhor_eras",
+      "name": "Despertar: Senhor das Eras",
+      "description": "Assume forma atemporal (+50% poder, Aceleração permanente e +2 Areias Temporais).",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Senhor das Eras",
+          "percent": 0.5,
+          "durationTurns": 5,
+          "element": "Arcane"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cro_sig_paradoxo_zero",
+      "name": "Paradoxo Zero: Eternidade",
+      "description": "Congela a arena inteira, consome toda Areia Temporal e atrasa drasticamente todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Horizonte Parado",
+          "durationTurns": 5,
+          "potency": 0.36,
+          "element": "Arcane",
+          "domainRule": "TimeFreeze",
+          "arenaTheme": "FrozenClock"
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.75,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "AtbShift",
+          "delta": -380
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

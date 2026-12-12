@@ -1952,6 +1952,23 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         this.Print(ox + 2, 25, $"CRIT%   : {d.CritChance * 100,4:F1}%    ESQ%    : {d.EvadeChance * 100,4:F1}%", QudTheme.AccentGold, QudTheme.PanelBg);
         this.Print(ox + 2, 26, $"BTA/t   : {d.AtbRatePerTick,5:F1} (a 20 Hz)", QudTheme.AccentCobalt, QudTheme.PanelBg);
 
+        if (sheet.CapturedCompanions is { Count: > 0 } roster)
+        {
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 27, 62);
+            var hasShadow = roster.Any(c => c.Mode == CaptureMode.Shadow);
+            var title = hasShadow
+                ? $"EXERCITO SOMBRIO / EQUIPE CAPTURADA ({roster.Count}/6):"
+                : $"EQUIPE DE BESTAS CAPTURADAS ({roster.Count}/6):";
+            this.Print(ox + 2, 28, title, QudTheme.AccentMagenta, QudTheme.PanelBg);
+            for (var i = 0; i < Math.Min(3, roster.Count); i++)
+            {
+                var c = roster[i];
+                var tag = c.Mode == CaptureMode.Shadow ? "Sombra" : "Besta";
+                var line = $"[{i + 1}] {AsciiUiHelpers.ToSafeAscii(c.Name)} (Nv.{c.Level} | {tag} | {PtBrLabels.FormatElement(c.Element)})";
+                this.Print(ox + 2, 29 + i, AsciiUiHelpers.Truncate(line, 62), QudTheme.AccentEmerald, QudTheme.PanelBg);
+            }
+        }
+
         AddButton(ox + 2, 33, "[I] Inventario", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory);
         AddButton(ox + 20, 33, "[K] Habilidades", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
         AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
@@ -1982,7 +1999,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else if (battle.ActiveDomain is { RemainingTurns: > 0 } dom)
         {
-            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"[DOMINIO ATIVO] {dom.Name} ({dom.RemainingTurns}t) | Clique no alvo p/ mirar!", 62).PadRight(62), QudTheme.AccentMagenta, QudTheme.HeaderBg);
+            var rulePt = AsciiUiHelpers.ToSafeAscii(PtBrLabels.FormatDomainRule(dom.Rule));
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"[DOMINIO] {dom.Name} ({dom.RemainingTurns}t) | {rulePt}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else if (selfCombatant is not null)
         {

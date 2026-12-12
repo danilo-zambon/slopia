@@ -72,6 +72,23 @@ public sealed class CombatantState
     public int ArmorBrokenTurns { get; set; }
     public double ArmorBreakPercent { get; set; }
 
+    // Companheiros capturados/extraídos (Treinador de Bestas / Monarca das Sombras)
+    public List<CapturedCompanion> CapturedCompanions { get; init; } = [];
+    public int NextCapturedSummonIndex { get; set; }
+    public CaptureMode CaptureMarkMode { get; set; } = CaptureMode.None;
+    public string? CaptureMarkOwnerId { get; set; }
+
+    // Mecânicas Complexas de Alta Raridade (Lendária / Mítica / Anomalia)
+    public ActiveDelayedSeal? DelayedSeal { get; set; }
+    public BindingVowKind? ActiveVow { get; set; }
+    public int BindingVowTurns { get; set; }
+    public int AdaptiveWheelTurns { get; set; }
+    public double AdaptiveDamageReduction { get; set; }
+    public HashSet<ElementType> AdaptedElements { get; } = [];
+    public string? AdaptedRevengeTargetId { get; set; }
+    public int EchoLoopTurns { get; set; }
+    public double EchoPotency { get; set; }
+
     public bool IsRaidBoss { get; init; }
     public int BossPhase { get; set; } = 1;
     public int TotalBossPhases { get; init; } = 1;
@@ -129,14 +146,27 @@ public sealed class CombatantState
     }
 }
 
-public sealed class ActiveArenaDomain
+public sealed class ActiveDelayedSeal
 {
     public required string Name { get; init; }
     public required string OwnerId { get; init; }
-    public CombatantSide OwnerSide { get; init; }
+    public int RemainingTurns { get; set; } = 2;
+    public double RecordPercent { get; init; } = 0.65;
+    public int RecordedDamage { get; set; }
+    public int BaseBonusDamage { get; init; } = 30;
+    public ElementType Element { get; init; } = ElementType.Shadow;
+}
+
+public sealed class ActiveArenaDomain
+{
+    public required string Name { get; init; }
+    public string OwnerId { get; set; } = string.Empty;
+    public CombatantSide OwnerSide { get; set; }
     public ElementType Element { get; init; } = ElementType.Arcane;
     public double Potency { get; init; } = 0.22;
     public int RemainingTurns { get; set; } = 4;
+    public DomainRuleKind Rule { get; init; } = DomainRuleKind.Standard;
+    public DomainArenaTheme ArenaTheme { get; init; } = DomainArenaTheme.Arcane;
 }
 
 public sealed record ActiveDomainDto(
@@ -144,7 +174,23 @@ public sealed record ActiveDomainDto(
     string OwnerId,
     CombatantSide OwnerSide,
     ElementType Element,
-    int RemainingTurns);
+    int RemainingTurns,
+    DomainRuleKind Rule = DomainRuleKind.Standard,
+    DomainArenaTheme ArenaTheme = DomainArenaTheme.Arcane);
+
+public sealed class ActiveTrapState
+{
+    public required string Name { get; init; }
+    public TrapKind Kind { get; init; }
+    public required string OwnerId { get; init; }
+    public CombatantSide OwnerSide { get; init; }
+    public StatKind ScalingStat { get; init; } = StatKind.Mag;
+    public double Multiplier { get; init; } = 1.25;
+    public ElementType Element { get; init; } = ElementType.Arcane;
+    public int RemainingTurns { get; set; } = 3;
+}
+
+public sealed record BattleCaptureRecord(string PlayerId, CapturedCompanion Companion);
 
 public sealed class BattleState
 {
@@ -158,6 +204,9 @@ public sealed class BattleState
     public string? RaidId { get; init; }
     public ActiveBossTelegraph? ActiveTelegraph { get; set; }
     public ActiveArenaDomain? ActiveDomain { get; set; }
+    public List<ActiveTrapState> ActiveTraps { get; } = [];
+    public List<BattleCaptureRecord> CapturedInBattle { get; } = [];
+    public int PassiveTriggerDepth { get; set; }
     public long Tick { get; set; }
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
     public List<CombatantState> Combatants { get; } = [];
@@ -227,7 +276,12 @@ public sealed class BattleState
             c.CounterStanceTurns > 0,
             c.MarkedRemainingTurns > 0,
             c.ReflectShieldTurns > 0,
-            c.ArmorBrokenTurns > 0)).ToList();
+            c.ArmorBrokenTurns > 0,
+            ActiveTraps.Any(t => t.OwnerId == c.Id && t.RemainingTurns > 0),
+            c.DelayedSeal is { RemainingTurns: > 0 },
+            c.BindingVowTurns > 0,
+            c.AdaptiveWheelTurns > 0,
+            c.EchoLoopTurns > 0)).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -262,7 +316,7 @@ public sealed class BattleState
             : null;
 
         ActiveDomainDto? domainDto = ActiveDomain is not null && ActiveDomain.RemainingTurns > 0
-            ? new ActiveDomainDto(ActiveDomain.Name, ActiveDomain.OwnerId, ActiveDomain.OwnerSide, ActiveDomain.Element, ActiveDomain.RemainingTurns)
+            ? new ActiveDomainDto(ActiveDomain.Name, ActiveDomain.OwnerId, ActiveDomain.OwnerSide, ActiveDomain.Element, ActiveDomain.RemainingTurns, ActiveDomain.Rule, ActiveDomain.ArenaTheme)
             : null;
 
         return new BattleSnapshotDto(
@@ -324,7 +378,12 @@ public sealed record CombatantSnapshotDto(
     bool HasCounterStance = false,
     bool IsMarked = false,
     bool HasReflectShield = false,
-    bool IsArmorBroken = false);
+    bool IsArmorBroken = false,
+    bool HasActiveTrap = false,
+    bool HasDelayedSeal = false,
+    bool HasBindingVow = false,
+    bool HasAdaptiveWheel = false,
+    bool HasEchoLoop = false);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

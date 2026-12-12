@@ -148,6 +148,58 @@ public static class PtBrLabels
         BiomeType.ArcaneRuins => "Ruínas Arcanas",
         BiomeType.CorruptedAbyss => "Abismo Corrompido",
         BiomeType.PvpFrontier => "Fronteira PvP",
+        BiomeType.CherryBlossom => "Bosque de Cerejeiras",
+        BiomeType.MushroomGrove => "Bosque dos Cogumelos",
+        BiomeType.CrystalCavern => "Cavernas de Cristal",
+        BiomeType.Savanna => "Savana Dourada",
+        BiomeType.CursedGraveyard => "Cemitério Amaldiçoado",
+        BiomeType.FrozenPeaks => "Picos Congelados",
+        BiomeType.Jungle => "Selva Tropical",
+        BiomeType.Ashlands => "Terras de Cinzas",
         _ => "Slopia"
+    };
+
+    public static string FormatDomainRule(DomainRuleKind rule) => rule switch
+    {
+        DomainRuleKind.GuaranteedHitSlash => "Acerto Garantido + Cortes Contínuos",
+        DomainRuleKind.SensoryOverload => "Sobrecarga Sensorial (-45% BTA / Paralisia)",
+        DomainRuleKind.BladeBarrage => "Chuva Automática de Lâminas Projetadas",
+        DomainRuleKind.ConquerorPressure => "Pressão do Conquistador (-25% Dano Inimigo / Atordoar)",
+        DomainRuleKind.AlchemyMatrix => "Matriz Alquímica (Conversão em Cura/MP)",
+        DomainRuleKind.AntiMagicZone => "Zona Antimagia (Anula Domínios / -45% Dano Mágico)",
+        DomainRuleKind.TimeFreeze => "Congelamento Temporal (BTA Inimigo Travado / +35% Aliados)",
+        DomainRuleKind.ShadowMonarch => "Trono das Sombras (+45% Poder de Invocações/Sombras)",
+        DomainRuleKind.PsychicGravity => "Gravidade Telecinética (% Vida Inimiga + Barreira)",
+        DomainRuleKind.SacredSanctuary => "Santuário Divino (Regeneração Coletiva + Cegueira)",
+        _ => "Amplificação de Domínio"
+    };
+
+    public static string FormatDeityAspect(DeityAspect aspect) => aspect switch
+    {
+        DeityAspect.Sun => "Sol Invicto (Incineração & Purificação)",
+        DeityAspect.Mercy => "Deusa da Misericórdia (Cura & Ressurreição)",
+        DeityAspect.Storm => "Senhor da Tempestade (Raios em Cadeia & Velocidade)",
+        DeityAspect.Aegis => "Titã da Égide (Barreira Total & Reflexão)",
+        DeityAspect.Eclipse => "Juiz do Eclipse (Selamento & Dissipação)",
+        DeityAspect.War => "Deus da Guerra (Sobrecarga & Fúria Coletiva)",
+        _ => "Intervenção Divina"
+    };
+
+    public static string FormatTrapKind(TrapKind trap) => trap switch
+    {
+        TrapKind.MirrorForce => "Força Espelho (Anula & Reflete em Todos)",
+        TrapKind.StunSnare => "Cilindro de Choque (Atordoa & Recua BTA)",
+        TrapKind.CounterExplosion => "Armadilha Explosiva (Queimadura & Quebra-Armadura)",
+        TrapKind.DrainSeal => "Selo Drenante (Suga Vida/Mana & Silencia)",
+        _ => "Armadilha Oculta"
+    };
+
+    public static string FormatBindingVow(BindingVowKind vow) => vow switch
+    {
+        BindingVowKind.NoHealDoublePower => "Sem Cura -> +55% Dano, +25% Crit e +2 Cargas/t",
+        BindingVowKind.GlassCannonOverclock => "+30% Dano Sofrido -> +60% Vel. BTA e -50% Custo MP",
+        BindingVowKind.MartyrShield => "Sacrifica 20% HP -> Absorve/Reflete Dano da Equipe",
+        BindingVowKind.AbsoluteExecution => "Sacrifica 22% HP -> Crítico Garantido (<50% HP) & Ignora Barreira",
+        _ => "Voto Vinculativo"
     };
 }

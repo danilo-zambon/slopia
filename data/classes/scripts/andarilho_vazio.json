@@ -1,0 +1,307 @@
+{
+  "classId": "andarilho_vazio",
+  "roleSummary": "Cavaleiro ágil de ritmo ataque-para-gerar-Alma e gaste-Alma-em-Foco-ou-Feitiço, com mergulhos sombrios e gritos abissais.",
+  "schoolLabel": "Vazio",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "ShadowMonarch",
+  "defaultArenaTheme": "AntiMagicAbyss",
+  "internalReferenceGuide": "Inspirado em Hollow Knight (O Cavaleiro): Ferrão (golpes que geram Alma), Focar (gastar Alma para curar), Espírito Vingativo / Alma Sombria, Mergulho Desolado / Escuridão Descendente (dano + invulnerabilidade/escudo), Espectros Uivantes / Grito do Abismo, Corte Ciclone, Manto Sombrio (dash/contra-postura), Senhor das Sombras.",
+  "elements": [
+    "Shadow",
+    "Arcane",
+    "Physical"
+  ],
+  "actions": [
+    "Ferrão:",
+    "Focar",
+    "Alma",
+    "Mergulho",
+    "Grito",
+    "Manto",
+    "Corte",
+    "Espírito",
+    "Sombra",
+    "Abismo",
+    "Amuleto:",
+    "Vazio:"
+  ],
+  "epithets": [
+    "Puro",
+    "Sombrio",
+    "do Abismo",
+    "Vingativo",
+    "Descendente",
+    "Ciclone",
+    "Oco",
+    "de Alma",
+    "Silencioso",
+    "dos Sonhos",
+    "Espectral",
+    "Eterno"
+  ],
+  "summons": [
+    "Sombra do Receptáculo",
+    "Tecelão de Alma",
+    "Filho Sombrio"
+  ],
+  "transforms": [
+    "Senhor do Vazio",
+    "Receptáculo Puro",
+    "Forma do Abismo"
+  ],
+  "domains": [
+    "Mar do Abismo",
+    "Reino dos Sonhos",
+    "Palácio Branco"
+  ],
+  "signatureOps": [
+    "GainCharge",
+    "ConsumeCharge",
+    "Heal",
+    "CounterStance",
+    "CloneStrike"
+  ],
+  "signatureSkills": [
+    {
+      "id": "vaz_sig_alma_sombria",
+      "name": "Alma Sombria (Espírito Vingativo)",
+      "description": "Consome Alma disparando projétil abissal perfurante em todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "magic",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.45,
+          "damageType": "Magical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_manto_sombrio",
+      "name": "Manto das Sombras",
+      "description": "Atravessa ataques inimigos sem sofrer dano total, contra-atacando e adiantando +220 BTA!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Shadow",
+      "mpCost": 11,
+      "atbCost": 1000,
+      "visualFx": "counter",
+      "effects": [
+        {
+          "op": "CounterStance",
+          "scalingStat": "Dex",
+          "multiplier": 1.35,
+          "durationTurns": 2,
+          "element": "Shadow"
+        },
+        {
+          "op": "AtbShift",
+          "delta": 220
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_escuridao_descendente",
+      "name": "Escuridão Descendente",
+      "description": "Mergulha com força sombria esmagando todos os inimigos e ganhando escudo de invulnerabilidade!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Mag",
+          "multiplier": 1.5,
+          "damageType": "Magical",
+          "element": "Shadow"
+        },
+        {
+          "op": "Shield",
+          "scalingStat": "Mag",
+          "multiplier": 1.8,
+          "durationTurns": 2,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_corte_ciclone",
+      "name": "Arte do Ferrão: Corte Ciclone",
+      "description": "Gira o ferrão em 4 cortes velozes coletando +2 Alma!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.62,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_ferrao_sonhos",
+      "name": "Ferrão dos Sonhos",
+      "description": "Lê a mente do inimigo drenando muita Mana, gerando +3 Alma e revelando fraqueza!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 10,
+      "atbCost": 1000,
+      "visualFx": "mark",
+      "effects": [
+        {
+          "op": "ManaBurn",
+          "scalingStat": "Mag",
+          "multiplier": 0.85,
+          "amount": 32,
+          "element": "Arcane"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Arcane"
+        },
+        {
+          "op": "MarkTarget",
+          "potency": 0.35,
+          "durationTurns": 3
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_grito_abismo",
+      "name": "Grito do Abismo",
+      "description": "Libera espectros sombrios em explosão massiva que consome Alma e estilhaça defesas!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.85,
+          "damageType": "Magical",
+          "element": "Shadow"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 0.7,
+          "percent": 0.38,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_senhor_vazio",
+      "name": "Despertar: Senhor do Vazio",
+      "description": "Unifica o Abismo sob sua vontade (+58% poder, Aceleração, Escudo e +3 Alma)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Shadow",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Senhor do Vazio",
+          "percent": 0.58,
+          "durationTurns": 5,
+          "element": "Shadow"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "vaz_sig_mar_abismo",
+      "name": "Domínio: Mar do Abismo",
+      "description": "Inunda a arena em escuridão abissal com cortes garantidos e gravidade!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Mar do Abismo",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Shadow",
+          "domainRule": "PsychicGravity",
+          "arenaTheme": "AntiMagicAbyss"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.2,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

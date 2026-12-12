@@ -570,12 +570,13 @@ public sealed partial class SlopiaRootScreen
 
         var kindLabel = node.Skill.Kind == SkillKind.Passive ? "PASSIVA" : $"ATIVA ({node.Skill.MpCost}M)";
         var elemPt = PtBrLabels.FormatElement(node.Skill.Element);
-        this.Print(cx, y++, AsciiUiHelpers.Truncate($"[{rarityText}] {kindLabel} {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
+        var sigBadge = node.IsSignatureSkill ? " [SIG]" : "";
+        this.Print(cx, y++, AsciiUiHelpers.Truncate($"[{rarityText}]{sigBadge} {kindLabel} {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
 
-        // Barra de nível do nó
+        // Barra de nível do nó + Poder Bruto (define Nível) / Complexidade (define Raridade)
         this.Print(cx, y, $"Nv {rank}/{node.MaxRank}", isEquipped ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawCompactBar(this, cx + 9, y, 10, rank, node.MaxRank, rarityCol, QudTheme.BorderTeal, QudTheme.PanelBg);
-        if (isEquipped) this.Print(cx + 22, y, "[EQ]", QudTheme.AccentGold, QudTheme.HeaderBg);
+        AsciiUiHelpers.DrawCompactBar(this, cx + 9, y, 8, rank, node.MaxRank, rarityCol, QudTheme.BorderTeal, QudTheme.PanelBg);
+        this.Print(cx + 18, y, $"P:{node.PowerRating,3} C:{node.ComplexityRating,2}", QudTheme.TextMuted, QudTheme.PanelBg);
         y++;
 
         // Descrição completa com Word-Wrap (sem cortar!)
@@ -675,7 +676,29 @@ public sealed partial class SlopiaRootScreen
         if (cur.Op == EffectOp.ConsumeCharge)
             return hasCurrent && next is not null ? $"Consome Cargas: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Consome Cargas ({cur.Multiplier:F2}x+)";
         if (cur.Op == EffectOp.DomainExpand)
-            return $"Dominio: {cur.DomainName ?? "Arena"} ({cur.DurationTurns}t)";
+            return $"Dominio: {cur.DomainName ?? "Arena"} ({PtBrLabels.FormatDomainRule(cur.DomainRule)})";
+        if (cur.Op == EffectOp.DomainBreak)
+            return $"Quebra Dominio ({cur.Multiplier:F2}x+)";
+        if (cur.Op == EffectOp.DivineIntervention)
+            return $"Deus: {cur.DeityName ?? "Panteao"} ({PtBrLabels.FormatDeityAspect(cur.DeityAspect)})";
+        if (cur.Op == EffectOp.CaptureMonster)
+            return cur.CaptureMode == CaptureMode.Shadow ? $"Extrair Sombra (<{(int)(cur.Percent * 100)}% HP)" : $"Capturar Monstro (<{(int)(cur.Percent * 100)}% HP)";
+        if (cur.Op == EffectOp.SummonCaptured)
+            return cur.CaptureMode == CaptureMode.Shadow ? $"Chamar Sombra ({cur.DurationTurns}t)" : $"Chamar Equipe ({cur.DurationTurns}t)";
+        if (cur.Op == EffectOp.SetTrap)
+            return $"Armadilha: {cur.TrapName ?? PtBrLabels.FormatTrapKind(cur.TrapKind)}";
+        if (cur.Op == EffectOp.DelayedJudgment)
+            return $"Sentenca ({cur.DurationTurns}t): grava {(int)(cur.Percent * 100)}% dano aliado (1.5x se Marcado) e detona ignorando escudo!";
+        if (cur.Op == EffectOp.BindingVow)
+            return $"Voto ({cur.DurationTurns}t): {PtBrLabels.FormatBindingVow(cur.VowKind)}";
+        if (cur.Op == EffectOp.AdaptiveWheel)
+            return $"Roda ({cur.DurationTurns}t): adapta a cada elemento (-{(int)(cur.Percent * 100)}% dano futuro, +12% HP, +30% revide)";
+        if (cur.Op == EffectOp.FateSwap)
+            return "Inversao Causal: transfere debuffs, rouba buffs, equaliza % HP e inverte BTA!";
+        if (cur.Op == EffectOp.EchoLoop)
+            return $"Eco Recursivo x{cur.DurationTurns}: repete proximas skills com {(int)(cur.Percent * 100)}% poder e 0 MP!";
+        if (cur.Op == EffectOp.PhaseShiftRule)
+            return "Paradoxo 3 Ramos: Rouba Dominio inimigo | OU +1.65x em aliado | OU Escudo+Gravidade!";
         if (cur.Op == EffectOp.CounterStance)
             return $"Contra-Postura {cur.Multiplier:F2}x ({cur.DurationTurns}t)";
         if (cur.Op == EffectOp.MarkTarget)

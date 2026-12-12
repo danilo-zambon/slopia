@@ -274,7 +274,16 @@ public static class PowerBudgetValidator
             Delta = delta,
             SummonName = op.SummonName,
             TransformName = op.TransformName,
-            DomainName = op.DomainName
+            DomainName = op.DomainName,
+            DomainRule = op.DomainRule,
+            ArenaTheme = op.ArenaTheme,
+            DeityAspect = op.DeityAspect,
+            DeityName = op.DeityName,
+            TrapKind = op.TrapKind,
+            TrapName = op.TrapName,
+            CaptureMode = op.CaptureMode,
+            VowKind = op.VowKind,
+            SealName = op.SealName
         };
     }
 
@@ -310,7 +319,16 @@ public static class PowerBudgetValidator
             Delta = (int)Math.Round(op.Delta * scale),
             SummonName = op.SummonName,
             TransformName = op.TransformName,
-            DomainName = op.DomainName
+            DomainName = op.DomainName,
+            DomainRule = op.DomainRule,
+            ArenaTheme = op.ArenaTheme,
+            DeityAspect = op.DeityAspect,
+            DeityName = op.DeityName,
+            TrapKind = op.TrapKind,
+            TrapName = op.TrapName,
+            CaptureMode = op.CaptureMode,
+            VowKind = op.VowKind,
+            SealName = op.SealName
         };
     }
 
@@ -347,6 +365,17 @@ public static class PowerBudgetValidator
         EffectOp.SoulLink => 20.0 + (op.Multiplier * 15.0),
         EffectOp.GravityCrush => 20.0 + (op.Percent * 85.0),
         EffectOp.Overdrive => 20.0 + (op.Percent * 32.0),
+        EffectOp.CaptureMonster => 14.0 + (Math.Clamp(op.Chance, 0.20, 1.0) * 10.0),
+        EffectOp.SummonCaptured => 20.0 + (12.0 * op.Multiplier),
+        EffectOp.DivineIntervention => 22.0 + (16.0 * op.Multiplier),
+        EffectOp.SetTrap => 16.0 + (12.0 * op.Multiplier),
+        EffectOp.DomainBreak => 18.0 + (15.0 * op.Multiplier),
+        EffectOp.DelayedJudgment => 18.0 + (op.Percent * 26.0) + (op.Multiplier * 12.0),
+        EffectOp.BindingVow => 20.0 + (op.DurationTurns * 4.5) + (op.Potency * 28.0),
+        EffectOp.AdaptiveWheel => 20.0 + (op.DurationTurns * 4.5) + (op.Percent * 26.0),
+        EffectOp.FateSwap => 18.0 + (op.Percent * 30.0),
+        EffectOp.EchoLoop => 18.0 + (op.Percent * 32.0) + (op.DurationTurns * 4.0),
+        EffectOp.PhaseShiftRule => 22.0 + (op.Multiplier * 16.0),
         EffectOp.PassiveTrigger => op.Chance * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 1.35,
         _ => 5.0
     };

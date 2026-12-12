@@ -79,7 +79,7 @@ public static class AutoBattlePlanner
         {
             var groupHeal = PickBestSkill(usableSkills.Where(s =>
                 s.Target == SkillTarget.AllAllies &&
-                HasAnyOp(s, EffectOp.Heal, EffectOp.Shield, EffectOp.ConsumeCharge)));
+                HasAnyOp(s, EffectOp.Heal, EffectOp.Shield, EffectOp.ConsumeCharge, EffectOp.DivineIntervention)));
             if (groupHeal is not null)
                 return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, groupHeal.Id);
         }
@@ -90,7 +90,7 @@ public static class AutoBattlePlanner
             var isSelfCritical = mostWounded.Ally.Id == self.Id;
             var healSkill = PickBestSkill(usableSkills.Where(s =>
                 (s.Target is SkillTarget.SingleAlly or SkillTarget.AllAllies || (isSelfCritical && s.Target == SkillTarget.Self)) &&
-                (HasAnyOp(s, EffectOp.Heal, EffectOp.Shield, EffectOp.TimeRewind, EffectOp.SoulLink, EffectOp.ReflectShield) ||
+                (HasAnyOp(s, EffectOp.Heal, EffectOp.Shield, EffectOp.TimeRewind, EffectOp.SoulLink, EffectOp.ReflectShield, EffectOp.DivineIntervention) ||
                  (s.Ops is null && s.Target is SkillTarget.Self or SkillTarget.SingleAlly or SkillTarget.AllAllies))));
 
             if (healSkill is not null)
@@ -147,6 +147,10 @@ public static class AutoBattlePlanner
             .FirstOrDefault();
         if (executableEnemy is not null && mpRatio >= 0.20)
         {
+            var captureSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.CaptureMonster)));
+            if (captureSkill is not null && battle.BossState is null)
+                return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, executableEnemy.Id, captureSkill.Id);
+
             var execSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.Execute)));
             if (execSkill is not null)
                 return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, executableEnemy.Id, execSkill.Id);
@@ -155,6 +159,36 @@ public static class AutoBattlePlanner
         // 7. MECÂNICAS EXCLUSIVAS DE CLASSE (Setup inteligente em lutas médias/difíceis)
         if (mpRatio >= 0.30)
         {
+            // 7.0. Quebrar ou ROUBAR Domínio Inimigo com PhaseShiftRule / DomainBreak!
+            if (battle.ActiveDomain is { RemainingTurns: > 0 } enemyDom && enemyDom.OwnerSide != self.Side)
+            {
+                var hijackSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.PhaseShiftRule, EffectOp.DomainBreak)));
+                if (hijackSkill is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, smartTarget.Id, hijackSkill.Id);
+            }
+
+            // 7.0b. Ativar Roda da Adaptação ou Eco Recursivo em lutas difíceis!
+            if (isToughFight && !self.HasAdaptiveWheel)
+            {
+                var wheelSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.AdaptiveWheel)));
+                if (wheelSkill is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, wheelSkill.Id);
+            }
+            if (isToughFight && !self.HasEchoLoop)
+            {
+                var echoSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.EchoLoop)));
+                if (echoSkill is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, echoSkill.Id);
+            }
+
+            // 7.0c. Aplicar Sentença Retardada em alvos com bastante vida!
+            if (!smartTarget.HasDelayedSeal && (double)smartTarget.Hp / Math.Max(1, smartTarget.MaxHp) > 0.45)
+            {
+                var sealSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.DelayedJudgment)));
+                if (sealSkill is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, smartTarget.Id, sealSkill.Id);
+            }
+
             // 7a. Consumir Cargas acumuladas (>= 3 cargas -> explosão massiva!)
             if (self.ClassCharges >= 3)
             {
@@ -165,13 +199,21 @@ public static class AutoBattlePlanner
                     return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, smartTarget.Id, finisher.Id);
             }
 
-            // 7b. Invocação (se ainda tem menos de 2 invocações vivas e luta não está no fim)
+            // 7b. Invocação (incluindo companheiros capturados / sombras extraídas!)
             var ownSummonsCount = livingAllies.Count(a => a.IsSummon);
             if (isToughFight && ownSummonsCount < 2)
             {
-                var summonSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.Summon)));
+                var summonSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.SummonCaptured, EffectOp.Summon)));
                 if (summonSkill is not null)
                     return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, summonSkill.Id);
+            }
+
+            // 7b2. Armadilha Oculta (SetTrap) quando não possui armadilha ativa
+            if (!self.HasActiveTrap && isToughFight)
+            {
+                var trapSkill = PickBestSkill(usableSkills.Where(s => HasAnyOp(s, EffectOp.SetTrap)));
+                if (trapSkill is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, trapSkill.Id);
             }
 
             // 7c. Expansão de Domínio (se nenhum domínio aliado estiver ativo)

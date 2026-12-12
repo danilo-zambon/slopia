@@ -30,6 +30,7 @@ public sealed class PlayerRecord
     public List<string> UnlockedNodeIds { get; set; } = [];
     public Dictionary<string, int> SkillNodeRanks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> EquippedActiveSkillIds { get; set; } = [];
+    public List<CapturedCompanion> CapturedCompanions { get; set; } = [];
     public string PasswordHash { get; set; } = string.Empty;
     public string PasswordSalt { get; set; } = string.Empty;
 }
@@ -82,6 +83,11 @@ public sealed class WorldDatabase
 
     private readonly string _connectionString;
     private readonly object _dbLock = new();
+
+    /// <summary>
+    /// Relatório da última auditoria pré-criação de habilidades (4 pilares: Funcionamento, Balanceamento, Diversão e Temática).
+    /// </summary>
+    public SkillTreeVerificationReport? LastCreationVerificationReport { get; private set; }
 
     public WorldDatabase(string dbPath)
     {
@@ -252,6 +258,7 @@ public sealed class WorldDatabase
             ("gold", "INTEGER NOT NULL DEFAULT 100"),
             ("skill_ranks_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("equipped_skills_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("captured_companions_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("password_hash", "TEXT NOT NULL DEFAULT ''"),
             ("password_salt", "TEXT NOT NULL DEFAULT ''")
         };
@@ -322,7 +329,7 @@ public sealed class WorldDatabase
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
                            equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json,
-                           password_hash, password_salt
+                           password_hash, password_salt, captured_companions_json
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -359,6 +366,9 @@ public sealed class WorldDatabase
                     var equippedSkills = reader.IsDBNull(23)
                         ? new List<string>()
                         : DeserializeOrDefault(reader.GetString(23), new List<string>());
+                    var capturedCompanions = reader.IsDBNull(26)
+                        ? new List<CapturedCompanion>()
+                        : DeserializeOrDefault(reader.GetString(26), new List<CapturedCompanion>());
                     var ranks = new Dictionary<string, int>(rawRanks, StringComparer.OrdinalIgnoreCase);
                     foreach (var uid in unlocked)
                     {
@@ -393,6 +403,7 @@ public sealed class WorldDatabase
                         UnlockedNodeIds = unlocked,
                         SkillNodeRanks = ranks,
                         EquippedActiveSkillIds = equippedSkills,
+                        CapturedCompanions = capturedCompanions,
                         PasswordHash = storedHash,
                         PasswordSalt = storedSalt
                     };
@@ -463,8 +474,29 @@ public sealed class WorldDatabase
                 PasswordSalt = newSalt
             };
 
-            EnsureStarterSkillRoots(record, classes);
-            SavePlayerInternal(conn, record, tx: null);
+            // Sistema de Verificação Pré-Criação de Personagem:
+            // Antes do personagem ser persistido de fato, testa TODAS as 200 habilidades nos 4 pilares
+            // (Funcionamento em arena sandbox BTA, Balanceamento, Diversão e Coerência Temática)
+            // e substitui automaticamente qualquer habilidade reprovada antes de concluir a criação!
+            var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id);
+            var rawTree = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birthClass, specClass, treeSeed);
+            var (verifiedTree, verificationReport) = SkillTreeVerificationPipeline.VerifyAndRepairCharacterTree(
+                rawTree,
+                birthClass,
+                specClass,
+                treeSeed);
+            LastCreationVerificationReport = verificationReport;
+
+            EnsureStarterSkillRoots(record, classes, verifiedTree);
+
+            using var tx = conn.BeginTransaction();
+            SavePlayerInternal(conn, record, tx);
+            if (verificationReport.ReplacedNodes.Count > 0)
+            {
+                SavePlayerCustomTreeNodesInternal(conn, record.Id, verificationReport.ReplacedNodes, tx);
+            }
+            tx.Commit();
+
             return (record, null, true);
         }
     }
@@ -1088,24 +1120,36 @@ public sealed class WorldDatabase
             using var conn = new SqliteConnection(_connectionString);
             conn.Open();
             using var tx = conn.BeginTransaction();
-            foreach (var node in nodes)
-            {
-                using var cmd = conn.CreateCommand();
-                cmd.Transaction = tx;
-                cmd.CommandText = """
-                    INSERT OR REPLACE INTO player_skill_trees (player_id, node_id, node_json)
-                    VALUES ($pid, $nid, $json);
-                    """;
-                cmd.Parameters.AddWithValue("$pid", playerId);
-                cmd.Parameters.AddWithValue("$nid", node.NodeId);
-                cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(node, JsonOptions));
-                cmd.ExecuteNonQuery();
-            }
+            SavePlayerCustomTreeNodesInternal(conn, playerId, nodes, tx);
             tx.Commit();
         }
     }
 
-    private static void EnsureStarterSkillRoots(PlayerRecord record, ClassCatalog classes)
+    private static void SavePlayerCustomTreeNodesInternal(
+        SqliteConnection conn,
+        string playerId,
+        IEnumerable<SkillTreeNode> nodes,
+        SqliteTransaction? tx)
+    {
+        foreach (var node in nodes)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT OR REPLACE INTO player_skill_trees (player_id, node_id, node_json)
+                VALUES ($pid, $nid, $json);
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.Parameters.AddWithValue("$nid", node.NodeId);
+            cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(node, JsonOptions));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private static void EnsureStarterSkillRoots(
+        PlayerRecord record,
+        ClassCatalog classes,
+        IReadOnlyList<SkillTreeNode>? preVerifiedTree = null)
     {
         var birth = classes.GetRequired(record.BirthClassId);
         var spec = classes.GetRequired(record.SpecializedClassId);
@@ -1129,8 +1173,10 @@ public sealed class WorldDatabase
         // Garante que personagens novos ou migrados tenham até 10 habilidades ativas iniciais equipadas
         if (record.EquippedActiveSkillIds.Count == 0)
         {
-            var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id);
-            var treeNodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec, treeSeed);
+            var treeNodes = preVerifiedTree ?? MassiveSkillTreeBuilder.BuildCharacter200NodeTree(
+                birth,
+                spec,
+                MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id));
             foreach (var node in treeNodes)
             {
                 if (record.EquippedActiveSkillIds.Count >= 10)
@@ -1155,14 +1201,14 @@ public sealed class WorldDatabase
                 birth_class_id, specialized_class_id,
                 str, vit, mag, spr, dex, lck, hp, mp, x, y, gold,
                 equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json,
-                password_hash, password_salt, updated_at
+                captured_companions_json, password_hash, password_salt, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
                 $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $gold,
                 $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson,
-                $passwordHash, $passwordSalt, $updatedAt
+                $capturedJson, $passwordHash, $passwordSalt, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1187,6 +1233,7 @@ public sealed class WorldDatabase
                 unlocked_nodes_json = excluded.unlocked_nodes_json,
                 skill_ranks_json = excluded.skill_ranks_json,
                 equipped_skills_json = excluded.equipped_skills_json,
+                captured_companions_json = excluded.captured_companions_json,
                 password_hash = CASE WHEN excluded.password_hash <> '' THEN excluded.password_hash ELSE players.password_hash END,
                 password_salt = CASE WHEN excluded.password_salt <> '' THEN excluded.password_salt ELSE players.password_salt END,
                 updated_at = excluded.updated_at;
@@ -1215,6 +1262,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$nodesJson", JsonSerializer.Serialize(record.UnlockedNodeIds, JsonOptions));
         cmd.Parameters.AddWithValue("$ranksJson", JsonSerializer.Serialize(record.SkillNodeRanks, JsonOptions));
         cmd.Parameters.AddWithValue("$eqSkillsJson", JsonSerializer.Serialize(record.EquippedActiveSkillIds, JsonOptions));
+        cmd.Parameters.AddWithValue("$capturedJson", JsonSerializer.Serialize(record.CapturedCompanions, JsonOptions));
         cmd.Parameters.AddWithValue("$passwordHash", record.PasswordHash ?? string.Empty);
         cmd.Parameters.AddWithValue("$passwordSalt", record.PasswordSalt ?? string.Empty);
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));

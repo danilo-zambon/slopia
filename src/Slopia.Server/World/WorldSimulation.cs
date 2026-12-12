@@ -1382,10 +1382,12 @@ public sealed partial class WorldSimulation
                         : $" | Drop: [{loot.Rarity}] {loot.Name} (use [I] -> [R] Identificar)!";
                 }
 
+                var captureNote = ApplyPostBattleCapturesLocked(player, battle, defeatedMonsters);
+
                 var partyNote = hasPartyBonus ? " (+10% Grupo)" : "";
                 summary = levelsGained > 0
-                    ? $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g — SUBIU PARA LV.{player.Record.Level} (+{levelsGained} Stat / +{levelsGained} Skill)!{dropNote}"
-                    : $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g.{dropNote}";
+                    ? $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g — SUBIU PARA LV.{player.Record.Level} (+{levelsGained} Stat / +{levelsGained} Skill)!{dropNote}{captureNote}"
+                    : $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g.{dropNote}{captureNote}";
 
                 if (player.Record.Hp <= 0)
                 {
@@ -1431,6 +1433,80 @@ public sealed partial class WorldSimulation
             NotifyWorldEventMonsterDefeatedLocked(defeatedMonsters, allyPlayers, outbox);
             HandleBossOrRaidVictoryLocked(battle, defeatedMonsters, allyPlayers, outbox);
         }
+    }
+
+    private string ApplyPostBattleCapturesLocked(ConnectedPlayer player, BattleState battle, List<WorldMonster> defeatedMonsters)
+    {
+        var notes = new List<string>();
+
+        // 1. Persiste monstros capturados/extraídos durante a batalha (CaptureMonster / Ergam-se!)
+        foreach (var cap in battle.CapturedInBattle.Where(c => c.PlayerId == player.Record.Id))
+        {
+            if (AddOrUpdateCapturedCompanion(player.Record, cap.Companion))
+            {
+                var verb = cap.Companion.Mode == CaptureMode.Shadow ? "Sombra Extraída" : "Capturado";
+                notes.Add($" | {verb}: [{cap.Companion.Name} Nv.{cap.Companion.Level}] ({player.Record.CapturedCompanions.Count}/6)!");
+            }
+        }
+
+        // 2. Captura / Extração pós-combate automática para Treinador de Bestas e Monarca das Sombras (Necromante)
+        var birthScript = ClassScriptRegistry.Default.GetOrNull(player.Record.BirthClassId);
+        var specScript = ClassScriptRegistry.Default.GetOrNull(player.Record.SpecializedClassId);
+        var autoMode = specScript is { CaptureMode: not CaptureMode.None }
+            ? specScript.CaptureMode
+            : (birthScript is { CaptureMode: not CaptureMode.None } ? birthScript.CaptureMode : CaptureMode.None);
+
+        if (autoMode != CaptureMode.None && defeatedMonsters.Count > 0 && notes.Count == 0)
+        {
+            var eligible = defeatedMonsters.FirstOrDefault(m => !m.IsRaidBoss);
+            if (eligible is not null)
+            {
+                // Primeira captura sempre garantida (100%); depois 65% de chance se ainda tiver espaço (<6)
+                var chance = player.Record.CapturedCompanions.Count == 0 ? 1.0 : (player.Record.CapturedCompanions.Count < 6 ? 0.65 : 0.25);
+                if (_rng.NextDouble() <= chance)
+                {
+                    var firstSk = eligible.Skills.FirstOrDefault(s => s.Kind == SkillKind.Active);
+                    var comp = new CapturedCompanion
+                    {
+                        Id = $"cap_{eligible.Id}_{CurrentTick}",
+                        Name = eligible.Name,
+                        Glyph = eligible.Glyph,
+                        Level = eligible.Level,
+                        Element = firstSk?.Element ?? (autoMode == CaptureMode.Shadow ? ElementType.Shadow : ElementType.Fire),
+                        Mode = autoMode,
+                        SignatureSkillName = firstSk?.Name ?? (autoMode == CaptureMode.Shadow ? "Corte Sombrio" : "Investida Feral")
+                    };
+                    if (AddOrUpdateCapturedCompanion(player.Record, comp))
+                    {
+                        var verb = autoMode == CaptureMode.Shadow ? "Ergam-se! Sombra Extraída" : "Fera Capturada";
+                        notes.Add($" | {verb}: [{comp.Name} Nv.{comp.Level}] ({player.Record.CapturedCompanions.Count}/6)!");
+                    }
+                }
+            }
+        }
+
+        return string.Concat(notes);
+    }
+
+    private static bool AddOrUpdateCapturedCompanion(PlayerRecord record, CapturedCompanion incoming)
+    {
+        var existing = record.CapturedCompanions.FirstOrDefault(c =>
+            c.Name.Equals(incoming.Name, StringComparison.OrdinalIgnoreCase) && c.Mode == incoming.Mode);
+        if (existing is not null)
+        {
+            if (incoming.Level > existing.Level)
+            {
+                record.CapturedCompanions.Remove(existing);
+                record.CapturedCompanions.Add(incoming);
+                return true;
+            }
+            return false;
+        }
+
+        record.CapturedCompanions.Add(incoming);
+        while (record.CapturedCompanions.Count > 6)
+            record.CapturedCompanions.RemoveAt(0);
+        return true;
     }
 
     private int GrantXpLocked(ConnectedPlayer player, int xpGain)
@@ -1589,10 +1665,15 @@ public sealed partial class WorldSimulation
         var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(player.Record.Id);
         var nodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec, treeSeed);
 
-        // Sobrescreve/anexa nós personalizados gerados por IA local (Ollama) se presentes
+        // Sobrescreve in-place nós substituídos pela verificação pré-criação ou personalizados por IA local (Ollama)
         foreach (var custom in player.CustomTreeNodes)
         {
-            if (!nodes.Any(n => n.NodeId.Equals(custom.NodeId, StringComparison.OrdinalIgnoreCase)))
+            var existingIdx = nodes.FindIndex(n => n.NodeId.Equals(custom.NodeId, StringComparison.OrdinalIgnoreCase));
+            if (existingIdx >= 0)
+            {
+                nodes[existingIdx] = custom;
+            }
+            else
             {
                 nodes.Add(custom);
             }
@@ -1668,6 +1749,7 @@ public sealed partial class WorldSimulation
             MaxMp = player.Derived.MaxMp,
             Atb = initialAtb
         };
+        combatant.CapturedCompanions.AddRange(player.Record.CapturedCompanions);
         combatant.Skills.AddRange(ResolveActiveAndPassiveSkills(player));
         return combatant;
     }
@@ -1873,7 +1955,8 @@ public sealed partial class WorldSimulation
             new List<string>(player.Record.UnlockedNodeIds),
             player.Record.Gold,
             new Dictionary<string, int>(player.Record.SkillNodeRanks, StringComparer.OrdinalIgnoreCase),
-            new List<string>(player.Record.EquippedActiveSkillIds));
+            new List<string>(player.Record.EquippedActiveSkillIds),
+            new List<CapturedCompanion>(player.Record.CapturedCompanions));
     }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)

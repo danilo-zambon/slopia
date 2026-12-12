@@ -349,7 +349,7 @@ public sealed class Phase5EndgameTests
     public void BalanceAudit_Level1To100ProgressionAndPowerBudgetScaleSmoothly()
     {
         var classes = ClassCatalog.LoadDefault();
-        Assert.Equal(24, classes.All.Count);
+        Assert.Equal(36, classes.All.Count);
 
         var prevXp = 0;
         var prevHp = 0;

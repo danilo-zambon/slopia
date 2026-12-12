@@ -16,7 +16,7 @@ public sealed class Phase2RpgTests
     public void ClassCatalog_LoadsAll24UniqueClassesWithStarterSkillTreesAndThreeMechanics()
     {
         var catalog = ClassCatalog.LoadDefault();
-        Assert.Equal(24, catalog.All.Count);
+        Assert.Equal(36, catalog.All.Count);
 
         foreach (var cls in catalog.All)
         {
@@ -191,8 +191,8 @@ public sealed class Phase2RpgTests
             // Aloca +1 em MAG
             sim.EnqueueCommand(player.Record.Id, new AllocateStatIntent(StatKind.Mag));
 
-            // Desbloqueia nó nível 2 da classe especializada (cro_t1_acelerar_grupo)
-            sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent("cro_t1_acelerar_grupo"));
+            // Desbloqueia nó nível 2 da classe especializada (cronomante_t1_child1)
+            sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent("cronomante_t1_child1"));
 
             // Adiciona item na mochila e equipa
             var drop = ProceduralItemGenerator.RollLootDrop(level: 2, new Random(99));
@@ -204,14 +204,14 @@ public sealed class Phase2RpgTests
             Assert.Equal(magBefore + 1, player.Record.Stats.Mag);
             Assert.Equal(0, player.Record.UnspentStatPoints);
             Assert.Equal(0, player.Record.UnspentSkillPoints);
-            Assert.Contains("cro_t1_acelerar_grupo", player.Record.UnlockedNodeIds);
+            Assert.Contains("cronomante_t1_child1", player.Record.UnlockedNodeIds);
             Assert.Contains(player.Record.Equipment.Equipped.Values, i => i.Id == drop.Id);
 
             // Verifica persistência ao recarregar do SQLite WAL
             sim.DisconnectPlayer(player.Record.Id);
             var reloaded = db.LoadOrCreatePlayer("MagoTeste", sim.Map.TownSpawn, classes, null, new Random(1));
             Assert.Equal(magBefore + 1, reloaded.Stats.Mag);
-            Assert.Contains("cro_t1_acelerar_grupo", reloaded.UnlockedNodeIds);
+            Assert.Contains("cronomante_t1_child1", reloaded.UnlockedNodeIds);
             Assert.Contains(reloaded.Equipment.Equipped.Values, i => i.Id == drop.Id);
         }
         finally

@@ -1,0 +1,314 @@
+{
+  "classId": "guerreiro_ki",
+  "roleSummary": "Lutador de escalada explosiva: carrega Ki, sobe estágios de transformação até o Instinto Puro e finaliza com feixes cósmicos e Esfera Coletiva.",
+  "schoolLabel": "Ki",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "ConquerorPressure",
+  "defaultArenaTheme": "ConquerorStorm",
+  "internalReferenceGuide": "Inspirado em Dragon Ball (Goku/Vegeta/Gohan): Carregar Ki, Onda Tartaruga (Kamehameha), Kaioken (multiplicador de risco/velocidade), Teletransporte Instantâneo, Despertar Dourado (Super Saiyajin), Instinto Superior/Puro (esquiva + contra-golpe automático), Esfera Genki / Esfera Coletiva, Flash Final, Rajada de Ki.",
+  "elements": [
+    "Holy",
+    "Lightning",
+    "Fire",
+    "Arcane"
+  ],
+  "actions": [
+    "Onda",
+    "Carregar",
+    "Rajada",
+    "Despertar:",
+    "Esfera",
+    "Flash",
+    "Teleporte",
+    "Punho",
+    "Explosão",
+    "Raio",
+    "Aura",
+    "Impulso"
+  ],
+  "epithets": [
+    "de Ki",
+    "Dourado",
+    "do Instinto",
+    "Coletiva",
+    "Final",
+    "Relâmpago",
+    "Cósmica",
+    "do Dragão",
+    "Suprema",
+    "Estelar",
+    "Rubra",
+    "Divina"
+  ],
+  "summons": [
+    "Avatar de Ki",
+    "Dragão Dourado",
+    "Clone de Pós-Imagem"
+  ],
+  "transforms": [
+    "Despertar Dourado",
+    "Aura Divina Azul",
+    "Instinto Puro"
+  ],
+  "domains": [
+    "Arena do Torneio Cósmico",
+    "Céu Dourado",
+    "Horizonte Divino"
+  ],
+  "signatureOps": [
+    "GainCharge",
+    "ConsumeCharge",
+    "Transform",
+    "Overdrive",
+    "CounterStance"
+  ],
+  "signatureSkills": [
+    {
+      "id": "ki_sig_impulso_rubro",
+      "name": "Impulso Rubro (x10)",
+      "description": "Sacrifica 12% HP para multiplicar velocidade e poder com Sobrecarga rubra!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "BloodPact",
+          "scalingStat": "Str",
+          "multiplier": 1.45,
+          "percent": 0.12,
+          "damageType": "Physical",
+          "element": "Fire"
+        },
+        {
+          "op": "Overdrive",
+          "scalingStat": "Str",
+          "percent": 0.3,
+          "durationTurns": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_teleporte",
+      "name": "Teleporte Instantâneo",
+      "description": "Aparece atrás do alvo garantindo golpe rápido (+260 BTA) e Contra-Postura!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Str",
+          "multiplier": 1.2,
+          "damageType": "Physical",
+          "element": "Lightning"
+        },
+        {
+          "op": "AtbShift",
+          "delta": 260
+        },
+        {
+          "op": "CounterStance",
+          "scalingStat": "Str",
+          "multiplier": 1.15,
+          "durationTurns": 1,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_rajada_ki",
+      "name": "Barragem de Esferas de Ki",
+      "description": "Dispara 4 esferas luminosas rápidas sobre o inimigo!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Mag",
+          "multiplier": 0.68,
+          "count": 4,
+          "damageType": "Magical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_despertar_dourado",
+      "name": "Transformação: Despertar Dourado",
+      "description": "Chama dourada explode ao redor (+50% poder, Escudo, Aceleração e +2 Ki Vital)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Holy",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Despertar Dourado",
+          "percent": 0.5,
+          "durationTurns": 5,
+          "element": "Holy"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_flash_final",
+      "name": "Clarão Final (Final Flash)",
+      "description": "Feixe dourado colossal que estilhaça armaduras de todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Lightning",
+      "mpCost": 25,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 1.7,
+          "percent": 0.38,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.35,
+          "damageType": "Magical",
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_instinto_puro",
+      "name": "Despertar Supremo: Instinto Puro",
+      "description": "Mente vazia e reflexos divinos: +60% poder, Contra-Postura automática de 3 turnos e Sobrecarga!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Instinto Puro",
+          "percent": 0.6,
+          "durationTurns": 5,
+          "element": "Arcane"
+        },
+        {
+          "op": "CounterStance",
+          "scalingStat": "Dex",
+          "multiplier": 1.65,
+          "durationTurns": 3,
+          "element": "Arcane"
+        },
+        {
+          "op": "Overdrive",
+          "scalingStat": "Dex",
+          "percent": 0.35,
+          "durationTurns": 3,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_esfera_coletiva",
+      "name": "Esfera Coletiva da Terra",
+      "description": "Reúne energia de todos os seres vivos em esfera colossal que esmaga todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 2.05,
+          "damageType": "Magical",
+          "element": "Holy"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.22,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "ki_sig_punho_dragao",
+      "name": "Punho do Dragão Dourado",
+      "description": "Golpe perfurante envolto num dragão de ouro que executa alvos abaixo de 40% HP!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.9,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

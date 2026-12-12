@@ -1,0 +1,308 @@
+{
+  "classId": "cavaleiro_draconico",
+  "roleSummary": "Combate híbrido físico-elemental que se sustenta devorando elementos, salta para executar chefes e libera a Força do Dragão.",
+  "schoolLabel": "Dracônico",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "ConquerorPressure",
+  "defaultArenaTheme": "CrimsonShrine",
+  "internalReferenceGuide": "Inspirado em Fairy Tail (Natsu/Gajeel/Laxus — Dragon Slayer: Rugido/Sopro do Dragão, Punho de Ferro do Dragão de Fogo, Devorar Elemento para curar/recuperar mana, Modo Dragão de Fogo e Trovão, Força do Dragão / Dragon Force) e Final Fantasy Dragoon (Jump / Salto Meteórico / Stardiver).",
+  "elements": [
+    "Fire",
+    "Lightning",
+    "Physical"
+  ],
+  "actions": [
+    "Sopro",
+    "Punho",
+    "Salto",
+    "Devorar",
+    "Garra",
+    "Asa",
+    "Arte Secreta:",
+    "Força",
+    "Lança",
+    "Rugido",
+    "Chama",
+    "Escamas"
+  ],
+  "epithets": [
+    "do Dragão de Fogo",
+    "do Dragão Rei",
+    "Meteórico",
+    "de Fogo e Trovão",
+    "Dracônico",
+    "do Lótus Carmesim",
+    "das Cinzas",
+    "Celeste",
+    "de Ferro",
+    "Ardente",
+    "Relâmpago",
+    "Ancestral"
+  ],
+  "summons": [
+    "Filhote de Dragão",
+    "Serpe Ígnea",
+    "Dragão de Trovão"
+  ],
+  "transforms": [
+    "Força do Dragão",
+    "Modo Dragão de Fogo e Trovão",
+    "Dragão Rei"
+  ],
+  "domains": [
+    "Ninho do Dragão Rei",
+    "Céu em Chamas",
+    "Tempestade Dracônica"
+  ],
+  "signatureOps": [
+    "EquivalentExchange",
+    "ConsumeCharge",
+    "Execute",
+    "ChainBounce",
+    "Transform"
+  ],
+  "signatureSkills": [
+    {
+      "id": "dra_sig_rugido",
+      "name": "Rugido do Dragão de Fogo",
+      "description": "Sopro colossal em área que queima todos os inimigos e consome Chama Dracônica!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.5,
+          "damageType": "Magical",
+          "element": "Fire"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Burn",
+          "chance": 0.8,
+          "durationTurns": 3,
+          "potency": 0.15
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_salto_meteorico",
+      "name": "Salto Meteórico (Dragoon)",
+      "description": "Salta aos céus e mergulha com lança em queda livre executando inimigos feridos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 19,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.8,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Fire"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 0.7,
+          "percent": 0.3,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_lotus",
+      "name": "Arte Secreta: Lótus Carmesim",
+      "description": "Desfere 4 golpes flamejantes sincronizados que detonam Queimaduras!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 21,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Str",
+          "multiplier": 0.68,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Fire"
+        },
+        {
+          "op": "StatusDetonate",
+          "scalingStat": "Str",
+          "multiplier": 1.1,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_fogo_trovao",
+      "name": "Modo Dragão de Fogo e Trovão",
+      "description": "Funde chamas e relâmpagos (+50% poder, Aceleração e raios em cadeia)!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Dragão de Fogo e Trovão",
+          "percent": 0.5,
+          "durationTurns": 5,
+          "element": "Lightning"
+        },
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Str",
+          "multiplier": 0.65,
+          "count": 3,
+          "damageType": "Magical",
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_asa_dragao",
+      "name": "Ataque de Asas do Dragão",
+      "description": "Duas ondas flamejantes saltam entre 3 inimigos aplicando Queimadura!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Fire",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "fire",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Str",
+          "multiplier": 0.78,
+          "count": 3,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_forca_dragao",
+      "name": "Despertar: Força do Dragão",
+      "description": "Escamas cobrem o corpo: +58% poder, Escudo Dracônico e +3 Chama Dracônica!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Força do Dragão",
+          "percent": 0.58,
+          "durationTurns": 5,
+          "element": "Fire"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_serpe",
+      "name": "Chamar Dragão Aliado",
+      "description": "Invoca Serpe Ígnea para lutar ao seu lado na arena por 5 turnos!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Serpe Ígnea",
+          "scalingStat": "Str",
+          "multiplier": 1.35,
+          "durationTurns": 5,
+          "element": "Fire",
+          "damageType": "Magical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "dra_sig_dragao_rei",
+      "name": "Demolição do Dragão Rei",
+      "description": "Consome toda Chama Dracônica em explosão vulcânica capaz de devastar toda a arena!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Céu em Chamas",
+          "durationTurns": 4,
+          "potency": 0.32,
+          "element": "Fire",
+          "domainRule": "ConquerorPressure",
+          "arenaTheme": "CrimsonShrine"
+        },
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.85,
+          "damageType": "Physical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

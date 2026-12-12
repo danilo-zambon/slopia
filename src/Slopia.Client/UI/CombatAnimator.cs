@@ -309,6 +309,22 @@ public sealed class BattleStageAnimator
                     : QudTheme.AccentAmber;
                 stageSurface.SetGlyph(drawX, drawY - 1, (int)QudGlyph.FxMarkReticle, topCol, stageSurface.GetBackground(drawX, drawY - 1));
             }
+            else if (c.IsAlive && c.HasActiveTrap && drawY - 1 >= 0)
+            {
+                var trapCol = ((int)(_elapsed * 5) % 2 == 0) ? QudTheme.AccentMagenta : QudTheme.AccentGold;
+                stageSurface.SetGlyph(drawX, drawY - 1, (int)QudGlyph.TrapTile, trapCol, stageSurface.GetBackground(drawX, drawY - 1));
+            }
+            else if (c.IsAlive && c.HasDelayedSeal && drawY - 1 >= 0)
+            {
+                var sealCol = ((int)(_elapsed * 7) % 2 == 0) ? QudTheme.AccentCrimson : QudTheme.AccentMagenta;
+                stageSurface.SetGlyph(drawX, drawY - 1, (int)QudGlyph.FxChronoClock, sealCol, stageSurface.GetBackground(drawX, drawY - 1));
+            }
+            else if (c.IsAlive && (c.HasAdaptiveWheel || c.HasBindingVow || c.HasEchoLoop) && drawY - 1 >= 0)
+            {
+                var complexGlyph = c.HasAdaptiveWheel ? QudGlyph.FxDomainRing : (c.HasEchoLoop ? QudGlyph.FxChronoClock : QudGlyph.FxAnomalyStar);
+                var complexCol = c.HasAdaptiveWheel ? QudTheme.AccentGold : (c.HasEchoLoop ? QudTheme.AccentCyan : QudTheme.AccentCrimson);
+                stageSurface.SetGlyph(drawX, drawY - 1, (int)complexGlyph, complexCol, stageSurface.GetBackground(drawX, drawY - 1));
+            }
         }
 
         // Desenha todas as animações próprias das habilidades (projéteis, raios, meteoros, domínios, invocações, transformações!)
@@ -503,6 +519,27 @@ public sealed class BattleStageAnimator
                 AddFx(QudGlyph.FxSlash2, ev.IsCrit ? QudTheme.AccentGold : Color.White, tPos.X + 1, tPos.Y, tPos.X, tPos.Y, 0.22, 0.09);
                 break;
 
+            case "divine":
+                _shakeTimer = 0.28;
+                _domainFlashColor = new Color(54, 44, 14);
+                _domainFlashTimer = 0.65;
+                AddFx(QudGlyph.FxLightning, QudTheme.AccentGold, tPos.X, 0, tPos.X, tPos.Y, 0.34, 0.0, new Color(56, 46, 12));
+                AddFx(QudGlyph.FxHealSparkle, Color.White, Math.Max(1, tPos.X - 2), 0, Math.Max(1, tPos.X - 2), tPos.Y, 0.38, 0.06);
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentGold, Math.Min(StageCols - 2, tPos.X + 2), 0, Math.Min(StageCols - 2, tPos.X + 2), tPos.Y, 0.38, 0.10);
+                AddFx(QudGlyph.FxAnomalyStar, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.44, 0.14);
+                break;
+
+            case "trap":
+                _shakeTimer = 0.16;
+                AddFx(QudGlyph.TrapTile, QudTheme.AccentMagenta, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.45, 0.0, new Color(42, 14, 44));
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X, Math.Max(1, tPos.Y - 1), 0.38, 0.08);
+                break;
+
+            case "capture":
+                AddFx(QudGlyph.FxChargeOrb, QudTheme.AccentCyan, aPos.X, aPos.Y, tPos.X, tPos.Y, 0.34, 0.0);
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.46, 0.22, new Color(24, 38, 52));
+                break;
+
             case "anomaly":
                 actorAnim.LungeDuration = 0.36;
                 actorAnim.LungeTimer = 0.36;
@@ -545,9 +582,9 @@ public sealed class BattleStageAnimator
         var popupColor = ev.Kind switch
         {
             "heal" or "summon" => QudTheme.AccentEmerald,
-            "shield" or "defend" or "chrono" => QudTheme.AccentCyan,
-            "transform" or "interrupt" or "anomaly" or "counter" or "charge" => QudTheme.AccentGold,
-            "devour" or "domain" or "curse" or "mark" => QudTheme.AccentMagenta,
+            "shield" or "defend" or "chrono" or "capture" => QudTheme.AccentCyan,
+            "transform" or "interrupt" or "anomaly" or "counter" or "charge" or "divine" => QudTheme.AccentGold,
+            "devour" or "domain" or "curse" or "mark" or "trap" => QudTheme.AccentMagenta,
             "miss" => QudTheme.TextMuted,
             _ => ev.IsCrit ? QudTheme.AccentGold : QudTheme.AccentCrimson
         };
@@ -558,7 +595,7 @@ public sealed class BattleStageAnimator
             Color = popupColor,
             UiX = Math.Clamp((tPos.X * 2) - 4, 1, 46),
             BaseUiY = Math.Clamp(tPos.Y - 1, 1, StageRows - 2),
-            Duration = ev.IsCrit || ev.Kind is "anomaly" or "transform" or "summon" ? 1.40 : 1.05
+            Duration = ev.IsCrit || ev.Kind is "anomaly" or "transform" or "summon" or "divine" or "capture" ? 1.50 : 1.05
         });
     }
 
@@ -580,20 +617,16 @@ public sealed class BattleStageAnimator
 
     private void DrawStageBackdrop(ICellSurface surf, BiomeType biome, bool isOpenPvp, bool telegraphActive, ActiveDomainDto? activeDomain)
     {
-        var domainBg = activeDomain is not null
-            ? activeDomain.Element switch
-            {
-                ElementType.Holy => new Color(36, 32, 16),
-                ElementType.Fire => new Color(44, 16, 12),
-                ElementType.Ice => new Color(16, 30, 48),
-                ElementType.Lightning => new Color(24, 24, 48),
-                _ => new Color(32, 14, 48)
-            }
-            : (Color?)null;
+        // Quando uma EXPANSÃO DE DOMÍNIO está ativa, transforma COMPLETAMENTE a arena (céu, chão, objetos e partículas)!
+        if (activeDomain is not null)
+        {
+            DrawDomainTransformedArena(surf, activeDomain);
+            return;
+        }
 
         var skyBg = _domainFlashTimer > 0
             ? _domainFlashColor
-            : (domainBg ?? (isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28))));
+            : (isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28)));
 
         var groundBg = biome switch
         {
@@ -664,7 +697,7 @@ public sealed class BattleStageAnimator
                 else
                 {
                     var showTex = ((x * 7 + y * 13) % 4) == 0;
-                    var cellBg = domainBg.HasValue && ((x + y) % 5 == 0) ? domainBg.Value : groundBg;
+                    var cellBg = groundBg;
                     var texGlyph = groundGlyph == QudGlyph.Lava1 && (((int)(_elapsed * 2.5) + x + y) % 2 == 1)
                         ? (int)QudGlyph.Lava2
                         : (int)groundGlyph;
@@ -693,17 +726,137 @@ public sealed class BattleStageAnimator
             surf.SetGlyph(px, 1, QudTilesetFactory.GetAnimatedGlyph(propGlyph, fB), propCol, skyBg);
         }
 
-        // Runas flutuantes quando uma Expansão de Domínio está ativa na arena!
-        var particleCount = activeDomain is not null ? 10 : 6;
-        for (var p = 0; p < particleCount; p++)
+        // Partículas ambientes leves do bioma
+        for (var p = 0; p < 6; p++)
         {
             var px = (int)(((_elapsed * (2.5 + p * 0.5)) + (p * 7)) % StageCols);
             var py = (int)(Math.Abs(Math.Sin(_elapsed * 1.4 + p)) * (StageRows - 2)) + 1;
-            var glyph = activeDomain is not null && p % 2 == 0 ? QudGlyph.FxDomainRing : QudGlyph.FxAmbientMote;
-            var pCol = activeDomain is not null
-                ? GetElementColor(activeDomain.Element, "domain")
-                : ((isOpenPvp || telegraphActive || biome == BiomeType.Volcano) ? QudTheme.AccentCrimson : (biome == BiomeType.Desert ? QudTheme.AccentGold : QudTheme.AccentCyan));
-            surf.SetGlyph(px, py, (int)glyph, pCol, surf.GetBackground(px, py));
+            var pCol = (isOpenPvp || telegraphActive || biome == BiomeType.Volcano) ? QudTheme.AccentCrimson : (biome == BiomeType.Desert ? QudTheme.AccentGold : QudTheme.AccentCyan);
+            surf.SetGlyph(px, py, (int)QudGlyph.FxAmbientMote, pCol, surf.GetBackground(px, py));
+        }
+    }
+
+    /// <summary>
+    /// Transformação visual completa da arena quando um Domínio (ex: Vazio Ilimitado, Santuário Malevolente,
+    /// Forja de Lâminas Infinitas, Domínio do Monarca, Catedral do Panteão, Círculo de Transmutação, etc.) está ativo!
+    /// </summary>
+    private void DrawDomainTransformedArena(ICellSurface surf, ActiveDomainDto dom)
+    {
+        var (skyBg, floorA, floorB, floorGlyph, floorFg, propGlyph, propFg, particleGlyph, particleFg) = dom.ArenaTheme switch
+        {
+            DomainArenaTheme.CosmicVoid => (
+                new Color(8, 8, 28), new Color(12, 10, 36), new Color(24, 14, 54),
+                QudGlyph.FxAmbientMote, new Color(150, 130, 255),
+                QudGlyph.FxDomainRing, QudTheme.AccentCyan,
+                QudGlyph.FxAnomalyStar, Color.White),
+
+            DomainArenaTheme.CrimsonShrine => (
+                new Color(42, 8, 12), new Color(34, 10, 14), new Color(56, 14, 18),
+                QudGlyph.PvpGround, new Color(196, 48, 56),
+                QudGlyph.EventBeacon, QudTheme.AccentCrimson,
+                QudGlyph.FxSlash1, QudTheme.AccentCrimson),
+
+            DomainArenaTheme.BladeField => (
+                new Color(44, 22, 14), new Color(34, 20, 16), new Color(50, 28, 18),
+                QudGlyph.AshGround, new Color(188, 122, 74),
+                QudGlyph.BattleSwords, QudTheme.AccentGold,
+                QudGlyph.FxSlash2, QudTheme.AccentAmber),
+
+            DomainArenaTheme.ShadowThrone => (
+                new Color(14, 8, 30), new Color(18, 12, 38), new Color(30, 16, 56),
+                QudGlyph.AbyssGround, new Color(138, 86, 232),
+                QudGlyph.Crystal, QudTheme.AccentMagenta,
+                QudGlyph.FxCurseSkull, QudTheme.AccentCyan),
+
+            DomainArenaTheme.GoldenSanctuary => (
+                new Color(42, 34, 12), new Color(36, 28, 12), new Color(52, 42, 16),
+                QudGlyph.RuinsFloor, new Color(224, 192, 92),
+                QudGlyph.Crystal, QudTheme.AccentGold,
+                QudGlyph.FxHealSparkle, QudTheme.AccentGold),
+
+            DomainArenaTheme.AlchemyCircle => (
+                new Color(38, 16, 14), new Color(30, 18, 24), new Color(48, 24, 28),
+                QudGlyph.FxDomainRing, new Color(230, 152, 68),
+                QudGlyph.FxDomainRing, QudTheme.AccentCrimson,
+                QudGlyph.FxFireball, QudTheme.AccentGold),
+
+            DomainArenaTheme.FrozenClock => (
+                new Color(16, 28, 42), new Color(18, 30, 44), new Color(26, 42, 60),
+                QudGlyph.Snow, new Color(156, 214, 242),
+                QudGlyph.FxChronoClock, Color.White,
+                QudGlyph.FxAmbientMote, QudTheme.AccentCyan),
+
+            DomainArenaTheme.ConquerorStorm => (
+                new Color(28, 8, 18), new Color(22, 10, 22), new Color(46, 12, 24),
+                QudGlyph.AbyssGround, new Color(214, 62, 82),
+                QudGlyph.FxLightning, QudTheme.AccentCrimson,
+                QudGlyph.FxLightning, QudTheme.AccentGold),
+
+            DomainArenaTheme.AntiMagicAbyss => (
+                new Color(10, 6, 14), new Color(14, 8, 18), new Color(28, 10, 24),
+                QudGlyph.AbyssGround, new Color(168, 42, 74),
+                QudGlyph.BattleSwords, QudTheme.AccentCrimson,
+                QudGlyph.FxSlash1, QudTheme.AccentMagenta),
+
+            DomainArenaTheme.PsychicVortex => (
+                new Color(10, 30, 26), new Color(12, 34, 30), new Color(26, 18, 44),
+                QudGlyph.FxDomainRing, new Color(84, 232, 178),
+                QudGlyph.FxDomainRing, QudTheme.AccentEmerald,
+                QudGlyph.FxAmbientMote, QudTheme.AccentMagenta),
+
+            DomainArenaTheme.MoonlightGarden => (
+                new Color(24, 14, 34), new Color(28, 16, 36), new Color(44, 20, 42),
+                QudGlyph.CherryGround, new Color(238, 156, 204),
+                QudGlyph.Tree1, QudTheme.CherryGround.Fg,
+                QudGlyph.FxSlash2, Color.White),
+
+            _ => (
+                new Color(22, 12, 42), new Color(24, 14, 44), new Color(36, 18, 60),
+                QudGlyph.RuinsFloor, new Color(158, 110, 224),
+                QudGlyph.Crystal, QudTheme.AccentMagenta,
+                QudGlyph.FxDomainRing, QudTheme.AccentMagenta)
+        };
+
+        var pulseSky = _domainFlashTimer > 0 ? _domainFlashColor : skyBg;
+        var phase = (int)(_elapsed * 3.0);
+
+        for (var y = 0; y < StageRows; y++)
+        {
+            for (var x = 0; x < StageCols; x++)
+            {
+                if (y <= 1)
+                {
+                    var isStar = dom.ArenaTheme == DomainArenaTheme.CosmicVoid && ((x * 11 + y * 23 + phase) % 9 == 0);
+                    surf.SetGlyph(x, y, isStar ? (int)QudGlyph.FxAmbientMote : (int)QudGlyph.Empty, Color.White, pulseSky);
+                }
+                else
+                {
+                    var checker = ((x + y + (dom.ArenaTheme == DomainArenaTheme.PsychicVortex ? phase : 0)) % 3) == 0;
+                    var bg = checker ? floorB : floorA;
+                    var showGlyph = ((x * 5 + y * 11) % 3) == 0;
+                    surf.SetGlyph(x, y, showGlyph ? (int)floorGlyph : (int)QudGlyph.Empty, floorFg, bg);
+                }
+            }
+        }
+
+        // Objetos cênicos temáticos do Domínio no horizonte (espadas cravadas, anéis cósmicos, pilares!)
+        int[] propCols = [2, 8, 14, 20, 26, 30];
+        var propFrameB = ((int)(_elapsed * 3.0) % 2) == 1;
+        for (var i = 0; i < propCols.Length; i++)
+        {
+            var px = Math.Clamp(propCols[i], 0, StageCols - 1);
+            var fB = (i % 2 == 0) ? propFrameB : !propFrameB;
+            surf.SetGlyph(px, 1, QudTilesetFactory.GetAnimatedGlyph(propGlyph, fB), propFg, pulseSky);
+        }
+
+        // Partículas e runas densas animadas refletindo a regra ativa do Domínio!
+        var speedMult = dom.ArenaTheme == DomainArenaTheme.FrozenClock ? 0.35 : 3.2;
+        for (var p = 0; p < 14; p++)
+        {
+            var px = (int)(((_elapsed * (speedMult + p * 0.45)) + (p * 5)) % StageCols);
+            var py = (int)(Math.Abs(Math.Sin(_elapsed * 1.6 + p)) * (StageRows - 2)) + 1;
+            var g = (p % 3 == 0) ? QudGlyph.FxDomainRing : particleGlyph;
+            surf.SetGlyph(px, py, (int)g, particleFg, surf.GetBackground(px, py));
         }
     }
 

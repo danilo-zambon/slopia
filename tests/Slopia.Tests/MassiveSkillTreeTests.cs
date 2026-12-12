@@ -16,7 +16,7 @@ public sealed class MassiveSkillTreeTests
     public void MassiveSkillTree_Generates200NodePoEWeb10x10WithRaritiesNoHeadersAndCoherentClasses()
     {
         var catalog = ClassCatalog.LoadDefault();
-        Assert.Equal(24, catalog.All.Count);
+        Assert.Equal(36, catalog.All.Count);
 
         var treinador = catalog.GetRequired("treinador_bestas");
         var feiticeiro = catalog.GetRequired("feiticeiro");
@@ -76,10 +76,12 @@ public sealed class MassiveSkillTreeTests
             Assert.Contains(tree, n => n.GetEffectiveParentIds().Any(pid => nodesById.TryGetValue(pid, out var p) && p.BranchIndex != n.BranchIndex && p.RowIndex != n.RowIndex));
         }
 
-        // Verifica coerência de classe: Treinador de Bestas tem invocações de bestas, Feiticeiro tem antimagia/domínio!
+        // Verifica coerência de classe: Treinador de Bestas tem captura/invocação de bestas, Feiticeiro tem antimagia/domínio!
         var beastTree = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(treinador, feiticeiro, treeSeed: 42);
-        Assert.Contains(beastTree.Where(n => n.TreeSlot == 0), n => n.Skill.Effects.Any(e => e.Op == EffectOp.Summon));
+        Assert.Contains(beastTree.Where(n => n.TreeSlot == 0), n => n.Skill.Effects.Any(e => e.Op is EffectOp.Summon or EffectOp.SummonCaptured));
+        Assert.Contains(beastTree.Where(n => n.TreeSlot == 0), n => n.Skill.Effects.Any(e => e.Op == EffectOp.CaptureMonster));
         Assert.Contains(beastTree.Where(n => n.TreeSlot == 1), n => n.Skill.Effects.Any(e => e.Op == EffectOp.Dispel));
+        Assert.Contains(beastTree.Where(n => n.TreeSlot == 1), n => n.Skill.Effects.Any(e => e.Op == EffectOp.DomainExpand));
     }
 
     [Fact]
@@ -123,9 +125,9 @@ public sealed class MassiveSkillTreeTests
             Assert.NotNull(sheet.EquippedActiveSkillIds);
             Assert.NotEmpty(sheet.EquippedActiveSkillIds!);
 
-            // Dá nível alto e pontos para desbloquear vários nós ativos conectados a partir do centro
+            // Dá nível alto e pontos para desbloquear vários nós ativos conectados a partir do centro (árvore 60% passivas / 40% ativas)
             player.Record.Level = 95;
-            player.Record.UnspentSkillPoints = 40;
+            player.Record.UnspentSkillPoints = 70;
 
             var tree0 = sheet.AvailableTreeNodes
                 .Where(n => n.TreeSlot == 0)

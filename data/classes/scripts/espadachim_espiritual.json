@@ -1,0 +1,296 @@
+{
+  "classId": "espadachim_espiritual",
+  "roleSummary": "Duelista espiritual veloz que evolui sua espada em combate até a Liberação Final, combinando pressão espiritual, luas cortantes e contra-golpes.",
+  "schoolLabel": "Alma",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "GuaranteedHitSlash",
+  "defaultArenaTheme": "MoonlightGarden",
+  "internalReferenceGuide": "Inspirado em Bleach (Ichigo/Byakuya/Toshiro/Kenpachi): Getsuga Tenshou (Presa Lunar Cortante), Shunpo (Passo Relâmpago), Shikai (Liberação Inicial), Bankai (Liberação Final — Senbonzakura Jardim de Pétalas / Lua Negra / Dragão de Gelo), Pressão Espiritual (Reiatsu — esmaga gravidade), Máscara Vazia (Hollowficação).",
+  "elements": [
+    "Shadow",
+    "Arcane",
+    "Ice",
+    "Fire"
+  ],
+  "actions": [
+    "Lua",
+    "Liberação:",
+    "Pressão",
+    "Corte",
+    "Passo",
+    "Pétalas",
+    "Katana",
+    "Onda",
+    "Postura",
+    "Máscara",
+    "Gelo",
+    "Lâmina"
+  ],
+  "epithets": [
+    "Cortante",
+    "Negra",
+    "Espiritual",
+    "Final",
+    "Crescente",
+    "das Mil Pétalas",
+    "Iaijutsu",
+    "Relâmpago",
+    "Lunar",
+    "do Dragão Glacial",
+    "Desperta",
+    "Soberana"
+  ],
+  "summons": [
+    "Espírito da Katana",
+    "Lobo Lunar",
+    "Dragão de Gelo"
+  ],
+  "transforms": [
+    "Liberação Final: Lua Negra",
+    "Máscara Espiritual",
+    "Forma Transcendente"
+  ],
+  "domains": [
+    "Jardim das Mil Pétalas",
+    "Mar de Lâminas Lunares",
+    "Palácio de Gelo"
+  ],
+  "signatureOps": [
+    "Transform",
+    "ConsumeCharge",
+    "CounterStance",
+    "CloneStrike",
+    "GravityCrush"
+  ],
+  "signatureSkills": [
+    {
+      "id": "esp_sig_pressao",
+      "name": "Pressão Espiritual Esmagadora",
+      "description": "Ajoelha todos os inimigos sob gravidade espiritual (-18% HP atual e atraso BTA)!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "GravityCrush",
+          "percent": 0.18,
+          "element": "Shadow"
+        },
+        {
+          "op": "AtbShift",
+          "delta": -220
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_lua_negra",
+      "name": "Lua Cortante Negra",
+      "description": "Consome toda Pressão Espiritual disparando arco negro devastador!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.75,
+          "damageType": "Physical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_mil_petalas",
+      "name": "Dispersar: Mil Pétalas Cortantes",
+      "description": "A lâmina se desfaz em 4 rajadas de pétalas afiadas que cortam sem parar!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.72,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_dragao_gelo",
+      "name": "Dragão da Lâmina Glacial",
+      "description": "Invoca dragão de gelo da katana que congela e atrasa inimigos por 4 turnos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Ice",
+      "mpCost": 19,
+      "atbCost": 1000,
+      "visualFx": "ice",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Dragão de Gelo",
+          "scalingStat": "Str",
+          "multiplier": 1.3,
+          "durationTurns": 4,
+          "element": "Ice",
+          "damageType": "Magical"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Slow",
+          "chance": 0.75,
+          "durationTurns": 3,
+          "potency": 0.4
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_mascara",
+      "name": "Invocar Máscara Vazia",
+      "description": "Libera poder proibido (+48% poder, 35% roubo de vida via Sobrecarga e +2 Pressão)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Shadow",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Máscara Espiritual",
+          "percent": 0.48,
+          "durationTurns": 4,
+          "element": "Shadow"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_bankai_jardim",
+      "name": "Liberação Final: Jardim das Mil Lâminas",
+      "description": "MUDA A ARENA para o Jardim Lunar: Acerto Garantido + cortes contínuos de pétalas em todos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Jardim das Mil Lâminas",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Arcane",
+          "domainRule": "GuaranteedHitSlash",
+          "arenaTheme": "MoonlightGarden"
+        },
+        {
+          "op": "Transform",
+          "transformName": "Liberação Final",
+          "percent": 0.55,
+          "durationTurns": 5,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_lua_final",
+      "name": "Lua Final Sem Luz",
+      "description": "Sacrifica toda a Pressão Espiritual em corte dimensional capaz de executar chefes!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.95,
+          "damageType": "Physical",
+          "element": "Shadow"
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.6,
+          "percent": 0.42,
+          "damageType": "Physical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "esp_sig_corte_duplo",
+      "name": "Kendo a Duas Mãos",
+      "description": "Corte seco brutal que estilhaça 40% da armadura inimiga!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 1.7,
+          "percent": 0.4,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

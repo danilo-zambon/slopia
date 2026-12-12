@@ -1,0 +1,319 @@
+{
+  "classId": "cacador_cinzas",
+  "roleSummary": "Duelista metódico de chefes: aparar visceral, quebra de postura (Stagger), sustentação com Frasco Carmesim e Cinzas de Guerra douradas/ígneas.",
+  "schoolLabel": "Cinzas",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "SacredSanctuary",
+  "defaultArenaTheme": "GoldenSanctuary",
+  "internalReferenceGuide": "Inspirado em Dark Souls, Elden Ring e Bloodborne: Frasco Estus/Carmesim, Parry + Riposte/Visceral, Quebra de Postura (Stagger), Cinzas de Guerra (Voto Dourado, Passo do Cão de Caça, Dança das Aves Aquáticas / Waterfowl Dance, Lança Solar, Lua Sombria, Lágrima Mímica).",
+  "elements": [
+    "Fire",
+    "Holy",
+    "Physical",
+    "Shadow"
+  ],
+  "actions": [
+    "Cinzas:",
+    "Aparar",
+    "Frasco",
+    "Voto",
+    "Dança",
+    "Lança",
+    "Quebra",
+    "Fogueira",
+    "Golpe",
+    "Lágrima",
+    "Chama",
+    "Juramento"
+  ],
+  "epithets": [
+    "Visceral",
+    "Carmesim",
+    "Dourado",
+    "da Fogueira",
+    "da Postura",
+    "Solar",
+    "Mímica",
+    "das Cinzas",
+    "da Árvore",
+    "Lunar",
+    "do Sangue",
+    "Imortal"
+  ],
+  "summons": [
+    "Lágrima Mímica",
+    "Espectro Dourado",
+    "Cavaleiro das Cinzas"
+  ],
+  "transforms": [
+    "Senhor das Cinzas",
+    "Frenesi Dourado",
+    "Campeão da Fogueira"
+  ],
+  "domains": [
+    "Santuário da Fogueira",
+    "Sombra da Árvore Dourada",
+    "Arena das Cinzas"
+  ],
+  "signatureOps": [
+    "CounterStance",
+    "ArmorBreak",
+    "Execute",
+    "Heal",
+    "Summon"
+  ],
+  "signatureSkills": [
+    {
+      "id": "cin_sig_quebra_postura",
+      "name": "Golpe Carregado: Quebra de Postura",
+      "description": "Martela a guarda inimiga quebrando armadura (-35%) e atordoando o chefe!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 1.45,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.6,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_voto_dourado",
+      "name": "Cinzas de Guerra: Voto Dourado",
+      "description": "Concede +25% FOR e Barreira Física para TODOS os aliados!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "shield",
+      "effects": [
+        {
+          "op": "StatMod",
+          "scalingStat": "Str",
+          "percent": 0.25,
+          "durationTurns": 4
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Barrier",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_lagrima_mimica",
+      "name": "Sino Espiritual: Lágrima Mímica",
+      "description": "Sacrifica 12% HP para invocar uma cópia fiel de si mesmo lutando por 5 turnos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Lágrima Mímica",
+          "scalingStat": "Str",
+          "multiplier": 1.45,
+          "durationTurns": 5,
+          "element": "Arcane",
+          "damageType": "Physical"
+        },
+        {
+          "op": "BloodPact",
+          "scalingStat": "Str",
+          "multiplier": 0.9,
+          "percent": 0.12,
+          "damageType": "Physical",
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_lanca_solar",
+      "name": "Milagre: Lança do Sol",
+      "description": "Arremessa raio solar perfurante que queima e atordoa o inimigo!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Lightning",
+      "mpCost": 17,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Str",
+          "multiplier": 1.65,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.45,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_danca_laminas",
+      "name": "Dança das Aves de Aço",
+      "description": "Salta no ar desferindo 4 cortes acrobáticos implacáveis com dreno de sangue!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.78,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "Lifesteal",
+          "percent": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_lua_sombria",
+      "name": "Lâmina da Lua Sombria",
+      "description": "Onda gélida de espada que reduz DEF/MDEF e aplica Lentidão em todos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Ice",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "ice",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 1.5,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Ice"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Slow",
+          "chance": 0.75,
+          "durationTurns": 3,
+          "potency": 0.4
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_senhor_cinzas",
+      "name": "Despertar: Senhor das Cinzas",
+      "description": "Reacende a Primeira Chama (+56% poder, Escudo, Aceleração e Queimadura)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 25,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Senhor das Cinzas",
+          "percent": 0.56,
+          "durationTurns": 5,
+          "element": "Fire"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "cin_sig_arvore_dourada",
+      "name": "Domínio: Bênção da Árvore Dourada",
+      "description": "Cobre a arena de luz dourada regenerando o grupo e executando inimigos feridos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Holy",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Árvore Dourada",
+          "durationTurns": 5,
+          "potency": 0.34,
+          "element": "Holy",
+          "domainRule": "SacredSanctuary",
+          "arenaTheme": "GoldenSanctuary"
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.65,
+          "percent": 0.4,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

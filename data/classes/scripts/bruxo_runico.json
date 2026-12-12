@@ -1,0 +1,339 @@
+{
+  "classId": "bruxo_runico",
+  "roleSummary": "Espadachim tático híbrido armado com 5 Sinais rúnicos utilitários/ofensivos, armadilhas mágicas e elixires mutagênicos.",
+  "schoolLabel": "Sinais",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "SensoryOverload",
+  "defaultArenaTheme": "AlchemyCircle",
+  "internalReferenceGuide": "Inspirado em The Witcher (Geralt de Rívia): Sinal Quen (escudo refletor/explosivo), Sinal Igni (jato de fogo que derrete armadura), Sinal Aard (onda telecinética de empurrão/atordoamento), Sinal Yrden (círculo mágico no chão que desacelera espectros e monstros), Sinal Axii (controle mental/cegueira/silêncio), Poção Andorinha (Regen), Trovoada (+FOR), Decocção Mutagênica, Redemoinho de Prata.",
+  "elements": [
+    "Fire",
+    "Arcane",
+    "Poison",
+    "Ice"
+  ],
+  "actions": [
+    "Sinal:",
+    "Lâmina",
+    "Elixir:",
+    "Óleo",
+    "Corte",
+    "Armadilha",
+    "Medalhão",
+    "Redemoinho",
+    "Bomba",
+    "Estocada",
+    "Poção",
+    "Mutação:"
+  ],
+  "epithets": [
+    "Protetor",
+    "de Chama",
+    "de Onda",
+    "de Prata",
+    "do Lobo",
+    "da Andorinha",
+    "da Trovoada",
+    "Rúnico",
+    "Mutagênico",
+    "Espectral",
+    "Alquímico",
+    "da Escola"
+  ],
+  "summons": [
+    "Espectro do Lobo",
+    "Sentinela Rúnica",
+    "Corvo de Prata"
+  ],
+  "transforms": [
+    "Mutação de Sangue Negro",
+    "Fúria dos Elixires",
+    "Mestre da Escola do Lobo"
+  ],
+  "domains": [
+    "Círculo Rúnico (Yrden)",
+    "Arena de Prata",
+    "Campo dos Sinais"
+  ],
+  "signatureOps": [
+    "ReflectShield",
+    "ArmorBreak",
+    "SetTrap",
+    "DomainExpand",
+    "ApplyStatus"
+  ],
+  "signatureSkills": [
+    {
+      "id": "bru_sig_aard",
+      "name": "Sinal: Onda Telecinética (Aard)",
+      "description": "Impacto invisível em todos os inimigos com Atordoamento e -260 BTA!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Ice",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "ice",
+      "effects": [
+        {
+          "op": "Damage",
+          "scalingStat": "Mag",
+          "multiplier": 1.1,
+          "damageType": "Magical",
+          "element": "Ice"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.5,
+          "durationTurns": 1
+        },
+        {
+          "op": "AtbShift",
+          "delta": -260
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica",
+        "sinal"
+      ]
+    },
+    {
+      "id": "bru_sig_axii",
+      "name": "Sinal: Persuasão Mental (Axii)",
+      "description": "Confunde o inimigo aplicando Silêncio, Cegueira e Marca +35%!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 13,
+      "atbCost": 1000,
+      "visualFx": "mark",
+      "effects": [
+        {
+          "op": "MarkTarget",
+          "potency": 0.35,
+          "durationTurns": 3
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Silence",
+          "chance": 0.8,
+          "durationTurns": 2
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Blind",
+          "chance": 0.8,
+          "durationTurns": 2,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica",
+        "sinal"
+      ]
+    },
+    {
+      "id": "bru_sig_yrden",
+      "name": "Sinal: Armadilha Rúnica (Yrden)",
+      "description": "MUDA A ARENA com glifos violetas: retarda inimigos em -45% BTA e paralisa espectros!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Círculo Rúnico Yrden",
+          "durationTurns": 5,
+          "potency": 0.3,
+          "element": "Arcane",
+          "domainRule": "SensoryOverload",
+          "arenaTheme": "AlchemyCircle"
+        },
+        {
+          "op": "SetTrap",
+          "trapName": "Glifo Yrden",
+          "trapKind": "StunSnare",
+          "scalingStat": "Mag",
+          "multiplier": 1.25,
+          "durationTurns": 3,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica",
+        "sinal"
+      ]
+    },
+    {
+      "id": "bru_sig_andorinha",
+      "name": "Elixir: Andorinha & Trovoada",
+      "description": "Bebe elixires mutagênicos curando, aplicando Regeneração e +28% FOR!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Poison",
+      "mpCost": 14,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "Heal",
+          "scalingStat": "Spr",
+          "multiplier": 1.4,
+          "element": "Poison"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Regen",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.12
+        },
+        {
+          "op": "StatMod",
+          "scalingStat": "Str",
+          "percent": 0.28,
+          "durationTurns": 3
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "bru_sig_redemoinho",
+      "name": "Redemoinho da Espada de Prata",
+      "description": "3 golpes giratórios de prata com óleo venenoso!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Poison",
+      "mpCost": 17,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Str",
+          "multiplier": 0.72,
+          "count": 3,
+          "damageType": "Physical",
+          "element": "Poison"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Poison",
+          "chance": 0.75,
+          "durationTurns": 3,
+          "potency": 0.14
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "bru_sig_rasgar",
+      "name": "Golpe Pesado: Rasgar",
+      "description": "Ataque vertical carregado que ignora escudos e executa monstros!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 1.55,
+          "percent": 0.4,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.45,
+          "percent": 0.38,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "bru_sig_sangue_negro",
+      "name": "Mutação: Euforia Alquímica",
+      "description": "Sobrecarga de elixires (+52% poder, Escudo Refletor venenoso e +2 Vigor)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Poison",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Euforia Mutagênica",
+          "percent": 0.52,
+          "durationTurns": 5,
+          "element": "Poison"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Mag",
+          "percent": 0.4,
+          "durationTurns": 3,
+          "element": "Poison"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "bru_sig_bomba_dimeritio",
+      "name": "Bomba de Diméritio Suprema",
+      "description": "Anula magia, queima Mana e estilhaça qualquer Domínio mágico na arena!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 22,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainBreak",
+          "scalingStat": "Mag",
+          "multiplier": 1.55,
+          "damageType": "Physical",
+          "element": "Arcane"
+        },
+        {
+          "op": "ManaBurn",
+          "scalingStat": "Mag",
+          "multiplier": 1.1,
+          "amount": 30,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

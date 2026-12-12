@@ -1,0 +1,319 @@
+{
+  "classId": "monge",
+  "roleSummary": "Lutador tático de risco/recompensa com contratos de aura, velocidade elétrica, contra-golpes elásticos e selamento de inimigos.",
+  "schoolLabel": "Aura",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "ConquerorPressure",
+  "defaultArenaTheme": "GoldenSanctuary",
+  "internalReferenceGuide": "Inspirado em Hunter x Hunter (Nen): Jajanken (Pedra/Tesoura/Papel), Correntes do Julgamento (Kurapika — silencia e prende), Goma Elástica / Bungee Gum (Hisoka — contra-ataque/armadilha), Velocidade Divina / Godspeed (Killua — relâmpago/Haste/contra-postura), Estátua de 100 Tipos / Hyakushiki Kannon (Netero), Voto de Restrição (Gon).",
+  "elements": [
+    "Physical",
+    "Lightning",
+    "Holy"
+  ],
+  "actions": [
+    "Punho",
+    "Corrente",
+    "Aura",
+    "Velocidade",
+    "Palma",
+    "Voto",
+    "Estátua",
+    "Rajada",
+    "Selo",
+    "Golpe",
+    "Chute",
+    "Fluxo"
+  ],
+  "epithets": [
+    "de Aura",
+    "Elástica",
+    "Divina",
+    "do Julgamento",
+    "de Restrição",
+    "das Mil Mãos",
+    "da Pedra",
+    "Relâmpago",
+    "Interior",
+    "Zen",
+    "Dourada",
+    "Absoluta"
+  ],
+  "summons": [
+    "Estátua das Mil Mãos",
+    "Avatar de Aura",
+    "Espírito Zen"
+  ],
+  "transforms": [
+    "Velocidade Divina",
+    "Voto Supremo",
+    "Mestre Iluminado"
+  ],
+  "domains": [
+    "Templo das Mil Mãos",
+    "Arena do Voto",
+    "Círculo Zen"
+  ],
+  "signatureOps": [
+    "BloodPact",
+    "CounterStance",
+    "ConsumeCharge",
+    "Overdrive",
+    "CloneStrike"
+  ],
+  "signatureSkills": [
+    {
+      "id": "mon_sig_aura_elastica",
+      "name": "Aura Elástica Pegajosa",
+      "description": "Prepara armadilha elástica que puxa o agressor e revida com Contra-Postura!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 13,
+      "atbCost": 1000,
+      "visualFx": "counter",
+      "effects": [
+        {
+          "op": "CounterStance",
+          "scalingStat": "Dex",
+          "multiplier": 1.35,
+          "durationTurns": 2,
+          "element": "Arcane"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Dex",
+          "percent": 0.3,
+          "durationTurns": 2,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_velocidade_divina",
+      "name": "Velocidade Divina (Relâmpago)",
+      "description": "Eletrifica os nervos entrando em Sobrecarga elétrica (+320 BTA) e Contra-Postura instantânea!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Lightning",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "Overdrive",
+          "scalingStat": "Dex",
+          "percent": 0.32,
+          "durationTurns": 3,
+          "element": "Lightning"
+        },
+        {
+          "op": "CounterStance",
+          "scalingStat": "Dex",
+          "multiplier": 1.3,
+          "durationTurns": 2,
+          "element": "Lightning"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_corrente_cura",
+      "name": "Corrente da Restauração",
+      "description": "Canaliza aura curativa nas mãos restaurando Vida e purificando 2 penalidades.",
+      "kind": "Active",
+      "target": "SingleAlly",
+      "element": "Holy",
+      "mpCost": 13,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "Heal",
+          "scalingStat": "Spr",
+          "multiplier": 1.85,
+          "element": "Holy"
+        },
+        {
+          "op": "Dispel",
+          "dispelKind": "debuff",
+          "count": 2
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_voto_restricao",
+      "name": "Voto de Restrição Absoluta",
+      "description": "Pacto mortal: sacrifica 18% da própria Vida para liberar golpe devastador amplificado!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Shadow",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "BloodPact",
+          "scalingStat": "Str",
+          "multiplier": 2.15,
+          "percent": 0.18,
+          "damageType": "Physical",
+          "element": "Shadow"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 0.7,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_tesoura",
+      "name": "Lâmina de Aura: Tesoura",
+      "description": "Projeta espada de aura que consome cargas e estilhaça armadura!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.5,
+          "damageType": "Physical",
+          "element": "Holy"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 0.65,
+          "percent": 0.28,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_mil_maos",
+      "name": "Invocação: Estátua das Mil Mãos",
+      "description": "Manifesta colosso dourado de cem braços que golpeia 4 vezes e luta por 4 turnos!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 25,
+      "atbCost": 1000,
+      "visualFx": "summon",
+      "effects": [
+        {
+          "op": "Summon",
+          "summonName": "Estátua das Mil Mãos",
+          "scalingStat": "Str",
+          "multiplier": 1.45,
+          "durationTurns": 4,
+          "element": "Holy",
+          "damageType": "Physical"
+        },
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Str",
+          "multiplier": 0.65,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_mao_zero",
+      "name": "Mão Zero: Feixe de Aura",
+      "description": "Consome toda a aura acumulada em um feixe solar capaz de executar chefes!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Holy",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Str",
+          "multiplier": 1.9,
+          "damageType": "Magical",
+          "element": "Holy"
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Str",
+          "multiplier": 1.4,
+          "percent": 0.35,
+          "damageType": "Magical",
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "mon_sig_despertar_voto",
+      "name": "Contrato Final: Tudo ou Nada",
+      "description": "Transformação de risco supremo (+60% poder, Aceleração e +3 Fluxo de Aura)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Shadow",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Forma do Contrato Final",
+          "percent": 0.6,
+          "durationTurns": 4,
+          "element": "Shadow"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

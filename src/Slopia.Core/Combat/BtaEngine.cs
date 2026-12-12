@@ -137,7 +137,7 @@ public static class BtaEngine
             if (battle.ActiveTelegraph is not null && battle.ActiveTelegraph.CasterId == combatant.Id)
                 continue;
 
-            var speedMult = GetAtbSpeedMultiplier(combatant);
+            var speedMult = GetAtbSpeedMultiplier(combatant, battle);
             if (combatant.Atb < StatsCalculator.AtbMax)
             {
                 if (speedMult > 0)
@@ -520,13 +520,17 @@ public static class BtaEngine
             return;
         }
 
-        if (actor.Mp < skill.MpCost)
+        var effectiveMpCost = (actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.GlassCannonOverclock)
+            ? Math.Max(0, skill.MpCost / 2)
+            : skill.MpCost;
+
+        if (actor.Mp < effectiveMpCost)
         {
-            RecordLog(battle, tickEvents, $"{actor.Name} não tem MP suficiente para {skill.Name} (precisa de {skill.MpCost} MP).");
+            RecordLog(battle, tickEvents, $"{actor.Name} não tem MP suficiente para {skill.Name} (precisa de {effectiveMpCost} MP).");
             return;
         }
 
-        actor.Mp -= skill.MpCost;
+        actor.Mp -= effectiveMpCost;
         var targets = ResolveSkillTargets(battle, actor, skill.Target, preferredTargetId);
         if (targets.Count == 0)
             return;
@@ -534,15 +538,95 @@ public static class BtaEngine
         RecordLog(battle, tickEvents, $"{actor.Name} usou [{skill.Name}]!");
         var skillFx = ResolveSkillVisualFx(skill);
 
+        ExecuteSkillEffectsPass(battle, actor, skill, targets, rng, tickEvents, skillFx, isEcho: false);
+
+        // Mecânica Complexa: Eco Recursivo (EchoLoop) repete automaticamente a próxima habilidade ativa com custo 0 de Mana!
+        if (actor.IsAlive && actor.EchoLoopTurns > 0 && !skill.Effects.Any(e => e.Op == EffectOp.EchoLoop))
+        {
+            actor.EchoLoopTurns--;
+            var echoPot = Math.Clamp(actor.EchoPotency > 0 ? actor.EchoPotency : 0.65, 0.40, 0.90);
+            var echoTargets = ResolveSkillTargets(battle, actor, skill.Target, preferredTargetId);
+            if (echoTargets.Count > 0)
+            {
+                var scaledEchoSkill = new SkillDefinition
+                {
+                    Id = $"{skill.Id}_echo",
+                    Name = $"Eco: {skill.Name}",
+                    Description = skill.Description,
+                    Kind = skill.Kind,
+                    Target = skill.Target,
+                    Element = skill.Element,
+                    MpCost = 0,
+                    VisualFx = "chrono",
+                    Effects = skill.Effects.Select(e => new EffectOperation
+                    {
+                        Op = e.Op,
+                        ScalingStat = e.ScalingStat,
+                        Multiplier = Math.Round(e.Multiplier * echoPot, 2),
+                        DamageType = e.DamageType,
+                        Element = e.Element,
+                        Amount = Math.Max(1, (int)Math.Round(e.Amount * echoPot)),
+                        Percent = Math.Round(e.Percent * echoPot, 2),
+                        Flat = (int)Math.Round(e.Flat * echoPot),
+                        Status = e.Status,
+                        Chance = e.Chance,
+                        DurationTurns = e.DurationTurns,
+                        Potency = Math.Round(e.Potency * echoPot, 2),
+                        DispelKind = e.DispelKind,
+                        Count = e.Count,
+                        Delta = (int)Math.Round(e.Delta * echoPot),
+                        SummonName = e.SummonName,
+                        TransformName = e.TransformName,
+                        DomainName = e.DomainName,
+                        DomainRule = e.DomainRule,
+                        ArenaTheme = e.ArenaTheme,
+                        DeityAspect = e.DeityAspect,
+                        DeityName = e.DeityName,
+                        TrapKind = e.TrapKind,
+                        TrapName = e.TrapName,
+                        CaptureMode = e.CaptureMode,
+                        VowKind = e.VowKind,
+                        SealName = e.SealName
+                    }).ToList(),
+                    Tags = [.. skill.Tags]
+                };
+                battle.AddVisualEvent(actor.Id, actor.Id, "chrono", (int)(echoPot * 100), true, $"ECO RECURSIVO ({(int)(echoPot * 100)}%)!", skill.Element);
+                RecordLog(battle, tickEvents, $"[ECO RECURSIVO!] {actor.Name} repetiu [{skill.Name}] automaticamente sem custo de Mana!");
+                ExecuteSkillEffectsPass(battle, actor, scaledEchoSkill, echoTargets, rng, tickEvents, "chrono", isEcho: true);
+            }
+        }
+    }
+
+    private static void ExecuteSkillEffectsPass(
+        BattleState battle,
+        CombatantState actor,
+        SkillDefinition skill,
+        List<CombatantState> targets,
+        Random rng,
+        List<string> tickEvents,
+        string skillFx,
+        bool isEcho)
+    {
         var totalDamageDealt = 0;
+        var executedArenaOps = new HashSet<int>();
         foreach (var target in targets)
         {
             if (!target.IsAlive)
                 continue;
 
-            foreach (var op in skill.Effects)
+            for (var opIdx = 0; opIdx < skill.Effects.Count; opIdx++)
             {
-                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp or EffectOp.Summon or EffectOp.Transform or EffectOp.GainCharge or EffectOp.DomainExpand or EffectOp.CounterStance))
+                var op = skill.Effects[opIdx];
+                if (op.Op is EffectOp.DomainExpand or EffectOp.DivineIntervention or EffectOp.SetTrap or EffectOp.Summon or EffectOp.SummonCaptured or EffectOp.Transform or EffectOp.GainCharge or EffectOp.SoulLink or EffectOp.BindingVow or EffectOp.AdaptiveWheel or EffectOp.EchoLoop or EffectOp.PhaseShiftRule)
+                {
+                    if (!executedArenaOps.Add(opIdx))
+                        continue;
+                }
+
+                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp or EffectOp.Summon or EffectOp.SummonCaptured or EffectOp.Transform or EffectOp.GainCharge or EffectOp.DomainExpand or EffectOp.CounterStance or EffectOp.DivineIntervention or EffectOp.SetTrap or EffectOp.BindingVow or EffectOp.AdaptiveWheel or EffectOp.EchoLoop or EffectOp.PhaseShiftRule))
+                    continue;
+
+                if (isEcho && op.Op is EffectOp.EchoLoop or EffectOp.BindingVow or EffectOp.AdaptiveWheel)
                     continue;
 
                 totalDamageDealt += ExecuteOperation(battle, actor, target, op, totalDamageDealt, rng, tickEvents, skill.Name, skillFx);
@@ -557,6 +641,16 @@ public static class BtaEngine
 
         if (skill.Tags.Any(t => t.Equals("anomalia", StringComparison.OrdinalIgnoreCase)))
             return "anomaly";
+        if (skill.Effects.Any(e => e.Op == EffectOp.DivineIntervention))
+            return "divine";
+        if (skill.Effects.Any(e => e.Op == EffectOp.SetTrap))
+            return "trap";
+        if (skill.Effects.Any(e => e.Op == EffectOp.CaptureMonster))
+            return "capture";
+        if (skill.Effects.Any(e => e.Op == EffectOp.DomainBreak))
+            return "anomaly";
+        if (skill.Effects.Any(e => e.Op == EffectOp.SummonCaptured))
+            return "summon";
         if (skill.Effects.Any(e => e.Op == EffectOp.GravityCrush))
             return "domain";
         if (skill.Effects.Any(e => e.Op == EffectOp.ManaBurn))
@@ -652,6 +746,11 @@ public static class BtaEngine
 
             case EffectOp.Heal:
             {
+                if (target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.NoHealDoublePower)
+                {
+                    RecordLog(battle, tickEvents, $"  -> [VOTO VINCULATIVO] {target.Name} abriu mão de curas em troca de poder extremo!");
+                    return 0;
+                }
                 var statVal = GetEffectiveStat(actor, op.ScalingStat);
                 var formMult = 1.0 + actor.TransformDamageBonus;
                 var amount = Math.Max(4, (int)Math.Round((statVal * 2.2 + actor.Level * 3) * op.Multiplier * formMult));
@@ -982,7 +1081,14 @@ public static class BtaEngine
             {
                 var dName = string.IsNullOrWhiteSpace(op.DomainName) ? "Domínio Arcano" : op.DomainName;
                 var dTurns = Math.Clamp(op.DurationTurns, 2, 6);
-                var dPot = Math.Clamp(op.Potency > 0 ? op.Potency : 0.22, 0.12, 0.45);
+                var dPot = Math.Clamp(op.Potency > 0 ? op.Potency : 0.24, 0.12, 0.45);
+
+                // Se já havia um domínio inimigo, ocorre um Choque de Domínios!
+                if (battle.ActiveDomain is { RemainingTurns: > 0 } prev && prev.OwnerSide != actor.Side)
+                {
+                    RecordLog(battle, tickEvents, $"[CHOQUE DE DOMÍNIOS!] [{dName}] sobrepôs e estilhaçou [{prev.Name}]!");
+                }
+
                 battle.ActiveDomain = new ActiveArenaDomain
                 {
                     Name = dName,
@@ -990,10 +1096,13 @@ public static class BtaEngine
                     OwnerSide = actor.Side,
                     Element = op.Element,
                     Potency = dPot,
-                    RemainingTurns = dTurns
+                    RemainingTurns = dTurns,
+                    Rule = op.DomainRule,
+                    ArenaTheme = op.ArenaTheme
                 };
+                var ruleDesc = PtBrLabels.FormatDomainRule(op.DomainRule);
                 battle.AddVisualEvent(actor.Id, actor.Id, "domain", dTurns, true, $"DOMÍNIO: {dName.ToUpperInvariant()}!", op.Element);
-                RecordLog(battle, tickEvents, $"[EXPANSÃO DE DOMÍNIO!] {actor.Name} expandiu [{dName}] sobre a arena ({dTurns}t)!");
+                RecordLog(battle, tickEvents, $"[EXPANSÃO DE DOMÍNIO!] {actor.Name} expandiu [{dName}] ({dTurns}t) — REGRA: {ruleDesc}!");
                 return 0;
             }
 
@@ -1217,19 +1326,22 @@ public static class BtaEngine
             case EffectOp.SoulLink:
             {
                 var statVal = GetEffectiveStat(actor, op.ScalingStat);
-                var amount = Math.Max(12, (int)Math.Round((statVal * 1.9 + actor.Level * 3) * Math.Max(0.65, op.Multiplier)));
-                var mostWounded = battle.Combatants
-                    .Where(c => c.Side == actor.Side && c.IsAlive)
-                    .OrderBy(c => (double)c.Hp / Math.Max(1, c.MaxHp))
-                    .FirstOrDefault() ?? actor;
+                var amount = Math.Max(14, (int)Math.Round((statVal * 2.0 + actor.Level * 3) * Math.Max(0.65, op.Multiplier)));
+                var livingAllies = battle.Combatants.Where(c => c.Side == actor.Side && c.IsAlive).ToList();
+                var avgRatio = livingAllies.Count > 0
+                    ? livingAllies.Average(c => (double)c.Hp / Math.Max(1, c.MaxHp))
+                    : 1.0;
 
-                foreach (var recipient in new[] { actor, mostWounded }.Distinct())
+                foreach (var ally in livingAllies)
                 {
-                    recipient.Hp = Math.Min(recipient.MaxHp, recipient.Hp + amount);
-                    recipient.ShieldHp += Math.Max(6, amount / 2);
-                    battle.AddVisualEvent(actor.Id, recipient.Id, "heal", amount, false, $"ELO +{amount}!", ElementType.Holy);
+                    var equalizedHp = Math.Max(ally.Hp, (int)Math.Round(ally.MaxHp * avgRatio));
+                    var newHp = Math.Min(ally.MaxHp, equalizedHp + amount);
+                    var gained = Math.Max(0, newHp - ally.Hp);
+                    ally.Hp = newHp;
+                    ally.ShieldHp += Math.Max(8, amount / 2);
+                    battle.AddVisualEvent(actor.Id, ally.Id, "heal", gained, false, $"ELO +{gained}!", ElementType.Holy);
                 }
-                RecordLog(battle, tickEvents, $"[ELO ESPIRITUAL] {actor.Name} vinculou-se a {mostWounded.Name} (+{amount} Vida e Escudo)!");
+                RecordLog(battle, tickEvents, $"[ELO ESPIRITUAL] {actor.Name} equalizou a Vida da equipe (+{amount} cura e Escudo)!");
                 return 0;
             }
 
@@ -1271,9 +1383,549 @@ public static class BtaEngine
                 return 0;
             }
 
+            case EffectOp.CaptureMonster:
+            {
+                var mode = op.CaptureMode == CaptureMode.None ? CaptureMode.Beast : op.CaptureMode;
+                if (target.IsPlayer || target.IsSummon || target.IsRaidBoss)
+                {
+                    RecordLog(battle, tickEvents, $"  -> Não é possível {(mode == CaptureMode.Shadow ? "extrair sombra de" : "capturar")} {target.Name}!");
+                    return 0;
+                }
+
+                // Marca o inimigo para captura/extração automática ao ser derrotado nesta batalha!
+                target.CaptureMarkMode = mode;
+                target.CaptureMarkOwnerId = actor.Id;
+
+                var hpRatio = target.MaxHp > 0 ? (double)target.Hp / target.MaxHp : 1.0;
+                var threshold = Math.Clamp(op.Percent > 0 ? op.Percent : 0.35, 0.15, 0.65);
+                var chance = Math.Clamp(op.Chance > 0 ? op.Chance : 0.80, 0.25, 1.0);
+
+                if (hpRatio <= threshold && rng.NextDouble() <= chance)
+                {
+                    target.Hp = 0;
+                    var comp = RegisterCapturedCompanion(battle, actor, target, mode, op.Element);
+                    var verb = mode == CaptureMode.Shadow ? "ERGAM-SE! Sombra extraída" : "CAPTURADO!";
+                    battle.AddVisualEvent(actor.Id, target.Id, "capture", target.Level, true, $"{verb}: {comp.Name}!", op.Element);
+                    RecordLog(battle, tickEvents, $"[{(mode == CaptureMode.Shadow ? "EXTRAÇÃO DE SOMBRA" : "CAPTURA REAL")}!] {actor.Name} {(mode == CaptureMode.Shadow ? "ergueu a sombra de" : "capturou")} [{comp.Name}] (Nv.{comp.Level}) para sua equipe permanente!");
+                    return 0;
+                }
+
+                var markVerb = mode == CaptureMode.Shadow ? "marcou a sombra de" : "lançou Orbe de Captura em";
+                battle.AddVisualEvent(actor.Id, target.Id, "capture", 0, false, mode == CaptureMode.Shadow ? "SOMBRA MARCADA!" : "ORBE MARCADO!", op.Element);
+                RecordLog(battle, tickEvents, $"  -> {actor.Name} {markVerb} {target.Name} (enfraqueça abaixo de {(int)(threshold * 100)}% HP ou derrote para garantir!).");
+                return 0;
+            }
+
+            case EffectOp.SummonCaptured:
+            {
+                var mode = op.CaptureMode == CaptureMode.None ? CaptureMode.Beast : op.CaptureMode;
+                var roster = actor.CapturedCompanions
+                    .Where(c => c.Mode == mode)
+                    .ToList();
+                if (roster.Count == 0 && actor.CapturedCompanions.Count > 0)
+                    roster = actor.CapturedCompanions.ToList();
+
+                string summonName;
+                char summonGlyph = '&';
+                var summonElem = op.Element;
+                var sigAttackName = mode == CaptureMode.Shadow ? "Corte Sombrio" : "Investida Feral";
+                var levelBonusMult = 1.0;
+
+                if (roster.Count > 0)
+                {
+                    var picked = roster[actor.NextCapturedSummonIndex % roster.Count];
+                    actor.NextCapturedSummonIndex++;
+                    summonName = mode == CaptureMode.Shadow ? $"Sombra: {picked.Name}" : $"{picked.Name} [Equipe]";
+                    summonGlyph = picked.Glyph;
+                    summonElem = picked.Element;
+                    sigAttackName = string.IsNullOrWhiteSpace(picked.SignatureSkillName) ? sigAttackName : picked.SignatureSkillName;
+                    levelBonusMult = 1.15;
+                }
+                else
+                {
+                    summonName = string.IsNullOrWhiteSpace(op.SummonName)
+                        ? (mode == CaptureMode.Shadow ? "Cavaleiro Sombrio" : "Lobo das Brasas")
+                        : op.SummonName;
+                }
+
+                var turns = Math.Clamp(op.DurationTurns, 3, 6);
+                var existingSummons = battle.Combatants
+                    .Where(c => c.IsSummon && c.OwnerId == actor.Id && c.IsAlive)
+                    .ToList();
+
+                if (existingSummons.Count >= 2)
+                {
+                    var refreshed = existingSummons[0];
+                    refreshed.SummonRemainingTurns = Math.Max(refreshed.SummonRemainingTurns, turns);
+                    refreshed.Hp = refreshed.MaxHp;
+                    refreshed.Atb = Math.Min(StatsCalculator.AtbMax, refreshed.Atb + 400);
+                    battle.AddVisualEvent(actor.Id, refreshed.Id, "summon", refreshed.MaxHp, true, $"EVOLUIU {refreshed.Name}!", summonElem);
+                    RecordLog(battle, tickEvents, $"[EQUIPE!] {actor.Name} revigorou [{refreshed.Name}] ({turns} turnos)!");
+                    return 0;
+                }
+
+                var mult = Math.Clamp(op.Multiplier * levelBonusMult, 0.55, 2.35);
+                var sStats = new PrimaryStats(
+                    Math.Max(5, (int)Math.Round(actor.Stats.Str * mult)),
+                    Math.Max(5, (int)Math.Round(actor.Stats.Vit * mult)),
+                    Math.Max(5, (int)Math.Round(actor.Stats.Mag * mult)),
+                    Math.Max(5, (int)Math.Round(actor.Stats.Spr * mult)),
+                    Math.Max(7, (int)Math.Round(actor.Stats.Dex * Math.Max(0.90, mult))),
+                    Math.Max(5, actor.Stats.Lck));
+                var sDerived = StatsCalculator.CalculateDerived(actor.Level, sStats);
+
+                var summon = new CombatantState
+                {
+                    Id = $"cap_{actor.Id}_{battle.Tick}_{existingSummons.Count + 1}",
+                    Name = summonName,
+                    Glyph = summonGlyph,
+                    IsPlayer = false,
+                    IsNpcAlly = true,
+                    IsSummon = true,
+                    OwnerId = actor.Id,
+                    SummonRemainingTurns = turns,
+                    Side = actor.Side,
+                    Level = actor.Level,
+                    Stats = sStats,
+                    Derived = sDerived,
+                    Hp = Math.Max(30, (int)Math.Round(sDerived.MaxHp * 0.72)),
+                    MaxHp = Math.Max(30, (int)Math.Round(sDerived.MaxHp * 0.72)),
+                    Mp = Math.Max(24, sDerived.MaxMp),
+                    MaxMp = Math.Max(24, sDerived.MaxMp),
+                    Atb = StatsCalculator.AtbMax * 0.65
+                };
+
+                summon.Skills.Add(new SkillDefinition
+                {
+                    Id = $"{summon.Id}_sig",
+                    Name = sigAttackName,
+                    Description = "Técnica exclusiva do companheiro invocado.",
+                    Kind = SkillKind.Active,
+                    Target = SkillTarget.SingleEnemy,
+                    Element = summonElem,
+                    MpCost = 4,
+                    VisualFx = summonElem == ElementType.Lightning ? "lightning" : (summonElem == ElementType.Fire ? "fire" : "slash"),
+                    Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = Math.Clamp(1.12 * mult, 0.90, 2.35), DamageType = op.DamageType, Element = summonElem }]
+                });
+
+                battle.Combatants.Add(summon);
+                var summonTag = roster.Count > 0 ? (mode == CaptureMode.Shadow ? "EXÉRCITO SOMBRIO" : "COMPANHEIRO CAPTURADO") : "INVOCAÇÃO";
+                battle.AddVisualEvent(actor.Id, summon.Id, "summon", summon.MaxHp, true, $"{summonTag}: {summonName}!", summonElem);
+                RecordLog(battle, tickEvents, $"[{summonTag}!] {actor.Name} chamou [{summonName}] para a batalha ({turns} turnos)!");
+                return 0;
+            }
+
+            case EffectOp.DivineIntervention:
+            {
+                var deity = string.IsNullOrWhiteSpace(op.DeityName) ? "Divindade do Panteão" : op.DeityName;
+                var mult = Math.Clamp(op.Multiplier > 0 ? op.Multiplier : 1.25, 0.60, 3.20);
+                var allies = battle.Combatants.Where(c => c.Side == actor.Side && c.IsAlive).ToList();
+                var enemies = battle.Combatants.Where(c => c.Side != actor.Side && c.IsAlive).ToList();
+                var dealt = 0;
+
+                battle.AddVisualEvent(actor.Id, actor.Id, "divine", 0, true, $"DEUS: {deity.ToUpperInvariant()}!", op.Element);
+                RecordLog(battle, tickEvents, $"[INTERVENÇÃO DIVINA!] {actor.Name} clamou por [{deity}] — o céu se abriu sobre a arena!");
+
+                switch (op.DeityAspect)
+                {
+                    case DeityAspect.Sun:
+                    {
+                        foreach (var en in enemies)
+                        {
+                            dealt += ApplyDamageOperation(battle, actor, en, new EffectOperation
+                            {
+                                Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = mult * 0.92, DamageType = DamageType.Magical, Element = ElementType.Holy
+                            }, rng, tickEvents, deity, "fire", allowCounter: false);
+                            if (en.IsAlive)
+                                ApplyOrRefreshStatus(en, new ActiveStatusEffect { Kind = StatusEffectKind.Burn, RemainingTurns = 3, Potency = 0.14 });
+                        }
+                        foreach (var al in allies)
+                        {
+                            var deb = al.Statuses.FirstOrDefault(s => IsDebuff(s.Kind));
+                            if (deb is not null) al.Statuses.Remove(deb);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] incinerou os inimigos com luz solar e purificou o grupo!");
+                        return dealt;
+                    }
+
+                    case DeityAspect.Mercy:
+                    {
+                        // Ressuscita até 1 aliado caído!
+                        var fallen = battle.Combatants.FirstOrDefault(c => c.Side == actor.Side && !c.IsSummon && !c.IsAlive);
+                        if (fallen is not null)
+                        {
+                            fallen.Hp = Math.Max(15, (int)Math.Round(fallen.MaxHp * 0.40));
+                            fallen.Atb = 300;
+                            battle.AddVisualEvent(actor.Id, fallen.Id, "divine", fallen.Hp, true, $"RESSUSCITOU +{fallen.Hp}!", ElementType.Holy);
+                            RecordLog(battle, tickEvents, $"  -> [{deity}] realizou um MILAGRE e ressuscitou {fallen.Name} com {fallen.Hp} HP!");
+                            allies = battle.Combatants.Where(c => c.Side == actor.Side && c.IsAlive).ToList();
+                        }
+
+                        var statVal = GetEffectiveStat(actor, op.ScalingStat);
+                        var healAmt = Math.Max(18, (int)Math.Round((statVal * 2.1 + actor.Level * 4) * mult));
+                        foreach (var al in allies)
+                        {
+                            var before = al.Hp;
+                            al.Hp = Math.Min(al.MaxHp, al.Hp + healAmt);
+                            ApplyOrRefreshStatus(al, new ActiveStatusEffect { Kind = StatusEffectKind.Regen, RemainingTurns = 3, Potency = 0.10 });
+                            battle.AddVisualEvent(actor.Id, al.Id, "heal", al.Hp - before, true, $"+{al.Hp - before} GRAÇA", ElementType.Holy);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] derramou bênção curativa (+{healAmt} HP + Regeneração) em todos os aliados!");
+                        return 0;
+                    }
+
+                    case DeityAspect.Storm:
+                    {
+                        for (var h = 0; h < 3 && enemies.Any(e => e.IsAlive); h++)
+                        {
+                            var aliveE = enemies.Where(e => e.IsAlive).ToList();
+                            var pick = aliveE[h % aliveE.Count];
+                            dealt += ApplyDamageOperation(battle, actor, pick, new EffectOperation
+                            {
+                                Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = mult * 0.65, DamageType = DamageType.Magical, Element = ElementType.Lightning
+                            }, rng, tickEvents, deity, "lightning", allowCounter: false);
+                            if (pick.IsAlive && rng.NextDouble() < 0.40)
+                                ApplyOrRefreshStatus(pick, new ActiveStatusEffect { Kind = StatusEffectKind.Stun, RemainingTurns = 1, Potency = 1.0 });
+                        }
+                        foreach (var al in allies)
+                        {
+                            ApplyOrRefreshStatus(al, new ActiveStatusEffect { Kind = StatusEffectKind.Haste, RemainingTurns = 3, Potency = 0.40 });
+                            al.Atb = Math.Min(StatsCalculator.AtbMax, al.Atb + 160);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] fustigou os inimigos com trovões e acelerou toda a equipe!");
+                        return dealt;
+                    }
+
+                    case DeityAspect.Aegis:
+                    {
+                        var statVal = GetEffectiveStat(actor, op.ScalingStat);
+                        var sh = Math.Max(20, (int)Math.Round((statVal * 2.2 + actor.Level * 5) * mult));
+                        foreach (var al in allies)
+                        {
+                            al.ShieldHp += sh;
+                            al.ReflectShieldTurns = Math.Max(al.ReflectShieldTurns, 2);
+                            al.ReflectPercent = Math.Max(al.ReflectPercent, 0.32);
+                            ApplyOrRefreshStatus(al, new ActiveStatusEffect { Kind = StatusEffectKind.Barrier, RemainingTurns = 3, Potency = 0.35 });
+                            ApplyOrRefreshStatus(al, new ActiveStatusEffect { Kind = StatusEffectKind.MBarrier, RemainingTurns = 3, Potency = 0.35 });
+                            battle.AddVisualEvent(actor.Id, al.Id, "shield", sh, true, $"ÉGIDE +{sh}!", ElementType.Holy);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] envolveu toda a equipe em Escudo (+{sh}), Barreiras e Reflexão!");
+                        return 0;
+                    }
+
+                    case DeityAspect.Eclipse:
+                    {
+                        foreach (var en in enemies)
+                        {
+                            var buffs = en.Statuses.Where(s => !IsDebuff(s.Kind)).Take(2).ToList();
+                            foreach (var b in buffs) en.Statuses.Remove(b);
+                            ApplyOrRefreshStatus(en, new ActiveStatusEffect { Kind = StatusEffectKind.Silence, RemainingTurns = 2, Potency = 1.0 });
+                            en.ArmorBrokenTurns = Math.Max(en.ArmorBrokenTurns, 3);
+                            en.ArmorBreakPercent = Math.Max(en.ArmorBreakPercent, 0.32);
+                            var gDmg = Math.Max(10, (int)Math.Round(en.Hp * (en.IsRaidBoss ? 0.06 : 0.14)));
+                            en.Hp = Math.Max(1, en.Hp - gDmg);
+                            dealt += gDmg;
+                            battle.AddVisualEvent(actor.Id, en.Id, "domain", gDmg, true, $"SELADO -{gDmg}", ElementType.Shadow);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] dissipou proteções, silenciou e quebrou as armaduras inimigas!");
+                        return dealt;
+                    }
+
+                    default: // War
+                    {
+                        foreach (var al in allies)
+                        {
+                            ApplyOrRefreshStatus(al, new ActiveStatusEffect { Kind = StatusEffectKind.Haste, RemainingTurns = 3, Potency = 0.35, ModStat = StatKind.Str, StatPercent = 0.28 });
+                            al.Atb = Math.Min(StatsCalculator.AtbMax, al.Atb + 200);
+                        }
+                        foreach (var en in enemies)
+                        {
+                            dealt += ApplyDamageOperation(battle, actor, en, new EffectOperation
+                            {
+                                Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = mult * 0.78, DamageType = DamageType.Physical, Element = ElementType.Fire
+                            }, rng, tickEvents, deity, "fire", allowCounter: false);
+                        }
+                        RecordLog(battle, tickEvents, $"  -> [{deity}] inflamou a equipe em Fúria de Guerra (+28% FOR + Aceleração)!");
+                        return dealt;
+                    }
+                }
+            }
+
+            case EffectOp.SetTrap:
+            {
+                var trapName = string.IsNullOrWhiteSpace(op.TrapName) ? "Armadilha Oculta" : op.TrapName;
+                var ownTraps = battle.ActiveTraps.Where(t => t.OwnerId == actor.Id).ToList();
+                if (ownTraps.Count >= 2)
+                    battle.ActiveTraps.Remove(ownTraps[0]);
+
+                battle.ActiveTraps.Add(new ActiveTrapState
+                {
+                    Name = trapName,
+                    Kind = op.TrapKind,
+                    OwnerId = actor.Id,
+                    OwnerSide = actor.Side,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = Math.Clamp(op.Multiplier > 0 ? op.Multiplier : 1.25, 0.70, 3.0),
+                    Element = op.Element,
+                    RemainingTurns = Math.Clamp(op.DurationTurns, 2, 5)
+                });
+                battle.AddVisualEvent(actor.Id, actor.Id, "trap", 0, false, $"ARMADILHA: {trapName}!", op.Element);
+                RecordLog(battle, tickEvents, $"[ARMADILHA OCULTA] {actor.Name} posicionou [{trapName}] ({PtBrLabels.FormatTrapKind(op.TrapKind)})!");
+                return 0;
+            }
+
+            case EffectOp.DomainBreak:
+            {
+                var broke = false;
+                if (battle.ActiveDomain is { RemainingTurns: > 0 } dom)
+                {
+                    var oldName = dom.Name;
+                    battle.ActiveDomain = null;
+                    broke = true;
+                    battle.AddVisualEvent(actor.Id, actor.Id, "anomaly", 0, true, $"ESTILHAÇOU: {oldName.ToUpperInvariant()}!", op.Element);
+                    RecordLog(battle, tickEvents, $"[RUPTURA DE DOMÍNIO!] {actor.Name} estilhaçou completamente [{oldName}]!");
+                }
+                else
+                {
+                    var buff = target.Statuses.FirstOrDefault(s => !IsDebuff(s.Kind));
+                    if (buff is not null) target.Statuses.Remove(buff);
+                }
+
+                var mult = broke ? op.Multiplier * 1.50 : op.Multiplier;
+                return ApplyDamageOperation(battle, actor, target, new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = mult,
+                    DamageType = op.DamageType,
+                    Element = op.Element
+                }, rng, tickEvents, broke ? $"Ruptura: {skillName}" : skillName, "anomaly");
+            }
+
+            case EffectOp.DelayedJudgment:
+            {
+                var sealName = string.IsNullOrWhiteSpace(op.SealName) ? "Sentença Retardada" : op.SealName;
+                var turns = Math.Clamp(op.DurationTurns, 2, 4);
+                var recPct = Math.Clamp(op.Percent > 0 ? op.Percent : 0.65, 0.35, 1.0);
+                var statVal = GetEffectiveStat(actor, op.ScalingStat);
+                var baseBonus = Math.Max(15, (int)Math.Round((statVal * 1.6 + actor.Level * 3) * Math.Max(0.5, op.Multiplier)));
+
+                target.DelayedSeal = new ActiveDelayedSeal
+                {
+                    Name = sealName,
+                    OwnerId = actor.Id,
+                    RemainingTurns = turns,
+                    RecordPercent = recPct,
+                    RecordedDamage = 0,
+                    BaseBonusDamage = baseBonus,
+                    Element = op.Element
+                };
+                battle.AddVisualEvent(actor.Id, target.Id, "mark", turns, true, $"SELO {turns}t: {sealName.ToUpperInvariant()}!", op.Element);
+                RecordLog(battle, tickEvents, $"[SENTENÇA RETARDADA!] {actor.Name} selou {target.Name} com [{sealName}] ({turns}t): grava {(int)(recPct * 100)}% de TODO dano aliado (1.5x se Marcado) e detona ignorando escudos!");
+                return 0;
+            }
+
+            case EffectOp.BindingVow:
+            {
+                var turns = Math.Clamp(op.DurationTurns, 2, 5);
+                actor.ActiveVow = op.VowKind;
+                actor.BindingVowTurns = turns;
+
+                if (op.VowKind == BindingVowKind.MartyrShield)
+                {
+                    var sac = Math.Max(1, (int)Math.Round(actor.MaxHp * 0.20));
+                    if (actor.Hp > sac + 1) actor.Hp -= sac;
+                    var sh = Math.Max(30, (int)Math.Round(actor.MaxHp * 0.45));
+                    actor.ShieldHp += sh;
+                    actor.ReflectShieldTurns = Math.Max(actor.ReflectShieldTurns, turns);
+                    actor.ReflectPercent = Math.Max(actor.ReflectPercent, 0.45);
+                    actor.CounterStanceTurns = Math.Max(actor.CounterStanceTurns, turns);
+                    actor.CounterStanceMultiplier = Math.Max(actor.CounterStanceMultiplier, 1.35);
+                }
+                else if (op.VowKind == BindingVowKind.AbsoluteExecution)
+                {
+                    var sac = Math.Max(1, (int)Math.Round(actor.MaxHp * 0.22));
+                    if (actor.Hp > sac + 1) actor.Hp -= sac;
+                }
+
+                battle.AddVisualEvent(actor.Id, actor.Id, "transform", turns, true, $"VOTO ({turns}t): {PtBrLabels.FormatBindingVow(op.VowKind)}", op.Element);
+                RecordLog(battle, tickEvents, $"[VOTO VINCULATIVO!] {actor.Name} firmou contrato ({turns}t): {PtBrLabels.FormatBindingVow(op.VowKind)}!");
+                return 0;
+            }
+
+            case EffectOp.AdaptiveWheel:
+            {
+                var turns = Math.Clamp(op.DurationTurns, 3, 6);
+                var red = Math.Clamp(op.Percent > 0 ? op.Percent : 0.45, 0.25, 0.60);
+                actor.AdaptiveWheelTurns = Math.Max(actor.AdaptiveWheelTurns, turns);
+                actor.AdaptiveDamageReduction = Math.Max(actor.AdaptiveDamageReduction, red);
+                battle.AddVisualEvent(actor.Id, actor.Id, "domain", turns, true, $"RODA DA ADAPTAÇÃO ({turns}t)!", op.Element);
+                RecordLog(battle, tickEvents, $"[RODA DA ADAPTAÇÃO!] {actor.Name} invocou a Roda ({turns}t): cada elemento recebido gira a Roda (-{(int)(red * 100)}% dano futuro, +12% cura e +30% revide)!");
+                return 0;
+            }
+
+            case EffectOp.FateSwap:
+            {
+                // 1. Transfere debuffs do conjurador para o alvo inimigo
+                var myDebuffs = actor.Statuses.Where(s => IsDebuff(s.Kind)).ToList();
+                var transferred = 0;
+                foreach (var deb in myDebuffs)
+                {
+                    actor.Statuses.Remove(deb);
+                    ApplyOrRefreshStatus(target, new ActiveStatusEffect { Kind = deb.Kind, RemainingTurns = Math.Max(2, deb.RemainingTurns), Potency = deb.Potency });
+                    transferred++;
+                }
+
+                // 2. Rouba até 2 buffs do inimigo para o conjurador
+                var enemyBuffs = target.Statuses.Where(s => !IsDebuff(s.Kind)).Take(2).ToList();
+                var stolenBuffs = 0;
+                foreach (var buf in enemyBuffs)
+                {
+                    target.Statuses.Remove(buf);
+                    ApplyOrRefreshStatus(actor, new ActiveStatusEffect { Kind = buf.Kind, RemainingTurns = Math.Max(2, buf.RemainingTurns), Potency = buf.Potency, ModStat = buf.ModStat, StatPercent = buf.StatPercent });
+                    stolenBuffs++;
+                }
+
+                // 3. Se conjurador estiver com % de HP menor que o alvo, drena parte da diferença!
+                var dealt = 0;
+                var actorPct = (double)actor.Hp / Math.Max(1, actor.MaxHp);
+                var targetPct = (double)target.Hp / Math.Max(1, target.MaxHp);
+                if (targetPct > actorPct)
+                {
+                    var gap = Math.Min(0.40, (targetPct - actorPct) * Math.Clamp(op.Percent > 0 ? op.Percent : 0.45, 0.25, 0.65));
+                    var drainDmg = Math.Max(12, (int)Math.Round(target.MaxHp * (target.IsRaidBoss ? gap * 0.25 : gap)));
+                    target.Hp = Math.Max(1, target.Hp - drainDmg);
+                    var healGain = Math.Max(12, (int)Math.Round(actor.MaxHp * gap));
+                    if (!(actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.NoHealDoublePower))
+                        actor.Hp = Math.Min(actor.MaxHp, actor.Hp + healGain);
+                    dealt += drainDmg;
+                }
+
+                // 4. Inverte barras BTA se o alvo estiver mais adiantado!
+                if (target.Atb > actor.Atb)
+                {
+                    var tmpAtb = actor.Atb;
+                    actor.Atb = Math.Min(StatsCalculator.AtbMax - 50, target.Atb);
+                    target.Atb = tmpAtb;
+                }
+
+                battle.AddVisualEvent(actor.Id, target.Id, "anomaly", dealt, true, "INVERSÃO CAUSAL!", op.Element);
+                RecordLog(battle, tickEvents, $"[INVERSÃO CAUSAL!] {actor.Name} inverteu o destino com {target.Name} ({transferred} debuffs transferidos, {stolenBuffs} buffs roubados, -{dealt} HP)!");
+                return dealt;
+            }
+
+            case EffectOp.EchoLoop:
+            {
+                var stacks = Math.Clamp(op.DurationTurns, 1, 3);
+                var pot = Math.Clamp(op.Percent > 0 ? op.Percent : 0.65, 0.45, 0.85);
+                actor.EchoLoopTurns = Math.Max(actor.EchoLoopTurns, stacks);
+                actor.EchoPotency = Math.Max(actor.EchoPotency, pot);
+                battle.AddVisualEvent(actor.Id, actor.Id, "chrono", (int)(pot * 100), true, $"ECO PRONTO x{stacks} ({(int)(pot * 100)}%)!", op.Element);
+                RecordLog(battle, tickEvents, $"[ESPIRAL DE ECO!] {actor.Name} preparou {stacks} Eco(s) Recursivo(s): as próximas habilidades ativas repetirão automaticamente com {(int)(pot * 100)}% poder e 0 MP!");
+                return 0;
+            }
+
+            case EffectOp.PhaseShiftRule:
+            {
+                var dom = battle.ActiveDomain is { RemainingTurns: > 0 } curDom ? curDom : null;
+                var enemies = battle.Combatants.Where(c => c.Side != actor.Side && c.IsAlive).ToList();
+                var allies = battle.Combatants.Where(c => c.Side == actor.Side && c.IsAlive).ToList();
+                var dealt = 0;
+
+                if (dom is not null && dom.OwnerSide != actor.Side)
+                {
+                    // RAMO A: ROUBA / INVERTE A POSSE DO DOMÍNIO INIMIGO PARA O SEU LADO!
+                    dom.OwnerId = actor.Id;
+                    dom.OwnerSide = actor.Side;
+                    dom.RemainingTurns = Math.Min(6, dom.RemainingTurns + 2);
+                    battle.AddVisualEvent(actor.Id, actor.Id, "anomaly", dom.RemainingTurns, true, $"DOMÍNIO ROUBADO: {dom.Name.ToUpperInvariant()}!", op.Element);
+                    RecordLog(battle, tickEvents, $"[PARADOXO: USURPAÇÃO!] {actor.Name} INVERTEU a posse do domínio inimigo [{dom.Name}] para o próprio lado (+2t)!");
+                    foreach (var en in enemies)
+                    {
+                        dealt += ApplyDamageOperation(battle, actor, en, new EffectOperation
+                        {
+                            Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = op.Multiplier * 1.15, DamageType = op.DamageType, Element = op.Element
+                        }, rng, tickEvents, "Usurpação de Domínio", "anomaly", allowCounter: false);
+                    }
+                    return dealt;
+                }
+
+                if (dom is not null && dom.OwnerSide == actor.Side)
+                {
+                    // RAMO B: COM DOMÍNIO ALIADO ATIVO -> RESSONÂNCIA DE 1.65x DANO + PARALISIA + +2t DOMÍNIO!
+                    dom.RemainingTurns = Math.Min(6, dom.RemainingTurns + 2);
+                    battle.AddVisualEvent(actor.Id, actor.Id, "domain", dom.RemainingTurns, true, $"RESSONÂNCIA DE DOMÍNIO +2t!", op.Element);
+                    RecordLog(battle, tickEvents, $"[PARADOXO: RESSONÂNCIA!] Dentro de [{dom.Name}], {actor.Name} amplificou o golpe em 1.65x e estendeu o domínio (+2t)!");
+                    foreach (var en in enemies)
+                    {
+                        dealt += ApplyDamageOperation(battle, actor, en, new EffectOperation
+                        {
+                            Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = op.Multiplier * 1.65, DamageType = op.DamageType, Element = op.Element
+                        }, rng, tickEvents, "Paradoxo de Ressonância", "domain", allowCounter: false);
+                        if (en.IsAlive)
+                            ApplyOrRefreshStatus(en, new ActiveStatusEffect { Kind = StatusEffectKind.Stop, RemainingTurns = 1, Potency = 1.0 });
+                    }
+                    return dealt;
+                }
+
+                // RAMO C: SEM DOMÍNIO -> CONVERTE TODAS AS CARGAS EM ESCUDO COLETIVO + COLAPSO GRAVITACIONAL!
+                var spent = actor.ClassCharges;
+                actor.ClassCharges = 0;
+                var shAmt = Math.Max(24, (int)Math.Round(actor.MaxHp * (0.18 + spent * 0.08)));
+                foreach (var al in allies)
+                {
+                    al.ShieldHp += shAmt;
+                    battle.AddVisualEvent(actor.Id, al.Id, "shield", shAmt, false, $"PARADOXO +{shAmt}!", op.Element);
+                }
+                foreach (var en in enemies)
+                {
+                    var gPct = Math.Clamp(0.14 + (spent * 0.03), 0.14, 0.25);
+                    var gDmg = Math.Max(12, (int)Math.Round(en.Hp * (en.IsRaidBoss ? gPct * 0.35 : gPct)));
+                    en.Hp = Math.Max(1, en.Hp - gDmg);
+                    dealt += gDmg;
+                    battle.AddVisualEvent(actor.Id, en.Id, "domain", gDmg, true, $"PARADOXO -{gDmg}!", op.Element);
+                }
+                RecordLog(battle, tickEvents, $"[PARADOXO: EQUILÍBRIO!] Sem domínio ativo, {actor.Name} converteu {spent} carga(s) em Escudo (+{shAmt}) para aliados e Gravidade nos inimigos!");
+                return dealt;
+            }
+
             default:
                 return 0;
         }
+    }
+
+    private static CapturedCompanion RegisterCapturedCompanion(
+        BattleState battle,
+        CombatantState owner,
+        CombatantState target,
+        CaptureMode mode,
+        ElementType fallbackElement)
+    {
+        var firstSkill = target.Skills.FirstOrDefault(s => s.Kind == SkillKind.Active);
+        var comp = new CapturedCompanion
+        {
+            Id = $"comp_{target.Id}_{battle.Tick}",
+            Name = target.Name,
+            Glyph = target.Glyph,
+            Level = target.Level,
+            Element = firstSkill?.Element ?? fallbackElement,
+            Mode = mode,
+            SignatureSkillName = firstSkill?.Name ?? (mode == CaptureMode.Shadow ? "Corte Sombrio" : "Investida Feral")
+        };
+
+        if (!battle.CapturedInBattle.Any(c => c.PlayerId == owner.Id && c.Companion.Name.Equals(comp.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            battle.CapturedInBattle.Add(new BattleCaptureRecord(owner.Id, comp));
+        }
+
+        if (!owner.CapturedCompanions.Any(c => c.Name.Equals(comp.Name, StringComparison.OrdinalIgnoreCase) && c.Mode == mode))
+        {
+            owner.CapturedCompanions.Add(comp);
+            while (owner.CapturedCompanions.Count > 6)
+                owner.CapturedCompanions.RemoveAt(0);
+        }
+
+        return comp;
     }
 
     private static int ApplyDamageOperation(
@@ -1287,13 +1939,90 @@ public static class BtaEngine
         string? overrideFxKind = null,
         bool allowCounter = true)
     {
-        // Esquiva (Cegueira aumenta chance de erro)
-        var missChance = (target.Derived.EvadeChance * 0.5) + (attacker.HasStatus(StatusEffectKind.Blind) ? 0.30 : 0.0);
-        if (rng.NextDouble() < Math.Min(0.75, missChance))
+        var activeDom = battle.ActiveDomain is { RemainingTurns: > 0 } d ? d : null;
+
+        // Regra de Domínio: Santuário Malevolente / Acerto Garantido ignora 100% da esquiva e cegueira!
+        var guaranteedHit = activeDom is { Rule: DomainRuleKind.GuaranteedHitSlash } && activeDom.OwnerSide == attacker.Side;
+        if (!guaranteedHit)
         {
-            battle.AddVisualEvent(attacker.Id, target.Id, "miss", 0, false, "ESQUIVA!", op.Element);
-            RecordLog(battle, tickEvents, $"{attacker.Name} errou o golpe em {target.Name}!");
-            return 0;
+            var missChance = (target.Derived.EvadeChance * 0.5) + (attacker.HasStatus(StatusEffectKind.Blind) ? 0.30 : 0.0);
+            if (rng.NextDouble() < Math.Min(0.75, missChance))
+            {
+                battle.AddVisualEvent(attacker.Id, target.Id, "miss", 0, false, "ESQUIVA!", op.Element);
+                RecordLog(battle, tickEvents, $"{attacker.Name} errou o golpe em {target.Name}!");
+                return 0;
+            }
+        }
+
+        // Verifica Armadilhas Ocultas (SetTrap) posicionadas pelo lado defensor antes do golpe conectar!
+        var trapDamageReduction = 1.0;
+        if (allowCounter && attacker.Side != target.Side && battle.ActiveTraps.Count > 0)
+        {
+            var trap = battle.ActiveTraps.FirstOrDefault(t => t.OwnerSide == target.Side && t.RemainingTurns > 0);
+            if (trap is not null)
+            {
+                battle.ActiveTraps.Remove(trap);
+                var trapOwner = battle.Combatants.FirstOrDefault(c => c.Id == trap.OwnerId) ?? target;
+                battle.AddVisualEvent(trapOwner.Id, attacker.Id, "trap", 0, true, $"ARMADILHA: {trap.Name.ToUpperInvariant()}!", trap.Element);
+                RecordLog(battle, tickEvents, $"[ARMADILHA ATIVADA!] [{trap.Name}] disparou contra {attacker.Name}!");
+
+                switch (trap.Kind)
+                {
+                    case TrapKind.MirrorForce:
+                        trapDamageReduction = 0.40;
+                        foreach (var foe in battle.Combatants.Where(c => c.Side == attacker.Side && c.IsAlive).ToList())
+                        {
+                            ApplyDamageOperation(battle, trapOwner, foe, new EffectOperation
+                            {
+                                Op = EffectOp.Damage, ScalingStat = trap.ScalingStat, Multiplier = trap.Multiplier * 0.90, DamageType = DamageType.Magical, Element = trap.Element
+                            }, rng, tickEvents, trap.Name, "lightning", allowCounter: false);
+                        }
+                        break;
+
+                    case TrapKind.StunSnare:
+                        trapDamageReduction = 0.65;
+                        ApplyDamageOperation(battle, trapOwner, attacker, new EffectOperation
+                        {
+                            Op = EffectOp.Damage, ScalingStat = trap.ScalingStat, Multiplier = trap.Multiplier * 0.85, DamageType = DamageType.Physical, Element = trap.Element
+                        }, rng, tickEvents, trap.Name, "lightning", allowCounter: false);
+                        if (attacker.IsAlive)
+                        {
+                            ApplyOrRefreshStatus(attacker, new ActiveStatusEffect { Kind = StatusEffectKind.Stun, RemainingTurns = 1, Potency = 1.0 });
+                            attacker.Atb = Math.Max(0, attacker.Atb - 350);
+                        }
+                        break;
+
+                    case TrapKind.CounterExplosion:
+                        ApplyDamageOperation(battle, trapOwner, attacker, new EffectOperation
+                        {
+                            Op = EffectOp.Damage, ScalingStat = trap.ScalingStat, Multiplier = trap.Multiplier * 1.10, DamageType = DamageType.Magical, Element = ElementType.Fire
+                        }, rng, tickEvents, trap.Name, "fire", allowCounter: false);
+                        if (attacker.IsAlive)
+                        {
+                            ApplyOrRefreshStatus(attacker, new ActiveStatusEffect { Kind = StatusEffectKind.Burn, RemainingTurns = 3, Potency = 0.14 });
+                            attacker.ArmorBrokenTurns = Math.Max(attacker.ArmorBrokenTurns, 3);
+                            attacker.ArmorBreakPercent = Math.Max(attacker.ArmorBreakPercent, 0.28);
+                        }
+                        break;
+
+                    default: // DrainSeal
+                        trapDamageReduction = 0.70;
+                        var drain = Math.Min(attacker.Mp, 25);
+                        attacker.Mp -= drain;
+                        trapOwner.Mp = Math.Min(trapOwner.MaxMp, trapOwner.Mp + drain);
+                        trapOwner.Hp = Math.Min(trapOwner.MaxHp, trapOwner.Hp + Math.Max(15, (int)Math.Round(trapOwner.MaxHp * 0.14)));
+                        if (attacker.IsAlive)
+                            ApplyOrRefreshStatus(attacker, new ActiveStatusEffect { Kind = StatusEffectKind.Silence, RemainingTurns = 2, Potency = 1.0 });
+                        ApplyDamageOperation(battle, trapOwner, attacker, new EffectOperation
+                        {
+                            Op = EffectOp.Damage, ScalingStat = trap.ScalingStat, Multiplier = trap.Multiplier * 0.80, DamageType = DamageType.Magical, Element = trap.Element
+                        }, rng, tickEvents, trap.Name, "devour", allowCounter: false);
+                        break;
+                }
+
+                if (!attacker.IsAlive)
+                    return 0;
+            }
         }
 
         double offensivePower;
@@ -1310,25 +2039,69 @@ public static class BtaEngine
         }
 
         var transformMult = 1.0 + attacker.TransformDamageBonus;
-        var domainMult = (battle.ActiveDomain is { RemainingTurns: > 0 } dom && dom.OwnerSide == attacker.Side)
-            ? 1.0 + (dom.Potency * 0.55)
+
+        // Voto Vinculativo ofensivo (NoHealDoublePower +55% dano, +25% crit | Roda Adaptativa +30% revide)
+        var vowOffMult = (attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.NoHealDoublePower) ? 1.55 : 1.0;
+        var revengeMult = (attacker.AdaptiveWheelTurns > 0 && attacker.AdaptedRevengeTargetId == target.Id) ? 1.30 : 1.0;
+        var vowDefMult = (target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.GlassCannonOverclock) ? 1.30 : 1.0;
+        var adaptiveMult = (target.AdaptiveWheelTurns > 0 && target.AdaptedElements.Contains(op.Element))
+            ? (1.0 - Math.Clamp(target.AdaptiveDamageReduction, 0.25, 0.60))
             : 1.0;
+
+        var domainMult = 1.0;
+        if (activeDom is not null)
+        {
+            if (activeDom.OwnerSide == attacker.Side)
+            {
+                domainMult = 1.0 + (activeDom.Potency * 0.55);
+                if (activeDom.Rule == DomainRuleKind.ShadowMonarch && attacker.IsSummon)
+                    domainMult *= 1.45; // Domínio do Monarca / Santuário Primordial fortalece sombras e bestas em +45%!
+            }
+            else
+            {
+                if (activeDom.Rule == DomainRuleKind.ConquerorPressure)
+                    domainMult *= 0.75; // Pressão do Conquistador reduz dano inimigo em 25%!
+                if (activeDom.Rule == DomainRuleKind.AntiMagicZone && op.DamageType == DamageType.Magical)
+                    domainMult *= 0.55; // Zona Antimagia reduz dano mágico inimigo em 45%!
+            }
+        }
         var markMult = target.MarkedRemainingTurns > 0 ? 1.0 + target.MarkedBonusDamage : 1.0;
 
-        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult * domainMult * markMult);
+        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult * vowOffMult * revengeMult * vowDefMult * adaptiveMult * domainMult * markMult * trapDamageReduction);
         var variance = 0.92 + (rng.NextDouble() * 0.16);
-        var effectiveCritChance = attacker.Derived.CritChance + (target.MarkedRemainingTurns > 0 ? 0.12 : 0.0);
-        var isCrit = rng.NextDouble() < Math.Min(0.85, effectiveCritChance);
+        var domainCritBonus = (activeDom is { Rule: DomainRuleKind.SensoryOverload } && activeDom.OwnerSide == attacker.Side) ? 0.15 : 0.0;
+        var vowCritBonus = (attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.NoHealDoublePower) ? 0.25 : 0.0;
+        var absoluteExecActive = attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.AbsoluteExecution && ((double)target.Hp / Math.Max(1, target.MaxHp) <= 0.50);
+        var effectiveCritChance = attacker.Derived.CritChance + (target.MarkedRemainingTurns > 0 ? 0.12 : 0.0) + domainCritBonus + vowCritBonus;
+        var isCrit = absoluteExecActive || rng.NextDouble() < Math.Min(0.85, effectiveCritChance);
         var damage = baseDamage * variance * (isCrit ? 1.60 : 1.0);
 
         if (target.IsDefending)
             damage *= 0.55;
         if (target.CounterStanceTurns > 0)
             damage *= 0.60;
-        if (op.DamageType == DamageType.Physical && target.HasStatus(StatusEffectKind.Barrier))
+        if (!absoluteExecActive && op.DamageType == DamageType.Physical && target.HasStatus(StatusEffectKind.Barrier))
             damage *= 0.65;
-        if (op.DamageType == DamageType.Magical && target.HasStatus(StatusEffectKind.MBarrier))
+        if (!absoluteExecActive && op.DamageType == DamageType.Magical && target.HasStatus(StatusEffectKind.MBarrier))
             damage *= 0.65;
+
+        // Voto do Mártir: um aliado com MartyrShield absorve 40% do dano destinado a outro aliado!
+        if (allowCounter && target.Side != attacker.Side)
+        {
+            var martyr = battle.Combatants.FirstOrDefault(c =>
+                c.Side == target.Side && c.Id != target.Id && c.IsAlive &&
+                c.BindingVowTurns > 0 && c.ActiveVow == BindingVowKind.MartyrShield);
+            if (martyr is not null)
+            {
+                var redirected = Math.Max(1, (int)Math.Round(damage * 0.40));
+                damage -= redirected;
+                var mAbs = Math.Min(martyr.ShieldHp, redirected);
+                martyr.ShieldHp -= mAbs;
+                martyr.Hp = Math.Max(1, martyr.Hp - (redirected - mAbs));
+                battle.AddVisualEvent(martyr.Id, target.Id, "shield", redirected, false, $"MÁRTIR -{redirected}", ElementType.Holy);
+                RecordLog(battle, tickEvents, $"[VOTO DO MÁRTIR] {martyr.Name} absorveu {redirected} de dano por {target.Name}!");
+            }
+        }
 
         var finalDamage = Math.Max(1, (int)Math.Round(damage));
         var absorbed = 0;
@@ -1341,6 +2114,28 @@ public static class BtaEngine
 
         target.Hp = Math.Max(0, target.Hp - finalDamage);
         attacker.Threat += finalDamage + absorbed;
+
+        // Sentença Retardada (DelayedSeal): grava todo dano recebido de qualquer aliado para detonação futura!
+        if (target.DelayedSeal is { RemainingTurns: > 0 } seal && finalDamage > 0)
+        {
+            var markBoost = target.MarkedRemainingTurns > 0 ? 1.50 : 1.0;
+            var recorded = Math.Max(1, (int)Math.Round(finalDamage * seal.RecordPercent * markBoost));
+            seal.RecordedDamage += recorded;
+        }
+
+        // Roda da Adaptação (AdaptiveWheel): gira ao receber dano de um novo elemento, curando +12% e registrando adaptação!
+        if (target.IsAlive && target.AdaptiveWheelTurns > 0 && (finalDamage > 0 || absorbed > 0))
+        {
+            target.AdaptedRevengeTargetId = attacker.Id;
+            if (target.AdaptedElements.Add(op.Element))
+            {
+                var wheelHeal = Math.Max(10, (int)Math.Round(target.MaxHp * 0.12));
+                if (!(target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.NoHealDoublePower))
+                    target.Hp = Math.Min(target.MaxHp, target.Hp + wheelHeal);
+                battle.AddVisualEvent(target.Id, target.Id, "domain", wheelHeal, true, $"RODA ADAPTOU: {PtBrLabels.FormatElement(op.Element).ToUpperInvariant()}!", op.Element);
+                RecordLog(battle, tickEvents, $"[RODA GIROU!] {target.Name} adaptou-se a {PtBrLabels.FormatElement(op.Element)} (-{(int)(target.AdaptiveDamageReduction * 100)}% dano futuro, +{wheelHeal} HP)!");
+            }
+        }
 
         var critTag = isCrit ? " [CRÍTICO!]" : string.Empty;
         var shieldTag = absorbed > 0 ? $" (Escudo -{absorbed})" : string.Empty;
@@ -1392,9 +2187,41 @@ public static class BtaEngine
             }
         }
 
+        // Regras reativas do Domínio Ativo ao acertar!
+        if (allowCounter && finalDamage > 0 && activeDom is not null && activeDom.OwnerSide == attacker.Side)
+        {
+            if (activeDom.Rule == DomainRuleKind.AlchemyMatrix && attacker.IsAlive)
+            {
+                var convHeal = Math.Max(4, (int)Math.Round(finalDamage * 0.20));
+                attacker.Hp = Math.Min(attacker.MaxHp, attacker.Hp + convHeal);
+                attacker.Mp = Math.Min(attacker.MaxMp, attacker.Mp + Math.Max(2, convHeal / 4));
+            }
+            else if (activeDom.Rule == DomainRuleKind.BladeBarrage && target.IsAlive)
+            {
+                var bladeDmg = Math.Max(5, (int)Math.Round(finalDamage * 0.28));
+                target.Hp = Math.Max(0, target.Hp - bladeDmg);
+                battle.AddVisualEvent(activeDom.OwnerId, target.Id, "slash", bladeDmg, false, $"FORJA -{bladeDmg}", activeDom.Element);
+                RecordLog(battle, tickEvents, $"[{activeDom.Name}] disparou uma lâmina projetada atingindo {target.Name} (-{bladeDmg})!");
+            }
+        }
+
         if (!target.IsAlive)
         {
             RecordLog(battle, tickEvents, $"{target.Name} foi derrotado!");
+
+            // Se o monstro estava marcado para Captura (Treinador) ou Extração (Monarca das Sombras), concretiza ao abater!
+            if (target.CaptureMarkMode != CaptureMode.None && !string.IsNullOrWhiteSpace(target.CaptureMarkOwnerId) && !target.IsPlayer && !target.IsRaidBoss)
+            {
+                var capturer = battle.Combatants.FirstOrDefault(c => c.Id == target.CaptureMarkOwnerId);
+                if (capturer is not null)
+                {
+                    var comp = RegisterCapturedCompanion(battle, capturer, target, target.CaptureMarkMode, op.Element);
+                    var verb = target.CaptureMarkMode == CaptureMode.Shadow ? "ERGAM-SE! Sombra extraída" : "CAPTURADO AO VENCER";
+                    battle.AddVisualEvent(capturer.Id, target.Id, "capture", target.Level, true, $"{verb}: {comp.Name}!", ElementType.Arcane);
+                    RecordLog(battle, tickEvents, $"[{verb}!] {capturer.Name} adicionou [{comp.Name}] (Nv.{comp.Level}) à sua equipe permanente!");
+                }
+            }
+
             TriggerPassives(battle, attacker, target, PassiveTriggerEvent.OnKill, rng, tickEvents);
         }
 
@@ -1409,30 +2236,60 @@ public static class BtaEngine
         Random rng,
         List<string> tickEvents)
     {
-        if (!owner.IsAlive)
+        if (!owner.IsAlive || battle.PassiveTriggerDepth >= 2)
             return;
 
-        foreach (var skill in owner.Skills.Where(s => s.Kind == SkillKind.Passive))
+        battle.PassiveTriggerDepth++;
+        try
         {
-            foreach (var op in skill.Effects.Where(e => e.Op == EffectOp.PassiveTrigger && e.TriggerEvent == triggerEvent))
+            foreach (var skill in owner.Skills.Where(s => s.Kind == SkillKind.Passive).ToList())
             {
-                if (op.TriggeredEffects is null || op.TriggeredEffects.Count == 0)
-                    continue;
-                if (rng.NextDouble() > op.Chance)
-                    continue;
-
-                RecordLog(battle, tickEvents, $"[Passiva: {skill.Name}] ativada em {owner.Name}!");
-                foreach (var sub in op.TriggeredEffects)
+                foreach (var op in skill.Effects.Where(e => e.Op == EffectOp.PassiveTrigger && e.TriggerEvent == triggerEvent))
                 {
-                    var subTarget = sub.Op is EffectOp.Heal or EffectOp.RestoreMp or EffectOp.Shield || (sub.Op == EffectOp.AtbShift && sub.Delta > 0)
-                        ? owner
-                        : other;
-                    if (subTarget.IsAlive)
+                    if (op.TriggeredEffects is null || op.TriggeredEffects.Count == 0)
+                        continue;
+                    if (rng.NextDouble() > op.Chance)
+                        continue;
+
+                    RecordLog(battle, tickEvents, $"[Passiva: {skill.Name}] ativada em {owner.Name}!");
+                    foreach (var sub in op.TriggeredEffects)
                     {
-                        ExecuteOperation(battle, owner, subTarget, sub, 0, rng, tickEvents, skill.Name);
+                        var isSelfOp = sub.Op is EffectOp.Heal or EffectOp.RestoreMp or EffectOp.Shield
+                                           or EffectOp.GainCharge or EffectOp.CounterStance or EffectOp.ReflectShield
+                                           or EffectOp.Overdrive or EffectOp.TimeRewind or EffectOp.SoulLink
+                                           or EffectOp.Summon or EffectOp.SummonCaptured or EffectOp.Transform
+                                           or EffectOp.SetTrap or EffectOp.BindingVow or EffectOp.AdaptiveWheel
+                                           or EffectOp.EchoLoop or EffectOp.ThreatMod
+                                       || (sub.Op == EffectOp.AtbShift && sub.Delta > 0)
+                                       || (sub.Op == EffectOp.StatMod && sub.Percent >= 0)
+                                       || (sub.Op == EffectOp.Dispel && !string.Equals(sub.DispelKind, "buff", StringComparison.OrdinalIgnoreCase))
+                                       || (sub.Op == EffectOp.ApplyStatus && !IsDebuff(sub.Status));
+
+                        CombatantState? subTarget;
+                        if (isSelfOp)
+                        {
+                            subTarget = owner;
+                        }
+                        else if (other.Side != owner.Side && other.IsAlive)
+                        {
+                            subTarget = other;
+                        }
+                        else
+                        {
+                            subTarget = battle.Combatants.FirstOrDefault(c => c.Side != owner.Side && c.IsAlive);
+                        }
+
+                        if (subTarget is not null && (subTarget.IsAlive || isSelfOp))
+                        {
+                            ExecuteOperation(battle, owner, subTarget, sub, 0, rng, tickEvents, skill.Name);
+                        }
                     }
                 }
             }
+        }
+        finally
+        {
+            battle.PassiveTriggerDepth = Math.Max(0, battle.PassiveTriggerDepth - 1);
         }
     }
 
@@ -1445,6 +2302,8 @@ public static class BtaEngine
 
             if (status.Kind == StatusEffectKind.Regen)
             {
+                if (actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.NoHealDoublePower)
+                    continue;
                 var heal = Math.Max(3, (int)Math.Round(actor.MaxHp * Math.Max(0.05, status.Potency)));
                 actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
                 RecordLog(battle, tickEvents, $"[Regen] {actor.Name} recuperou +{heal} HP.");
@@ -1463,29 +2322,82 @@ public static class BtaEngine
             }
         }
 
-        // Pulso do Domínio Ativo na Arena!
+        // Pulso do Domínio Ativo na Arena (com regras próprias por DomainRuleKind!)
         if (battle.ActiveDomain is { RemainingTurns: > 0 } domain)
         {
             if (actor.Side == domain.OwnerSide)
             {
-                if (domain.Element == ElementType.Holy)
+                switch (domain.Rule)
                 {
-                    var heal = Math.Max(5, (int)Math.Round(actor.MaxHp * 0.06));
-                    actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
-                    RecordLog(battle, tickEvents, $"[{domain.Name}] regenerou +{heal} Vida de {actor.Name}.");
-                }
-                else
-                {
-                    actor.Atb = Math.Min(StatsCalculator.AtbMax, actor.Atb + 65);
+                    case DomainRuleKind.SacredSanctuary:
+                    {
+                        var heal = Math.Max(8, (int)Math.Round(actor.MaxHp * 0.10));
+                        actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
+                        RecordLog(battle, tickEvents, $"[{domain.Name}] abençoou {actor.Name} (+{heal} Vida).");
+                        break;
+                    }
+                    case DomainRuleKind.ShadowMonarch when actor.IsSummon:
+                    {
+                        var heal = Math.Max(8, (int)Math.Round(actor.MaxHp * 0.12));
+                        actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
+                        actor.Atb = Math.Min(StatsCalculator.AtbMax, actor.Atb + 120);
+                        RecordLog(battle, tickEvents, $"[{domain.Name}] fortaleceu a invocação {actor.Name} (+{heal} HP)!");
+                        break;
+                    }
+                    case DomainRuleKind.AlchemyMatrix:
+                    {
+                        var deb = actor.Statuses.FirstOrDefault(s => IsDebuff(s.Kind));
+                        if (deb is not null) actor.Statuses.Remove(deb);
+                        actor.Mp = Math.Min(actor.MaxMp, actor.Mp + 6);
+                        break;
+                    }
+                    case DomainRuleKind.PsychicGravity:
+                    {
+                        var sh = Math.Max(8, (int)Math.Round(actor.MaxHp * 0.08));
+                        actor.ShieldHp += sh;
+                        break;
+                    }
+                    default:
+                    {
+                        if (domain.Element == ElementType.Holy)
+                        {
+                            var heal = Math.Max(5, (int)Math.Round(actor.MaxHp * 0.06));
+                            actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
+                            RecordLog(battle, tickEvents, $"[{domain.Name}] regenerou +{heal} Vida de {actor.Name}.");
+                        }
+                        else
+                        {
+                            actor.Atb = Math.Min(StatsCalculator.AtbMax, actor.Atb + 75);
+                        }
+                        break;
+                    }
                 }
             }
             else if (actor.IsAlive)
             {
-                var domPct = actor.IsRaidBoss ? 0.025 : 0.055;
+                var domPct = domain.Rule switch
+                {
+                    DomainRuleKind.GuaranteedHitSlash => actor.IsRaidBoss ? 0.035 : 0.085,
+                    DomainRuleKind.PsychicGravity => actor.IsRaidBoss ? 0.032 : 0.080,
+                    _ => actor.IsRaidBoss ? 0.025 : 0.055
+                };
                 var domDmg = Math.Max(4, (int)Math.Round(actor.MaxHp * domPct));
                 actor.Hp = Math.Max(0, actor.Hp - domDmg);
-                battle.AddVisualEvent(domain.OwnerId, actor.Id, "domain", domDmg, false, $"-{domDmg}", domain.Element);
-                RecordLog(battle, tickEvents, $"[{domain.Name}] causou {domDmg} de dano a {actor.Name}.");
+                battle.AddVisualEvent(domain.OwnerId, actor.Id, domain.Rule == DomainRuleKind.GuaranteedHitSlash ? "slash" : "domain", domDmg, false, $"-{domDmg}", domain.Element);
+                RecordLog(battle, tickEvents, $"[{domain.Name}] puniu {actor.Name} causando {domDmg} de dano.");
+
+                if (actor.IsAlive)
+                {
+                    if (domain.Rule == DomainRuleKind.SensoryOverload && rng.NextDouble() < 0.35)
+                        ApplyOrRefreshStatus(actor, new ActiveStatusEffect { Kind = StatusEffectKind.Silence, RemainingTurns = 1, Potency = 1.0 });
+                    else if (domain.Rule == DomainRuleKind.ConquerorPressure && rng.NextDouble() < 0.28)
+                        ApplyOrRefreshStatus(actor, new ActiveStatusEffect { Kind = StatusEffectKind.Stun, RemainingTurns = 1, Potency = 1.0 });
+                    else if (domain.Rule == DomainRuleKind.AntiMagicZone)
+                        actor.Mp = Math.Max(0, actor.Mp - 12);
+                    else if (domain.Rule == DomainRuleKind.SacredSanctuary && rng.NextDouble() < 0.35)
+                        ApplyOrRefreshStatus(actor, new ActiveStatusEffect { Kind = StatusEffectKind.Blind, RemainingTurns = 1, Potency = 0.35 });
+                }
+
                 if (!actor.IsAlive)
                 {
                     RecordLog(battle, tickEvents, $"{actor.Name} sucumbiu ao domínio [{domain.Name}]!");
@@ -1494,10 +2406,16 @@ public static class BtaEngine
             }
         }
 
+        // Voto Vinculativo NoHealDoublePower gera +2 Cargas de Classe no início do turno!
+        if (actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.NoHealDoublePower)
+        {
+            actor.ClassCharges = Math.Min(CombatantState.MaxClassCharges, actor.ClassCharges + 2);
+        }
+
         TriggerPassives(battle, actor, actor, PassiveTriggerEvent.OnTurnStart, rng, tickEvents);
     }
 
-    private static double GetAtbSpeedMultiplier(CombatantState combatant)
+    private static double GetAtbSpeedMultiplier(CombatantState combatant, BattleState? battle = null)
     {
         if (combatant.HasStatus(StatusEffectKind.Stop))
             return 0.0;
@@ -1507,6 +2425,17 @@ public static class BtaEngine
             mult *= 1.50;
         if (combatant.HasStatus(StatusEffectKind.Slow))
             mult *= 0.60;
+        if (combatant.BindingVowTurns > 0 && combatant.ActiveVow == BindingVowKind.GlassCannonOverclock)
+            mult *= 1.60; // Voto do Relâmpago: +60% velocidade BTA!
+
+        if (battle?.ActiveDomain is { RemainingTurns: > 0 } dom)
+        {
+            if (dom.Rule == DomainRuleKind.SensoryOverload && combatant.Side != dom.OwnerSide)
+                mult *= 0.55; // Sobrecarga Sensorial (Vazio Ilimitado): -45% velocidade BTA inimiga!
+            else if (dom.Rule == DomainRuleKind.TimeFreeze)
+                mult *= combatant.Side == dom.OwnerSide ? 1.35 : 0.35; // Parada Temporal!
+        }
+
         return mult;
     }
 
@@ -1589,6 +2518,68 @@ public static class BtaEngine
             combatant.ArmorBrokenTurns--;
             if (combatant.ArmorBrokenTurns <= 0)
                 combatant.ArmorBreakPercent = 0;
+        }
+
+        if (combatant.BindingVowTurns > 0)
+        {
+            combatant.BindingVowTurns--;
+            if (combatant.BindingVowTurns <= 0)
+            {
+                var endedVow = combatant.ActiveVow;
+                combatant.ActiveVow = null;
+                if (battle is not null && tickEvents is not null && endedVow.HasValue)
+                    RecordLog(battle, tickEvents, $"O Voto Vinculativo de {combatant.Name} encerrou-se.");
+            }
+        }
+
+        if (combatant.AdaptiveWheelTurns > 0)
+        {
+            combatant.AdaptiveWheelTurns--;
+            if (combatant.AdaptiveWheelTurns <= 0)
+            {
+                combatant.AdaptedElements.Clear();
+                combatant.AdaptiveDamageReduction = 0;
+                combatant.AdaptedRevengeTargetId = null;
+                if (battle is not null && tickEvents is not null)
+                    RecordLog(battle, tickEvents, $"A Roda da Adaptação de {combatant.Name} dissipou-se.");
+            }
+        }
+
+        // Detonação da Sentença Retardada (DelayedSeal) ao chegar a 0 turnos — ignora Escudos!
+        if (combatant.DelayedSeal is { RemainingTurns: > 0 } dSeal)
+        {
+            dSeal.RemainingTurns--;
+            if (dSeal.RemainingTurns <= 0 && combatant.IsAlive)
+            {
+                var detonation = Math.Max(20, dSeal.RecordedDamage + dSeal.BaseBonusDamage);
+                combatant.Hp = Math.Max(0, combatant.Hp - detonation);
+                if (combatant.Statuses.Any(s => !IsDebuff(s.Kind)))
+                {
+                    combatant.ArmorBrokenTurns = Math.Max(combatant.ArmorBrokenTurns, 3);
+                    combatant.ArmorBreakPercent = Math.Max(combatant.ArmorBreakPercent, 0.35);
+                }
+                battle?.AddVisualEvent(dSeal.OwnerId, combatant.Id, "anomaly", detonation, true, $"SENTENÇA -{detonation}!", dSeal.Element);
+                if (battle is not null && tickEvents is not null)
+                {
+                    RecordLog(battle, tickEvents, $"[DETONAÇÃO: {dSeal.Name}!] Selo explodiu em {combatant.Name} ignorando escudos: -{detonation} HP (gravado: {dSeal.RecordedDamage} + base: {dSeal.BaseBonusDamage})!");
+                    if (!combatant.IsAlive)
+                        RecordLog(battle, tickEvents, $"{combatant.Name} foi aniquilado pela Sentença [{dSeal.Name}]!");
+                }
+                combatant.DelayedSeal = null;
+            }
+        }
+
+        if (battle is not null)
+        {
+            for (var i = battle.ActiveTraps.Count - 1; i >= 0; i--)
+            {
+                if (battle.ActiveTraps[i].OwnerId == combatant.Id)
+                {
+                    battle.ActiveTraps[i].RemainingTurns--;
+                    if (battle.ActiveTraps[i].RemainingTurns <= 0)
+                        battle.ActiveTraps.RemoveAt(i);
+                }
+            }
         }
 
         if (battle?.ActiveDomain is { RemainingTurns: > 0 } dom && dom.OwnerId == combatant.Id)

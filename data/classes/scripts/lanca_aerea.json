@@ -1,0 +1,300 @@
+{
+  "classId": "lanca_aerea",
+  "roleSummary": "Caçador de gigantes ultrarrápido focado em manipulação de velocidade própria, quebra de couraça, dano por % HP e cortes giratórios.",
+  "schoolLabel": "Manobra",
+  "primaryDamageType": "Physical",
+  "captureMode": "None",
+  "defaultDomainRule": "GuaranteedHitSlash",
+  "defaultArenaTheme": "BladeField",
+  "internalReferenceGuide": "Inspirado em Attack on Titan (Levi/Mikasa/Eren): Equipamento de Manobra Tridimensional (velocidade/gancho), Giro Tornado de Levi (múltiplos cortes), Corte na Nuca (Execução + Marca), Lanças Trovão (quebra armadura blindada + explosão), Rugido de Comando ('Entreguem seus Corações!' -> buff coletivo), Despertar Titânico (Transformação Colossal com sacrifício de sangue).",
+  "elements": [
+    "Physical",
+    "Lightning",
+    "Fire"
+  ],
+  "actions": [
+    "Manobra:",
+    "Corte",
+    "Giro",
+    "Lança",
+    "Gancho",
+    "Investida",
+    "Despertar:",
+    "Sinalizador",
+    "Golpe",
+    "Propulsão",
+    "Impulso",
+    "Salto"
+  ],
+  "epithets": [
+    "na Nuca",
+    "Trovão",
+    "Tornado",
+    "Aérea",
+    "do Colosso",
+    "da Muralha",
+    "do Reconhecimento",
+    "Veloz",
+    "de Aço",
+    "Blindado",
+    "Explosiva",
+    "Suprema"
+  ],
+  "summons": [
+    "Esquadrão Aéreo",
+    "Vanguarda de Gancho",
+    "Titã Aliado"
+  ],
+  "transforms": [
+    "Forma do Titã de Ataque",
+    "Fúria do Reconhecimento",
+    "Colosso Flamejante"
+  ],
+  "domains": [
+    "Céu das Muralhas",
+    "Tempestade de Ganchos",
+    "Terra Retumbante"
+  ],
+  "signatureOps": [
+    "Overdrive",
+    "CloneStrike",
+    "Execute",
+    "ArmorBreak",
+    "GravityCrush"
+  ],
+  "signatureSkills": [
+    {
+      "id": "aer_sig_giro_tornado",
+      "name": "Giro Tornado do Capitão",
+      "description": "4 cortes giratórios acrobáticos em altíssima velocidade!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 16,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "CloneStrike",
+          "scalingStat": "Dex",
+          "multiplier": 0.72,
+          "count": 4,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_corte_nuca",
+      "name": "Corte Cirúrgico na Nuca",
+      "description": "Marca o ponto vital (+38% dano) e EXECUTA inimigos abaixo de 42% HP!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "slash",
+      "effects": [
+        {
+          "op": "MarkTarget",
+          "potency": 0.38,
+          "durationTurns": 3
+        },
+        {
+          "op": "Execute",
+          "scalingStat": "Dex",
+          "multiplier": 1.7,
+          "percent": 0.42,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_entreguem_coracoes",
+      "name": "Grito: Entreguem Seus Corações!",
+      "description": "Inspira TODOS os aliados concedendo Sobrecarga (+28% FOR/DES e +240 BTA)!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "chrono",
+      "effects": [
+        {
+          "op": "Overdrive",
+          "scalingStat": "Str",
+          "percent": 0.28,
+          "durationTurns": 3,
+          "element": "Holy"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_esquiva_aerea",
+      "name": "Propulsão Evasiva",
+      "description": "Desvia no ar assumindo Contra-Postura veloz e +260 BTA!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Physical",
+      "mpCost": 13,
+      "atbCost": 1000,
+      "visualFx": "counter",
+      "effects": [
+        {
+          "op": "CounterStance",
+          "scalingStat": "Dex",
+          "multiplier": 1.35,
+          "durationTurns": 2,
+          "element": "Physical"
+        },
+        {
+          "op": "AtbShift",
+          "delta": 260
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_saraivada_trovao",
+      "name": "Salva de Lanças Trovão",
+      "description": "Dispara lanças explosivas em TODOS os inimigos estilhaçando armaduras!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Lightning",
+      "mpCost": 21,
+      "atbCost": 1000,
+      "visualFx": "lightning",
+      "effects": [
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Str",
+          "multiplier": 1.5,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Lightning"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.45,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_derrubar_colosso",
+      "name": "Matador de Colossos",
+      "description": "Dano gravitacional proporcional à Vida atual do chefe (20%) + recuo de BTA!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Physical",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "GravityCrush",
+          "percent": 0.2,
+          "element": "Physical"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Dex",
+          "multiplier": 0.9,
+          "percent": 0.3,
+          "durationTurns": 3,
+          "damageType": "Physical",
+          "element": "Physical"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_despertar_tita",
+      "name": "Relâmpago Dourado: Despertar Titânico",
+      "description": "Sacrifica 12% HP num raio dourado assumindo forma titânica (+58% poder, Escudo colossal e Aceleração)!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Fire",
+      "mpCost": 25,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "BloodPact",
+          "scalingStat": "Str",
+          "multiplier": 1.1,
+          "percent": 0.12,
+          "damageType": "Magical",
+          "element": "Lightning"
+        },
+        {
+          "op": "Transform",
+          "transformName": "Forma do Titã de Ataque",
+          "percent": 0.58,
+          "durationTurns": 5,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "aer_sig_estrondo",
+      "name": "Domínio: Terra Retumbante",
+      "description": "Chamas e passos colossais esmagam todos os inimigos com Gravidade e pressão!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 30,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Terra Retumbante",
+          "durationTurns": 5,
+          "potency": 0.35,
+          "element": "Fire",
+          "domainRule": "ConquerorPressure",
+          "arenaTheme": "CrimsonShrine"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.22,
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+{
+  "classId": "psionico_esper",
+  "roleSummary": "Mago psíquico de controle gravitacional e escudos mentais que escala até atingir 100% de Explosão Psíquica.",
+  "schoolLabel": "Psíquico",
+  "primaryDamageType": "Magical",
+  "captureMode": "None",
+  "defaultDomainRule": "PsychicGravity",
+  "defaultArenaTheme": "PsychicVortex",
+  "internalReferenceGuide": "Inspirado em Mob Psycho 100 (Shigeo/Mob: 100% Coragem/Raiva/Tristeza, ???% Transbordamento, Barreira Psíquica, Absorver/Transferir Energia) e One Punch Man (Tatsumaki: Tornado Psíquico, Esmagamento Gravitacional, Meteoro Telecinético).",
+  "elements": [
+    "Arcane",
+    "Lightning",
+    "Shadow"
+  ],
+  "actions": [
+    "Telecinese:",
+    "Pressão",
+    "Barreira",
+    "Tornado",
+    "Explosão",
+    "Esmagar",
+    "Vórtice",
+    "Colapso",
+    "Pulso",
+    "Onda",
+    "Campo",
+    "100%:"
+  ],
+  "epithets": [
+    "Psíquica",
+    "Gravitacional",
+    "100%",
+    "Telecinética",
+    "Mental",
+    "do Tornado",
+    "Esmeralda",
+    "do Transbordamento",
+    "Absoluta",
+    "Invisível",
+    "Cósmica",
+    "Soberana"
+  ],
+  "summons": [
+    "Espectro Psíquico",
+    "Esfera Telecinética",
+    "Orbe Mental"
+  ],
+  "transforms": [
+    "100% Explosão Psíquica",
+    "Modo ???% Desperto",
+    "Tornado Supremo"
+  ],
+  "domains": [
+    "Vórtice Telecinético",
+    "Campo de Gravidade 100%",
+    "Tempestade Psíquica"
+  ],
+  "signatureOps": [
+    "GravityCrush",
+    "GainCharge",
+    "ConsumeCharge",
+    "ReflectShield",
+    "DomainExpand"
+  ],
+  "signatureSkills": [
+    {
+      "id": "psi_sig_arremesso",
+      "name": "Arremesso de Destroços",
+      "description": "Lança rochas telecinéticas saltando entre 3 inimigos com chance de Atordoar!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 15,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "ChainBounce",
+          "scalingStat": "Mag",
+          "multiplier": 0.74,
+          "count": 3,
+          "damageType": "Magical",
+          "element": "Arcane"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "Stun",
+          "chance": 0.35,
+          "durationTurns": 1
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_absorver_energia",
+      "name": "Absorção Psíquica",
+      "description": "Suga Mana do inimigo convertendo em dano e +2 Pressão 100%!",
+      "kind": "Active",
+      "target": "SingleEnemy",
+      "element": "Arcane",
+      "mpCost": 12,
+      "atbCost": 1000,
+      "visualFx": "devour",
+      "effects": [
+        {
+          "op": "ManaBurn",
+          "scalingStat": "Mag",
+          "multiplier": 1.15,
+          "amount": 28,
+          "element": "Arcane"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 2,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_transferir_poder",
+      "name": "100% Gratidão: Transferir Aura",
+      "description": "Compartilha energia psíquica com TODOS os aliados curando via Elo Espiritual e dando Barreira!",
+      "kind": "Active",
+      "target": "AllAllies",
+      "element": "Holy",
+      "mpCost": 18,
+      "atbCost": 1000,
+      "visualFx": "heal",
+      "effects": [
+        {
+          "op": "SoulLink",
+          "scalingStat": "Spr",
+          "multiplier": 1.15,
+          "element": "Holy"
+        },
+        {
+          "op": "ApplyStatus",
+          "status": "MBarrier",
+          "chance": 1,
+          "durationTurns": 3,
+          "potency": 0.35
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_tornado",
+      "name": "Tornado Telecinético",
+      "description": "Gira toda a arena em espiral psíquica arrancando 18% HP atual e atrasando todos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 20,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "GravityCrush",
+          "percent": 0.18,
+          "element": "Arcane"
+        },
+        {
+          "op": "AtbShift",
+          "delta": -280
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_explosao_100",
+      "name": "100% Explosão Emocional!",
+      "description": "Atinge o limite: +56% poder psíquico, Escudo Mental, Aceleração e +3 Pressão!",
+      "kind": "Active",
+      "target": "Self",
+      "element": "Arcane",
+      "mpCost": 24,
+      "atbCost": 1000,
+      "visualFx": "transform",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "100% Explosão Psíquica",
+          "percent": 0.56,
+          "durationTurns": 5,
+          "element": "Arcane"
+        },
+        {
+          "op": "GainCharge",
+          "amount": 3,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_meteoro_mental",
+      "name": "Puxar Meteoro da Órbita",
+      "description": "Consome toda Pressão 100% puxando um meteoro que esmaga todos os inimigos!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Fire",
+      "mpCost": 26,
+      "atbCost": 1000,
+      "visualFx": "meteor",
+      "effects": [
+        {
+          "op": "ConsumeCharge",
+          "scalingStat": "Mag",
+          "multiplier": 1.8,
+          "damageType": "Magical",
+          "element": "Fire"
+        },
+        {
+          "op": "ArmorBreak",
+          "scalingStat": "Mag",
+          "multiplier": 0.7,
+          "percent": 0.35,
+          "durationTurns": 3,
+          "damageType": "Magical",
+          "element": "Fire"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_vortice_arena",
+      "name": "Domínio: Vórtice Telecinético",
+      "description": "MUDA A ARENA para campo esmeralda gravitacional: esmaga inimigos por % HP todo turno e protege aliados!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Arcane",
+      "mpCost": 28,
+      "atbCost": 1000,
+      "visualFx": "domain",
+      "effects": [
+        {
+          "op": "DomainExpand",
+          "domainName": "Vórtice Telecinético",
+          "durationTurns": 5,
+          "potency": 0.35,
+          "element": "Arcane",
+          "domainRule": "PsychicGravity",
+          "arenaTheme": "PsychicVortex"
+        },
+        {
+          "op": "ReflectShield",
+          "scalingStat": "Mag",
+          "percent": 0.4,
+          "durationTurns": 3,
+          "element": "Arcane"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    },
+    {
+      "id": "psi_sig_transbordamento",
+      "name": "Modo ???%: Transbordamento Absoluto",
+      "description": "Libera poder inconsciente sem limites (+64% poder, Gravidade 22% em área e Dreno)!",
+      "kind": "Active",
+      "target": "AllEnemies",
+      "element": "Shadow",
+      "mpCost": 32,
+      "atbCost": 1000,
+      "visualFx": "anomaly",
+      "effects": [
+        {
+          "op": "Transform",
+          "transformName": "Transbordamento ???%",
+          "percent": 0.64,
+          "durationTurns": 5,
+          "element": "Shadow"
+        },
+        {
+          "op": "GravityCrush",
+          "percent": 0.22,
+          "element": "Shadow"
+        }
+      ],
+      "tags": [
+        "assinatura",
+        "canonica"
+      ]
+    }
+  ]
+}
