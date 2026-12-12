@@ -442,6 +442,10 @@ public sealed partial class WorldSimulation
                 HandleUnlockSkillNodeLocked(player, unlock.NodeId, outbox);
                 break;
 
+            case ToggleEquipSkillIntent toggleSkill:
+                HandleToggleEquipSkillLocked(player, toggleSkill.SkillId, outbox);
+                break;
+
             case EquipItemIntent equip:
                 HandleEquipItemLocked(player, equip.ItemId, equip.TargetSlot, outbox);
                 break;
@@ -700,10 +704,81 @@ public sealed partial class WorldSimulation
         {
             player.Record.UnlockedNodeIds.Add(node.NodeId);
         }
+
+        var equipNote = "";
+        if (nextRank == 1 && node.Skill.Kind == SkillKind.Active)
+        {
+            if (!player.Record.EquippedActiveSkillIds.Contains(node.Skill.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                if (player.Record.EquippedActiveSkillIds.Count < MaxEquippedActiveSkills)
+                {
+                    player.Record.EquippedActiveSkillIds.Add(node.Skill.Id);
+                    equipNote = $" [Equipada {player.Record.EquippedActiveSkillIds.Count}/{MaxEquippedActiveSkills}]";
+                }
+                else
+                {
+                    equipNote = $" (Limite {MaxEquippedActiveSkills}/{MaxEquippedActiveSkills} ativas — troque no menu [K]!)";
+                }
+            }
+        }
+
         _database.SavePlayer(player.Record);
 
         var verb = nextRank == 1 ? "desbloqueada" : "evoluída";
-        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade {verb}: [{node.Skill.Name}] (Nível {nextRank}/{node.MaxRank})!")));
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade {verb}: [{node.Skill.Name}] (Nível {nextRank}/{node.MaxRank}){equipNote}")));
+        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+    }
+
+    public const int MaxEquippedActiveSkills = 10;
+
+    private void HandleToggleEquipSkillLocked(ConnectedPlayer player, string skillId, List<OutboundMessage> outbox)
+    {
+        if (player.InBattleId is not null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Não é possível trocar habilidades equipadas durante uma batalha.")));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(skillId))
+            return;
+
+        var existingIdx = player.Record.EquippedActiveSkillIds.FindIndex(id => id.Equals(skillId, StringComparison.OrdinalIgnoreCase));
+        if (existingIdx >= 0)
+        {
+            player.Record.EquippedActiveSkillIds.RemoveAt(existingIdx);
+            _database.SavePlayer(player.Record);
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade desequipada ({player.Record.EquippedActiveSkillIds.Count}/{MaxEquippedActiveSkills} ativas).")));
+            outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+            return;
+        }
+
+        if (player.Record.EquippedActiveSkillIds.Count >= MaxEquippedActiveSkills)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"Limite máximo de {MaxEquippedActiveSkills} habilidades ativas equipadas! Desequipe uma antes.")));
+            return;
+        }
+
+        // Verifica se o jogador desbloqueou essa habilidade ativa na árvore ou possui via equipamento
+        var nodes = GetPlayerClassTreeNodes(player);
+        var matchingNode = nodes.FirstOrDefault(n =>
+            n.Skill.Kind == SkillKind.Active &&
+            n.Skill.Id.Equals(skillId, StringComparison.OrdinalIgnoreCase) &&
+            ((player.Record.SkillNodeRanks.TryGetValue(n.NodeId, out var rk) && rk > 0) ||
+             player.Record.UnlockedNodeIds.Contains(n.NodeId, StringComparer.OrdinalIgnoreCase)));
+
+        var equipSkill = player.Record.Equipment.AggregateBonuses().Skills
+            .FirstOrDefault(s => s.Kind == SkillKind.Active && s.Id.Equals(skillId, StringComparison.OrdinalIgnoreCase));
+
+        var skillName = matchingNode?.Skill.Name ?? equipSkill?.Name;
+        if (skillName is null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro esta habilidade ativa na árvore antes de equipá-la.")));
+            return;
+        }
+
+        player.Record.EquippedActiveSkillIds.Add(skillId);
+        _database.SavePlayer(player.Record);
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade equipada: [{skillName}] ({player.Record.EquippedActiveSkillIds.Count}/{MaxEquippedActiveSkills}).")));
         outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
     }
 
@@ -1403,22 +1478,45 @@ public sealed partial class WorldSimulation
     {
         var list = new List<SkillDefinition>();
         var nodes = GetPlayerClassTreeNodes(player);
+        var equippedActives = new HashSet<string>(player.Record.EquippedActiveSkillIds, StringComparer.OrdinalIgnoreCase);
+        var activeAdded = 0;
 
+        // 1. Todas as passivas desbloqueadas ficam sempre ativas; ativas respeitam o deck equipado (máx. 10!)
         foreach (var node in nodes)
         {
             var rank = player.Record.SkillNodeRanks.TryGetValue(node.NodeId, out var r)
                 ? r
                 : (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
 
-            if (rank > 0)
+            if (rank <= 0)
+                continue;
+
+            var scaled = SkillRankScaler.ScaleForRank(node.Skill, rank);
+            if (scaled.Kind == SkillKind.Passive)
             {
-                list.Add(SkillRankScaler.ScaleForRank(node.Skill, rank));
+                list.Add(scaled);
+            }
+            else if (equippedActives.Contains(scaled.Id) && activeAdded < MaxEquippedActiveSkills)
+            {
+                list.Add(scaled);
+                activeAdded++;
             }
         }
 
-        // Adiciona skills concedidas por itens equipados (Raro+)
+        // 2. Habilidades concedidas por itens equipados (passivas sempre; ativas até o limite de 10 se houver vaga ou se equipadas)
         var equipBonus = player.Record.Equipment.AggregateBonuses();
-        list.AddRange(equipBonus.Skills);
+        foreach (var eqSkill in equipBonus.Skills)
+        {
+            if (eqSkill.Kind == SkillKind.Passive)
+            {
+                list.Add(eqSkill);
+            }
+            else if ((equippedActives.Contains(eqSkill.Id) || activeAdded < MaxEquippedActiveSkills) && activeAdded < MaxEquippedActiveSkills)
+            {
+                list.Add(eqSkill);
+                activeAdded++;
+            }
+        }
 
         return list;
     }
@@ -1658,7 +1756,8 @@ public sealed partial class WorldSimulation
             GetPlayerClassTreeNodes(player),
             new List<string>(player.Record.UnlockedNodeIds),
             player.Record.Gold,
-            new Dictionary<string, int>(player.Record.SkillNodeRanks, StringComparer.OrdinalIgnoreCase));
+            new Dictionary<string, int>(player.Record.SkillNodeRanks, StringComparer.OrdinalIgnoreCase),
+            new List<string>(player.Record.EquippedActiveSkillIds));
     }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)

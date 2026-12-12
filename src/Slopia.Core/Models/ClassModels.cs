@@ -11,7 +11,8 @@ public sealed class SkillTreeNode
     public string? ParentNodeId { get; init; }
     public required SkillDefinition Skill { get; init; }
 
-    // Metadados da árvore ramificada (200 nós): níveis de evolução, múltiplos pais, força e anomalias raras
+    // Metadados da teia ramificada 10×10 (200 nós): raridade, níveis de evolução, múltiplos pais, força e anomalias ultra-raras
+    public SkillRarity Rarity { get; init; } = SkillRarity.Comum;
     public int MaxRank { get; init; } = 5;
     public int TreeSlot { get; init; }
     public int BranchIndex { get; init; }
@@ -39,6 +40,7 @@ public sealed class BaseClassDefinition
     public required string Name { get; init; }
     public required string Archetype { get; init; }
     public required string Lore { get; init; }
+    public string UniqueMechanic { get; init; } = string.Empty;
     public List<StatKind> PrimaryStats { get; init; } = [];
     public List<ElementType> PreferredElements { get; init; } = [];
     public List<string> PreferredWeapons { get; init; } = [];
@@ -52,4 +54,5 @@ public sealed record ClassSummaryDto(
     string Name,
     string Archetype,
     string Lore,
-    string PrimaryStatsLabel);
+    string PrimaryStatsLabel,
+    string UniqueMechanic = "");

@@ -28,6 +28,7 @@ public sealed class PlayerRecord
     public List<ItemInstance> Inventory { get; set; } = [];
     public List<string> UnlockedNodeIds { get; set; } = [];
     public Dictionary<string, int> SkillNodeRanks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> EquippedActiveSkillIds { get; set; } = [];
 }
 
 public sealed class NpcMemoryRecord
@@ -246,7 +247,8 @@ public sealed class WorldDatabase
             ("inventory_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("unlocked_nodes_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("gold", "INTEGER NOT NULL DEFAULT 100"),
-            ("skill_ranks_json", "TEXT NOT NULL DEFAULT '{}'")
+            ("skill_ranks_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("equipped_skills_json", "TEXT NOT NULL DEFAULT '[]'")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -279,7 +281,7 @@ public sealed class WorldDatabase
                     SELECT id, name, level, xp, unspent_stat_points, unspent_skill_points,
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
-                           equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json
+                           equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -295,6 +297,9 @@ public sealed class WorldDatabase
                     var rawRanks = reader.IsDBNull(22)
                         ? new Dictionary<string, int>()
                         : DeserializeOrDefault(reader.GetString(22), new Dictionary<string, int>());
+                    var equippedSkills = reader.IsDBNull(23)
+                        ? new List<string>()
+                        : DeserializeOrDefault(reader.GetString(23), new List<string>());
                     var ranks = new Dictionary<string, int>(rawRanks, StringComparer.OrdinalIgnoreCase);
                     foreach (var uid in unlocked)
                     {
@@ -327,7 +332,8 @@ public sealed class WorldDatabase
                         Equipment = new EquipmentLoadout { Equipped = equipDict },
                         Inventory = invList,
                         UnlockedNodeIds = unlocked,
-                        SkillNodeRanks = ranks
+                        SkillNodeRanks = ranks,
+                        EquippedActiveSkillIds = equippedSkills
                     };
 
                     EnsureStarterSkillRoots(loaded, classes);
@@ -335,11 +341,15 @@ public sealed class WorldDatabase
                 }
             }
 
-            // Novo personagem: 15 pontos aleatórios + Classe de Nascença aleatória + Classe Especializada escolhida
+            // Novo personagem: 15 pontos aleatórios + Classe de Nascença aleatória + Classe Especializada escolhida (ou aleatória!)
             var birthClass = classes.RollRandomBirthClass(rng);
-            var specClass = !string.IsNullOrWhiteSpace(requestedSpecializedClassId) && classes.TryGet(requestedSpecializedClassId, out var found) && found is not null
-                ? found
-                : classes.All[0];
+            var isRandomSpec = string.Equals(requestedSpecializedClassId, "random", StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(requestedSpecializedClassId, "aleatoria", StringComparison.OrdinalIgnoreCase);
+            var specClass = isRandomSpec
+                ? classes.RollRandomBirthClass(rng)
+                : (!string.IsNullOrWhiteSpace(requestedSpecializedClassId) && classes.TryGet(requestedSpecializedClassId, out var found) && found is not null
+                    ? found
+                    : classes.All[0]);
 
             var stats = PrimaryStats.RollRandomStarter(rng);
             var equipment = new EquipmentLoadout();
@@ -1014,6 +1024,24 @@ public sealed class WorldDatabase
             if (!record.SkillNodeRanks.ContainsKey(root.NodeId))
                 record.SkillNodeRanks[root.NodeId] = 1;
         }
+
+        // Garante que personagens novos ou migrados tenham até 10 habilidades ativas iniciais equipadas
+        if (record.EquippedActiveSkillIds.Count == 0)
+        {
+            var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id);
+            var treeNodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec, treeSeed);
+            foreach (var node in treeNodes)
+            {
+                if (record.EquippedActiveSkillIds.Count >= 10)
+                    break;
+                var unlocked = record.SkillNodeRanks.TryGetValue(node.NodeId, out var r) && r > 0;
+                if (unlocked && node.Skill.Kind == SkillKind.Active &&
+                    !record.EquippedActiveSkillIds.Contains(node.Skill.Id, StringComparer.OrdinalIgnoreCase))
+                {
+                    record.EquippedActiveSkillIds.Add(node.Skill.Id);
+                }
+            }
+        }
     }
 
     private static void SavePlayerInternal(SqliteConnection conn, PlayerRecord record, SqliteTransaction? tx)
@@ -1025,13 +1053,13 @@ public sealed class WorldDatabase
                 id, name, level, xp, unspent_stat_points, unspent_skill_points,
                 birth_class_id, specialized_class_id,
                 str, vit, mag, spr, dex, lck, hp, mp, x, y, gold,
-                equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, updated_at
+                equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
                 $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $gold,
-                $equipJson, $invJson, $nodesJson, $ranksJson, $updatedAt
+                $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1055,6 +1083,7 @@ public sealed class WorldDatabase
                 inventory_json = excluded.inventory_json,
                 unlocked_nodes_json = excluded.unlocked_nodes_json,
                 skill_ranks_json = excluded.skill_ranks_json,
+                equipped_skills_json = excluded.equipped_skills_json,
                 updated_at = excluded.updated_at;
             """;
         cmd.Parameters.AddWithValue("$id", record.Id);
@@ -1080,6 +1109,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$invJson", JsonSerializer.Serialize(record.Inventory, JsonOptions));
         cmd.Parameters.AddWithValue("$nodesJson", JsonSerializer.Serialize(record.UnlockedNodeIds, JsonOptions));
         cmd.Parameters.AddWithValue("$ranksJson", JsonSerializer.Serialize(record.SkillNodeRanks, JsonOptions));
+        cmd.Parameters.AddWithValue("$eqSkillsJson", JsonSerializer.Serialize(record.EquippedActiveSkillIds, JsonOptions));
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
         cmd.ExecuteNonQuery();
     }

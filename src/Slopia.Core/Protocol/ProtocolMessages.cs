@@ -28,6 +28,7 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(EnterDungeonIntent), "enter_dungeon")]
 [JsonDerivedType(typeof(LeaveInstanceIntent), "leave_instance")]
 [JsonDerivedType(typeof(EnterRaidIntent), "enter_raid")]
+[JsonDerivedType(typeof(ToggleEquipSkillIntent), "toggle_equip_skill")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
@@ -52,6 +53,7 @@ public sealed record UseItemIntent(string ItemId) : ClientMessage;
 public sealed record EnterDungeonIntent(int LevelBracket = 1, bool AsParty = true) : ClientMessage;
 public sealed record LeaveInstanceIntent() : ClientMessage;
 public sealed record EnterRaidIntent(string RaidId) : ClientMessage;
+public sealed record ToggleEquipSkillIntent(string SkillId) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -120,7 +122,8 @@ public sealed record CharacterSheetMessage(
     List<SkillTreeNode> AvailableTreeNodes,
     List<string> UnlockedNodeIds,
     int Gold = 0,
-    Dictionary<string, int>? SkillNodeRanks = null) : ServerMessage;
+    Dictionary<string, int>? SkillNodeRanks = null,
+    List<string>? EquippedActiveSkillIds = null) : ServerMessage;
 
 public sealed record BattleStateMessage(BattleSnapshotDto Battle) : ServerMessage;
 

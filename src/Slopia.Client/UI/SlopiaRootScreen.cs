@@ -93,7 +93,18 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         : base(ScreenWidth, ScreenHeight)
     {
         _network = network;
-        _classes = classCatalog.ToSummaries();
+        _classes =
+        [
+            new ClassSummaryDto(
+                "random",
+                "Aleatoria (Sorteio)",
+                "Destino Imprevisivel",
+                "Sorteia automaticamente sua Classe Especializada entre todas as 20 classes unicas!",
+                "???",
+                "Mecanica surpresa: o servidor sorteia uma das 20 classes unicas ao entrar!"),
+            .. classCatalog.ToSummaries()
+        ];
+        _selectedClassIndex = 1; // Começa na primeira classe real; índice 0 = Aleatória (Sorteio)!
         _playerName = initialName;
         _serverUrl = initialServerUrl;
 
@@ -648,7 +659,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderLoginScreen()
     {
-        AsciiUiHelpers.DrawBox(this, 8, 3, 84, 37, "SLOPIA - RPG TATICO MULTIPLAYER (ESTILO CAVES OF QUD)", QudTheme.BorderBright);
+        AsciiUiHelpers.DrawBox(this, 8, 3, 84, 37, "SLOPIA - RPG TATICO MULTIPLAYER EM PORTUGUES", QudTheme.BorderBright);
 
         this.Print(14, 6, "  ____  _     ___  ____ ___    _   ", QudTheme.AccentCyan, QudTheme.PanelBg);
         this.Print(14, 7, " / ___|| |   / _ \\|  _ \\_ _|  / \\  ", QudTheme.AccentCyan, QudTheme.PanelBg);
@@ -669,16 +680,24 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _loginFieldIndex = 1;
             _selectedClassIndex = (_selectedClassIndex - 1 + _classes.Count) % _classes.Count;
         });
-        this.Print(42, 17, AsciiUiHelpers.Truncate($"{cls.Name} ({cls.PrimaryStatsLabel})", 34).PadRight(34), QudTheme.AccentEmerald, QudTheme.HeaderBg);
-        AddButton(77, 17, ">", QudTheme.AccentGold, () =>
+        var clsLabel = cls.Id == "random" ? "ALEATORIA (Sorteio!)" : $"{cls.Name} ({cls.PrimaryStatsLabel})";
+        this.Print(42, 17, AsciiUiHelpers.Truncate(clsLabel, 25).PadRight(25), cls.Id == "random" ? QudTheme.AccentMagenta : QudTheme.AccentEmerald, QudTheme.HeaderBg);
+        AddButton(68, 17, ">", QudTheme.AccentGold, () =>
         {
             _loginFieldIndex = 1;
             _selectedClassIndex = (_selectedClassIndex + 1) % _classes.Count;
         });
+        AddButton(72, 17, "Aleatoria", QudTheme.AccentMagenta, () =>
+        {
+            _loginFieldIndex = 1;
+            _selectedClassIndex = 0;
+        }, isActive: _selectedClassIndex == 0, tooltip: "Definir classe escolhida aleatoriamente ao entrar!");
 
-        this.Print(16, 19, $"Arquetipo: {AsciiUiHelpers.Truncate(cls.Archetype, 68)}", QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(16, 19, $"Arquetipo ({_selectedClassIndex}/{_classes.Count - 1}): {AsciiUiHelpers.Truncate(cls.Archetype, 58)}", QudTheme.AccentCyan, QudTheme.PanelBg);
         this.Print(16, 20, AsciiUiHelpers.Truncate(cls.Lore, 72), QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(16, 21, "(Classe de Nascenca e 15 pontos de stat serao sorteados ao criar!)", QudTheme.TextDim, QudTheme.PanelBg);
+        if (!string.IsNullOrWhiteSpace(cls.UniqueMechanic))
+            this.Print(16, 21, AsciiUiHelpers.Truncate($"Mecanica: {cls.UniqueMechanic}", 72), QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(16, 22, "(Classe de Nascenca e 15 pontos de atributos tambem sao sorteados!)", QudTheme.TextDim, QudTheme.PanelBg);
 
         AddRowHotspot(12, 24, 74, () => _loginFieldIndex = 2);
         this.Print(14, 24, $"{(_loginFieldIndex == 2 ? ">" : " ")} Servidor (WS):", _loginFieldIndex == 2 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
@@ -1274,8 +1293,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             EnqueueBattleAction(battle.BattleId, BattleActionType.None, null, clearQueue: true),
             tooltip: "Limpar todas as acoes da fila [Backspace]");
 
-        // ===== BARRA DE COMANDOS CLICÁVEIS + AUTO-BATTLE + SKILLS DSL (Rows 21..29) =====
-        AsciiUiHelpers.DrawBox(this, 2, 21, 62, 9, "COMANDOS BTA & SKILLS DSL (CLIQUE OU TECLADO | FILA 3 ACOES)", QudTheme.BorderGold);
+        // ===== BARRA DE COMANDOS CLICÁVEIS + AUTO-BTA + ATÉ 10 HABILIDADES ATIVAS EQUIPADAS (Rows 21..29) =====
+        AsciiUiHelpers.DrawBox(this, 2, 21, 62, 9, "COMANDOS BTA & HABILIDADES EQUIPADAS (MAX 10 | FILA 3)", QudTheme.BorderGold);
 
         AddButton(4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Attack, selectedId, displayLabel: "Atacar"));
@@ -1295,22 +1314,31 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (selfCombatant is not null && selfCombatant.ActiveSkills.Count > 0)
         {
-            for (var i = 0; i < Math.Min(5, selfCombatant.ActiveSkills.Count); i++)
+            // Grade 2 colunas × 5 linhas exibindo TODAS as até 10 habilidades ativas equipadas!
+            var count = Math.Min(10, selfCombatant.ActiveSkills.Count);
+            for (var i = 0; i < count; i++)
             {
                 var sk = selfCombatant.ActiveSkills[i];
+                var col = i < 5 ? 0 : 1;
+                var rowOffset = i % 5;
+                var sx = col == 0 ? 4 : 34;
+                var sy = 24 + rowOffset;
+                var width = 28;
+
                 var canCast = selfCombatant.Mp >= sk.MpCost;
                 var targetPt = PtBrLabels.FormatTarget(sk.Target);
-                var line = $"[{4 + i}] {sk.Name} ({sk.MpCost} Mana) - {targetPt}";
-                var hovered = AddRowHotspot(4, 24 + i, 58, () =>
+                var keyTag = i < 6 ? $"[{4 + i}]" : "[*]";
+                var line = $"{keyTag}{AsciiUiHelpers.Truncate(sk.Name, 17)} ({sk.MpCost}M)";
+                var hovered = AddRowHotspot(sx, sy, width, () =>
                     EnqueueBattleAction(battle.BattleId, BattleActionType.UseSkill, selectedId, sk.Id, sk.Name),
-                    sk.Description);
+                    $"{sk.Name} ({sk.MpCost} Mana | {targetPt}): {sk.Description}");
                 var bg = hovered ? QudTheme.HoverBg : QudTheme.PanelBg;
-                this.Print(4, 24 + i, AsciiUiHelpers.Truncate(line, 58).PadRight(58), canCast ? QudTheme.AccentCyan : QudTheme.TextDim, bg);
+                this.Print(sx, sy, AsciiUiHelpers.Truncate(line, width).PadRight(width), canCast ? QudTheme.AccentCyan : QudTheme.TextDim, bg);
             }
         }
         else
         {
-            this.Print(4, 25, "(Desbloqueie habilidades na arvore [K] ou equipe itens Raros+)", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(4, 25, "(Desbloqueie e equipe habilidades ativas na Teia [K]!)", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
         this.Print(2, 30, "REGISTRO DE COMBATE:", QudTheme.TextMuted, QudTheme.PanelBg);

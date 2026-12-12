@@ -4,6 +4,7 @@
     "name": "Guerreiro",
     "archetype": "Vanguarda Marcial",
     "lore": "Veteranos de aço e disciplina que dominam armas pesadas, golpes esmagadores e resistência em linha de frente.",
+    "uniqueMechanic": "Posturas de Aco: cortes pesados, quebra-escudo e execucoes marciais.",
     "primaryStats": ["Str", "Vit"],
     "preferredElements": ["Physical", "Fire"],
     "preferredWeapons": ["Espada Longa", "Machado de Guerra", "Montante 2H"],
@@ -89,6 +90,7 @@
     "name": "Ladino",
     "archetype": "Sombra Veloz",
     "lore": "Especialistas em emboscadas, venenos, golpes críticos precisos e manipulação rápida de tempo de reação.",
+    "uniqueMechanic": "Emboscada Veloz: venenos acumulativos, alta esquiva e criticos que aceleram o BTA.",
     "primaryStats": ["Dex", "Lck"],
     "preferredElements": ["Physical", "Poison", "Shadow"],
     "preferredWeapons": ["Adaga", "Lâminas Duplas", "Sabre Leve"],
@@ -174,6 +176,7 @@
     "name": "Mago Arcano",
     "archetype": "Conjurador Elemental",
     "lore": "Estudiosos das linhas etéreas capazes de canalizar fogo, gelo e raio devastadores sobre grupos inteiros.",
+    "uniqueMechanic": "Cataclismo Elemental: meteoros, nevascas, raios em cadeia e sobrecarga de Mana.",
     "primaryStats": ["Mag", "Spr"],
     "preferredElements": ["Fire", "Ice", "Lightning", "Arcane"],
     "preferredWeapons": ["Cajado", "Varinha", "Grimório"],
@@ -259,6 +262,7 @@
     "name": "Clérigo",
     "archetype": "Luz e Restauração",
     "lore": "Guardiões da chama restauradora que curam aliados, erguem barreiras sagradas e purificam maldições.",
+    "uniqueMechanic": "Milagres Sagrados: cura em grupo, regeneracao continua, purificacao e anjos guardioes.",
     "primaryStats": ["Spr", "Mag"],
     "preferredElements": ["Holy"],
     "preferredWeapons": ["Maça Sagrada", "Cajado", "Escudo"],
@@ -337,7 +341,8 @@
     "id": "guardiao",
     "name": "Guardião",
     "archetype": "Bastião Protetor",
-    "lore": "Muralhas vivas que atraem a fúria dos chefes, absorvem golpes letais e mantêm o grupo vivo em Raids.",
+    "lore": "Muralhas vivas que atraem a fúria dos chefes, absorvem golpes letais e mantêm o grupo vivo em Raides.",
+    "uniqueMechanic": "Baluarte Inabalavel: provocacao de ameaca, escudos massivos e contra-golpe reativo.",
     "primaryStats": ["Vit", "Spr"],
     "preferredElements": ["Physical", "Holy"],
     "preferredWeapons": ["Escudo Torre", "Espada Curta", "Martelo"],
@@ -425,6 +430,7 @@
     "name": "Caçador",
     "archetype": "Patrulheiro Preciso",
     "lore": "Rastreadores das terras selvagens que combinam disparos cirúrgicos, armadilhas e leitura de fraquezas.",
+    "uniqueMechanic": "Caca Tatica: companheiros animais, armadilhas venenosas e disparos que marcam a presa.",
     "primaryStats": ["Dex", "Str"],
     "preferredElements": ["Physical", "Ice", "Poison"],
     "preferredWeapons": ["Arco Longo", "Besta", "Lança"],
@@ -510,6 +516,7 @@
     "name": "Necromante",
     "archetype": "Ocultista Sombrio",
     "lore": "Mestres dos ecos além do véu que drenam a força vital dos inimigos e enfraquecem alvos com maldições.",
+    "uniqueMechanic": "Extracao de Sombras: invoca soldados sombrios, drena vida e espalha pragas abissais.",
     "primaryStats": ["Mag", "Spr"],
     "preferredElements": ["Shadow", "Poison"],
     "preferredWeapons": ["Foice", "Cajado Ósseo", "Orbe Sombrio"],
@@ -597,6 +604,7 @@
     "name": "Cronomante",
     "archetype": "Manipulador do Tempo",
     "lore": "Tecelões do fluxo temporal capazes de acelerar aliados, retardar chefes e congelar o próprio BTA.",
+    "uniqueMechanic": "Fluxo Temporal: acelera aliados, atrasa chefes e paralisa o tempo na arena.",
     "primaryStats": ["Dex", "Mag"],
     "preferredElements": ["Arcane", "Lightning"],
     "preferredWeapons": ["Ampulheta Arcana", "Cajado", "Espada Rúnica"],
@@ -635,7 +643,7 @@
         "skill": {
           "id": "cro_acelerar_grupo",
           "name": "Maré de Aceleração",
-          "description": "Aplica Haste em todos os aliados e adianta suas barras BTA.",
+          "description": "Aplica Aceleração em todos os aliados e adianta suas barras BTA.",
           "kind": "Active",
           "target": "AllAllies",
           "element": "Arcane",
@@ -657,7 +665,7 @@
         "skill": {
           "id": "cro_estase",
           "name": "Prisão de Estase",
-          "description": "Tenta congelar o tempo do alvo com Stop por 2 turnos.",
+          "description": "Tenta congelar o tempo do alvo com Paralisia Temporal por 2 turnos.",
           "kind": "Active",
           "target": "SingleEnemy",
           "element": "Arcane",
@@ -668,6 +676,989 @@
             { "op": "ApplyStatus", "status": "Stop", "chance": 0.55, "durationTurns": 2, "potency": 1.0 }
           ],
           "tags": ["stop", "control"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "treinador_bestas",
+    "name": "Treinador de Bestas",
+    "archetype": "Domador de Criaturas",
+    "lore": "Domadores que capturam e evoluem bestas elementais em combate, comandando uma equipe de criaturas leais.",
+    "uniqueMechanic": "Equipe de Bestas: invoca feras elementais unicas, evolui companheiros e comanda ataques coordenados.",
+    "primaryStats": ["Spr", "Dex"],
+    "preferredElements": ["Fire", "Lightning", "Ice"],
+    "preferredWeapons": ["Chicote Rúnico", "Cajado de Domador", "Orbe de Vínculo"],
+    "thematicKeywords": ["besta", "invocacao", "evolucao", "matilha", "vinculo"],
+    "forbiddenThemes": ["necromancia sombria"],
+    "starterTree": [
+      {
+        "nodeId": "tbe_t1_chamar_lobo",
+        "classId": "treinador_bestas",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "tbe_chamar_lobo",
+          "name": "Chamar Lobo das Brasas",
+          "description": "Invoca um Lobo das Brasas para atacar inimigos com chamas por 3 turnos.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Fire",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Lobo das Brasas", "scalingStat": "Spr", "multiplier": 0.85, "durationTurns": 3, "element": "Fire", "damageType": "Magical" }
+          ],
+          "tags": ["invocacao", "besta"]
+        }
+      },
+      {
+        "nodeId": "tbe_t1_comando_matilha",
+        "classId": "treinador_bestas",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "tbe_t1_chamar_lobo",
+        "skill": {
+          "id": "tbe_comando_matilha",
+          "name": "Ordem de Ataque",
+          "description": "Acelera o ritmo BTA de todos os aliados e bestas invocadas, aumentando FOR.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Lightning",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "visualFx": "chrono",
+          "effects": [
+            { "op": "AtbShift", "delta": 200 },
+            { "op": "StatMod", "scalingStat": "Str", "percent": 0.16, "durationTurns": 3 }
+          ],
+          "tags": ["suporte", "besta"]
+        }
+      },
+      {
+        "nodeId": "tbe_t1_coruja_trovao",
+        "classId": "treinador_bestas",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "tbe_t1_chamar_lobo",
+        "skill": {
+          "id": "tbe_coruja_trovao",
+          "name": "Chamar Coruja Trovão",
+          "description": "Invoca uma Coruja Trovão que dispara relâmpagos contra os inimigos.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Lightning",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Coruja Trovao", "scalingStat": "Spr", "multiplier": 0.90, "durationTurns": 3, "element": "Lightning", "damageType": "Magical" }
+          ],
+          "tags": ["invocacao", "raio"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "paladino",
+    "name": "Paladino",
+    "archetype": "Templário da Aurora",
+    "lore": "Cavaleiros juramentados que unem lâmina sagrada, auras de proteção coletiva e curas de linha de frente.",
+    "uniqueMechanic": "Auras da Aurora: combina golpes sagrados, escudos divinos e curas para o grupo inteiro.",
+    "primaryStats": ["Str", "Spr"],
+    "preferredElements": ["Holy", "Physical"],
+    "preferredWeapons": ["Martelo Sagrado", "Espada e Escudo", "Lança Solar"],
+    "thematicKeywords": ["luz", "escudo", "julgamento", "aura", "cura"],
+    "forbiddenThemes": ["maldicoes abissais"],
+    "starterTree": [
+      {
+        "nodeId": "pal_t1_golpe_luz",
+        "classId": "paladino",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "pal_golpe_luz",
+          "name": "Golpe Consagrado",
+          "description": "Ataque sagrado que fere o inimigo e ergue um escudo protetor.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Holy",
+          "mpCost": 9,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.25, "damageType": "Physical", "element": "Holy" },
+            { "op": "Shield", "scalingStat": "Spr", "multiplier": 0.70, "element": "Holy" }
+          ],
+          "tags": ["luz", "escudo"]
+        }
+      },
+      {
+        "nodeId": "pal_t1_imposicao",
+        "classId": "paladino",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "pal_t1_golpe_luz",
+        "skill": {
+          "id": "pal_imposicao",
+          "name": "Imposição de Mãos",
+          "description": "Cura um aliado e remove 1 penalidade.",
+          "kind": "Active",
+          "target": "SingleAlly",
+          "element": "Holy",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "heal",
+          "effects": [
+            { "op": "Heal", "scalingStat": "Spr", "multiplier": 1.15, "element": "Holy" },
+            { "op": "Dispel", "dispelKind": "debuff", "count": 1 }
+          ],
+          "tags": ["cura", "purificacao"]
+        }
+      },
+      {
+        "nodeId": "pal_t1_aura_fe",
+        "classId": "paladino",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "pal_t1_golpe_luz",
+        "skill": {
+          "id": "pal_aura_fe",
+          "name": "Aura de Proteção",
+          "description": "Concede Barreira Física a todos os aliados por 3 turnos.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "visualFx": "shield",
+          "effects": [
+            { "op": "ApplyStatus", "status": "Barrier", "chance": 1.0, "durationTurns": 3 }
+          ],
+          "tags": ["aura", "barreira"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "monge",
+    "name": "Monge",
+    "archetype": "Mestre de Aura",
+    "lore": "Artistas marciais que moldam sua aura interna em golpes velozes, correntes de julgamento e votos de poder.",
+    "uniqueMechanic": "Fluxo de Aura & Votos: rajadas ultrarrapidas, correntes seladoras e votos de restricao de altissimo impacto.",
+    "primaryStats": ["Dex", "Str"],
+    "preferredElements": ["Physical", "Lightning", "Holy"],
+    "preferredWeapons": ["Manoplas", "Bastão Marcial", "Faixas de Aura"],
+    "thematicKeywords": ["aura", "voto", "punho", "corrente", "velocidade"],
+    "forbiddenThemes": ["armaduras pesadas"],
+    "starterTree": [
+      {
+        "nodeId": "mon_t1_palma_aura",
+        "classId": "monge",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "mon_palma_aura",
+          "name": "Palma de Aura",
+          "description": "Golpe concentrado de aura que causa dano e adianta o BTA do monge.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.25, "damageType": "Physical", "element": "Physical" },
+            { "op": "AtbShift", "delta": -100 }
+          ],
+          "tags": ["aura", "veloz"]
+        }
+      },
+      {
+        "nodeId": "mon_t1_corrente_voto",
+        "classId": "monge",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "mon_t1_palma_aura",
+        "skill": {
+          "id": "mon_corrente_voto",
+          "name": "Correntes do Julgamento",
+          "description": "Envolve o alvo em correntes de aura com chance de Silêncio e Atordoamento.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Holy",
+          "mpCost": 13,
+          "atbCost": 1000,
+          "visualFx": "domain",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.15, "damageType": "Physical", "element": "Holy" },
+            { "op": "ApplyStatus", "status": "Silence", "chance": 0.65, "durationTurns": 2 }
+          ],
+          "tags": ["aura", "controle"]
+        }
+      },
+      {
+        "nodeId": "mon_t1_meditacao",
+        "classId": "monge",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "mon_t1_palma_aura",
+        "skill": {
+          "id": "mon_meditacao",
+          "name": "Respiração Serena",
+          "description": "Restaura Vida, Mana e aplica Aceleração em si mesmo.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Holy",
+          "mpCost": 6,
+          "atbCost": 1000,
+          "visualFx": "heal",
+          "effects": [
+            { "op": "Heal", "scalingStat": "Spr", "multiplier": 0.90, "element": "Holy" },
+            { "op": "RestoreMp", "amount": 14 }
+          ],
+          "tags": ["aura", "cura"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "feiticeiro",
+    "name": "Feiticeiro",
+    "archetype": "Anulador de Domínios",
+    "lore": "Mestres de selos proibidos, lâminas que anulam magia inimiga e expansões de domínio que reescrevem a arena.",
+    "uniqueMechanic": "Antimagia & Dominios: dissipa protecoes inimigas, silencia conjuradores e expande dominios em area.",
+    "primaryStats": ["Mag", "Spr"],
+    "preferredElements": ["Arcane", "Shadow", "Fire"],
+    "preferredWeapons": ["Grimório Selado", "Espada Anuladora", "Cajado Rúnico"],
+    "thematicKeywords": ["dominio", "antimagia", "selo", "fenda", "grimorio"],
+    "forbiddenThemes": ["brutalidade sem tecnica"],
+    "starterTree": [
+      {
+        "nodeId": "fei_t1_corte_anulador",
+        "classId": "feiticeiro",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "fei_corte_anulador",
+          "name": "Lâmina Anuladora",
+          "description": "Corte que dissipa 1 bônus do alvo e causa dano arcano.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Arcane",
+          "mpCost": 9,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.25, "damageType": "Magical", "element": "Arcane" },
+            { "op": "Dispel", "dispelKind": "buff", "count": 1 }
+          ],
+          "tags": ["antimagia", "dominio"]
+        }
+      },
+      {
+        "nodeId": "fei_t1_selo_silencio",
+        "classId": "feiticeiro",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "fei_t1_corte_anulador",
+        "skill": {
+          "id": "fei_selo_silencio",
+          "name": "Selo do Silêncio",
+          "description": "Marca o alvo com runas que impedem magias e causam dano sombrio.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Shadow",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "visualFx": "domain",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.15, "damageType": "Magical", "element": "Shadow" },
+            { "op": "ApplyStatus", "status": "Silence", "chance": 0.70, "durationTurns": 2 }
+          ],
+          "tags": ["selo", "controle"]
+        }
+      },
+      {
+        "nodeId": "fei_t1_espirito_chama",
+        "classId": "feiticeiro",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "fei_t1_corte_anulador",
+        "skill": {
+          "id": "fei_espirito_chama",
+          "name": "Espírito do Grimório",
+          "description": "Invoca um Espírito de Chama do grimório para atacar inimigos.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Fire",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Espirito da Chama", "scalingStat": "Mag", "multiplier": 0.90, "durationTurns": 3, "element": "Fire", "damageType": "Magical" }
+          ],
+          "tags": ["grimorio", "invocacao"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "bardo",
+    "name": "Bardo",
+    "archetype": "Menestrel Arcano",
+    "lore": "Músicos viajantes cujos acordes elevam a moral do grupo, restauram Mana e desconcertam legiões inteiras.",
+    "uniqueMechanic": "Sinfonias em Area: melodias que ampliam atributos de todos os aliados, curam em ritmo e confundem inimigos.",
+    "primaryStats": ["Spr", "Lck"],
+    "preferredElements": ["Arcane", "Holy", "Lightning"],
+    "preferredWeapons": ["Alaúde Rúnico", "Harpa Etérea", "Flauta de Vento"],
+    "thematicKeywords": ["melodia", "acorde", "hino", "ritmo", "dissonancia"],
+    "forbiddenThemes": ["brutalidade silenciosa"],
+    "starterTree": [
+      {
+        "nodeId": "bar_t1_hino_coragem",
+        "classId": "bardo",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "bar_hino_coragem",
+          "name": "Hino da Coragem",
+          "description": "Melodia que fortalece FOR de todos os aliados e adianta o BTA.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "heal",
+          "effects": [
+            { "op": "StatMod", "scalingStat": "Str", "percent": 0.18, "durationTurns": 3 },
+            { "op": "AtbShift", "delta": 140 }
+          ],
+          "tags": ["melodia", "grupo"]
+        }
+      },
+      {
+        "nodeId": "bar_t1_nota_dissonante",
+        "classId": "bardo",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "bar_t1_hino_coragem",
+        "skill": {
+          "id": "bar_nota_dissonante",
+          "name": "Nota Dissonante",
+          "description": "Onda sonora que fere todos os inimigos com chance de Cegueira.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Arcane",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "visualFx": "domain",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Spr", "multiplier": 1.00, "damageType": "Magical", "element": "Arcane" },
+            { "op": "ApplyStatus", "status": "Blind", "chance": 0.55, "durationTurns": 2 }
+          ],
+          "tags": ["dissonancia", "area"]
+        }
+      },
+      {
+        "nodeId": "bar_t1_balada_serena",
+        "classId": "bardo",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "bar_t1_hino_coragem",
+        "skill": {
+          "id": "bar_balada_serena",
+          "name": "Balada Restauradora",
+          "description": "Cura suavemente e restaura Mana de todo o grupo.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "visualFx": "heal",
+          "effects": [
+            { "op": "Heal", "scalingStat": "Spr", "multiplier": 0.85, "element": "Holy" },
+            { "op": "RestoreMp", "amount": 10 }
+          ],
+          "tags": ["melodia", "cura"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "arqueiro",
+    "name": "Arqueiro",
+    "archetype": "Atirador de Precisão",
+    "lore": "Mestres do arco longo que disparam flechas elementais perfurantes e chuvas de projéteis à distância.",
+    "uniqueMechanic": "Flechas Elementais: disparos de altissima precisao critica, flechas de gelo/raio e rajadas em area.",
+    "primaryStats": ["Dex", "Lck"],
+    "preferredElements": ["Physical", "Lightning", "Ice"],
+    "preferredWeapons": ["Arco Longo", "Arco Composto", "Besta Rúnica"],
+    "thematicKeywords": ["flecha", "disparo", "alvo", "rajada", "precisao"],
+    "forbiddenThemes": ["escudos pesados"],
+    "starterTree": [
+      {
+        "nodeId": "arq_t1_flecha_perfurante",
+        "classId": "arqueiro",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "arq_flecha_perfurante",
+          "name": "Flecha Perfurante",
+          "description": "Disparo de alta precisão escalado em DES que atravessa a guarda inimiga.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.40, "damageType": "Physical", "element": "Physical" }
+          ],
+          "tags": ["flecha", "precisao"]
+        }
+      },
+      {
+        "nodeId": "arq_t1_flecha_gelo",
+        "classId": "arqueiro",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "arq_t1_flecha_perfurante",
+        "skill": {
+          "id": "arq_flecha_gelo",
+          "name": "Flecha Glacial",
+          "description": "Disparo congelante que fere e aplica Lentidão no inimigo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Ice",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "ice",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.20, "damageType": "Physical", "element": "Ice" },
+            { "op": "ApplyStatus", "status": "Slow", "chance": 0.70, "durationTurns": 2 }
+          ],
+          "tags": ["flecha", "gelo"]
+        }
+      },
+      {
+        "nodeId": "arq_t1_rajada_ceus",
+        "classId": "arqueiro",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "arq_t1_flecha_perfurante",
+        "skill": {
+          "id": "arq_rajada_ceus",
+          "name": "Saraivada dos Céus",
+          "description": "Chuva de flechas que atinge todos os inimigos na arena.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Physical",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.05, "damageType": "Physical", "element": "Physical" }
+          ],
+          "tags": ["flecha", "area"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "assassino",
+    "name": "Assassino",
+    "archetype": "Lâmina Silenciosa",
+    "lore": "Executores implacáveis que finalizam alvos feridos com golpes letais e venenos fulminantes.",
+    "uniqueMechanic": "Execucao Letal: causa o dobro de dano em alvos feridos, acumula venenos e reseta ritmo ao abater.",
+    "primaryStats": ["Dex", "Str"],
+    "preferredElements": ["Shadow", "Poison", "Physical"],
+    "preferredWeapons": ["Katar Sombrio", "Adagas Gêmeas", "Lâmina Oculta"],
+    "thematicKeywords": ["execucao", "letal", "sombra", "corte", "veneno"],
+    "forbiddenThemes": ["curas sagradas"],
+    "starterTree": [
+      {
+        "nodeId": "ass_t1_corte_fatal",
+        "classId": "assassino",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "ass_corte_fatal",
+          "name": "Corte de Execução",
+          "description": "Causa o DOBRO de dano em inimigos com menos de 30% de Vida!",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Shadow",
+          "mpCost": 9,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Execute", "scalingStat": "Dex", "multiplier": 1.25, "percent": 0.30, "damageType": "Physical", "element": "Shadow" }
+          ],
+          "tags": ["execucao", "letal"]
+        }
+      },
+      {
+        "nodeId": "ass_t1_peconha",
+        "classId": "assassino",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "ass_t1_corte_fatal",
+        "skill": {
+          "id": "ass_peconha",
+          "name": "Peçonha Silenciosa",
+          "description": "Envenena e silencia o alvo com lâmina oculta.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Poison",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "visualFx": "curse",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.15, "damageType": "Physical", "element": "Poison" },
+            { "op": "ApplyStatus", "status": "Poison", "chance": 0.85, "durationTurns": 3, "potency": 0.12 }
+          ],
+          "tags": ["veneno", "sombra"]
+        }
+      },
+      {
+        "nodeId": "ass_t1_sede_abate",
+        "classId": "assassino",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "ass_t1_corte_fatal",
+        "skill": {
+          "id": "ass_sede_abate",
+          "name": "Instinto do Ceifador",
+          "description": "Passiva: ao abater um inimigo, avança o BTA e recupera Mana.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            { "op": "PassiveTrigger", "triggerEvent": "OnKill", "chance": 1.0, "triggeredEffects": [
+              { "op": "AtbShift", "delta": 320 },
+              { "op": "RestoreMp", "amount": 12 }
+            ] }
+          ],
+          "tags": ["passiva", "abate"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "xama",
+    "name": "Xamã",
+    "archetype": "Voz dos Espíritos",
+    "lore": "Sábios tribais que erguem totens elementais, convocam tempestades ancestrais e assumem formas espirituais.",
+    "uniqueMechanic": "Totens & Espiritos: invoca totens de trovao ou cura, assume forma espiritual e lanca raios ancestrais.",
+    "primaryStats": ["Mag", "Spr"],
+    "preferredElements": ["Lightning", "Holy", "Fire"],
+    "preferredWeapons": ["Totem Portátil", "Machado Espiritual", "Cajado Tribal"],
+    "thematicKeywords": ["totem", "trovao", "espirito", "ancestral", "forma"],
+    "forbiddenThemes": ["tecnologia fria"],
+    "starterTree": [
+      {
+        "nodeId": "xam_t1_totem_trovao",
+        "classId": "xama",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "xam_totem_trovao",
+          "name": "Totem de Trovão",
+          "description": "Ergue um Totem de Trovão aliado que dispara raios por 3 turnos!",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Lightning",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Totem de Trovao", "scalingStat": "Mag", "multiplier": 0.85, "durationTurns": 3, "element": "Lightning", "damageType": "Magical" }
+          ],
+          "tags": ["totem", "invocacao"]
+        }
+      },
+      {
+        "nodeId": "xam_t1_onda_espiritual",
+        "classId": "xama",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "xam_t1_totem_trovao",
+        "skill": {
+          "id": "xam_onda_espiritual",
+          "name": "Chuva Espiritual",
+          "description": "Cura todos os aliados com energia dos ancestrais.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 13,
+          "atbCost": 1000,
+          "visualFx": "heal",
+          "effects": [
+            { "op": "Heal", "scalingStat": "Spr", "multiplier": 0.95, "element": "Holy" }
+          ],
+          "tags": ["cura", "espirito"]
+        }
+      },
+      {
+        "nodeId": "xam_t1_forma_lobo",
+        "classId": "xama",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "xam_t1_totem_trovao",
+        "skill": {
+          "id": "xam_forma_lobo",
+          "name": "Forma de Lobo Espiritual",
+          "description": "Transforma-se em Lobo Espiritual (+25% poder, Escudo e Aceleração).",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Lightning",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "visualFx": "transform",
+          "effects": [
+            { "op": "Transform", "transformName": "Lobo Espiritual", "percent": 0.25, "durationTurns": 3, "element": "Lightning" }
+          ],
+          "tags": ["transformacao", "espirito"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "ilusionista",
+    "name": "Ilusionista",
+    "archetype": "Tecelão de Miragens",
+    "lore": "Artistas do engano que roubam técnicas dos inimigos, cegam seus sentidos e distorcem a percepção da batalha.",
+    "uniqueMechanic": "Roubo de Tecnica & Miragens: absorve habilidades ativas dos monstros, cega inimigos e inverte o ritmo BTA.",
+    "primaryStats": ["Mag", "Lck"],
+    "preferredElements": ["Arcane", "Shadow"],
+    "preferredWeapons": ["Baralho Rúnico", "Espelho Arcano", "Bastão Ilusório"],
+    "thematicKeywords": ["miragem", "roubo", "espelho", "cegueira", "ilusao"],
+    "forbiddenThemes": ["forca bruta pesada"],
+    "starterTree": [
+      {
+        "nodeId": "ilu_t1_espelho_roubo",
+        "classId": "ilusionista",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "ilu_espelho_roubo",
+          "name": "Espelho Ladrão",
+          "description": "Causa dano arcano e tem 60% de chance de ROUBAR uma técnica ativa do inimigo!",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Arcane",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "devour",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.05, "damageType": "Magical", "element": "Arcane" },
+            { "op": "StealSkill", "chance": 0.60 }
+          ],
+          "tags": ["roubo", "ilusao"]
+        }
+      },
+      {
+        "nodeId": "ilu_t1_nevoa_miragem",
+        "classId": "ilusionista",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "ilu_t1_espelho_roubo",
+        "skill": {
+          "id": "ilu_nevoa_miragem",
+          "name": "Névoa de Miragens",
+          "description": "Aplica Cegueira em todos os inimigos e cria um escudo ilusório.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Shadow",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "visualFx": "curse",
+          "effects": [
+            { "op": "ApplyStatus", "status": "Blind", "chance": 0.80, "durationTurns": 2 },
+            { "op": "AtbShift", "delta": -140 }
+          ],
+          "tags": ["cegueira", "ilusao"]
+        }
+      },
+      {
+        "nodeId": "ilu_t1_duplicata",
+        "classId": "ilusionista",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "ilu_t1_espelho_roubo",
+        "skill": {
+          "id": "ilu_duplicata",
+          "name": "Reflexo Vivo",
+          "description": "Invoca uma Miragem Viva que confunde e ataca os inimigos por 3 turnos.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Arcane",
+          "mpCost": 13,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Miragem Viva", "scalingStat": "Mag", "multiplier": 0.85, "durationTurns": 3, "element": "Arcane", "damageType": "Magical" }
+          ],
+          "tags": ["ilusao", "invocacao"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "ninja",
+    "name": "Ninja",
+    "archetype": "Sombra dos Selos",
+    "lore": "Guerreiros ocultos que combinam clones das sombras, selos elementais velozes e golpes relâmpago.",
+    "uniqueMechanic": "Clones & Selos Velozes: cria clones das sombras na arena, domina raios/fogo velozes e substitui golpes.",
+    "primaryStats": ["Dex", "Mag"],
+    "preferredElements": ["Lightning", "Fire", "Shadow"],
+    "preferredWeapons": ["Lâmina Curta", "Estrela de Aço", "Adaga de Sombra"],
+    "thematicKeywords": ["clone", "selo", "relampago", "velocidade", "sombra"],
+    "forbiddenThemes": ["armaduras lentas"],
+    "starterTree": [
+      {
+        "nodeId": "nin_t1_clone_sombra",
+        "classId": "ninja",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "nin_clone_sombra",
+          "name": "Clone das Sombras",
+          "description": "Cria um Clone Sombrio aliado para atacar os inimigos ao seu lado por 3 turnos!",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "summon",
+          "effects": [
+            { "op": "Summon", "summonName": "Clone Sombrio", "scalingStat": "Dex", "multiplier": 0.85, "durationTurns": 3, "element": "Shadow", "damageType": "Physical" }
+          ],
+          "tags": ["clone", "invocacao"]
+        }
+      },
+      {
+        "nodeId": "nin_t1_lamina_raio",
+        "classId": "ninja",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "nin_t1_clone_sombra",
+        "skill": {
+          "id": "nin_lamina_raio",
+          "name": "Lâmina Relâmpago",
+          "description": "Avanço elétrico ultrarrápido com chance de atordoar o alvo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Lightning",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "visualFx": "lightning",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.30, "damageType": "Physical", "element": "Lightning" },
+            { "op": "ApplyStatus", "status": "Stun", "chance": 0.40, "durationTurns": 1 }
+          ],
+          "tags": ["raio", "veloz"]
+        }
+      },
+      {
+        "nodeId": "nin_t1_substituicao",
+        "classId": "ninja",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "nin_t1_clone_sombra",
+        "skill": {
+          "id": "nin_substituicao",
+          "name": "Técnica da Substituição",
+          "description": "Cria escudo rápido e ganha Aceleração imediata.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "visualFx": "shield",
+          "effects": [
+            { "op": "Shield", "scalingStat": "Dex", "multiplier": 1.05, "element": "Shadow" },
+            { "op": "ApplyStatus", "status": "Haste", "chance": 1.0, "durationTurns": 2 }
+          ],
+          "tags": ["defesa", "veloz"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "barbaro",
+    "name": "Bárbaro",
+    "archetype": "Fúria Indomável",
+    "lore": "Guerreiros selvagens que despertam transformações de fúria brutal, absorvem sangue em combate e esmagam multidões.",
+    "uniqueMechanic": "Furia Indomavel: transformacoes de furia, roubo de vida brutal e ondas sismicas em area.",
+    "primaryStats": ["Str", "Vit"],
+    "preferredElements": ["Physical", "Fire"],
+    "preferredWeapons": ["Machado Duplo", "Clava Colossal", "Montante Selvagem"],
+    "thematicKeywords": ["furia", "sangue", "esmagar", "grito", "selvagem"],
+    "forbiddenThemes": ["magia arcana delicada"],
+    "starterTree": [
+      {
+        "nodeId": "brb_t1_furia_sangrenta",
+        "classId": "barbaro",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "brb_furia_sangrenta",
+          "name": "Golpe Brutal",
+          "description": "Machadada violenta que drena 30% do dano causado como Vida.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "visualFx": "slash",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.35, "damageType": "Physical", "element": "Physical" },
+            { "op": "Lifesteal", "percent": 0.30 }
+          ],
+          "tags": ["furia", "dreno"]
+        }
+      },
+      {
+        "nodeId": "brb_t1_despertar_furia",
+        "classId": "barbaro",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "brb_t1_furia_sangrenta",
+        "skill": {
+          "id": "brb_despertar_furia",
+          "name": "Fúria Selvagem",
+          "description": "Transforma-se em Fúria Selvagem (+30% poder, Escudo e Aceleração)!",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Fire",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "visualFx": "transform",
+          "effects": [
+            { "op": "Transform", "transformName": "Furia Selvagem", "percent": 0.30, "durationTurns": 3, "element": "Fire" }
+          ],
+          "tags": ["transformacao", "furia"]
+        }
+      },
+      {
+        "nodeId": "brb_t1_terremoto",
+        "classId": "barbaro",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "brb_t1_furia_sangrenta",
+        "skill": {
+          "id": "brb_terremoto",
+          "name": "Esmagar o Solo",
+          "description": "Impacto sísmico em todos os inimigos com chance de atordoar.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Physical",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "visualFx": "meteor",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.05, "damageType": "Physical", "element": "Physical" },
+            { "op": "ApplyStatus", "status": "Stun", "chance": 0.30, "durationTurns": 1 }
+          ],
+          "tags": ["area", "furia"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "pirata",
+    "name": "Pirata",
+    "archetype": "Corsário da Sorte",
+    "lore": "Aventureiros audazes dos mares tempestuosos que combinam pólvora explosiva, sorte crítica e saque de técnicas inimigas.",
+    "uniqueMechanic": "Polvora & Saque: tiros de canhao explosivos, sorte critica elevada e saque de tecnicas inimigas.",
+    "primaryStats": ["Lck", "Dex"],
+    "preferredElements": ["Fire", "Physical", "Lightning"],
+    "preferredWeapons": ["Sabre Corsário", "Pistola de Pólvora", "Gancho de Aço"],
+    "thematicKeywords": ["polvora", "saque", "sorte", "sabre", "canhao"],
+    "forbiddenThemes": ["disciplina rigida"],
+    "starterTree": [
+      {
+        "nodeId": "pir_t1_tiro_polvora",
+        "classId": "pirata",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "pir_tiro_polvora",
+          "name": "Disparo de Pólvora",
+          "description": "Tiro explosivo escalado em SOR que pode incendiar o inimigo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Fire",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "visualFx": "fire",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Lck", "multiplier": 1.30, "damageType": "Physical", "element": "Fire" },
+            { "op": "ApplyStatus", "status": "Burn", "chance": 0.60, "durationTurns": 2, "potency": 0.10 }
+          ],
+          "tags": ["polvora", "sorte"]
+        }
+      },
+      {
+        "nodeId": "pir_t1_saquear_truque",
+        "classId": "pirata",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "pir_t1_tiro_polvora",
+        "skill": {
+          "id": "pir_saquear_truque",
+          "name": "Saque de Técnica",
+          "description": "Golpe de sabre com 55% de chance de ROUBAR uma técnica ativa do inimigo!",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "visualFx": "devour",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.15, "damageType": "Physical", "element": "Physical" },
+            { "op": "StealSkill", "chance": 0.55 }
+          ],
+          "tags": ["saque", "roubo"]
+        }
+      },
+      {
+        "nodeId": "pir_t1_salva_canhoes",
+        "classId": "pirata",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "pir_t1_tiro_polvora",
+        "skill": {
+          "id": "pir_salva_canhoes",
+          "name": "Salva de Canhões",
+          "description": "Bombardeio explosivo sobre todos os inimigos na arena.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Fire",
+          "mpCost": 15,
+          "atbCost": 1000,
+          "visualFx": "meteor",
+          "effects": [
+            { "op": "Damage", "scalingStat": "Lck", "multiplier": 1.08, "damageType": "Physical", "element": "Fire" }
+          ],
+          "tags": ["canhao", "area"]
         }
       }
     ]

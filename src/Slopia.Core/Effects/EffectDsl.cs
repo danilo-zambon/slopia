@@ -14,6 +14,18 @@ public enum StatKind : byte
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SkillRarity : byte
+{
+    Comum = 0,
+    Incomum = 1,
+    Rara = 2,
+    Epica = 3,
+    Lendaria = 4,
+    Mitica = 5,
+    Anomalia = 6
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum SkillKind : byte
 {
     Active,

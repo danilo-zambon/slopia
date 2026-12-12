@@ -51,6 +51,18 @@ public static class PtBrLabels
         _ => "Físico"
     };
 
+    public static string FormatSkillRarity(SkillRarity rarity) => rarity switch
+    {
+        SkillRarity.Comum => "Comum",
+        SkillRarity.Incomum => "Incomum",
+        SkillRarity.Rara => "Rara",
+        SkillRarity.Epica => "Épica",
+        SkillRarity.Lendaria => "Lendária",
+        SkillRarity.Mitica => "Mítica",
+        SkillRarity.Anomalia => "ANOMALIA",
+        _ => "Comum"
+    };
+
     public static string FormatSkillKind(SkillKind kind) => kind switch
     {
         SkillKind.Active => "Ativa",

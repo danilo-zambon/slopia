@@ -1,10 +1,11 @@
 using System.Text.Json;
+using Slopia.Core.Effects;
 using Slopia.Core.Models;
 
 namespace Slopia.Core.Classes;
 
 /// <summary>
-/// Catálogo data-driven das 8 classes base predefinidas (carregado de data/classes/classes.json).
+/// Catálogo data-driven das 20 classes únicas de Slopia (carregado de data/classes/classes.json).
 /// </summary>
 public sealed class ClassCatalog
 {
@@ -36,7 +37,8 @@ public sealed class ClassCatalog
             c.Name,
             c.Archetype,
             c.Lore,
-            string.Join("/", c.PrimaryStats.Select(s => s.ToString().ToUpperInvariant())))).ToList();
+            string.Join("/", c.PrimaryStats.Select(PtBrLabels.FormatStat)),
+            c.UniqueMechanic)).ToList();
 
     public static ClassCatalog LoadFromFile(string jsonPath)
     {
