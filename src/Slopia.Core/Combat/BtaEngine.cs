@@ -65,9 +65,19 @@ public static class BtaEngine
 
         battle.Tick++;
 
+        // Avança conjuração de Telegraph de Raid Boss (ex: [CONJURANDO: CATACLISMO 60%])
+        AdvanceBossTelegraph(battle, rng, tickEvents);
+        UpdateOutcome(battle, tickEvents);
+        if (battle.Outcome != BattleOutcome.Ongoing)
+            return tickEvents;
+
         foreach (var combatant in battle.Combatants)
         {
             if (!combatant.IsAlive)
+                continue;
+
+            // Boss canalizando Telegraph não acumula BTA paralelo
+            if (battle.ActiveTelegraph is not null && battle.ActiveTelegraph.CasterId == combatant.Id)
                 continue;
 
             var speedMult = GetAtbSpeedMultiplier(combatant);
@@ -221,6 +231,38 @@ public static class BtaEngine
                 ExecuteSkill(battle, actor, skillId, targetId, rng, tickEvents);
                 actor.Atb = 0;
                 break;
+
+            case BattleActionType.Interrupt:
+                actor.IsDefending = false;
+                var preferredIntTarget = battle.ActiveTelegraph?.CasterId ?? targetId;
+                var intTarget = ResolveSingleTarget(battle, OppositeSide(actor.Side), preferredIntTarget);
+                if (intTarget is not null)
+                {
+                    ApplyDamageOperation(battle, actor, intTarget, new EffectOperation
+                    {
+                        Op = EffectOp.Damage,
+                        ScalingStat = StatKind.Dex,
+                        Multiplier = 0.65,
+                        DamageType = DamageType.Physical,
+                        Element = ElementType.Physical
+                    }, rng, tickEvents, skillName: "Quebra-Cast");
+
+                    if (TryInterruptActiveTelegraph(battle, actor, intTarget, tickEvents))
+                    {
+                        actor.Atb = 150; // Bônus de ritmo tático por interrupção bem-sucedida!
+                    }
+                    else
+                    {
+                        intTarget.Atb = Math.Max(0, intTarget.Atb - 120);
+                        RecordLog(battle, tickEvents, $"  -> Golpe disruptivo atrasou BTA de {intTarget.Name} (-120).");
+                        actor.Atb = 0;
+                    }
+                }
+                else
+                {
+                    actor.Atb = 0;
+                }
+                break;
         }
     }
 
@@ -232,15 +274,43 @@ public static class BtaEngine
         if (livingTargets.Count == 0)
             return;
 
-        // Escolha de alvo ponderada por Threat (prepara terreno para tanques, NPCs aliados e Raids!)
-        var target = PickTargetByThreat(livingTargets, rng);
+        // Bosses de Raid/Masmorra: iniciam Telegraphs periódicos exigindo interrupção ou escudos!
+        if (monster.IsRaidBoss && monster.PhaseScripts.Count > 0)
+        {
+            monster.BossTurnsExecuted++;
+            if (battle.ActiveTelegraph is null && monster.BossTurnsExecuted % 2 == 0)
+            {
+                var phaseScript = monster.PhaseScripts.FirstOrDefault(p => p.PhaseNumber == monster.BossPhase)
+                                  ?? monster.PhaseScripts[0];
+                battle.ActiveTelegraph = new ActiveBossTelegraph
+                {
+                    CasterId = monster.Id,
+                    CasterName = monster.Name,
+                    SkillName = phaseScript.TelegraphSkillName,
+                    Element = phaseScript.TelegraphElement,
+                    DamageMultiplier = phaseScript.TelegraphMultiplier,
+                    Interruptible = phaseScript.TelegraphInterruptible,
+                    ChargeTicks = 0,
+                    MaxChargeTicks = 80
+                };
+                monster.Atb = 0;
+                RecordLog(battle, tickEvents, $"[CONJURANDO: {phaseScript.TelegraphSkillName} 0%] {monster.Name} prepara ataque devastador! Use [0] Interromper!");
+                return;
+            }
+        }
 
-        // 40% de chance de usar uma skill DSL do monstro se tiver MP
+        // Escolha de alvo ponderada por Threat (Tanques com ThreatMod seguram Aggro em Raids!)
+        var target = monster.IsRaidBoss
+            ? PickBossTargetByThreat(livingTargets, rng)
+            : PickTargetByThreat(livingTargets, rng);
+
+        // Chance de usar skill DSL (maior para Bosses de Raid)
+        var skillChance = monster.IsRaidBoss ? 0.65 : 0.40;
         var usableSkills = monster.Skills
             .Where(s => s.Kind == SkillKind.Active && monster.Mp >= s.MpCost)
             .ToList();
 
-        if (usableSkills.Count > 0 && !monster.HasStatus(StatusEffectKind.Silence) && rng.NextDouble() < 0.40)
+        if (usableSkills.Count > 0 && !monster.HasStatus(StatusEffectKind.Silence) && rng.NextDouble() < skillChance)
         {
             var chosen = usableSkills[rng.Next(usableSkills.Count)];
             ExecuteSkill(battle, monster, chosen.Id, target.Id, rng, tickEvents);
@@ -251,13 +321,105 @@ public static class BtaEngine
             {
                 Op = EffectOp.Damage,
                 ScalingStat = StatKind.Str,
-                Multiplier = 1.0,
+                Multiplier = monster.IsRaidBoss ? 1.15 : 1.0,
                 DamageType = DamageType.Physical,
                 Element = ElementType.Physical
             }, rng, tickEvents, skillName: null);
         }
 
         monster.Atb = 0;
+    }
+
+    private static void AdvanceBossTelegraph(BattleState battle, Random rng, List<string> tickEvents)
+    {
+        var tele = battle.ActiveTelegraph;
+        if (tele is null)
+            return;
+
+        var caster = battle.Combatants.FirstOrDefault(c => c.Id == tele.CasterId);
+        if (caster is null || !caster.IsAlive)
+        {
+            battle.ActiveTelegraph = null;
+            return;
+        }
+
+        tele.ChargeTicks++;
+        if (tele.ChargeTicks == tele.MaxChargeTicks / 2)
+        {
+            RecordLog(battle, tickEvents, $"[CONJURANDO: {tele.SkillName} 50%] Interrompa ([0]) ou defenda-se!");
+            return;
+        }
+
+        if (tele.ChargeTicks < tele.MaxChargeTicks)
+            return;
+
+        // Dispara ataque Telegraph em área!
+        battle.ActiveTelegraph = null;
+        caster.Atb = 0;
+        var enemySide = OppositeSide(caster.Side);
+        var targets = battle.Combatants.Where(c => c.Side == enemySide && c.IsAlive).ToList();
+        RecordLog(battle, tickEvents, $"[TELEGRAPH DISPARADO!] {caster.Name} liberou [{tele.SkillName}] sobre toda a arena!");
+
+        foreach (var t in targets)
+        {
+            ApplyDamageOperation(battle, caster, t, new EffectOperation
+            {
+                Op = EffectOp.Damage,
+                ScalingStat = StatKind.Mag,
+                Multiplier = tele.DamageMultiplier,
+                DamageType = DamageType.Magical,
+                Element = tele.Element
+            }, rng, tickEvents, tele.SkillName);
+        }
+    }
+
+    private static bool TryInterruptActiveTelegraph(BattleState battle, CombatantState actor, CombatantState target, List<string> tickEvents)
+    {
+        var tele = battle.ActiveTelegraph;
+        if (tele is null || tele.CasterId != target.Id || !tele.Interruptible)
+            return false;
+
+        battle.ActiveTelegraph = null;
+        target.Atb = 0;
+        RecordLog(battle, tickEvents, $"[INTERROMPIDO!] {actor.Name} quebrou [{tele.SkillName}] de {target.Name}!");
+        return true;
+    }
+
+    private static void CheckBossPhaseTransitions(BattleState battle, CombatantState target, List<string> tickEvents)
+    {
+        if (!target.IsRaidBoss || !target.IsAlive || target.PhaseScripts.Count <= 1)
+            return;
+
+        var hpRatio = (double)target.Hp / Math.Max(1, target.MaxHp);
+        var next = target.PhaseScripts
+            .Where(p => p.PhaseNumber > target.BossPhase && hpRatio <= p.HpThresholdFraction)
+            .OrderByDescending(p => p.PhaseNumber)
+            .FirstOrDefault();
+
+        if (next is null)
+            return;
+
+        target.BossPhase = next.PhaseNumber;
+        if (!target.Skills.Any(s => s.Id.Equals(next.PhaseSignatureSkill.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            target.Skills.Add(next.PhaseSignatureSkill);
+        }
+
+        // Purifica 1 debuff na transição de fase
+        var firstDebuff = target.Statuses.FirstOrDefault(s => IsDebuff(s.Kind));
+        if (firstDebuff is not null)
+            target.Statuses.Remove(firstDebuff);
+
+        RecordLog(battle, tickEvents, $"=== [FASE {target.BossPhase}/{target.TotalBossPhases}: {next.PhaseName}] {next.TransitionNarration} ===");
+    }
+
+    private static CombatantState PickBossTargetByThreat(List<CombatantState> candidates, Random rng)
+    {
+        // 80% de chance de focar o líder de Threat/Aggro (dá protagonismo real ao Guardião/Tanque!)
+        var ordered = candidates.OrderByDescending(c => c.Threat).ToList();
+        if (ordered.Count == 1 || rng.NextDouble() < 0.80)
+            return ordered[0];
+        return PickTargetByThreat(ordered, rng);
     }
 
     private static void ExecuteSkill(
@@ -360,6 +522,10 @@ public static class BtaEngine
                         Potency = op.Potency
                     });
                     RecordLog(battle, tickEvents, $"  -> {target.Name} recebeu [{FormatStatusPtBr(op.Status)}] ({op.DurationTurns}t).");
+                    if (op.Status is StatusEffectKind.Stun or StatusEffectKind.Silence)
+                    {
+                        TryInterruptActiveTelegraph(battle, actor, target, tickEvents);
+                    }
                 }
                 return 0;
             }
@@ -399,6 +565,10 @@ public static class BtaEngine
                 target.Atb = Math.Clamp(target.Atb + delta, 0, StatsCalculator.AtbMax);
                 var dir = delta >= 0 ? $"+{delta}" : delta.ToString();
                 RecordLog(battle, tickEvents, $"  -> BTA de {target.Name} alterado em {dir}.");
+                if (delta <= -150)
+                {
+                    TryInterruptActiveTelegraph(battle, actor, target, tickEvents);
+                }
                 return 0;
             }
 
@@ -506,7 +676,10 @@ public static class BtaEngine
         if (isCrit)
             TriggerPassives(battle, attacker, target, PassiveTriggerEvent.OnCrit, rng, tickEvents);
         if (finalDamage > 0 && target.IsAlive)
+        {
             TriggerPassives(battle, target, attacker, PassiveTriggerEvent.OnDamaged, rng, tickEvents);
+            CheckBossPhaseTransitions(battle, target, tickEvents);
+        }
 
         if (!target.IsAlive)
         {

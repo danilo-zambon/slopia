@@ -196,6 +196,20 @@ public sealed partial class WorldSimulation
                 TriggerWorldEventLocked(type, outbox);
                 return true;
 
+            case "/masmorra" or "/dungeon":
+                var bracket = parts.Length >= 2 && int.TryParse(parts[1], out var lvl) ? lvl : player.Record.Level;
+                HandleEnterDungeonLocked(player, new EnterDungeonIntent(bracket, AsParty: true), outbox);
+                return true;
+
+            case "/raid":
+                var raidId = parts.Length >= 2 ? parts[1] : EndgameCatalog.Raids[0].Id;
+                HandleEnterRaidLocked(player, new EnterRaidIntent(raidId), outbox);
+                return true;
+
+            case "/sair" or "/leave":
+                HandleLeaveInstanceLocked(player, outbox);
+                return true;
+
             default:
                 return false;
         }

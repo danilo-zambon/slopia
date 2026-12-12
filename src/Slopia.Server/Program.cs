@@ -49,6 +49,7 @@ app.MapGet("/health", async (
         tick = world.CurrentTick,
         onlinePlayers = world.OnlinePlayerCount,
         activeBattles = world.ActiveBattleCount,
+        activeInstances = world.ActiveInstanceCount,
         activeParties = world.ActivePartyCount,
         npcs = world.NpcCount,
         activeCorpses = world.ActiveCorpseCount,

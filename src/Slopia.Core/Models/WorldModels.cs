@@ -12,7 +12,10 @@ public enum TileType : byte
     DungeonPortal = 7,
     Swamp = 8,
     Sand = 9,
-    Mountain = 10
+    Mountain = 10,
+    DungeonFloor = 11,
+    TreasureChest = 12,
+    TrapTile = 13
 }
 
 public enum BiomeType : byte
@@ -91,6 +94,9 @@ public static class TileGlyphs
         TileType.Swamp => ';',
         TileType.Sand => '"',
         TileType.Mountain => '^',
+        TileType.DungeonFloor => '=',
+        TileType.TreasureChest => '$',
+        TileType.TrapTile => '!',
         _ => '.'
     };
 
@@ -107,6 +113,9 @@ public static class TileGlyphs
         ';' => TileType.Swamp,
         '"' => TileType.Sand,
         '^' => TileType.Mountain,
+        '=' => TileType.DungeonFloor,
+        '$' => TileType.TreasureChest,
+        '!' => TileType.TrapTile,
         _ => TileType.Grass
     };
 

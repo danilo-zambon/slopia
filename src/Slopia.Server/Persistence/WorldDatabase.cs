@@ -204,6 +204,15 @@ public sealed class WorldDatabase
                         value_json TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS raid_progress (
+                        player_id TEXT NOT NULL,
+                        raid_id TEXT NOT NULL,
+                        clears_count INTEGER NOT NULL DEFAULT 0,
+                        best_clear_seconds INTEGER NOT NULL DEFAULT 0,
+                        last_cleared_utc TEXT NOT NULL,
+                        PRIMARY KEY (player_id, raid_id)
+                    );
                     """;
                 cmd.ExecuteNonQuery();
             }
@@ -674,6 +683,97 @@ public sealed class WorldDatabase
             cmd.Parameters.AddWithValue("$val", valueJson);
             cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
             cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// Persiste vitória em Raid (loot Mítico + XP + ouro do jogador + registro raid_progress)
+    /// em uma única transação atômica SQLite.
+    /// </summary>
+    public void RecordRaidClearAtomic(PlayerRecord player, string raidId, int clearSeconds)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            SavePlayerInternal(conn, player, tx);
+
+            int existingClears = 0;
+            int existingBest = 0;
+            using (var sel = conn.CreateCommand())
+            {
+                sel.Transaction = tx;
+                sel.CommandText = "SELECT clears_count, best_clear_seconds FROM raid_progress WHERE player_id = $pid AND raid_id = $rid LIMIT 1;";
+                sel.Parameters.AddWithValue("$pid", player.Id);
+                sel.Parameters.AddWithValue("$rid", raidId);
+                using var reader = sel.ExecuteReader();
+                if (reader.Read())
+                {
+                    existingClears = reader.GetInt32(0);
+                    existingBest = reader.GetInt32(1);
+                }
+            }
+
+            var safeClear = Math.Max(1, clearSeconds);
+            var nextBest = existingBest <= 0 ? safeClear : Math.Min(existingBest, safeClear);
+
+            using (var up = conn.CreateCommand())
+            {
+                up.Transaction = tx;
+                up.CommandText = """
+                    INSERT INTO raid_progress (player_id, raid_id, clears_count, best_clear_seconds, last_cleared_utc)
+                    VALUES ($pid, $rid, $clears, $best, $now)
+                    ON CONFLICT(player_id, raid_id) DO UPDATE SET
+                        clears_count = excluded.clears_count,
+                        best_clear_seconds = excluded.best_clear_seconds,
+                        last_cleared_utc = excluded.last_cleared_utc;
+                    """;
+                up.Parameters.AddWithValue("$pid", player.Id);
+                up.Parameters.AddWithValue("$rid", raidId);
+                up.Parameters.AddWithValue("$clears", existingClears + 1);
+                up.Parameters.AddWithValue("$best", nextBest);
+                up.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                up.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+    }
+
+    public List<RaidProgressDto> LoadPlayerRaidProgress(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT raid_id, clears_count, best_clear_seconds, last_cleared_utc
+                FROM raid_progress
+                WHERE player_id = $pid;
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+
+            var byId = new Dictionary<string, (int Clears, int Best, string Last)>(StringComparer.OrdinalIgnoreCase);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                byId[reader.GetString(0)] = (reader.GetInt32(1), reader.GetInt32(2), reader.GetString(3));
+            }
+
+            return EndgameCatalog.Raids.Select(r =>
+            {
+                var has = byId.TryGetValue(r.Id, out var row);
+                return new RaidProgressDto(
+                    r.Id,
+                    r.Name,
+                    r.RecommendedLevel,
+                    has ? row.Clears : 0,
+                    has ? row.Best : 0,
+                    has ? row.Last : string.Empty);
+            }).ToList();
         }
     }
 

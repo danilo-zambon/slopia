@@ -8,7 +8,8 @@ public enum BattleActionType : byte
     Attack = 1,
     Defend = 2,
     Flee = 3,
-    UseSkill = 4
+    UseSkill = 4,
+    Interrupt = 5
 }
 
 public enum CombatantSide : byte
@@ -32,6 +33,11 @@ public sealed class CombatantState
     public char Glyph { get; init; } = '@';
     public bool IsPlayer { get; init; }
     public bool IsNpcAlly { get; init; }
+    public bool IsRaidBoss { get; init; }
+    public int BossPhase { get; set; } = 1;
+    public int TotalBossPhases { get; init; } = 1;
+    public int BossTurnsExecuted { get; set; }
+    public List<BossPhaseScript> PhaseScripts { get; init; } = [];
     public CombatantSide Side { get; init; }
     public int Level { get; init; } = 1;
     public required PrimaryStats Stats { get; init; }
@@ -70,6 +76,9 @@ public sealed class BattleState
     public bool IsPvp { get; init; }
     public PvpMode PvpMode { get; init; } = PvpMode.None;
     public string? InitiatorId { get; init; }
+    public string? InstanceId { get; init; }
+    public string? RaidId { get; init; }
+    public ActiveBossTelegraph? ActiveTelegraph { get; set; }
     public long Tick { get; set; }
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
     public List<CombatantState> Combatants { get; } = [];
@@ -108,7 +117,40 @@ public sealed class BattleState
             c.Statuses.Where(s => s.RemainingTurns > 0).Select(s => s.Kind).Distinct().ToList(),
             c.Skills.Where(s => s.Kind == SkillKind.Active)
                 .Select(s => new CombatSkillSummaryDto(s.Id, s.Name, s.MpCost, s.Target, s.Description))
-                .ToList())).ToList();
+                .ToList(),
+            c.Threat)).ToList();
+
+        BossPhaseDto? bossDto = null;
+        var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
+                   ?? Combatants.FirstOrDefault(c => c.IsRaidBoss);
+        if (boss is not null)
+        {
+            var topThreat = Combatants
+                .Where(c => c.Side == CombatantSide.Allies && c.IsAlive)
+                .OrderByDescending(c => c.Threat)
+                .FirstOrDefault();
+            var phaseName = boss.PhaseScripts.FirstOrDefault(p => p.PhaseNumber == boss.BossPhase)?.PhaseName
+                            ?? $"Fase {boss.BossPhase}";
+            bossDto = new BossPhaseDto(
+                boss.Id,
+                boss.Name,
+                boss.BossPhase,
+                boss.TotalBossPhases,
+                phaseName,
+                topThreat?.Id,
+                topThreat?.Name);
+        }
+
+        ActiveTelegraphDto? teleDto = ActiveTelegraph is not null
+            ? new ActiveTelegraphDto(
+                ActiveTelegraph.CasterId,
+                ActiveTelegraph.CasterName,
+                ActiveTelegraph.SkillName,
+                ActiveTelegraph.Element,
+                ActiveTelegraph.ChargeTicks,
+                ActiveTelegraph.MaxChargeTicks,
+                ActiveTelegraph.Interruptible)
+            : null;
 
         return new BattleSnapshotDto(
             BattleId,
@@ -119,7 +161,9 @@ public sealed class BattleState
             Tick,
             list,
             RecentLog.ToList(),
-            PvpMode);
+            PvpMode,
+            bossDto,
+            teleDto);
     }
 }
 
@@ -150,7 +194,8 @@ public sealed record CombatantSnapshotDto(
     string? QueuedSkillId,
     bool IsAlive,
     List<StatusEffectKind> ActiveStatuses,
-    List<CombatSkillSummaryDto> ActiveSkills);
+    List<CombatSkillSummaryDto> ActiveSkills,
+    double Threat = 10.0);
 
 public sealed record BattleSnapshotDto(
     string BattleId,
@@ -161,4 +206,6 @@ public sealed record BattleSnapshotDto(
     long Tick,
     List<CombatantSnapshotDto> Combatants,
     List<string> RecentLog,
-    PvpMode PvpMode = PvpMode.None);
+    PvpMode PvpMode = PvpMode.None,
+    BossPhaseDto? BossState = null,
+    ActiveTelegraphDto? ActiveTelegraph = null);

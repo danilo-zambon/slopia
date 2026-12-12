@@ -32,7 +32,10 @@ public sealed class ProtocolTests
             new LootCorpseIntent("crp_1"),
             new NpcChatIntent("npc_aldo", "Ola mercador!"),
             new ShopTransactionIntent("npc_aldo", "buy", "pocao_vida"),
-            new UseItemIntent("itm_pot_1")
+            new UseItemIntent("itm_pot_1"),
+            new EnterDungeonIntent(21, AsParty: true),
+            new LeaveInstanceIntent(),
+            new EnterRaidIntent("raid_cinzas_40")
         ];
 
         foreach (var original in messages)
@@ -57,7 +60,8 @@ public sealed class ProtocolTests
             new PartyUpdateMessage(new PartyStateDto("pty_1", "p1", []), null),
             new TradeUpdateMessage(null, "p2", "Aliado"),
             new DuelInviteMessage("p2", "Aliado"),
-            new WorldEventBannerMessage(null, "Evento encerrado")
+            new WorldEventBannerMessage(null, "Evento encerrado"),
+            new InstanceStateMessage(null, 96, 54, null, [])
         ];
 
         foreach (var original in messages)

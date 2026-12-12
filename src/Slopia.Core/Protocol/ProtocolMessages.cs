@@ -25,6 +25,9 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(NpcChatIntent), "npc_chat")]
 [JsonDerivedType(typeof(ShopTransactionIntent), "shop_transaction")]
 [JsonDerivedType(typeof(UseItemIntent), "use_item")]
+[JsonDerivedType(typeof(EnterDungeonIntent), "enter_dungeon")]
+[JsonDerivedType(typeof(LeaveInstanceIntent), "leave_instance")]
+[JsonDerivedType(typeof(EnterRaidIntent), "enter_raid")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
@@ -46,6 +49,9 @@ public sealed record LootCorpseIntent(string CorpseId) : ClientMessage;
 public sealed record NpcChatIntent(string NpcId, string Message) : ClientMessage;
 public sealed record ShopTransactionIntent(string NpcId, string Action, string ItemId = "", int Quantity = 1) : ClientMessage;
 public sealed record UseItemIntent(string ItemId) : ClientMessage;
+public sealed record EnterDungeonIntent(int LevelBracket = 1, bool AsParty = true) : ClientMessage;
+public sealed record LeaveInstanceIntent() : ClientMessage;
+public sealed record EnterRaidIntent(string RaidId) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -60,6 +66,7 @@ public sealed record UseItemIntent(string ItemId) : ClientMessage;
 [JsonDerivedType(typeof(DuelInviteMessage), "duel_invite")]
 [JsonDerivedType(typeof(NpcDialogMessage), "npc_dialog")]
 [JsonDerivedType(typeof(WorldEventBannerMessage), "world_event_banner")]
+[JsonDerivedType(typeof(InstanceStateMessage), "instance_state")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -89,7 +96,8 @@ public sealed record WorldSnapshotMessage(
     int CombatLockSeconds = 0,
     List<NpcSummaryDto>? Npcs = null,
     List<CorpseSummaryDto>? Corpses = null,
-    WorldEventSummaryDto? ActiveEvent = null) : ServerMessage;
+    WorldEventSummaryDto? ActiveEvent = null,
+    InstanceSummaryDto? CurrentInstance = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -142,6 +150,13 @@ public sealed record NpcDialogMessage(NpcDialogStateDto Dialog) : ServerMessage;
 public sealed record WorldEventBannerMessage(
     WorldEventSummaryDto? ActiveEvent,
     string BannerText) : ServerMessage;
+
+public sealed record InstanceStateMessage(
+    InstanceSummaryDto? Instance,
+    int MapWidth,
+    int MapHeight,
+    string[]? TileRows,
+    List<RaidProgressDto>? RaidProgress = null) : ServerMessage;
 
 public static class ProtocolSerializer
 {

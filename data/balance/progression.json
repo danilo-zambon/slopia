@@ -1,0 +1,13 @@
+{
+  "maxLevel": 100,
+  "statPointsPerLevel": 1,
+  "skillPointsPerLevel": 1,
+  "starterBaseStatFloor": 5,
+  "starterRandomStatPoints": 15,
+  "partyDungeonHpScalePerExtraPlayer": 0.45,
+  "raidRecommendedMinPlayers": 4,
+  "raidRecommendedMaxPlayers": 8,
+  "raidBossHpScalePerExtraPlayer": 0.35,
+  "telegraphBaseChargeTicks": 80,
+  "interruptCooldownBonusAtb": 150
+}

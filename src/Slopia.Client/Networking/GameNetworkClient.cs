@@ -22,7 +22,9 @@ public sealed record ClientStateSnapshot(
     DuelInviteMessage? PendingDuelInvite,
     NpcDialogStateDto? ActiveNpcDialog,
     int NpcDialogVersion,
-    WorldEventSummaryDto? ActiveWorldEvent);
+    WorldEventSummaryDto? ActiveWorldEvent,
+    InstanceStateMessage? InstanceState,
+    List<RaidProgressDto> RaidProgress);
 
 /// <summary>
 /// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
@@ -54,6 +56,8 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public NpcDialogStateDto? ActiveNpcDialog { get; private set; }
     public int NpcDialogVersion { get; private set; }
     public WorldEventSummaryDto? ActiveWorldEvent { get; private set; }
+    public InstanceStateMessage? InstanceState { get; private set; }
+    public List<RaidProgressDto> RaidProgress { get; private set; } = [];
 
     public void Connect(string serverUrl, string playerName, string? specializedClassId = null)
     {
@@ -109,7 +113,9 @@ public sealed class GameNetworkClient : IAsyncDisposable
                 PendingDuelInvite,
                 ActiveNpcDialog,
                 NpcDialogVersion,
-                ActiveWorldEvent);
+                ActiveWorldEvent,
+                InstanceState,
+                RaidProgress);
         }
     }
 
@@ -274,6 +280,12 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case WorldEventBannerMessage evMsg:
                     ActiveWorldEvent = evMsg.ActiveEvent;
+                    break;
+
+                case InstanceStateMessage instMsg:
+                    InstanceState = instMsg.Instance is not null ? instMsg : null;
+                    if (instMsg.RaidProgress is not null)
+                        RaidProgress = instMsg.RaidProgress;
                     break;
 
                 case LogMessage log:

@@ -19,7 +19,8 @@ internal enum ActiveOverlay : byte
     SkillTree = 3,
     NpcDialog = 4,
     SocialParty = 5,
-    Trade = 6
+    Trade = 6,
+    DungeonsAndRaids = 7
 }
 
 /// <summary>
@@ -60,6 +61,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private int _shopCursor;
     private int _socialCursor;
     private int _tradeInvCursor;
+    private int _dungeonCursor;
+    private int _raidCursor;
+    private bool _endgameFocusRaids;
     private int _lastSeenNpcDialogVersion;
 
     private int _selectedEnemyIndex;
@@ -290,6 +294,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
+        if (keyboard.IsKeyPressed(Keys.M))
+        {
+            _overlay = ActiveOverlay.DungeonsAndRaids;
+            return true;
+        }
+
         if (keyboard.IsKeyPressed(Keys.T))
         {
             if (state.ActiveTrade is not null)
@@ -363,6 +373,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return HandleSocialOverlayKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.Trade)
             return HandleTradeOverlayKeyboard(keyboard, state);
+        if (_overlay == ActiveOverlay.DungeonsAndRaids)
+            return HandleDungeonsAndRaidsKeyboard(keyboard, state);
 
         if (keyboard.IsKeyPressed(Keys.I))
         {
@@ -382,6 +394,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (keyboard.IsKeyPressed(Keys.P))
         {
             _overlay = ActiveOverlay.SocialParty;
+            return true;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.M))
+        {
+            _overlay = ActiveOverlay.DungeonsAndRaids;
             return true;
         }
 
@@ -504,6 +522,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
+        if (keyboard.IsKeyPressed(Keys.D0) || keyboard.IsKeyPressed(Keys.NumPad0))
+        {
+            var intTargetId = battle.ActiveTelegraph?.CasterId ?? targetId;
+            _network.EnqueueSend(new BattleActionIntent(battle.BattleId, BattleActionType.Interrupt, intTargetId));
+            return true;
+        }
+
         // Atalhos rápidos [4]..[9] para skills ativas da Effect DSL!
         if (self is not null && self.ActiveSkills.Count > 0)
         {
@@ -576,9 +601,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             RenderTradeOverlay(state.ActiveTrade, state.Sheet);
         }
+        else if (_overlay == ActiveOverlay.DungeonsAndRaids)
+        {
+            RenderDungeonsAndRaidsOverlay(state);
+        }
         else
         {
-            RenderWorldMap(state.Welcome, state.World);
+            RenderWorldMap(state.Welcome, state.World, state.InstanceState);
         }
 
         RenderHudPanel(state);
@@ -587,7 +616,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderLoginScreen()
     {
-        AsciiUiHelpers.DrawBox(this, 10, 4, 80, 34, "SLOPIA - RPG ASCII MULTIPLAYER (FASE 4 - MUNDO VIVO & PVP)", Color.Gold);
+        AsciiUiHelpers.DrawBox(this, 10, 4, 80, 34, "SLOPIA - RPG ASCII MULTIPLAYER (FASE 5 - ENDGAME & RAIDS)", Color.Gold);
 
         this.Print(14, 7, "  ____  _     ___  ____ ___    _   ", Color.Cyan);
         this.Print(14, 8, " / ___|| |   / _ \\|  _ \\_ _|  / \\  ", Color.Cyan);
@@ -613,22 +642,31 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         this.Print(14, 31, $"Status: {AsciiUiHelpers.Truncate(_network.StatusText, 64)}", Color.Orange);
     }
 
-    private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world)
+    private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world, InstanceStateMessage? instanceState)
     {
-        var biomeLabel = FormatBiomeLabel(world.CurrentBiome);
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, $"{world.ZoneName} - {biomeLabel}", Color.DarkCyan);
+        var usingInstance = instanceState?.Instance is not null && instanceState.TileRows is not null;
+        var tileRows = usingInstance ? instanceState!.TileRows! : welcome.TileRows;
+        var mapW = usingInstance ? instanceState!.MapWidth : welcome.MapWidth;
+        var mapH = usingInstance ? instanceState!.MapHeight : welcome.MapHeight;
 
-        // Câmera centrada no jogador local (suporta mapas maiores que 64x34!)
-        var mapW = welcome.MapWidth;
-        var mapH = welcome.MapHeight;
+        var title = usingInstance
+            ? $"{world.ZoneName} [INSTANCIA | O=Sair | $=Bau]"
+            : $"{world.ZoneName} - {FormatBiomeLabel(world.CurrentBiome)}";
+        var borderColor = usingInstance
+            ? (instanceState!.Instance!.Kind == InstanceKind.Raid ? Color.Crimson : Color.MediumPurple)
+            : Color.DarkCyan;
+
+        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, title, borderColor);
+
+        // Câmera centrada no jogador local (suporta Overworld 96x54 e Instâncias 48x28!)
         var camX = Math.Clamp(world.Self.X - (ViewportWidth / 2), 0, Math.Max(0, mapW - ViewportWidth));
         var camY = Math.Clamp(world.Self.Y - (ViewportHeight / 2), 0, Math.Max(0, mapH - ViewportHeight));
 
         for (var vy = 0; vy < ViewportHeight; vy++)
         {
             var my = camY + vy;
-            if (my >= welcome.TileRows.Length) break;
-            var row = welcome.TileRows[my];
+            if (my >= tileRows.Length) break;
+            var row = tileRows[my];
 
             for (var vx = 0; vx < ViewportWidth; vx++)
             {
@@ -905,6 +943,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, battleTitle, borderCol);
 
         this.Print(2, 2, battle.IsPvp ? "ADVERSARIOS (PVP):" : "INIMIGOS:", Color.OrangeRed);
+        if (battle.BossState is not null)
+        {
+            var bs = battle.BossState;
+            var aggro = string.IsNullOrWhiteSpace(bs.TopThreatTargetName) ? "-" : bs.TopThreatTargetName;
+            this.Print(14, 2, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName} | AGGRO: {aggro}", 50), Color.Gold);
+        }
+
         var enemies = battle.Combatants.Where(c => c.Side == enemySide).ToList();
         var livingEnemies = enemies.Where(c => c.IsAlive).ToList();
         var selectedId = livingEnemies.Count > 0 ? livingEnemies[_selectedEnemyIndex % livingEnemies.Count].Id : null;
@@ -930,6 +975,16 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 this.Print(4, row + 1, AsciiUiHelpers.Truncate(stLine, 58), Color.MediumOrchid);
             }
             row += 2;
+        }
+
+        if (battle.ActiveTelegraph is not null)
+        {
+            var tele = battle.ActiveTelegraph;
+            var pct = (int)Math.Round(100.0 * tele.ChargeTicks / Math.Max(1, tele.MaxChargeTicks));
+            var pulse = ((int)(_elapsedSeconds * 6)) % 2 == 0;
+            var intHint = tele.Interruptible ? " -> [0] INTERROMPER!" : " -> DEFENDA!";
+            var teleText = $"[CONJURANDO: {tele.SkillName} {pct}%]{intHint}";
+            this.Print(2, 9, AsciiUiHelpers.Truncate(teleText.PadRight(62), 62), pulse ? Color.Yellow : Color.White, Color.DarkRed);
         }
 
         this.Print(2, 10, new string('-', 62), Color.DarkGray);
@@ -967,7 +1022,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         // Barra de Comandos + Skills Ativas DSL ([4]..[9])
         AsciiUiHelpers.DrawBox(this, 2, 21, 62, 7, "COMANDOS BTA & SKILLS DSL (PRE-SELECIONE A QUALQUER HORA)", Color.Gold);
-        this.Print(4, 22, "[1] Atacar   [2] Defender   [3] Fugir   [TAB] Trocar Alvo", Color.White);
+        this.Print(4, 22, "[1]Atacar [2]Def [3]Fugir [0]Interromper [TAB]Alvo", Color.White);
 
         if (selfCombatant is not null && selfCombatant.ActiveSkills.Count > 0)
         {
@@ -1068,13 +1123,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         this.Print(68, 25, "MENUS & CONTROLES:", Color.LightSteelBlue);
-        this.Print(68, 26, "[E] NPC / Corpo / Lutar / Curar", Color.LimeGreen);
+        this.Print(68, 26, "[E] NPC/Bau/Portal/Lutar/Curar", Color.LimeGreen);
         this.Print(68, 27, "[I] Itens  [C] Stats  [K] Skills", Color.Gold);
-        this.Print(68, 28, "[P] Party / Duelo / PvP", Color.Cyan);
-        this.Print(68, 29, "[T] Troca Segura (2 Etapas)", Color.Yellow);
+        this.Print(68, 28, "[P] Party/PvP  [T] Troca", Color.Cyan);
+        this.Print(68, 29, "[M] Masmorras & Raids Endgame", Color.MediumOrchid);
         this.Print(68, 30, "[ENTER] Chat ([TAB] canal)", Color.Gray);
 
-        this.Print(68, 32, "M/F/G/Q NPCs | % Corpo PvP", Color.Gold);
+        this.Print(68, 32, "M/F/G/Q NPCs | % Corpo | $ Bau", Color.Gold);
         this.Print(68, 33, "@ Jogador | X Batalha | , PvP", Color.MediumPurple);
         this.Print(68, 34, $"Pos: ({self.X},{self.Y})", Color.DarkGray);
     }
@@ -1130,6 +1185,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TileType.Swamp => (Color.OliveDrab, Color.Black),
         TileType.Sand => (Color.Khaki, Color.Black),
         TileType.Mountain => (Color.LightGray, Color.DarkSlateGray),
+        TileType.DungeonFloor => (Color.DimGray, Color.Black),
+        TileType.TreasureChest => (Color.Gold, Color.Black),
+        TileType.TrapTile => (Color.OrangeRed, Color.Black),
         _ => (Color.White, Color.Black)
     };
 
@@ -1177,6 +1235,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         BattleActionType.Defend => "DEFENDER",
         BattleActionType.Flee => "FUGIR",
         BattleActionType.UseSkill => "SKILL",
+        BattleActionType.Interrupt => "INTERROMPER",
         _ => "-"
     };
 }

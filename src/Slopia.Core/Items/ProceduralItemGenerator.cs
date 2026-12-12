@@ -119,6 +119,99 @@ public static class ProceduralItemGenerator
         };
     }
 
+    /// <summary>
+    /// Gera um item exclusivo de raridade Mítico (Raid Endgame) com 4–5 stats altos e efeito transformador na Effect DSL v1.
+    /// </summary>
+    public static ItemInstance CreateMythicRaidDrop(int raidLevel, string mythicTheme, Random rng)
+    {
+        var lvl = Math.Clamp(raidLevel, 10, 100);
+        var slot = (EquipmentSlot)rng.Next(9);
+        var scale = 3.25; // Acima de Lendário (2.80)
+        var (baseName, handRule, atk, def, matk, mdef, hp, mp) = RollSlotTemplate(slot, lvl, scale, rng);
+        var statMax = Math.Max(4, (int)Math.Round((2 + lvl * 0.30) * 2.2));
+        var bonusStats = RollRandomStats(rolls: 5, perRollMax: statMax, rng);
+
+        var idSuffix = Guid.NewGuid().ToString("N")[..6];
+        var mythicSkill = rng.Next(3) switch
+        {
+            0 => new SkillDefinition
+            {
+                Id = $"myth_colapso_{idSuffix}",
+                Name = "Convergencia Mitica",
+                Description = "Skill Mitica: Dano arcano alto + atraso de BTA (-260) + drenagem vital.",
+                Kind = SkillKind.Active,
+                Target = SkillTarget.SingleEnemy,
+                Element = ElementType.Arcane,
+                MpCost = 18,
+                Effects =
+                [
+                    new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.65, DamageType = DamageType.Magical, Element = ElementType.Arcane },
+                    new EffectOperation { Op = EffectOp.AtbShift, Delta = -260 },
+                    new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.30 }
+                ]
+            },
+            1 => new SkillDefinition
+            {
+                Id = $"myth_egide_{idSuffix}",
+                Name = "Egide dos Titãs",
+                Description = "Skill Mitica: Cria Escudo coletivo e aplica Barreira em todos os aliados.",
+                Kind = SkillKind.Active,
+                Target = SkillTarget.AllAllies,
+                Element = ElementType.Holy,
+                MpCost = 20,
+                Effects =
+                [
+                    new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Spr, Multiplier = 2.0, DurationTurns = 3 },
+                    new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3, Potency = 0.35 }
+                ]
+            },
+            _ => new SkillDefinition
+            {
+                Id = $"myth_eco_{idSuffix}",
+                Name = "Ressonancia Mitica",
+                Description = "Passiva Mitica: 40% de chance ao acertar de adiantar BTA (+220) e curar.",
+                Kind = SkillKind.Passive,
+                Target = SkillTarget.Self,
+                Element = ElementType.Arcane,
+                Effects =
+                [
+                    new EffectOperation
+                    {
+                        Op = EffectOp.PassiveTrigger,
+                        TriggerEvent = PassiveTriggerEvent.OnHit,
+                        Chance = 0.40,
+                        TriggeredEffects =
+                        [
+                            new EffectOperation { Op = EffectOp.AtbShift, Delta = 220 },
+                            new EffectOperation { Op = EffectOp.Heal, ScalingStat = StatKind.Spr, Multiplier = 0.85 }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        return new ItemInstance
+        {
+            Id = $"myth_{Guid.NewGuid():N}"[..14],
+            Name = $"Mitico {baseName} {mythicTheme}".Trim(),
+            Description = $"Reliquia Mitica exclusiva de Raid ({mythicTheme}): [{mythicSkill.Name}] {mythicSkill.Description}",
+            Slot = slot,
+            HandRule = handRule,
+            Rarity = ItemRarity.Mitico,
+            RequiredLevel = Math.Max(1, lvl - 5),
+            BonusAtk = atk,
+            BonusDef = def,
+            BonusMatk = matk,
+            BonusMdef = mdef,
+            BonusHp = hp + 40,
+            BonusMp = mp + 25,
+            BonusStats = bonusStats,
+            GrantedSkill = mythicSkill,
+            IsIdentified = true,
+            BasePrice = 1200 + (lvl * 25)
+        };
+    }
+
     private static ItemRarity RollRarity(Random rng)
     {
         var roll = rng.NextDouble();
