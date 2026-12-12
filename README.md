@@ -78,6 +78,23 @@ chmod +x scripts/publish.sh
 - Windows: `.\publish\win-x64\slopia-server\Slopia.Server.exe` e `.\publish\win-x64\slopia-client\Slopia.Client.exe`
 - Linux: `./publish/linux-x64/slopia-server/Slopia.Server` e `./publish/linux-x64/slopia-client/Slopia.Client`
 
+### CI/CD e GitHub Releases (Semantic Versioning)
+
+O repositório conta com workflows automatizados em `.github/workflows/`:
+
+- **CI (`ci.yml`):** Executa restore, build `Release` e testes `xUnit` em `ubuntu-latest` e `windows-latest` a cada `push` ou `pull_request` em `main`.
+- **Release (`release.yml`):** Valida a versão em **SemVer 2.0.0**, executa build e testes em Linux e Windows, publica pacotes self-contained de **`Slopia.Server`** e **`Slopia.Client`** para `win-x64` (`.zip`) e `linux-x64` (`.tar.gz`), gera `SHA256SUMS.txt` e cria a **GitHub Release** com notas automáticas (`.github/release.yml`).
+
+**Como publicar uma nova Release:**
+1. **Via tag Git (SemVer):**
+   ```bash
+   git tag v2.1.0
+   git push origin v2.1.0
+   # Suporta também pre-releases, ex: v2.2.0-rc.1 (marcadas automaticamente como Pre-release)
+   ```
+2. **Manualmente pela aba Actions (`Release — Build, Test & Publish` → `Run workflow`):**
+   - Escolha `bump` (`patch`, `minor`, `major` para calcular a próxima tag automaticamente a partir da última release, ou `custom` para informar a versão manualmente), com opções de `prerelease` e `draft`.
+
 ---
 
 ## Testes Automatizados

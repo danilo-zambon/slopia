@@ -1,0 +1,30 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: 'Novidades & Recursos'
+      labels:
+        - enhancement
+        - feature
+    - title: 'Correções'
+      labels:
+        - bug
+        - fix
+    - title: 'Balanceamento & IA'
+      labels:
+        - balance
+        - ai
+    - title: 'Infraestrutura & CI/CD'
+      labels:
+        - ci
+        - chore
+        - dependencies
+    - title: 'Documentação'
+      labels:
+        - documentation
+    - title: 'Outras Alterações'
+      labels:
+        - '*'

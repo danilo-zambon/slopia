@@ -45,6 +45,9 @@
   - **Penalidade de Morte PvE (`WorldSimulation.cs`):** Morrer para monstros em PvE agora deduz **20% do XP atual** e **15% do ouro** carregado (nunca abaixo de 0, sem regredir nível), persistindo no SQLite WAL.
   - **Excluir Personagem com Confirmação (`ProtocolMessages.cs`, `WorldDatabase.cs`, `WorldSimulation.cs`, `GameNetworkClient.cs`, `SlopiaRootScreen.cs`):** Botão `[4] Excluir Personagem (Permanente)` no menu `[ESC]`, exigindo digitar exatamente **`excluir`** com validação no servidor e exclusão atômica ACID em todas as tabelas do personagem.
   - **Qualidade:** **52/52 testes xUnit aprovados** (**0 avisos, 0 erros** no build `Release` de `Slopia.sln`).
+- **CI/CD & GitHub Releases SemVer (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/release.yml`):**
+  - **CI (`ci.yml`):** Build `Release` e suíte `xUnit` em matriz cross-platform (`ubuntu-latest` + `windows-latest`) com `.NET 10`, cache NuGet e upload de resultados `.trx` em `push`/`pull_request` na branch `main`.
+  - **Release SemVer (`release.yml`):** Disparo por tag `v*.*.*` ou manualmente (`workflow_dispatch` com incremento `patch`/`minor`/`major`/`custom`, suporte a pre-release e draft), validação estrita SemVer 2.0.0, injeção de `Version`/`AssemblyVersion`/`FileVersion`/`InformationalVersion`, portão de testes cross-platform, publicação self-contained de `Slopia.Server` e `Slopia.Client` para `win-x64` (`.zip`) e `linux-x64` (`.tar.gz`), verificação de arquivos `data/`, geração de `SHA256SUMS.txt` e publicação automática como GitHub Release com changelog categorizado (`.github/release.yml`).
 
 ## 2. Variáveis de Ambiente do Servidor (IA Local)
 - `SLOPIA_PORT` (`5050` padrão)
@@ -55,6 +58,6 @@
 - `SLOPIA_AI_TIMEOUT` (`30` segundos padrão)
 
 ## 3. Ideias Opcionais Pós-v1.0 (Backlog Futuro)
-- Publicar binários assinados / releases CI (GitHub Actions) para `win-x64` e `linux-x64`.
+- Assinatura de código (Authenticode/GPG) dos binários publicados nas GitHub Releases.
 - Streaming token-a-token via SSE na janela ASCII de diálogo com NPCs.
 - Sistema de Guildas, Banco Seguro na Vila (para guardar ouro/itens antes da Fronteira PvP) e Ranking de Melhor Tempo em Raids (`/ranking`).
