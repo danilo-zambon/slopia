@@ -269,6 +269,7 @@ public static class BtaEngine
             case BattleActionType.Defend:
                 actor.IsDefending = true;
                 actor.Atb = 0;
+                battle.AddVisualEvent(actor.Id, actor.Id, "defend", 0, false, "DEFESA", ElementType.Physical);
                 RecordLog(battle, tickEvents, $"{actor.Name} assumiu postura defensiva (-45% dano).");
                 break;
 
@@ -453,6 +454,7 @@ public static class BtaEngine
 
         battle.ActiveTelegraph = null;
         target.Atb = 0;
+        battle.AddVisualEvent(actor.Id, target.Id, "interrupt", 0, true, "INTERROMPIDO!", ElementType.Arcane);
         RecordLog(battle, tickEvents, $"[INTERROMPIDO!] {actor.Name} quebrou [{tele.SkillName}] de {target.Name}!");
         return true;
     }
@@ -570,6 +572,7 @@ public static class BtaEngine
                 target.Hp = Math.Min(target.MaxHp, target.Hp + amount);
                 var actual = target.Hp - before;
                 actor.Threat += actual * 0.5;
+                battle.AddVisualEvent(actor.Id, target.Id, "heal", actual, false, $"+{actual} HP", ElementType.Holy);
                 RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{actual} HP.");
                 return 0;
             }
@@ -649,6 +652,7 @@ public static class BtaEngine
                 var statVal = GetEffectiveStat(actor, op.ScalingStat);
                 var shieldAmount = Math.Max(8, (int)Math.Round((statVal * 1.8 + actor.Level * 3) * op.Multiplier));
                 target.ShieldHp += shieldAmount;
+                battle.AddVisualEvent(actor.Id, target.Id, "shield", shieldAmount, false, $"+{shieldAmount} ESCUDO", ElementType.Holy);
                 RecordLog(battle, tickEvents, $"  -> {target.Name} ganhou Escudo de {shieldAmount} HP.");
                 return 0;
             }
@@ -695,6 +699,7 @@ public static class BtaEngine
         var missChance = (target.Derived.EvadeChance * 0.5) + (attacker.HasStatus(StatusEffectKind.Blind) ? 0.30 : 0.0);
         if (rng.NextDouble() < Math.Min(0.75, missChance))
         {
+            battle.AddVisualEvent(attacker.Id, target.Id, "miss", 0, false, "ESQUIVA!", op.Element);
             RecordLog(battle, tickEvents, $"{attacker.Name} errou o golpe em {target.Name}!");
             return 0;
         }
@@ -740,6 +745,9 @@ public static class BtaEngine
         var shieldTag = absorbed > 0 ? $" (Escudo -{absorbed})" : string.Empty;
         var defTag = target.IsDefending ? " (Defendido)" : string.Empty;
         var actionLabel = skillName is null ? "golpeou" : $"atingiu ({skillName})";
+        var fxKind = op.DamageType == DamageType.Magical ? "magic" : "attack";
+        var popupLabel = isCrit ? $"CRIT -{finalDamage}!" : (absorbed > 0 && finalDamage == 0 ? "BLOQUEIO!" : $"-{finalDamage}");
+        battle.AddVisualEvent(attacker.Id, target.Id, fxKind, finalDamage, isCrit, popupLabel, op.Element);
 
         RecordLog(battle, tickEvents, $"{attacker.Name} {actionLabel} {target.Name} causando {finalDamage} de dano{critTag}{shieldTag}{defTag}.");
 

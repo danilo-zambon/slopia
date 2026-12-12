@@ -169,6 +169,43 @@ public sealed class BtaEngineTests
         Assert.Empty(player.ActionQueue);
     }
 
+    [Fact]
+    public void VisualEvents_AndAutoBattlePlannerWorkCorrectly()
+    {
+        var battle = new BattleState { BattleId = "test_auto_fx" };
+        var pStats = new PrimaryStats(14, 14, 12, 10, Dex: 20, Lck: 8);
+        var bStats = new PrimaryStats(10, 20, 10, 10, Dex: 5, Lck: 5);
+
+        var player = CreateCombatant("p1", "AutoHero", true, CombatantSide.Allies, pStats);
+        var boss = CreateCombatant("boss1", "Boss", false, CombatantSide.Enemies, bStats);
+        boss.Hp = 2000;
+        boss.MaxHp = 2000;
+        battle.Combatants.AddRange([player, boss]);
+
+        // 1. Quando Telegraph está ativo, AutoBattlePlanner prioriza Interrupt!
+        battle.ActiveTelegraph = new ActiveBossTelegraph
+        {
+            CasterId = boss.Id,
+            CasterName = boss.Name,
+            SkillName = "CATACLISMO",
+            Interruptible = true,
+            MaxChargeTicks = 80
+        };
+        var intIntent = AutoBattlePlanner.DecideNextAction(battle.ToSnapshot(), player.Id);
+        Assert.NotNull(intIntent);
+        Assert.Equal(BattleActionType.Interrupt, intIntent.Action);
+
+        // 2. Quando fila já tem ação manual, AutoBattlePlanner retorna null (nunca atropela o jogador!)
+        battle.ActiveTelegraph = null;
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, boss.Id));
+        Assert.Null(AutoBattlePlanner.DecideNextAction(battle.ToSnapshot(), player.Id));
+
+        // 3. Executar turno gera BattleVisualEventDto para animações estilo Loop Hero!
+        player.Atb = StatsCalculator.AtbMax;
+        BtaEngine.AdvanceTick(battle, new Random(10));
+        Assert.NotEmpty(battle.RecentVisualEvents);
+    }
+
     private static CombatantState CreateCombatant(string id, string name, bool isPlayer, CombatantSide side, PrimaryStats stats)
     {
         var derived = StatsCalculator.CalculateDerived(1, stats);

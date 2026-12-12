@@ -32,6 +32,17 @@ public sealed record QueuedBattleAction(
     string? SkillId = null,
     string? Label = null);
 
+public sealed record BattleVisualEventDto(
+    long Seq,
+    long Tick,
+    string ActorId,
+    string TargetId,
+    string Kind,
+    int Amount,
+    bool IsCrit,
+    string Label,
+    ElementType Element);
+
 public sealed class CombatantState
 {
     public required string Id { get; init; }
@@ -111,6 +122,17 @@ public sealed class BattleState
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
     public List<CombatantState> Combatants { get; } = [];
     public Queue<string> RecentLog { get; } = new();
+    public Queue<BattleVisualEventDto> RecentVisualEvents { get; } = new();
+    private long _visualEventSeq;
+
+    public void AddVisualEvent(string actorId, string targetId, string kind, int amount, bool isCrit, string label, ElementType element = ElementType.Physical)
+    {
+        RecentVisualEvents.Enqueue(new BattleVisualEventDto(++_visualEventSeq, Tick, actorId, targetId, kind, amount, isCrit, label, element));
+        while (RecentVisualEvents.Count > 16)
+        {
+            RecentVisualEvents.Dequeue();
+        }
+    }
 
     public void AddLog(string line)
     {
@@ -192,7 +214,8 @@ public sealed class BattleState
             RecentLog.ToList(),
             PvpMode,
             bossDto,
-            teleDto);
+            teleDto,
+            RecentVisualEvents.ToList());
     }
 }
 
@@ -238,4 +261,5 @@ public sealed record BattleSnapshotDto(
     List<string> RecentLog,
     PvpMode PvpMode = PvpMode.None,
     BossPhaseDto? BossState = null,
-    ActiveTelegraphDto? ActiveTelegraph = null);
+    ActiveTelegraphDto? ActiveTelegraph = null,
+    List<BattleVisualEventDto>? RecentVisualEvents = null);

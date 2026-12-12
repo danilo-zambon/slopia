@@ -86,6 +86,22 @@ public sealed partial class SlopiaRootScreen
                 }
             }
 
+            // Clique direto em um inimigo no Palco Loop Hero seleciona o alvo!
+            if (_network.IsConnected && snap.Battle is not null &&
+                snap.Battle.Battle.Outcome == BattleOutcome.Ongoing &&
+                !string.IsNullOrWhiteSpace(_hoveredStageEnemyId))
+            {
+                var self = snap.Battle.Battle.Combatants.FirstOrDefault(c => c.Id == snap.Welcome?.PlayerId);
+                var selfSide = self?.Side ?? CombatantSide.Allies;
+                var livingEnemies = snap.Battle.Battle.Combatants.Where(c => c.Side != selfSide && c.IsAlive).ToList();
+                var idx = livingEnemies.FindIndex(e => e.Id == _hoveredStageEnemyId);
+                if (idx >= 0)
+                {
+                    _selectedEnemyIndex = idx;
+                    return true;
+                }
+            }
+
             // Clique direto no mapa de exploração (mover ou interagir com entidade clicada)
             if (_network.IsConnected && snap.World is not null &&
                 _overlay == ActiveOverlay.None &&

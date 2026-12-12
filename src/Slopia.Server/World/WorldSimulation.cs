@@ -1038,7 +1038,20 @@ public sealed partial class WorldSimulation
             {
                 RefreshCombatLockLocked(player);
             }
-            outbox.Add(new OutboundMessage(player.Record.Id, new BattleStateMessage(battle.ToSnapshot())));
+            var snap = battle.ToSnapshot();
+            foreach (var pId in battle.Combatants.Where(c => c.IsPlayer && _players.ContainsKey(c.Id)).Select(c => c.Id))
+            {
+                outbox.Add(new OutboundMessage(pId, new BattleStateMessage(snap)));
+            }
+        }
+        else
+        {
+            var actor = battle.Combatants.FirstOrDefault(c => c.Id == player.Record.Id);
+            if (actor is not null && actor.ActionQueue.Count >= BtaEngine.MaxQueuedActions)
+            {
+                outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("combat", $"Fila de ações cheia ({BtaEngine.MaxQueuedActions}/{BtaEngine.MaxQueuedActions})! Use [Limpar] para trocar.")));
+                outbox.Add(new OutboundMessage(player.Record.Id, new BattleStateMessage(battle.ToSnapshot())));
+            }
         }
     }
 

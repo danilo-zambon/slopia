@@ -38,25 +38,18 @@ Endpoints:
 - WebSocket: `ws://127.0.0.1:5050/ws`
 - Healthcheck: `http://127.0.0.1:5050/health`
 
-### 2. Abrir Um ou Mais Clientes ASCII (Multiplayer Co-op / Raid / PvP)
+### 2. Abrir Um ou Mais Clientes ASCII/Qud (Escala 4K + Mouse + Loop Hero)
 ```bash
 dotnet run --project src/Slopia.Client -- --name Danilo --class guardiao --autoconnect
-dotnet run --project src/Slopia.Client -- --name Aliado --class cronomante --autoconnect
+# Opcional para 4K: --scale 3 (padrão é --scale 2 = 1600x1408 px; pressione [F11] para Tela Cheia)
+dotnet run --project src/Slopia.Client -- --name Aliado --class cronomante --scale 2 --autoconnect
 ```
 
 ### 3. Controles no Jogo (Mouse & Teclado)
-- **Mouse Completo:** Clique/segure no mapa para caminhar ou clique direto em NPCs, Monstros, Baús (`$`), Portais (`O`), Corpos (`%`) e Batalhas para interagir; clique direito interage; passe o mouse para inspecionar; todos os menus, abas de chat, lojas, inventário, troca e ações de combate são clicáveis (com scroll da roda do mouse nas listas).
-- **Visual Caves of Qud:** Tileset pixel-art `16×16` ativado por padrão (`[V]` alterna entre **Qud 16px** e **ASCII Clássico**).
-- **Exploração:** `WASD` / `Setas` ou clique no mapa | `[E]` / `Espaço` / clique direito interagir.
-- **Menus:**
-  - `[I]` **Equipamentos (9 Slots) & Mochila** (`TAB` alterna, `ENTER` ou clique equipa/usa consumível, `[R]` Identificar relíquia com IA).
-  - `[C]` **Ficha & Stats FF7** (`1..6` ou botões `+1`).
-  - `[K]` **Árvores de Habilidades** (`ENTER` ou clique desbloqueia nós T1–T5).
-  - `[P]` **Social, Party, Duelos & PvP Aberto** (`1..6` ou botões clicáveis).
-  - `[T]` **Troca Segura em 2 Etapas** (clique nos itens, `-10g`/`+10g`, `[L]` Travar, `[F]` Confirmar).
-  - `[M]` **Masmorras Temáticas (Lv 1–100) & Raids Endgame (Lv 40/60/80/100)** (`TAB` alterna, `ENTER` ou clique entrar, `[X]` sair da instância).
-  - `[ENTER]` **Chat Segmentado** (`TAB` ou abas clicáveis `Global`/`Local`/`Grupo`; comandos `/g`, `/l`, `/p`, `/w Nome msg`, `/masmorra`, `/raid`, `/sair`, `/evento`).
-- **Combate BTA (Fila de até 3 Ações):** `[1]` Atacar | `[2]` Defender | `[3]` Fugir | **`[0]` Interromper Telegraph** | `[4]..[9]` Skills da Effect DSL | `[Backspace]` ou `[Limpar]` limpa a fila de 3 ações | `[TAB]` ou clique no inimigo troca o alvo.
+- **Escala 4K & Tela Cheia:** Abre em escala `2×` (`1600×1408` px) redimensionável (`Fit`); pressione **`[F11]`** (ou botão `[F11] Tela`) para Tela Cheia nítida em 4K, ou passe `--scale 1|2|3`.
+- **Mouse Completo:** Clique/segure no mapa para caminhar ou clique direto em NPCs, Monstros, Baús (`$`), Portais (`O`), Corpos (`%`) e Batalhas para interagir; clique direito interage; passe o mouse para inspecionar; no combate, clique nos inimigos no **Palco Loop Hero** para mirar; todos os menus, abas de chat e listas suportam clique e scroll.
+- **Visual Caves of Qud & Animações:** Tileset pixel-art `16×16` vivo com ondas de água, partículas por bioma e combate animado estilo *Loop Hero* (`[V]` alterna **Qud 16px** / **ASCII**).
+- **Combate BTA (Fila de 3 Ações + Auto-Battle):** `[1]` Atacar | `[2]` Defender | `[3]` Fugir | **`[0]` Interromper Telegraph** | `[4]..[9]` Skills da Effect DSL | **`[A]` Auto-Battle (desligado por padrão)** | `[Backspace]` ou `[Limpar]` limpa os 3 slots da fila | `[TAB]` ou clique no inimigo troca o alvo.
 
 ---
 
@@ -89,4 +82,4 @@ chmod +x scripts/publish.sh
 ```bash
 dotnet test tests/Slopia.Tests/Slopia.Tests.csproj
 ```
-Suíte completa `xUnit` (**33/33 testes** cobrindo BTA + fila de 3 ações, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).
+Suíte completa `xUnit` (**35/35 testes** cobrindo BTA + fila de 3 ações + Auto-Battle + eventos visuais Loop Hero, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).

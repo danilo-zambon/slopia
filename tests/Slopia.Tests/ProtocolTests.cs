@@ -73,4 +73,35 @@ public sealed class ProtocolTests
             Assert.Equal(original.GetType(), restored.GetType());
         }
     }
+
+    [Fact]
+    public void BattleStateMessage_RoundTripsThreeActionQueueAndVisualEvents()
+    {
+        var battle = new BattleState { BattleId = "bat_rt" };
+        var stats = new PrimaryStats(10, 10, 10, 10, 10, 10);
+        var derived = StatsCalculator.CalculateDerived(1, stats);
+        var p = new CombatantState
+        {
+            Id = "p1", Name = "Heroi", IsPlayer = true, Side = CombatantSide.Allies,
+            Stats = stats, Derived = derived, Hp = derived.MaxHp, MaxHp = derived.MaxHp, Mp = derived.MaxMp, MaxMp = derived.MaxMp
+        };
+        battle.Combatants.Add(p);
+        Slopia.Core.Combat.BtaEngine.QueueAction(battle, "p1", BattleActionType.Attack, "m1");
+        Slopia.Core.Combat.BtaEngine.QueueAction(battle, "p1", BattleActionType.Defend, null);
+        Slopia.Core.Combat.BtaEngine.QueueAction(battle, "p1", BattleActionType.Attack, "m1");
+        battle.AddVisualEvent("p1", "m1", "attack", 42, true, "CRIT -42!", ElementType.Physical);
+
+        var json = ProtocolSerializer.SerializeServer(new BattleStateMessage(battle.ToSnapshot()));
+        var restored = ProtocolSerializer.DeserializeServer(json) as BattleStateMessage;
+
+        Assert.NotNull(restored);
+        var restoredHero = restored.Battle.Combatants.Single(c => c.Id == "p1");
+        Assert.NotNull(restoredHero.ActionQueue);
+        Assert.Equal(3, restoredHero.ActionQueue.Count);
+        Assert.Equal("Atacar", restoredHero.ActionQueue[0].Label);
+        Assert.Equal("Defender", restoredHero.ActionQueue[1].Label);
+        Assert.NotNull(restored.Battle.RecentVisualEvents);
+        Assert.Single(restored.Battle.RecentVisualEvents);
+        Assert.Equal(42, restored.Battle.RecentVisualEvents[0].Amount);
+    }
 }
