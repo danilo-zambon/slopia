@@ -1,6 +1,6 @@
 # 03 — Game Design (Sistemas RPG, Combate, Mundo e Multiplayer)
 
-> **Status:** Núcleo RPG, IA Local, NPCs Reativos, Economia Determinística, World Director, Social e PvP Estilo Tibia Implementados (Fases 1–4); Masmorras/Raids na Fase 5  
+> **Status:** Todos os Sistemas de Game Design Implementados e Validados (Fases 1–5 concluídas)  
 > **Última atualização:** 2026-12-12
 
 ---
@@ -116,7 +116,7 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 
 ---
 
-## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids *(Overworld, Bestiário, NPCs, Economia e World Director Implementados; Masmorras/Raids na Fase 5)*
+## 5. Mundo Procedural, Masmorras, Monstros, Eventos e Raids *(Implementado — Fases 2–5)*
 
 ### 5.1 Overworld e Masmorras Temáticas
 - **Overworld:** Gerado via Seed com ruído 2D (biomas: Planície, Floresta, Pântano, Deserto, Montanha, Terras Vulcânicas, Tundra), cidades com NPCs, estradas e portais de masmorras distribuídos por faixa de nível.

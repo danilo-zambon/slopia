@@ -52,9 +52,9 @@ flowchart LR
 - [x] Motor econômico 100% determinístico (`EconomyEngine`: Oferta/Demanda × Evento Regional × Reputação × Pechincha limitada) com `economy_ledger` transacional e proteção anti-prompt-injection/arbitragem.
 - [x] World Director: eventos de mapa (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*) alterando spawns, preços locais e recompensas em tempo real + UI completa no `Slopia.Client` (SadConsole) + 26/26 testes `xUnit`.
 
-## Fase 5 — Masmorras Temáticas, Raids e Empacotamento Cross-Platform
+## Fase 5 — Masmorras Temáticas, Raids e Empacotamento Cross-Platform *(Concluída)*
 **Critério de Pronto:** Masmorras por faixa de nível (1–100) com Bosses temáticos, Raids multi-fase para 4–8+ jogadores com aggro e telegraphs ASCII, e builds prontos de distribuição para Windows e Linux.
-- [ ] Gerador de Masmorras Temáticas instanciadas por faixa de nível (solo e grupo) com Boss final.
-- [ ] Sistema de Raids: Threat/Aggro, fases de Boss, telegraphs no BTA, mecânicas de interrupção e loot Mítico.
-- [ ] Balanceamento geral da curva Lv 1–100 e testes de carga do servidor + fila de IA.
-- [ ] Empacotamento e guia de execução para Windows e Linux (`slopia-server` + `slopia-client`).
+- [x] Gerador de Masmorras Temáticas instanciadas por faixa de 10 níveis (`1-10`..`91-100`, 10 faixas em `EndgameCatalog` + `DungeonInstanceGenerator`) com salas, baús (`$`), armadilhas (`!`), isolamento AOI, escala por Party e Boss final.
+- [x] Sistema de Raids (4 Raids: Lv 40, 60, 80 e 100): Threat/Aggro priorizado, 3 fases de Boss com transições narradas em ASCII, Telegraphs `[CONJURANDO: ...]` no BTA, mecânica de interrupção (`[0]` `BattleActionType.Interrupt` + Stun/Silence/AtbShift), loot **Mítico** (`CreateMythicRaidDrop`) e persistência ACID em `raid_progress`.
+- [x] Balanceamento geral da curva Lv 1–100 (`data/balance/progression.json` + auditoria automatizada Lv 1–100) e teste de carga (20 jogadores simultâneos + fila assíncrona de IA muito abaixo do orçamento de `50ms` / 20 Hz).
+- [x] Empacotamento e guia de execução para Windows (`scripts/publish.ps1`) e Linux (`scripts/publish.sh`) + `README.md` atualizado + 31/31 testes `xUnit` em Release.

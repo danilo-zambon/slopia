@@ -1,6 +1,6 @@
 # 02 — Stack Tecnológica
 
-> **Status:** Implementado e Validado (Fases 1–4 concluídas em `.NET 10`)  
+> **Status:** Implementado e Validado (Fases 1–5 concluídas em `.NET 10`)  
 > **Última atualização:** 2026-12-12
 
 ## 1. Requisitos de Plataforma e Idioma
@@ -19,7 +19,7 @@
 | **Cliente ASCII (Desktop)** | **SadConsole** (`SadConsole.Host.MonoGame` + `MonoGame.Framework.DesktopGL`) | `SadConsole 10.10.1` — janela gráfica ASCII 60 FPS Windows/Linux com fonte CP437 consistente e UI interativa. |
 | **Rede (Cliente ↔ Servidor)** | **ASP.NET Core WebSockets** + `ClientWebSocket` + `System.Text.Json` | Protocolo polimórfico assíncrono em `/ws` + healthcheck `/health`. |
 | **Banco de Dados** | **SQLite (modo WAL)** via `Microsoft.Data.Sqlite` | `Microsoft.Data.Sqlite 11.0.1` — portabilidade estilo Minecraft (`worlds/default/slopia.db`) com transações ACID e auto-migração. |
-| **Testes Automatizados** | **xUnit** (`Slopia.Tests`) | `Microsoft.NET.Test.Sdk 18.13.0`, `xunit 2.9.3`, `xunit.runner.visualstudio 4.0.2` (**26/26 testes passando**). |
+| **Testes Automatizados** | **xUnit** (`Slopia.Tests`) | `Microsoft.NET.Test.Sdk 18.13.0`, `xunit 2.9.3`, `xunit.runner.visualstudio 4.0.2` (**31/31 testes passando**). |
 
 ### Estrutura da Solution (`Slopia.sln`)
 ```text

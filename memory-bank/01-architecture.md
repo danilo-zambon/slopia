@@ -1,6 +1,6 @@
 # 01 — Arquitetura do Sistema
 
-> **Status:** Implementado (Fases 1–4 concluídas; Fase 5 expandirá Masmorras Temáticas e Raids)  
+> **Status:** Implementado e Validado (Fases 1–5 concluídas — Arquitetura Completa v1.0)  
 > **Última atualização:** 2026-12-12
 
 ## 1. Visão Geral (Topologia Cliente-Servidor + IA Local)
@@ -84,14 +84,13 @@ Contém código determinístico e contratos compartilhados entre servidor e clie
 ## 3. Protocolo de Rede (`Slopia.Core/Protocol/ProtocolMessages.cs`)
 - **Transporte:** WebSockets (`ASP.NET Core /ws` + `ClientWebSocket`), healthcheck HTTP em `GET /health`.
 - **Serialização:** `System.Text.Json` polimórfico (`type` discriminator, camelCase).
-- **Mensagens Implementadas (Fases 1–4):**
-  - `Client -> Server`: `LoginIntent`, `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent`, `ChatSendIntent` (Global/Local/Party/Whisper), `AllocateStatIntent`, `UnlockSkillNodeIntent`, `EquipItemIntent`, `UnequipSlotIntent`, `IdentifyItemIntent`, `PartyIntent`, `TradeIntent`, `DuelRequestIntent`, `PvpAttackIntent`, `LootCorpseIntent`, `NpcChatIntent`, `ShopTransactionIntent`, `UseItemIntent`.
-  - `Server -> Client`: `WelcomeMessage`, `WorldSnapshotMessage`, `CharacterSheetMessage`, `BattleStateMessage`, `BattleEndedMessage`, `LogMessage`, `ErrorMessage`, `PartyUpdateMessage`, `TradeUpdateMessage`, `DuelInviteMessage`, `NpcDialogMessage`, `WorldEventBannerMessage`.
-- **Mensagens Previstas (Fase 5):** `EnterDungeonIntent`, `RaidActionIntent`.
+- **Mensagens Implementadas (Fases 1–5):**
+  - `Client -> Server`: `LoginIntent`, `MoveIntent`, `InteractIntent`, `JoinBattleIntent`, `BattleActionIntent` (inclui `Interrupt`), `ChatSendIntent` (Global/Local/Party/Whisper), `AllocateStatIntent`, `UnlockSkillNodeIntent`, `EquipItemIntent`, `UnequipSlotIntent`, `IdentifyItemIntent`, `PartyIntent`, `TradeIntent`, `DuelRequestIntent`, `PvpAttackIntent`, `LootCorpseIntent`, `NpcChatIntent`, `ShopTransactionIntent`, `UseItemIntent`, `EnterDungeonIntent`, `LeaveInstanceIntent`, `EnterRaidIntent`.
+  - `Server -> Client`: `WelcomeMessage`, `WorldSnapshotMessage`, `CharacterSheetMessage`, `BattleStateMessage` (com `BossState` e `ActiveTelegraph`), `BattleEndedMessage`, `LogMessage`, `ErrorMessage`, `PartyUpdateMessage`, `TradeUpdateMessage`, `DuelInviteMessage`, `NpcDialogMessage`, `WorldEventBannerMessage`, `InstanceStateMessage`.
 
 ## 4. Persistência de Dados (`Slopia.Server/Persistence/WorldDatabase.cs`)
 - **Banco Primário:** **SQLite em modo WAL** salvo na pasta do mundo do servidor (`worlds/default/slopia.db` ou `SLOPIA_DB_PATH`), garantindo portabilidade estilo Minecraft.
-- **Tabelas Implementadas (SQLite WAL v4):**
+- **Tabelas Implementadas (SQLite WAL v5):**
   - `players` (identidade, nível, XP, `gold`, pontos livres de stat/skill, classe de nascença, classe especializada, 6 stats FF7, vitais, posição, `equipment_json`, `inventory_json`, `unlocked_nodes_json`).
   - `bestiary_templates` (skills de IA cacheadas por espécie + bioma + faixa de nível).
   - `ai_item_pool` (itens Raros/Épicos pré-gerados prontos para drop instantâneo).
@@ -100,5 +99,5 @@ Contém código determinístico e contratos compartilhados entre servidor e clie
   - `economy_ledger` (estoque atual/alvo e volume de compra/venda por NPC/item).
   - `corpses` (`Corpse Container` temporário de PvP Aberto com ouro, itens, janela de prioridade do vencedor e expiração).
   - `world_state` (estado persistido de eventos do World Director).
-- **Tabelas Previstas (Fase 5):** `raid_progress` (progresso e bloqueios de Raids).
-- **Transações Críticas ACID:** `ExecuteAtomicTrade`, `ExecuteAtomicShopTransaction`, `ExecuteAtomicPvpDeathCorpse`, `ExecuteAtomicLootCorpse`, `TryPopPooledItem` e `SavePlayerCustomTreeNodes` executam em **transações atômicas SQLite**.
+  - `raid_progress` (clears, melhor tempo em segundos e data da última vitória por jogador/Raid).
+- **Transações Críticas ACID:** `ExecuteAtomicTrade`, `ExecuteAtomicShopTransaction`, `ExecuteAtomicPvpDeathCorpse`, `ExecuteAtomicLootCorpse`, `RecordRaidClearAtomic`, `TryPopPooledItem` e `SavePlayerCustomTreeNodes` executam em **transações atômicas SQLite**.

@@ -1,6 +1,6 @@
 # 00 — Project Brief (Visão Geral do Slopia)
 
-> **Status:** Fases 0, 1, 2, 3 e 4 Concluídas → Próxima etapa: **Fase 5 (Masmorras Temáticas, Raids & Empacotamento Cross-Platform)**  
+> **Status:** Todas as Fases (0–5) Concluídas — Produto Completo v1.0 pronto para distribuição Windows & Linux  
 > **Última atualização:** 2026-12-12
 
 ## 1. Conceito Central
@@ -27,13 +27,13 @@
 - [x] Skill Trees geradas por IA vinculadas às classes do personagem (Tier 1 base + Tiers 2–5 gerados assincronamente em `player_skill_trees`).
 - [x] Equipamentos em 9 slots: 2 mãos (regras 1H/2H/Escudo/Dual-Wield), capacete, armadura, calça, bota, 2 anéis, 1 amuleto.
 - [x] Itens com raridade, atributos distribuídos aleatoriamente e efeitos/skills gerados por IA (`ai_item_pool` + mecânica `[R] Identificar Item`).
-- [x] Overworld procedural multi-bioma (`96×54`) implementado; [ ] Masmorras temáticas instanciadas por nível com Boss final *(Fase 5)*.
+- [x] Overworld procedural multi-bioma (`96×54`) e **Masmorras Temáticas** instanciadas por faixa de 10 níveis (`Lv 1-10` .. `Lv 91-100`) com salas, baús (`$`), armadilhas (`!`), escala dinâmica por grupo e Boss final.
 - [x] Monstros procedurais com drops de itens e skills geradas por IA salvas no Bestiário (`bestiary_templates`).
 - [x] Assistência em batalhas visíveis na mesma área (`X` pulsante), chat segmentado (Global/Local/Party/Whisper), sistema de Party, troca segura em 2 etapas (Lock + Confirm ACID), duelos consensuais (sem perda) e PvP aberto estilo Tibia com Combat Lock (`30s`), Amuleto de Proteção e drop parcial em `Corpse Container` transacional.
 - [x] NPCs reativos ao comportamento do jogador e eventos mundiais (`Aldo`, `Bram`, `Capita Valeria`, `Sabia Lyra`) com memória/reputação (`-100..+100`), diálogo IA assíncrono (`NpcDialogueJob`) + whitelist estrita de ações, missões dinâmicas, auxílio de guarda e hostilidade.
 - [x] Economia viva 100% determinística (`EconomyEngine`: Oferta/Demanda × Evento Regional × Reputação × Pechincha máx `-10%`) com compra/venda transacional ACID e proteção contra prompt injection/arbitragem.
 - [x] Eventos de mapa dinâmicos via World Director (*Invasão de Cidade*, *Queda de Meteoro*, *NPC em Perigo*) alterando spawns, preços locais e recompensas em tempo real.
-- [ ] Raids com bosses muito fortes e recompensas superiores exigindo vários jogadores simultâneos *(Fase 5)*.
+- [x] **Raids Endgame** (4 Raids: Lv 40, 60, 80 e 100) para 4–8+ jogadores com Threat/Aggro, múltiplas fases de Boss, Telegraphs `[CONJURANDO: ...]` no BTA, mecânica de interrupção (`[0]`), loot **Mítico** e persistência atômica em `raid_progress`.
 
 ## 4. Definição de Sucesso
 - **MVP / Vertical Slice (Fase 1):** 2 jogadores em Windows/Linux conectam a um servidor local, exploram um mapa ASCII procedural e cooperam em uma batalha BTA contra monstros sem travamentos.
