@@ -95,7 +95,29 @@ public enum QudGlyph : int
     MonsterElemental = 81,
     MonsterGargoyle = 82,
     MonsterSerpent = 83,
-    MonsterBat = 84
+    MonsterBat = 84,
+    MonsterSlimeSnow = 85,
+    MonsterSlimeMagma = 86,
+    MonsterSlimeMushroom = 87,
+    MonsterSlimeCrystal = 88,
+    MonsterSlimeSakura = 89,
+    MonsterWolfFrost = 90,
+    MonsterSpiderLava = 91,
+    MonsterSpiderIce = 92,
+    MonsterMushroom = 93,
+    MonsterLion = 94,
+    MonsterVampire = 95,
+    MonsterPlant = 96,
+    MonsterKitsune = 97,
+    MonsterPhoenix = 98,
+    MonsterSamurai = 99,
+    MonsterCobra = 100,
+    CherryGround = 101,
+    MushroomFloor = 102,
+    SavannaGrass = 103,
+    GraveyardSoil = 104,
+    JungleFloor = 105,
+    AshGround = 106
 }
 
 /// <summary>
@@ -158,16 +180,23 @@ public static class QudTilesetFactory
         // Sprites novos de biomas, criaturas e efeitos táticos
         foreach (var (glyph, pattern) in ExtraSpritePatterns)
         {
-            StampEnhanced32Pattern(pixels, (int)glyph, pattern, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+            var isEntityOrFx = !IsGroundTileGlyph(glyph);
+            StampEnhanced32Pattern(pixels, (int)glyph, pattern, isEntityOrFx);
             if (HasAnimatedFrameB(glyph))
             {
                 var frameB = BuildAnimatedFrameBPattern(glyph, pattern);
-                StampEnhanced32Pattern(pixels, (int)glyph + AnimFrameBOffset, frameB, isEntityOrFx: (int)glyph >= (int)QudGlyph.TreasureChest);
+                StampEnhanced32Pattern(pixels, (int)glyph + AnimFrameBOffset, frameB, isEntityOrFx);
             }
         }
 
         return pixels;
     }
+
+    private static bool IsGroundTileGlyph(QudGlyph glyph) => glyph is
+        QudGlyph.Snow or QudGlyph.Lava1 or QudGlyph.Lava2 or QudGlyph.RuinsFloor or
+        QudGlyph.AbyssGround or QudGlyph.Bridge or QudGlyph.CherryGround or
+        QudGlyph.MushroomFloor or QudGlyph.SavannaGrass or QudGlyph.GraveyardSoil or
+        QudGlyph.JungleFloor or QudGlyph.AshGround;
 
     public static bool HasAnimatedFrameB(QudGlyph glyph) => glyph switch
     {
@@ -179,7 +208,11 @@ public static class QudTilesetFactory
         QudGlyph.MonsterCosmic or QudGlyph.MonsterPeaceful or QudGlyph.MonsterYeti or QudGlyph.MonsterFireBeast or
         QudGlyph.MonsterKnight or QudGlyph.MonsterSpider or QudGlyph.MonsterSkeleton or QudGlyph.MonsterDragon or
         QudGlyph.MonsterDemon or QudGlyph.MonsterElemental or QudGlyph.MonsterGargoyle or QudGlyph.MonsterSerpent or
-        QudGlyph.MonsterBat or QudGlyph.BossDungeon or QudGlyph.BossRaid or
+        QudGlyph.MonsterBat or QudGlyph.MonsterSlimeSnow or QudGlyph.MonsterSlimeMagma or QudGlyph.MonsterSlimeMushroom or
+        QudGlyph.MonsterSlimeCrystal or QudGlyph.MonsterSlimeSakura or QudGlyph.MonsterWolfFrost or
+        QudGlyph.MonsterSpiderLava or QudGlyph.MonsterSpiderIce or QudGlyph.MonsterMushroom or QudGlyph.MonsterLion or
+        QudGlyph.MonsterVampire or QudGlyph.MonsterPlant or QudGlyph.MonsterKitsune or QudGlyph.MonsterPhoenix or
+        QudGlyph.MonsterSamurai or QudGlyph.MonsterCobra or QudGlyph.BossDungeon or QudGlyph.BossRaid or
         QudGlyph.BattleSwords or QudGlyph.CorpseRibcage or QudGlyph.EventBeacon => true,
         _ => false
     };
@@ -194,7 +227,7 @@ public static class QudTilesetFactory
 
     public static QudGlyph PickTerrainGlyph(TileType tile, int x, int y, bool animFrame)
     {
-        var hash = Math.Abs((x * 73856093) ^ (y * 19349663));
+        var hash = unchecked((uint)((x * 73856093) ^ (y * 19349663)));
         return tile switch
         {
             TileType.Grass => (hash % 3) switch
@@ -222,6 +255,12 @@ public static class QudTilesetFactory
             TileType.AbyssGround => QudGlyph.AbyssGround,
             TileType.Crystal => QudGlyph.Crystal,
             TileType.Bridge => QudGlyph.Bridge,
+            TileType.CherryGround => QudGlyph.CherryGround,
+            TileType.MushroomFloor => QudGlyph.MushroomFloor,
+            TileType.SavannaGrass => QudGlyph.SavannaGrass,
+            TileType.GraveyardSoil => QudGlyph.GraveyardSoil,
+            TileType.JungleFloor => QudGlyph.JungleFloor,
+            TileType.AshGround => QudGlyph.AshGround,
             _ => QudGlyph.Grass1
         };
     }
@@ -243,39 +282,83 @@ public static class QudTilesetFactory
             return QudGlyph.BossRaid;
         if (m.IsChestGuard || lower.Contains("guardiao") || lower.Contains("colosso") || lower.Contains("avatar"))
             return QudGlyph.BossDungeon;
-        if (lower.Contains("dragao") || lower.Contains("draco") || lower.Contains("serpe"))
-            return QudGlyph.MonsterDragon;
-        if (lower.Contains("demonio"))
-            return QudGlyph.MonsterDemon;
+
+        // Variantes específicas de bioma (sprites exclusivos por tema!)
+        if (lower.Contains("slime"))
+        {
+            if (lower.Contains("neve") || lower.Contains("nevasca") || lower.Contains("gelo") || lower.Contains("glacial"))
+                return QudGlyph.MonsterSlimeSnow;
+            if (lower.Contains("magma") || lower.Contains("lava") || lower.Contains("cinza") || lower.Contains("fogo"))
+                return QudGlyph.MonsterSlimeMagma;
+            if (lower.Contains("fung") || lower.Contains("cogumelo") || lower.Contains("esporo"))
+                return QudGlyph.MonsterSlimeMushroom;
+            if (lower.Contains("prism") || lower.Contains("cristal") || lower.Contains("arcano") || lower.Contains("abiss"))
+                return QudGlyph.MonsterSlimeCrystal;
+            if (lower.Contains("petala") || lower.Contains("sakura") || lower.Contains("cerej") || lower.Contains("tropic"))
+                return QudGlyph.MonsterSlimeSakura;
+            return QudGlyph.MonsterSlime;
+        }
         if (lower.Contains("aranha"))
+        {
+            if (lower.Contains("magma") || lower.Contains("lava") || lower.Contains("vulc") || lower.Contains("cinza"))
+                return QudGlyph.MonsterSpiderLava;
+            if (lower.Contains("geada") || lower.Contains("neve") || lower.Contains("cristal") || lower.Contains("gelo"))
+                return QudGlyph.MonsterSpiderIce;
             return QudGlyph.MonsterSpider;
-        if (lower.Contains("esqueleto") || lower.Contains("mumia") || lower.Contains("lich"))
+        }
+        if (lower.Contains("lobo"))
+        {
+            if (lower.Contains("glacial") || lower.Contains("neve") || lower.Contains("invernal") || lower.Contains("cinza"))
+                return QudGlyph.MonsterWolfFrost;
+            return QudGlyph.MonsterWolf;
+        }
+        if (lower.Contains("miconide") || lower.Contains("cogumelo") || lower.Contains("esporo"))
+            return QudGlyph.MonsterMushroom;
+        if (lower.Contains("leao") || lower.Contains("jaguar") || lower.Contains("hiena") || lower.Contains("pantera") || lower.Contains("tigre"))
+            return QudGlyph.MonsterLion;
+        if (lower.Contains("vampiro") || lower.Contains("nosferatu") || lower.Contains("carmim"))
+            return QudGlyph.MonsterVampire;
+        if (lower.Contains("planta") || lower.Contains("carnivora") || lower.Contains("flor") || lower.Contains("tangle"))
+            return QudGlyph.MonsterPlant;
+        if (lower.Contains("kitsune") || lower.Contains("tanuki"))
+            return QudGlyph.MonsterKitsune;
+        if (lower.Contains("fenix") || lower.Contains("grifo") || lower.Contains("aguia") || lower.Contains("falcao") || lower.Contains("corvo") || lower.Contains("mariposa"))
+            return QudGlyph.MonsterPhoenix;
+        if (lower.Contains("samurai") || lower.Contains("ronin") || lower.Contains("oni"))
+            return QudGlyph.MonsterSamurai;
+        if (lower.Contains("cobra") || lower.Contains("naja") || lower.Contains("vibora") || lower.Contains("sucuri"))
+            return QudGlyph.MonsterCobra;
+
+        if (lower.Contains("dragao") || lower.Contains("draco") || lower.Contains("serpe") || lower.Contains("wyvern"))
+            return QudGlyph.MonsterDragon;
+        if (lower.Contains("demonio") || lower.Contains("diabrete") || lower.Contains("senhor das cinzas"))
+            return QudGlyph.MonsterDemon;
+        if (lower.Contains("esqueleto") || lower.Contains("mumia") || lower.Contains("lich") || lower.Contains("zumbi") || lower.Contains("coveiro"))
             return QudGlyph.MonsterSkeleton;
         if (lower.Contains("gargula"))
             return QudGlyph.MonsterGargoyle;
-        if (lower.Contains("serpente") || lower.Contains("basilisco") || lower.Contains("sanguessuga"))
+        if (lower.Contains("serpente") || lower.Contains("basilisco") || lower.Contains("sanguessuga") || lower.Contains("crocodilo"))
             return QudGlyph.MonsterSerpent;
-        if (lower.Contains("morcego") || lower.Contains("coruja"))
+        if (lower.Contains("morcego") || lower.Contains("coruja") || lower.Contains("vespa") || lower.Contains("gafanhoto"))
             return QudGlyph.MonsterBat;
-        if (lower.Contains("elemental") || lower.Contains("automato"))
+        if (lower.Contains("elemental") || lower.Contains("automato") || lower.Contains("constructo") || lower.Contains("esfinge"))
             return QudGlyph.MonsterElemental;
-        if (!m.IsAggressive && (lower.Contains("cervo") || lower.Contains("raposa") || lower.Contains("tartaruga") || lower.Contains("espirito")))
+        if (!m.IsAggressive && (lower.Contains("cervo") || lower.Contains("raposa") || lower.Contains("tartaruga") || lower.Contains("espirito") || lower.Contains("gazela")))
             return QudGlyph.MonsterPeaceful;
-        if (lower.Contains("yeti") || lower.Contains("valquiria") || lower.Contains("nevasca") || lower.Contains("urso"))
+        if (lower.Contains("yeti") || lower.Contains("valquiria") || lower.Contains("nevasca") || lower.Contains("urso") || lower.Contains("gorila"))
             return QudGlyph.MonsterYeti;
-        if (lower.Contains("salamandra") || lower.Contains("magma") || lower.Contains("escorpiao") || lower.Contains("javali"))
+        if (lower.Contains("salamandra") || lower.Contains("magma") || lower.Contains("escorpiao") || lower.Contains("javali") || lower.Contains("rinoceronte") || lower.Contains("escaravelho"))
             return QudGlyph.MonsterFireBeast;
-        if (lower.Contains("cavaleiro") || lower.Contains("sentinela") || lower.Contains("arquimago") || lower.Contains("mago"))
+        if (lower.Contains("cavaleiro") || lower.Contains("sentinela") || lower.Contains("arquimago") || lower.Contains("mago") || lower.Contains("xama") || lower.Contains("necromante"))
             return QudGlyph.MonsterKnight;
-        if (lower.Contains("slime") || lower.Contains("sapo")) return QudGlyph.MonsterSlime;
-        if (lower.Contains("lobo")) return QudGlyph.MonsterWolf;
-        if (lower.Contains("ent")) return QudGlyph.MonsterEnt;
-        if (lower.Contains("espectro")) return QudGlyph.MonsterSpecter;
+        if (lower.Contains("sapo")) return QudGlyph.MonsterSlime;
+        if (lower.Contains("ent") || lower.Contains("treant")) return QudGlyph.MonsterEnt;
+        if (lower.Contains("espectro") || lower.Contains("banshee") || lower.Contains("alma") || lower.Contains("sombra")) return QudGlyph.MonsterSpecter;
         if (lower.Contains("hidra")) return QudGlyph.MonsterHydra;
-        if (lower.Contains("golem") || lower.Contains("mamute")) return QudGlyph.MonsterGolem;
-        if (lower.Contains("bandido") || lower.Contains("saqueador") || lower.Contains("corsario") || lower.Contains("mercenario") || lower.Contains("renegado"))
+        if (lower.Contains("golem") || lower.Contains("mamute") || lower.Contains("troll") || lower.Contains("gigante")) return QudGlyph.MonsterGolem;
+        if (lower.Contains("bandido") || lower.Contains("saqueador") || lower.Contains("corsario") || lower.Contains("mercenario") || lower.Contains("renegado") || lower.Contains("cacador"))
             return QudGlyph.MonsterBandit;
-        if (lower.Contains("estelar") || lower.Contains("meteor") || m.Glyph == '*') return QudGlyph.MonsterCosmic;
+        if (lower.Contains("estelar") || lower.Contains("meteor") || lower.Contains("abiss") || lower.Contains("vazio") || m.Glyph == '*') return QudGlyph.MonsterCosmic;
         return QudGlyph.MonsterGoblin;
     }
 
@@ -496,9 +579,18 @@ public static class QudTilesetFactory
                 break;
 
             case QudGlyph.MonsterSlime:
+            case QudGlyph.MonsterSlimeSnow:
+            case QudGlyph.MonsterSlimeMagma:
+            case QudGlyph.MonsterSlimeMushroom:
+            case QudGlyph.MonsterSlimeCrystal:
+            case QudGlyph.MonsterSlimeSakura:
             case QudGlyph.MonsterHydra:
             case QudGlyph.MonsterSerpent:
+            case QudGlyph.MonsterCobra:
             case QudGlyph.MonsterSpider:
+            case QudGlyph.MonsterSpiderLava:
+            case QudGlyph.MonsterSpiderIce:
+            case QudGlyph.MonsterPlant:
                 // Compressão elástica (squish vertical + leve abertura lateral)
                 for (var y = 1; y < 15; y++) CopyRowShifted(y - 1, y, 0);
                 for (var y = 12; y < 16; y++) CopyRowShifted(y, y, 0);
@@ -513,6 +605,8 @@ public static class QudTilesetFactory
             case QudGlyph.MonsterSpecter:
             case QudGlyph.MonsterElemental:
             case QudGlyph.MonsterCosmic:
+            case QudGlyph.MonsterVampire:
+            case QudGlyph.MonsterPhoenix:
             case QudGlyph.SummonAlly:
                 // Flutuação / bater de asas (sobe 1px + chispas nas extremidades das asas!)
                 for (var y = 1; y < 16; y++) CopyRowShifted(y, y - 1, 0);
@@ -821,6 +915,426 @@ public static class QudTilesetFactory
             "....+######+....",
             "......####......",
             ".......##.......",
+            "................"
+        ],
+        // === 16 NOVOS SPRITES EXCLUSIVOS DE INIMIGOS E VARIANTES POR BIOMA ===
+        [QudGlyph.MonsterSlimeSnow] =
+        [
+            ".......##.......",
+            "....#..##..#....",
+            ".....+####+.....",
+            "...+########+...",
+            "..####++++####..",
+            ".###++++++++###.",
+            ".##++-####-++##.",
+            ".##++######++##.",
+            "###++++++++++###",
+            "##++++####++++##",
+            "##++++++++++++##",
+            ".###++++++++###.",
+            "..############..",
+            "...----------...",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSlimeMagma] =
+        [
+            ".....#....#.....",
+            "....##.##.##....",
+            "...+########+...",
+            "..####++++####..",
+            ".###++####++###.",
+            ".##++######++##.",
+            "###++-####-++###",
+            "##++++####++++##",
+            "##++########++##",
+            "###++++++++++###",
+            "####++++++++####",
+            ".##############.",
+            "..--########--..",
+            "...----------...",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSlimeMushroom] =
+        [
+            "....########....",
+            "..###++##++###..",
+            ".##++######++##.",
+            ".##############.",
+            "..-##########-..",
+            "...+########+...",
+            "..###++++++###..",
+            "..##+-####-+##..",
+            ".###++++++++###.",
+            ".##++++++++++##.",
+            ".###++++++++###.",
+            "..############..",
+            "...----------...",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSlimeCrystal] =
+        [
+            ".......##.......",
+            "......####......",
+            "....#+####+#....",
+            "...####++####...",
+            "..##++####++##..",
+            ".##++######++##.",
+            ".##++-####-++##.",
+            "###++++++++++###",
+            "##++##++++##++##",
+            ".##++++++++++##.",
+            "..###++++++###..",
+            "...##########...",
+            "....--------....",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSlimeSakura] =
+        [
+            ".....##..##.....",
+            "....########....",
+            ".....##++##.....",
+            "...+########+...",
+            "..###++++++###..",
+            ".###++++++++###.",
+            ".##++-####-++##.",
+            ".##++++++++++##.",
+            "###++######++###",
+            "##++++++++++++##",
+            ".###++++++++###.",
+            "..############..",
+            "...----------...",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterWolfFrost] =
+        [
+            "..##........##..",
+            "..###......###..",
+            "..############..",
+            ".###-######-###.",
+            ".##############.",
+            "..###++++++###..",
+            ".##+########+##.",
+            "###++######++###",
+            "##+++######+++##",
+            ".##++######++##.",
+            "..############..",
+            "..###..##..###..",
+            "..##...##...##..",
+            ".###........###.",
+            ".--..........--.",
+            "................"
+        ],
+        [QudGlyph.MonsterSpiderLava] =
+        [
+            ".#...#....#...#.",
+            "..#..######..#..",
+            "...##########...",
+            "#..###++++###..#",
+            ".#.##+####+##.#.",
+            "..###-####-###..",
+            ".##############.",
+            "#..###++++###..#",
+            "..##++++++++##..",
+            ".#..########..#.",
+            "#...##.##.##...#",
+            "....#..##..#....",
+            "...#........#...",
+            "..#..........#..",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterSpiderIce] =
+        [
+            "#.....####.....#",
+            ".#...##++##...#.",
+            "..#.##++++##.#..",
+            "...##########...",
+            ".#.##-####-##.#.",
+            "#..###++++###..#",
+            "..####++++####..",
+            ".#.##++++++##.#.",
+            "#...########...#",
+            "..#..######..#..",
+            ".#...##..##...#.",
+            "#...#......#...#",
+            "...#........#...",
+            "................",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterMushroom] =
+        [
+            "....########....",
+            "..###++##++###..",
+            ".##++######++##.",
+            "###+##++++##+###",
+            "################",
+            ".--------------.",
+            "....########....",
+            "....##-##-##....",
+            "....########....",
+            "...###++++###...",
+            "..##.######.##..",
+            "..#..######..#..",
+            ".....##..##.....",
+            "....###..###....",
+            "....--....--....",
+            "................"
+        ],
+        [QudGlyph.MonsterLion] =
+        [
+            "...##########...",
+            "..###++++++###..",
+            ".###+######+###.",
+            ".##+#-####-#+##.",
+            ".###+######+###.",
+            "..###++##++###..",
+            "...##########...",
+            "..############..",
+            ".###++++++++###.",
+            ".##++++++++++##.",
+            "..############..",
+            "..###......###..",
+            "..##........##..",
+            ".###........###.",
+            ".--..........--.",
+            "................"
+        ],
+        [QudGlyph.MonsterVampire] =
+        [
+            ".....######.....",
+            "....########....",
+            "....##-##-##....",
+            "...##########...",
+            ".####++++++####.",
+            "##.###++++###.##",
+            "##..########..##",
+            "###.########.###",
+            "###..######..###",
+            ".##..######..##.",
+            "..#..######..#..",
+            ".....##..##.....",
+            "....###..###....",
+            "....##....##....",
+            "...--......--...",
+            "................"
+        ],
+        [QudGlyph.MonsterPlant] =
+        [
+            "...##..##..##...",
+            "..####+##+####..",
+            ".###++++++++###.",
+            ".##+########+##.",
+            ".###+#-##-#+###.",
+            "..############..",
+            "...##########...",
+            ".....######.....",
+            "..##..####..##..",
+            ".####.####.####.",
+            "..###.####.###..",
+            "......####......",
+            ".....######.....",
+            "....###++###....",
+            "...---....---...",
+            "................"
+        ],
+        [QudGlyph.MonsterKitsune] =
+        [
+            ".##........##...",
+            ".###......###...",
+            "..##########..#.",
+            "..##-####-##.##.",
+            "...########.###.",
+            "....######..###.",
+            "...########.###.",
+            "..###++++#####..",
+            "..##++++++###...",
+            "..##########....",
+            "...###..###.....",
+            "...##....##.....",
+            "..###....###....",
+            "..--......--....",
+            "................",
+            "................"
+        ],
+        [QudGlyph.MonsterPhoenix] =
+        [
+            ".......##.......",
+            "#.....####.....#",
+            "##...######...##",
+            "###.##+##+##.###",
+            "####+######+####",
+            ".#####++++#####.",
+            "..####++++####..",
+            "...###+##+###...",
+            ".....######.....",
+            "....###++###....",
+            "...##.####.##...",
+            "..#...####...#..",
+            ".....##..##.....",
+            "....#..##..#....",
+            "...#........#...",
+            "................"
+        ],
+        [QudGlyph.MonsterSamurai] =
+        [
+            "..#...####...#..",
+            "...##########...",
+            "....########....",
+            "....##-##-##....",
+            "...##########...",
+            "..###++++++###.#",
+            ".####++##++####.",
+            ".#.##++++++##.#.",
+            "...##########...",
+            "..############..",
+            "..###.####.###..",
+            "...##..##..##...",
+            "...##......##...",
+            "..###......###..",
+            "..--........--..",
+            "................"
+        ],
+        [QudGlyph.MonsterCobra] =
+        [
+            ".....######.....",
+            "...##########...",
+            "..###-####-###..",
+            ".####++++++####.",
+            ".###++####++###.",
+            ".###++++++++###.",
+            "..###++++++###..",
+            "....########....",
+            ".....######.....",
+            "....########....",
+            "...###++++###...",
+            "..###++++++###..",
+            "..############..",
+            "...##########...",
+            "....--------....",
+            "................"
+        ],
+        // === 6 NOVOS TERRENOS DE BIOMA ===
+        [QudGlyph.CherryGround] =
+        [
+            "................",
+            "...+........+...",
+            "..+#+......+#...",
+            "...+............",
+            "................",
+            "..........+.....",
+            ".........+#+....",
+            "..........+.....",
+            "................",
+            "....+...........",
+            "...+#+.....+....",
+            "....+.....+#+...",
+            "...........+....",
+            "................",
+            ".......+........",
+            "................"
+        ],
+        [QudGlyph.MushroomFloor] =
+        [
+            "................",
+            "...++...........",
+            "..+##+..........",
+            "...--.......++..",
+            "...+.......+##+.",
+            "............--..",
+            "............+...",
+            ".......++.......",
+            "......+##+......",
+            ".......--.......",
+            ".......+........",
+            "..++............",
+            ".+##+.......++..",
+            "..--.......+##+.",
+            "..+.........--..",
+            "................"
+        ],
+        [QudGlyph.SavannaGrass] =
+        [
+            "................",
+            "..+.....+.......",
+            "..+.....+....+..",
+            ".++....++....+..",
+            "............++..",
+            "................",
+            ".....+..........",
+            ".....+.....+....",
+            "....++.....+....",
+            "..........++....",
+            "..+.............",
+            "..+....+........",
+            ".++....+.....+..",
+            "......++.....+..",
+            "............++..",
+            "................"
+        ],
+        [QudGlyph.GraveyardSoil] =
+        [
+            "................",
+            ".....+..........",
+            "....+#+.........",
+            ".....+..........",
+            ".....-......-...",
+            "...........---..",
+            "................",
+            "................",
+            "..-........+....",
+            ".---......+#+...",
+            "...........+....",
+            "...........-....",
+            "......--........",
+            ".....----.......",
+            "................",
+            "................"
+        ],
+        [QudGlyph.JungleFloor] =
+        [
+            "................",
+            ".++......++.....",
+            "..+#+.....+#+...",
+            "...++......++...",
+            "................",
+            "..........++....",
+            "...++......+#+..",
+            "....+#+.....++..",
+            ".....++.........",
+            "................",
+            ".++.......++....",
+            "..+#+......+#+..",
+            "...++.......++..",
+            "................",
+            "......++........",
+            "................"
+        ],
+        [QudGlyph.AshGround] =
+        [
+            "................",
+            "..--.......-....",
+            ".----+....--+...",
+            "................",
+            ".......--.......",
+            "......---.......",
+            "................",
+            "...........--...",
+            "...-......---+..",
+            "..--+...........",
+            "................",
+            "........--......",
+            "..--...----.....",
+            ".---+...........",
+            "................",
             "................"
         ]
     };

@@ -21,7 +21,13 @@ public enum TileType : byte
     RuinsFloor = 16,
     AbyssGround = 17,
     Crystal = 18,
-    Bridge = 19
+    Bridge = 19,
+    CherryGround = 20,
+    MushroomFloor = 21,
+    SavannaGrass = 22,
+    GraveyardSoil = 23,
+    JungleFloor = 24,
+    AshGround = 25
 }
 
 public enum BiomeType : byte
@@ -35,7 +41,15 @@ public enum BiomeType : byte
     Tundra = 6,
     Volcano = 7,
     ArcaneRuins = 8,
-    CorruptedAbyss = 9
+    CorruptedAbyss = 9,
+    CherryBlossom = 10,
+    MushroomGrove = 11,
+    CrystalCavern = 12,
+    Savanna = 13,
+    CursedGraveyard = 14,
+    FrozenPeaks = 15,
+    Jungle = 16,
+    Ashlands = 17
 }
 
 public enum ZoneType : byte
@@ -115,6 +129,12 @@ public static class TileGlyphs
         TileType.AbyssGround => '%',
         TileType.Crystal => 'C',
         TileType.Bridge => 'B',
+        TileType.CherryGround => 'p',
+        TileType.MushroomFloor => 'm',
+        TileType.SavannaGrass => 'v',
+        TileType.GraveyardSoil => 'g',
+        TileType.JungleFloor => 'j',
+        TileType.AshGround => 'a',
         _ => '.'
     };
 
@@ -140,6 +160,12 @@ public static class TileGlyphs
         '%' => TileType.AbyssGround,
         'C' => TileType.Crystal,
         'B' => TileType.Bridge,
+        'p' => TileType.CherryGround,
+        'm' => TileType.MushroomFloor,
+        'v' => TileType.SavannaGrass,
+        'g' => TileType.GraveyardSoil,
+        'j' => TileType.JungleFloor,
+        'a' => TileType.AshGround,
         _ => TileType.Grass
     };
 

@@ -102,7 +102,10 @@ public sealed record WorldSnapshotMessage(
     List<NpcSummaryDto>? Npcs = null,
     List<CorpseSummaryDto>? Corpses = null,
     WorldEventSummaryDto? ActiveEvent = null,
-    InstanceSummaryDto? CurrentInstance = null) : ServerMessage;
+    InstanceSummaryDto? CurrentInstance = null,
+    int ViewportOriginX = 0,
+    int ViewportOriginY = 0,
+    string[]? ViewportTileRows = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,

@@ -19,6 +19,9 @@ public sealed partial class SlopiaRootScreen
 
     private int _lastMapCamX;
     private int _lastMapCamY;
+    private int _lastMapOriginX;
+    private int _lastMapOriginY;
+    private bool _lastMapIsInfinite;
     private int _lastMapWidth;
     private int _lastMapHeight;
 
@@ -158,9 +161,23 @@ public sealed partial class SlopiaRootScreen
     {
         switch (_overlay)
         {
-            case ActiveOverlay.Inventory when snap.Sheet is { Inventory.Count: > 0 }:
-                _inventoryFocusSlots = false;
-                _inventoryCursor = (_inventoryCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
+            case ActiveOverlay.Inventory when snap.Sheet is not null:
+                if (_inventoryTab == 1)
+                {
+                    var unlockedActives = CollectUnlockedActiveSkills(snap.Sheet);
+                    if (_invSkillFocusEquipped && snap.Sheet.EquippedActiveSkillIds is { Count: > 0 } eqIds)
+                        _invEquippedSkillCursor = (_invEquippedSkillCursor + delta + eqIds.Count) % eqIds.Count;
+                    else if (unlockedActives.Count > 0)
+                    {
+                        _invSkillFocusEquipped = false;
+                        _invLibrarySkillCursor = (_invLibrarySkillCursor + delta + unlockedActives.Count) % unlockedActives.Count;
+                    }
+                }
+                else if (snap.Sheet.Inventory.Count > 0)
+                {
+                    _inventoryFocusSlots = false;
+                    _inventoryCursor = (_inventoryCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
+                }
                 break;
             case ActiveOverlay.SkillTree:
                 ScrollHeroSiegeTree(delta);
@@ -196,6 +213,8 @@ public sealed partial class SlopiaRootScreen
         var vy = _mouseCell.Y - 1;
         worldX = _lastMapCamX + vx;
         worldY = _lastMapCamY + vy;
+        if (_lastMapIsInfinite)
+            return true;
         return worldX >= 0 && worldY >= 0 && worldX < _lastMapWidth && worldY < _lastMapHeight;
     }
 
@@ -252,10 +271,16 @@ public sealed partial class SlopiaRootScreen
         // 6. Clicou no próprio tile ou tile adjacente especial (Baú/Portal/Descanso)
         if (dist <= 1)
         {
-            var tileRows = state.InstanceState?.TileRows ?? state.Welcome?.TileRows;
-            if (tileRows is not null && worldY < tileRows.Length && worldX < tileRows[worldY].Length)
+            var usingInstance = state.InstanceState?.Instance is not null && state.InstanceState.TileRows is not null;
+            var usingInf = !usingInstance && world.ViewportTileRows is { Length: > 0 };
+            var tileRows = usingInstance
+                ? state.InstanceState!.TileRows!
+                : (usingInf ? world.ViewportTileRows! : state.Welcome?.TileRows);
+            var localX = usingInf ? worldX - world.ViewportOriginX : worldX;
+            var localY = usingInf ? worldY - world.ViewportOriginY : worldY;
+            if (tileRows is not null && localY >= 0 && localY < tileRows.Length && localX >= 0 && localX < tileRows[localY].Length)
             {
-                var ch = tileRows[worldY][worldX];
+                var ch = tileRows[localY][localX];
                 if (ch is '$' or 'O' || dist == 0)
                 {
                     _network.EnqueueSend(new InteractIntent());
@@ -273,7 +298,7 @@ public sealed partial class SlopiaRootScreen
         }
     }
 
-    private string? InspectMapTileTooltip(int worldX, int worldY, WorldSnapshotMessage world, string[] tileRows)
+    private string? InspectMapTileTooltip(int worldX, int worldY, WorldSnapshotMessage world, string[] tileRows, int originX = 0, int originY = 0)
     {
         var npc = world.Npcs?.FirstOrDefault(n => n.X == worldX && n.Y == worldY);
         if (npc is not null)
@@ -298,9 +323,11 @@ public sealed partial class SlopiaRootScreen
         if (player is not null)
             return $"[JOGADOR] {player.Name} Nv.{player.Level} ({player.SpecializedClassName})";
 
-        if (worldY >= 0 && worldY < tileRows.Length && worldX >= 0 && worldX < tileRows[worldY].Length)
+        var localX = worldX - originX;
+        var localY = worldY - originY;
+        if (localY >= 0 && localY < tileRows.Length && localX >= 0 && localX < tileRows[localY].Length)
         {
-            var tile = TileGlyphs.FromChar(tileRows[worldY][worldX]);
+            var tile = TileGlyphs.FromChar(tileRows[localY][localX]);
             var label = tile switch
             {
                 TileType.TreasureChest => "Bau do Tesouro ($) - Clique para abrir",
@@ -322,6 +349,12 @@ public sealed partial class SlopiaRootScreen
                 TileType.AbyssGround => "Solo do Abismo Corrompido",
                 TileType.Crystal => "Monolito de Cristal Arcano",
                 TileType.Bridge => "Ponte Reforcada",
+                TileType.CherryGround => "Bosque de Cerejeiras",
+                TileType.MushroomFloor => "Bosque dos Cogumelos",
+                TileType.SavannaGrass => "Savana Dourada",
+                TileType.GraveyardSoil => "Cemiterio Amaldicoado",
+                TileType.JungleFloor => "Selva Tropical",
+                TileType.AshGround => "Terras de Cinzas",
                 _ => "Planicies de Slopia"
             };
             return $"({worldX},{worldY}) {label}";

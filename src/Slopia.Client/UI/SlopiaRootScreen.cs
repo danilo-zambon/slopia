@@ -97,9 +97,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly StringBuilder _deleteConfirmBuffer = new();
 
     private ActiveOverlay _overlay = ActiveOverlay.None;
+    private int _inventoryTab; // 0 = Equipamentos & Mochila, 1 = Habilidades Ativas (Equipar ate 10)
     private int _inventoryCursor;
     private bool _inventoryFocusSlots;
     private int _slotCursor;
+    private bool _invSkillFocusEquipped;
+    private int _invEquippedSkillCursor;
+    private int _invLibrarySkillCursor;
     private int _shopCursor;
     private int _socialCursor;
     private int _tradeInvCursor;
@@ -672,6 +676,53 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (sheet is not null && _overlay == ActiveOverlay.Inventory)
         {
+            if (keyboard.IsKeyPressed(Keys.D1) || keyboard.IsKeyPressed(Keys.NumPad1)) { _inventoryTab = 0; return true; }
+            if (keyboard.IsKeyPressed(Keys.D2) || keyboard.IsKeyPressed(Keys.NumPad2)) { _inventoryTab = 1; return true; }
+            if (keyboard.IsKeyPressed(Keys.Left) || keyboard.IsKeyPressed(Keys.Right))
+            {
+                _inventoryTab = _inventoryTab == 0 ? 1 : 0;
+                return true;
+            }
+
+            if (_inventoryTab == 1)
+            {
+                var unlockedActives = CollectUnlockedActiveSkills(sheet);
+                var equippedIds = sheet.EquippedActiveSkillIds ?? [];
+
+                if (keyboard.IsKeyPressed(Keys.Tab))
+                {
+                    _invSkillFocusEquipped = !_invSkillFocusEquipped;
+                    return true;
+                }
+
+                if (_invSkillFocusEquipped)
+                {
+                    if (equippedIds.Count > 0)
+                    {
+                        _invEquippedSkillCursor = Math.Clamp(_invEquippedSkillCursor, 0, equippedIds.Count - 1);
+                        if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W)) { _invEquippedSkillCursor = (_invEquippedSkillCursor - 1 + equippedIds.Count) % equippedIds.Count; return true; }
+                        if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S)) { _invEquippedSkillCursor = (_invEquippedSkillCursor + 1) % equippedIds.Count; return true; }
+                        if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.U) || keyboard.IsKeyPressed(Keys.E))
+                        {
+                            _network.EnqueueSend(new ToggleEquipSkillIntent(equippedIds[_invEquippedSkillCursor]));
+                            return true;
+                        }
+                    }
+                }
+                else if (unlockedActives.Count > 0)
+                {
+                    _invLibrarySkillCursor = Math.Clamp(_invLibrarySkillCursor, 0, unlockedActives.Count - 1);
+                    if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W)) { _invLibrarySkillCursor = (_invLibrarySkillCursor - 1 + unlockedActives.Count) % unlockedActives.Count; return true; }
+                    if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S)) { _invLibrarySkillCursor = (_invLibrarySkillCursor + 1) % unlockedActives.Count; return true; }
+                    if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.E) || keyboard.IsKeyPressed(Keys.U))
+                    {
+                        _network.EnqueueSend(new ToggleEquipSkillIntent(unlockedActives[_invLibrarySkillCursor].Skill.Id));
+                        return true;
+                    }
+                }
+                return true;
+            }
+
             if (keyboard.IsKeyPressed(Keys.Tab))
             {
                 _inventoryFocusSlots = !_inventoryFocusSlots;
@@ -1285,7 +1336,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private void RenderWorldMap(WelcomeMessage welcome, WorldSnapshotMessage world, InstanceStateMessage? instanceState, bool wideMode)
     {
         var usingInstance = instanceState?.Instance is not null && instanceState.TileRows is not null;
-        var tileRows = usingInstance ? instanceState!.TileRows! : welcome.TileRows;
+        var usingInfiniteViewport = !usingInstance && world.ViewportTileRows is { Length: > 0 };
+        var tileRows = usingInstance
+            ? instanceState!.TileRows!
+            : (usingInfiniteViewport ? world.ViewportTileRows! : welcome.TileRows);
+        var originX = usingInfiniteViewport ? world.ViewportOriginX : 0;
+        var originY = usingInfiniteViewport ? world.ViewportOriginY : 0;
         var mapW = usingInstance ? instanceState!.MapWidth : welcome.MapWidth;
         var mapH = usingInstance ? instanceState!.MapHeight : welcome.MapHeight;
 
@@ -1295,10 +1351,17 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var boxW = wideMode ? 90 : 66;
         var bannerMaxW = boxW - 4;
 
-        var camX = Math.Clamp(world.Self.X - (viewW / 2), 0, Math.Max(0, mapW - viewW));
-        var camY = Math.Clamp(world.Self.Y - (viewH / 2), 0, Math.Max(0, mapH - viewH));
+        var camX = usingInfiniteViewport
+            ? world.Self.X - (viewW / 2)
+            : Math.Clamp(world.Self.X - (viewW / 2), 0, Math.Max(0, mapW - viewW));
+        var camY = usingInfiniteViewport
+            ? world.Self.Y - (viewH / 2)
+            : Math.Clamp(world.Self.Y - (viewH / 2), 0, Math.Max(0, mapH - viewH));
         _lastMapCamX = camX;
         _lastMapCamY = camY;
+        _lastMapOriginX = originX;
+        _lastMapOriginY = originY;
+        _lastMapIsInfinite = usingInfiniteViewport;
         _lastMapWidth = mapW;
         _lastMapHeight = mapH;
 
@@ -1317,11 +1380,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var hasHover = TryGetHoveredMapWorldCoord(out var hoverWx, out var hoverWy);
         if (hasHover)
         {
-            _hoverInfoText = InspectMapTileTooltip(hoverWx, hoverWy, world, tileRows);
+            _hoverInfoText = InspectMapTileTooltip(hoverWx, hoverWy, world, tileRows, originX, originY);
         }
 
         var targetSurface = wideMode ? _mapSurfaceWide.Surface : _mapSurface.Surface;
-        RenderQudSpriteViewport(targetSurface, viewW, world, tileRows, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
+        RenderQudSpriteViewport(targetSurface, viewW, world, tileRows, originX, originY, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
 
         // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites Qud!)
         if (world.ActiveEvent is not null)
@@ -1341,6 +1404,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         int viewCols,
         WorldSnapshotMessage world,
         string[] tileRows,
+        int originX,
+        int originY,
         int camX,
         int camY,
         bool animFrame,
@@ -1351,23 +1416,25 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     {
         surf.Clear();
 
-        // 1. Terreno e Objetos 32×32 animados (água, lava, portais, árvores ao vento, baús cintilantes, cristais, armadilhas!)
+        // 1. Terreno e Objetos 32×32 animados (mapa infinito ou instância!)
         var wavePhase = (int)(_elapsedSeconds * 2.5);
         var entityPhase = (int)(_elapsedSeconds * 3.0);
         for (var vy = 0; vy < QudViewportRows; vy++)
         {
             var my = camY + vy;
-            if (my < 0 || my >= tileRows.Length) continue;
-            var row = tileRows[my];
+            var ly = my - originY;
+            if (ly < 0 || ly >= tileRows.Length) continue;
+            var row = tileRows[ly];
 
             for (var vx = 0; vx < viewCols; vx++)
             {
                 var mx = camX + vx;
-                if (mx < 0 || mx >= row.Length) continue;
-                var tile = TileGlyphs.FromChar(row[mx]);
-                var tileAnim = tile is TileType.Water or TileType.Lava ? (((mx + my + wavePhase) % 2) == 0) : animFrame;
+                var lx = mx - originX;
+                if (lx < 0 || lx >= row.Length) continue;
+                var tile = TileGlyphs.FromChar(row[lx]);
+                var tileAnim = tile is TileType.Water or TileType.Lava ? (((mx + my + wavePhase) & 1) == 0) : animFrame;
                 var glyph = QudTilesetFactory.PickTerrainGlyph(tile, mx, my, tileAnim);
-                var objAnimB = ((mx + my + wavePhase) % 2) == 1;
+                var objAnimB = ((mx + my + wavePhase) & 1) == 1;
                 var glyphIndex = QudTilesetFactory.GetAnimatedGlyph(glyph, objAnimB);
                 var (fg, bg) = GetQudTerrainColors(tile, mx, my);
                 if (tile == TileType.TreasureChest && pulseOn)
@@ -1378,24 +1445,31 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
         }
 
-        // 1b. Partículas ambientes vivas no mundo (vaga-lumes, esporos, neve, brasas, runas)
+        // 1b. Partículas ambientes vivas no mundo (vaga-lumes, pétalas, esporos, neve, brasas, runas)
         var particleCount = viewCols > QudViewportCols ? 16 : 12;
         for (var p = 0; p < particleCount; p++)
         {
             var px = (int)(((_elapsedSeconds * (1.6 + (p % 3) * 0.5)) + (p * 9)) % viewCols);
             var py = (int)(((_elapsedSeconds * (0.7 + (p % 2) * 0.4)) + (p * 5)) % QudViewportRows);
-            var curTile = (camY + py < tileRows.Length && camX + px < tileRows[camY + py].Length)
-                ? TileGlyphs.FromChar(tileRows[camY + py][camX + px])
+            var lpy = (camY + py) - originY;
+            var lpx = (camX + px) - originX;
+            var curTile = (lpy >= 0 && lpy < tileRows.Length && lpx >= 0 && lpx < tileRows[lpy].Length)
+                ? TileGlyphs.FromChar(tileRows[lpy][lpx])
                 : TileType.Grass;
-            if (curTile is TileType.Grass or TileType.Swamp or TileType.Sand or TileType.PvpGround or TileType.DungeonFloor or TileType.Snow or TileType.RuinsFloor or TileType.AbyssGround)
+            if (curTile is TileType.Grass or TileType.Swamp or TileType.Sand or TileType.PvpGround or TileType.DungeonFloor
+                or TileType.Snow or TileType.RuinsFloor or TileType.AbyssGround or TileType.CherryGround
+                or TileType.MushroomFloor or TileType.SavannaGrass or TileType.GraveyardSoil or TileType.JungleFloor or TileType.AshGround)
             {
                 var moteCol = world.CurrentBiome switch
                 {
-                    BiomeType.Swamp => QudTheme.AccentEmerald,
-                    BiomeType.Desert => QudTheme.AccentGold,
-                    BiomeType.Tundra => Color.White,
-                    BiomeType.Volcano or BiomeType.PvpFrontier => QudTheme.AccentCrimson,
-                    BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => QudTheme.AccentMagenta,
+                    BiomeType.Swamp or BiomeType.Jungle => QudTheme.AccentEmerald,
+                    BiomeType.Desert or BiomeType.Savanna => QudTheme.AccentGold,
+                    BiomeType.Tundra or BiomeType.FrozenPeaks => Color.White,
+                    BiomeType.Volcano or BiomeType.Ashlands or BiomeType.PvpFrontier => QudTheme.AccentCrimson,
+                    BiomeType.CherryBlossom => QudTheme.CherryGround.Fg,
+                    BiomeType.MushroomGrove or BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => QudTheme.AccentMagenta,
+                    BiomeType.CrystalCavern => QudTheme.Crystal.Fg,
+                    BiomeType.CursedGraveyard => QudTheme.GraveyardSoil.Fg,
                     _ => QudTheme.AccentCyan
                 };
                 surf.SetGlyph(px, py, (int)QudGlyph.FxAmbientMote, moteCol, surf.GetBackground(px, py));
@@ -1413,7 +1487,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
         }
 
-        // 3. Monstros, Guardiões de Baú & Criaturas Pacíficas (sprites 32×32 animados!)
+        // 3. Monstros, Guardiões de Baú & Variantes por Bioma (sprites 32×32 animados com cor exclusiva!)
         foreach (var monster in world.Monsters)
         {
             if (monster.InBattleId is not null) continue;
@@ -1422,24 +1496,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
             {
                 var mGlyph = QudTilesetFactory.PickMonsterGlyph(monster);
-                var mAnimB = ((entityPhase + monster.X + monster.Y) % 2) == 1;
-                var mFg = !monster.IsAggressive
-                    ? QudTheme.AccentCyan
-                    : (monster.IsChestGuard
-                        ? (pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta)
-                        : (mGlyph switch
-                        {
-                            QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon => QudTheme.AccentCrimson,
-                            QudGlyph.BossDungeon or QudGlyph.MonsterSpider => QudTheme.AccentMagenta,
-                            QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent => QudTheme.AccentEmerald,
-                            QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic or QudGlyph.MonsterKnight or QudGlyph.MonsterBat => QudTheme.AccentMagenta,
-                            QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton => Color.White,
-                            QudGlyph.MonsterElemental => QudTheme.AccentCyan,
-                            QudGlyph.MonsterFireBeast => QudTheme.AccentCrimson,
-                            QudGlyph.MonsterGolem or QudGlyph.MonsterGargoyle => QudTheme.AccentGold,
-                            QudGlyph.MonsterWolf => QudTheme.TextPrimary,
-                            _ => QudTheme.AccentAmber
-                        }));
+                var mAnimB = ((entityPhase + monster.X + monster.Y) & 1) == 1;
+                var fallbackFg = mGlyph switch
+                {
+                    QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon or QudGlyph.MonsterFireBeast
+                        or QudGlyph.MonsterSlimeMagma or QudGlyph.MonsterSpiderLava or QudGlyph.MonsterPhoenix or QudGlyph.MonsterVampire => QudTheme.AccentCrimson,
+                    QudGlyph.BossDungeon or QudGlyph.MonsterSpider or QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic
+                        or QudGlyph.MonsterKnight or QudGlyph.MonsterBat or QudGlyph.MonsterSlimeMushroom or QudGlyph.MonsterMushroom
+                        or QudGlyph.MonsterSlimeSakura or QudGlyph.MonsterKitsune => QudTheme.AccentMagenta,
+                    QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent
+                        or QudGlyph.MonsterPlant or QudGlyph.MonsterCobra => QudTheme.AccentEmerald,
+                    QudGlyph.MonsterElemental or QudGlyph.MonsterSlimeSnow or QudGlyph.MonsterSlimeCrystal
+                        or QudGlyph.MonsterWolfFrost or QudGlyph.MonsterSpiderIce => QudTheme.AccentCyan,
+                    QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton or QudGlyph.MonsterSamurai => Color.White,
+                    QudGlyph.MonsterGolem or QudGlyph.MonsterGargoyle => QudTheme.AccentGold,
+                    QudGlyph.MonsterWolf => QudTheme.TextPrimary,
+                    _ => QudTheme.AccentAmber
+                };
+                var mFg = monster.IsChestGuard
+                    ? (pulseOn ? QudTheme.AccentGold : QudTheme.AccentMagenta)
+                    : QudTheme.FromHex(monster.ColorHex, !monster.IsAggressive ? QudTheme.AccentCyan : fallbackFg);
                 var bg = surf.GetBackground(sx, sy);
                 surf.SetGlyph(sx, sy, QudTilesetFactory.GetAnimatedGlyph(mGlyph, mAnimB), mFg, bg);
             }
@@ -1455,7 +1531,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 if (sx >= 0 && sx < viewCols && sy >= 0 && sy < QudViewportRows)
                 {
                     var nGlyph = QudTilesetFactory.PickNpcGlyph(npc.Role);
-                    var nAnimB = ((entityPhase + npc.X + npc.Y) % 2) == 1;
+                    var nAnimB = ((entityPhase + npc.X + npc.Y) & 1) == 1;
                     var nFg = npc.Role switch
                     {
                         NpcRole.Merchant => QudTheme.AccentGold,
@@ -1495,7 +1571,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var isParty = p.PartyId is not null && p.PartyId == world.Self.PartyId;
                 var pGlyph = isParty ? QudGlyph.PartyAlly : QudGlyph.OtherPlayer;
-                var pAnimB = ((entityPhase + p.X) % 2) == 1;
+                var pAnimB = ((entityPhase + p.X) & 1) == 1;
                 var fg = p.IsDisconnectedCombatLocked
                     ? QudTheme.AccentCrimson
                     : (p.InBattleId is not null ? QudTheme.AccentMagenta : (isParty ? QudTheme.AccentEmerald : QudTheme.AccentCyan));
@@ -1541,11 +1617,66 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         surf.IsDirty = true;
     }
 
+    private readonly record struct UnlockedActiveSkillEntry(
+        SkillDefinition Skill,
+        SkillRarity Rarity,
+        int Rank,
+        int MaxRank,
+        string SourceLabel);
+
+    private static List<UnlockedActiveSkillEntry> CollectUnlockedActiveSkills(CharacterSheetMessage sheet)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<UnlockedActiveSkillEntry>();
+
+        foreach (var node in sheet.AvailableTreeNodes)
+        {
+            if (node.Skill.Kind != SkillKind.Active)
+                continue;
+            var rank = GetNodeRank(sheet, node.NodeId);
+            if (rank <= 0)
+                continue;
+            if (!seen.Add(node.Skill.Id))
+                continue;
+
+            var clsLabel = node.TreeSlot == 0 ? sheet.BirthClassName : sheet.SpecializedClassName;
+            list.Add(new UnlockedActiveSkillEntry(node.Skill, node.Rarity, rank, node.MaxRank, clsLabel));
+        }
+
+        foreach (var item in sheet.Equipped.Values)
+        {
+            if (item.GrantedSkill is { Kind: SkillKind.Active } eqSkill && seen.Add(eqSkill.Id))
+            {
+                list.Add(new UnlockedActiveSkillEntry(eqSkill, SkillRarity.Rara, 1, 1, $"Equip: {item.Name}"));
+            }
+        }
+
+        return list;
+    }
+
     private void RenderInventoryOverlay(CharacterSheetMessage sheet)
     {
         const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "EQUIPAMENTOS (9 SLOTS) & INVENTARIO", QudTheme.BorderGold);
+        var unlockedActives = CollectUnlockedActiveSkills(sheet);
+        var equippedActivesCount = sheet.EquippedActiveSkillIds?.Count ?? 0;
+
+        var boxTitle = _inventoryTab == 0
+            ? "INVENTARIO: EQUIPAMENTOS (9 SLOTS) & MOCHILA"
+            : $"INVENTARIO: HABILIDADES ATIVAS ({equippedActivesCount}/10 EQUIPADAS)";
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, boxTitle, _inventoryTab == 0 ? QudTheme.BorderGold : QudTheme.BorderViolet);
         RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.Inventory);
+
+        // Sub-abas do Inventário (y = 2)
+        AddButton(ox + 2, 2, "[1] Equipamentos & Mochila", QudTheme.AccentGold, () => _inventoryTab = 0,
+            isActive: _inventoryTab == 0, fixedWidth: 28, tooltip: "Gerenciar 9 slots de equipamentos e mochila");
+        AddButton(ox + 31, 2, $"[2] Habilidades ({equippedActivesCount}/10 | {unlockedActives.Count})", QudTheme.AccentMagenta, () => _inventoryTab = 1,
+            isActive: _inventoryTab == 1, fixedWidth: 33, tooltip: "Equipar/desequipar ate 10 habilidades ativas entre todas as desbloqueadas");
+
+        if (_inventoryTab == 1)
+        {
+            RenderInventorySkillsTab(sheet, ox, unlockedActives);
+            return;
+        }
 
         this.Print(ox + 2, 3, _inventoryFocusSlots ? "> SLOTS EQUIPADOS (clique p/ selecionar):" : "  SLOTS EQUIPADOS:", _inventoryFocusSlots ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
         for (var i = 0; i < 9; i++)
@@ -1651,6 +1782,130 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 _network.EnqueueSend(new UnequipSlotIntent(curSlot)));
         }
 
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+    }
+
+    private void RenderInventorySkillsTab(CharacterSheetMessage sheet, int ox, List<UnlockedActiveSkillEntry> unlockedActives)
+    {
+        var equippedIds = sheet.EquippedActiveSkillIds ?? [];
+        var byId = unlockedActives.ToDictionary(x => x.Skill.Id, StringComparer.OrdinalIgnoreCase);
+
+        // ===== SECAO SUPERIOR: ATÉ 10 HABILIDADES ATIVAS EQUIPADAS NO PERSONAGEM (y = 3..14) =====
+        var eqHeader = _invSkillFocusEquipped
+            ? $"> ATIVAS EQUIPADAS NO PERSONAGEM ({equippedIds.Count}/10 | Clique p/ remover):"
+            : $"  ATIVAS EQUIPADAS NO PERSONAGEM ({equippedIds.Count}/10 | Clique p/ remover):";
+        this.Print(ox + 2, 3, AsciiUiHelpers.Truncate(eqHeader, 62), _invSkillFocusEquipped ? QudTheme.AccentGold : QudTheme.AccentCyan, QudTheme.PanelBg);
+
+        for (var i = 0; i < 10; i++)
+        {
+            var idx = i;
+            var y = 4 + idx;
+            if (idx < equippedIds.Count)
+            {
+                var skillId = equippedIds[idx];
+                var hasEntry = byId.TryGetValue(skillId, out var entry);
+                var name = hasEntry ? entry.Skill.Name : skillId;
+                var mp = hasEntry ? entry.Skill.MpCost : 0;
+                var rarityCol = hasEntry ? GetSkillRarityColor(entry.Rarity) : QudTheme.AccentCyan;
+                var tip = hasEntry
+                    ? $"[EQUIPADA #{idx + 1}] {entry.Skill.Name} ({entry.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(entry.Skill.Target)}): {entry.Skill.Description} (Clique para desequipar)"
+                    : $"Skill equipada #{idx + 1} (Clique para desequipar)";
+
+                var hovered = AddRowHotspot(ox + 2, y, 62, () =>
+                {
+                    _invSkillFocusEquipped = true;
+                    _invEquippedSkillCursor = idx;
+                    _network.EnqueueSend(new ToggleEquipSkillIntent(skillId));
+                }, tip);
+
+                var sel = _invSkillFocusEquipped && _invEquippedSkillCursor == idx;
+                var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
+                var keyTag = idx < 6 ? $"[{4 + idx}]" : $"#{idx + 1:00}";
+                var line = $"{(sel ? ">" : " ")}{keyTag} {AsciiUiHelpers.Truncate(name, 34),-34} ({mp,2}M) [Remover]";
+                this.Print(ox + 2, y, AsciiUiHelpers.Truncate(line, 62).PadRight(62), hovered ? QudTheme.AccentCrimson : rarityCol, bg);
+            }
+            else
+            {
+                this.Print(ox + 2, y, $"  #{idx + 1:00} (slot de habilidade livre)".PadRight(62), QudTheme.TextDim, QudTheme.PanelBg);
+            }
+        }
+
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 14, 62);
+
+        // ===== SECAO INFERIOR: TODAS AS HABILIDADES ATIVAS DESBLOQUEADAS (ILIMITADAS!) (y = 15..25) =====
+        var libHeader = !_invSkillFocusEquipped
+            ? $"> HABILIDADES ATIVAS DESBLOQUEADAS ({unlockedActives.Count} | Sem limite!):"
+            : $"  HABILIDADES ATIVAS DESBLOQUEADAS ({unlockedActives.Count} | Sem limite!):";
+        this.Print(ox + 2, 15, AsciiUiHelpers.Truncate(libHeader, 62), !_invSkillFocusEquipped ? QudTheme.AccentGold : QudTheme.AccentMagenta, QudTheme.PanelBg);
+
+        UnlockedActiveSkillEntry? detailEntry = null;
+        if (unlockedActives.Count == 0)
+        {
+            this.Print(ox + 4, 17, "Nenhuma habilidade ativa desbloqueada ainda.", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 4, 18, "Abra a Arvore [K] para desbloquear quantas ativas quiser!", QudTheme.AccentCyan, QudTheme.PanelBg);
+        }
+        else
+        {
+            _invLibrarySkillCursor = Math.Clamp(_invLibrarySkillCursor, 0, unlockedActives.Count - 1);
+            const int visibleRows = 9;
+            var start = Math.Clamp(_invLibrarySkillCursor - (visibleRows / 2), 0, Math.Max(0, unlockedActives.Count - visibleRows));
+            var count = Math.Min(visibleRows, unlockedActives.Count - start);
+
+            for (var i = 0; i < count; i++)
+            {
+                var idx = start + i;
+                var item = unlockedActives[idx];
+                var equipped = IsSkillEquipped(sheet, item.Skill.Id);
+                var tip = $"{item.Skill.Name} (Nv.{item.Rank}/{item.MaxRank} | {item.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(item.Skill.Target)} | {item.SourceLabel}): {item.Skill.Description}";
+
+                var hovered = AddRowHotspot(ox + 2, 16 + i, 62, () =>
+                {
+                    _invSkillFocusEquipped = false;
+                    _invLibrarySkillCursor = idx;
+                    _network.EnqueueSend(new ToggleEquipSkillIntent(item.Skill.Id));
+                }, tip);
+
+                var sel = !_invSkillFocusEquipped && idx == _invLibrarySkillCursor;
+                var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
+                var eqTag = equipped ? "[EQ] " : "[  ] ";
+                var line = $"{(sel ? ">" : " ")}{eqTag}{AsciiUiHelpers.Truncate(item.Skill.Name, 30),-30} {item.Skill.MpCost,2}M Nv.{item.Rank}/{item.MaxRank}";
+                var fg = equipped ? QudTheme.AccentEmerald : GetSkillRarityColor(item.Rarity);
+                this.Print(ox + 2, 16 + i, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : fg, bg);
+            }
+
+            if (unlockedActives.Count > visibleRows)
+            {
+                var scrollInfo = $"({start + 1}-{start + count}/{unlockedActives.Count})";
+                this.Print(ox + 64 - scrollInfo.Length, 15, scrollInfo, QudTheme.TextDim, QudTheme.PanelBg);
+            }
+
+            if (_invSkillFocusEquipped && equippedIds.Count > 0)
+            {
+                var eqId = equippedIds[Math.Clamp(_invEquippedSkillCursor, 0, equippedIds.Count - 1)];
+                if (byId.TryGetValue(eqId, out var eqDetail))
+                    detailEntry = eqDetail;
+            }
+            detailEntry ??= unlockedActives[_invLibrarySkillCursor];
+        }
+
+        // ===== DETALHES COMPLETOS DA HABILIDADE SELECIONADA (y = 26..32) =====
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 26, 62);
+        if (detailEntry is { } det)
+        {
+            var isEq = IsSkillEquipped(sheet, det.Skill.Id);
+            var statusLabel = isEq ? "EQUIPADA" : "NAO EQUIPADA";
+            this.Print(ox + 2, 27, AsciiUiHelpers.Truncate($"{det.Skill.Name} [{statusLabel}] | {det.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(det.Skill.Target)}", 62),
+                isEq ? QudTheme.AccentEmerald : GetSkillRarityColor(det.Rarity), QudTheme.PanelBg);
+            this.Print(ox + 2, 28, AsciiUiHelpers.Truncate($"Origem: {det.SourceLabel} | Evolucao: Nv.{det.Rank}/{det.MaxRank}", 62), QudTheme.TextMuted, QudTheme.PanelBg);
+            AsciiUiHelpers.PrintWrapped(this, ox + 2, 29, 62, 4, det.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
+
+            AddButton(ox + 2, 33, isEq ? "[ENTER] Desequipar" : "[ENTER] Equipar (max 10)",
+                isEq ? QudTheme.AccentAmber : QudTheme.AccentEmerald,
+                () => _network.EnqueueSend(new ToggleEquipSkillIntent(det.Skill.Id)),
+                fixedWidth: 26);
+        }
+
+        AddButton(ox + 30, 33, "[K] Abrir Arvore", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree, fixedWidth: 18);
         AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
@@ -1904,7 +2159,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else
         {
-            this.Print(ox + 4, 25, "(Desbloqueie e equipe habilidades ativas na Teia [K]!)", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(ox + 4, 25, "(Desbloqueie em [K] e equipe ate 10 no Inventario [I]!)", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
         this.Print(ox + 2, 30, "REGISTRO DE COMBATE (passe o mouse para texto completo):", QudTheme.TextMuted, QudTheme.PanelBg);
@@ -2183,7 +2438,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private static (Color Fg, Color Bg) GetQudTerrainColors(TileType tile, int x, int y) => tile switch
     {
-        TileType.Grass => ((x + y) % 2 == 0) ? QudTheme.Grass : QudTheme.GrassAlt,
+        TileType.Grass => (((x + y) & 1) == 0) ? QudTheme.Grass : QudTheme.GrassAlt,
         TileType.Tree => QudTheme.Tree,
         TileType.Water => QudTheme.Water,
         TileType.StoneWall => QudTheme.StoneWall,
@@ -2203,6 +2458,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TileType.AbyssGround => QudTheme.AbyssGround,
         TileType.Crystal => QudTheme.Crystal,
         TileType.Bridge => QudTheme.Bridge,
+        TileType.CherryGround => QudTheme.CherryGround,
+        TileType.MushroomFloor => QudTheme.MushroomFloor,
+        TileType.SavannaGrass => QudTheme.SavannaGrass,
+        TileType.GraveyardSoil => QudTheme.GraveyardSoil,
+        TileType.JungleFloor => QudTheme.JungleFloor,
+        TileType.AshGround => QudTheme.AshGround,
         _ => QudTheme.Grass
     };
 
@@ -2220,14 +2481,22 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private static string FormatBiomeLabel(BiomeType biome) => biome switch
     {
         BiomeType.Town => "Cidade Segura",
-        BiomeType.Plains => "Planicies (Nv.1-6)",
-        BiomeType.Forest => "Floresta (Nv.6-15)",
-        BiomeType.Swamp => "Pantano (Nv.14-25)",
-        BiomeType.Desert => "Deserto (Nv.24-38)",
-        BiomeType.Tundra => "Tundra Glacial (Nv.35-50)",
-        BiomeType.Volcano => "Vulcao (Nv.48-65)",
-        BiomeType.ArcaneRuins => "Ruinas Arcanas (Nv.62-78)",
-        BiomeType.CorruptedAbyss => "Abismo (Nv.76-95)",
+        BiomeType.Plains => "Planicies",
+        BiomeType.CherryBlossom => "Bosque de Cerejeiras",
+        BiomeType.Forest => "Floresta Ancestral",
+        BiomeType.Savanna => "Savana Dourada",
+        BiomeType.Swamp => "Pantano Sombrio",
+        BiomeType.MushroomGrove => "Bosque dos Cogumelos",
+        BiomeType.Jungle => "Selva Tropical",
+        BiomeType.Desert => "Deserto Escaldante",
+        BiomeType.CursedGraveyard => "Cemiterio Amaldicoado",
+        BiomeType.Tundra => "Tundra Glacial",
+        BiomeType.CrystalCavern => "Cavernas de Cristal",
+        BiomeType.FrozenPeaks => "Picos Congelados",
+        BiomeType.Volcano => "Vulcao Ardente",
+        BiomeType.Ashlands => "Terras de Cinzas",
+        BiomeType.ArcaneRuins => "Ruinas Arcanas",
+        BiomeType.CorruptedAbyss => "Abismo Corrompido",
         BiomeType.PvpFrontier => "Fronteira PvP",
         _ => "Slopia"
     };

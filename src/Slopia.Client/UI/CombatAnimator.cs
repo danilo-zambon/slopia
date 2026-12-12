@@ -248,11 +248,17 @@ public sealed class BattleStageAnimator
             {
                 fg = glyph switch
                 {
-                    QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon or QudGlyph.MonsterFireBeast => QudTheme.AccentCrimson,
-                    QudGlyph.BossDungeon or QudGlyph.MonsterSpider or QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic or QudGlyph.MonsterKnight or QudGlyph.MonsterBat => QudTheme.AccentMagenta,
-                    QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent => QudTheme.AccentEmerald,
-                    QudGlyph.MonsterElemental => QudTheme.AccentCyan,
-                    QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton => Color.White,
+                    QudGlyph.BossRaid or QudGlyph.MonsterDragon or QudGlyph.MonsterDemon or QudGlyph.MonsterFireBeast
+                        or QudGlyph.MonsterSlimeMagma or QudGlyph.MonsterSpiderLava or QudGlyph.MonsterPhoenix
+                        or QudGlyph.MonsterVampire => QudTheme.AccentCrimson,
+                    QudGlyph.BossDungeon or QudGlyph.MonsterSpider or QudGlyph.MonsterSpecter or QudGlyph.MonsterCosmic
+                        or QudGlyph.MonsterKnight or QudGlyph.MonsterBat or QudGlyph.MonsterSlimeMushroom
+                        or QudGlyph.MonsterMushroom or QudGlyph.MonsterSlimeSakura or QudGlyph.MonsterKitsune => QudTheme.AccentMagenta,
+                    QudGlyph.MonsterSlime or QudGlyph.MonsterEnt or QudGlyph.MonsterHydra or QudGlyph.MonsterSerpent
+                        or QudGlyph.MonsterPlant or QudGlyph.MonsterCobra => QudTheme.AccentEmerald,
+                    QudGlyph.MonsterElemental or QudGlyph.MonsterSlimeSnow or QudGlyph.MonsterSlimeCrystal
+                        or QudGlyph.MonsterWolfFrost or QudGlyph.MonsterSpiderIce => QudTheme.AccentCyan,
+                    QudGlyph.MonsterYeti or QudGlyph.MonsterSkeleton or QudGlyph.MonsterSamurai => Color.White,
                     _ => QudTheme.AccentAmber
                 };
             }
@@ -594,11 +600,18 @@ public sealed class BattleStageAnimator
             BiomeType.Forest => new Color(14, 28, 20),
             BiomeType.Swamp => new Color(18, 25, 14),
             BiomeType.Desert => new Color(34, 26, 14),
-            BiomeType.Tundra => new Color(20, 34, 48),
+            BiomeType.Tundra or BiomeType.FrozenPeaks => new Color(20, 34, 48),
             BiomeType.Volcano => new Color(40, 16, 12),
             BiomeType.ArcaneRuins => new Color(22, 18, 38),
             BiomeType.CorruptedAbyss => new Color(26, 11, 28),
             BiomeType.PvpFrontier => new Color(32, 13, 16),
+            BiomeType.CherryBlossom => new Color(34, 18, 28),
+            BiomeType.MushroomGrove => new Color(24, 14, 34),
+            BiomeType.CrystalCavern => new Color(16, 28, 44),
+            BiomeType.Savanna => new Color(36, 28, 14),
+            BiomeType.CursedGraveyard => new Color(18, 20, 26),
+            BiomeType.Jungle => new Color(10, 30, 18),
+            BiomeType.Ashlands => new Color(28, 20, 20),
             _ => new Color(15, 24, 31)
         };
         var groundGlyph = biome switch
@@ -606,11 +619,18 @@ public sealed class BattleStageAnimator
             BiomeType.Forest or BiomeType.Plains => QudGlyph.Grass1,
             BiomeType.Swamp => QudGlyph.Swamp,
             BiomeType.Desert => QudGlyph.Sand1,
-            BiomeType.Tundra => QudGlyph.Snow,
+            BiomeType.Tundra or BiomeType.FrozenPeaks => QudGlyph.Snow,
             BiomeType.Volcano => QudGlyph.Lava1,
             BiomeType.ArcaneRuins => QudGlyph.RuinsFloor,
             BiomeType.CorruptedAbyss => QudGlyph.AbyssGround,
             BiomeType.PvpFrontier => QudGlyph.PvpGround,
+            BiomeType.CherryBlossom => QudGlyph.CherryGround,
+            BiomeType.MushroomGrove => QudGlyph.MushroomFloor,
+            BiomeType.CrystalCavern => QudGlyph.Crystal,
+            BiomeType.Savanna => QudGlyph.SavannaGrass,
+            BiomeType.CursedGraveyard => QudGlyph.GraveyardSoil,
+            BiomeType.Jungle => QudGlyph.JungleFloor,
+            BiomeType.Ashlands => QudGlyph.AshGround,
             _ => QudGlyph.DungeonFloor
         };
         var groundFg = biome switch
@@ -618,11 +638,18 @@ public sealed class BattleStageAnimator
             BiomeType.Forest or BiomeType.Plains => new Color(52, 104, 68),
             BiomeType.Swamp => new Color(92, 118, 52),
             BiomeType.Desert => new Color(162, 128, 72),
-            BiomeType.Tundra => new Color(142, 178, 208),
+            BiomeType.Tundra or BiomeType.FrozenPeaks => new Color(142, 178, 208),
             BiomeType.Volcano => new Color(188, 78, 38),
             BiomeType.ArcaneRuins => new Color(118, 96, 174),
             BiomeType.CorruptedAbyss => new Color(136, 56, 122),
             BiomeType.PvpFrontier => new Color(138, 52, 54),
+            BiomeType.CherryBlossom => new Color(196, 118, 162),
+            BiomeType.MushroomGrove => new Color(148, 86, 198),
+            BiomeType.CrystalCavern => new Color(102, 194, 214),
+            BiomeType.Savanna => new Color(172, 140, 62),
+            BiomeType.CursedGraveyard => new Color(98, 116, 122),
+            BiomeType.Jungle => new Color(56, 164, 92),
+            BiomeType.Ashlands => new Color(132, 118, 114),
             _ => new Color(62, 82, 96)
         };
 
@@ -650,9 +677,12 @@ public sealed class BattleStageAnimator
         var propFrameB = ((int)(_elapsed * 2.5) % 2) == 1;
         var (propGlyph, propCol) = biome switch
         {
-            BiomeType.Forest or BiomeType.Plains or BiomeType.Swamp => (QudGlyph.Tree1, QudTheme.Tree.Fg),
-            BiomeType.Tundra or BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => (QudGlyph.Crystal, QudTheme.Crystal.Fg),
-            BiomeType.Volcano or BiomeType.PvpFrontier => (QudGlyph.EventBeacon, QudTheme.AccentCrimson),
+            BiomeType.Forest or BiomeType.Plains or BiomeType.Swamp or BiomeType.Jungle or BiomeType.Savanna => (QudGlyph.Tree1, QudTheme.Tree.Fg),
+            BiomeType.CherryBlossom => (QudGlyph.Tree1, QudTheme.CherryGround.Fg),
+            BiomeType.MushroomGrove => (QudGlyph.MushroomFloor, QudTheme.MushroomFloor.Fg),
+            BiomeType.Tundra or BiomeType.FrozenPeaks or BiomeType.CrystalCavern or BiomeType.ArcaneRuins or BiomeType.CorruptedAbyss => (QudGlyph.Crystal, QudTheme.Crystal.Fg),
+            BiomeType.Volcano or BiomeType.Ashlands or BiomeType.PvpFrontier => (QudGlyph.EventBeacon, QudTheme.AccentCrimson),
+            BiomeType.CursedGraveyard => (QudGlyph.GraveyardSoil, QudTheme.GraveyardSoil.Fg),
             _ => (QudGlyph.Crystal, QudTheme.AccentGold)
         };
         int[] propCols = [2, 11, 20, 29];

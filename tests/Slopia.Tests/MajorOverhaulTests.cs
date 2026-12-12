@@ -651,4 +651,140 @@ public sealed class MajorOverhaulTests
             CleanupDir(dir);
         }
     }
+
+    [Fact]
+    public void InfiniteWorld_GeneratesChunksDynamicallyInAllDirectionsWith18LargeBiomes()
+    {
+        var map = new ProceduralMapGenerator(seed: 2026);
+        var initialChunks = map.GeneratedChunkCount;
+
+        // Explora coordenadas muito distantes tanto positivas quanto negativas (estilo Minecraft!)
+        var discoveredBiomes = new HashSet<BiomeType>();
+        for (var x = -900; x <= 900; x += 45)
+        {
+            for (var y = -900; y <= 900; y += 45)
+            {
+                _ = map.GetTile(x, y);
+                discoveredBiomes.Add(map.GetBiome(x, y));
+            }
+        }
+
+        Assert.True(map.GeneratedChunkCount > initialChunks + 200, $"Esperado geração dinâmica de chunks sob demanda (inicial {initialChunks}, atual {map.GeneratedChunkCount}).");
+        Assert.True(discoveredBiomes.Count >= 14, $"Esperado >= 14 biomas distintos no mundo infinito, encontrado {discoveredBiomes.Count}.");
+
+        // Viewport funciona perfeitamente em coordenadas negativas!
+        var (originX, originY, rows) = map.GetViewportTiles(-420, -310, 52, 40);
+        Assert.Equal(-420 - 26, originX);
+        Assert.Equal(-310 - 20, originY);
+        Assert.Equal(40, rows.Length);
+        Assert.All(rows, r => Assert.Equal(52, r.Length));
+    }
+
+    [Fact]
+    public void Bestiary_HasOver100BiomeNativeSpeciesAndSpawnsDynamicallyInNegativeCoords()
+    {
+        var (dir, db, classes) = CreateTestEnv();
+        try
+        {
+            var sim = new WorldSimulation(db, classes, mapSeed: 1337, rngSeed: 99);
+
+            // Verifica catálogo completo: 102 espécies (6 por bioma × 17 biomas selvagens)
+            Assert.True(WorldSimulation.GetTotalBestiarySpeciesCount() >= 100);
+            var countsByBiome = WorldSimulation.GetBestiarySpeciesCountByBiome();
+            Assert.True(countsByBiome.Count >= 17);
+            Assert.All(countsByBiome.Values, c => Assert.True(c >= 6));
+
+            // Move jogador para longe em coordenadas negativas e avança ticks -> spawn dinâmico ao redor!
+            var (player, _) = sim.ConnectPlayer("DesbravadorInfinito", "cacador");
+            var farPos = sim.Map.FindRandomWalkableNear(-500, -450, 0, 20, new Random(7));
+            Assert.NotNull(farPos);
+            player.Record.X = farPos.Value.X;
+            player.Record.Y = farPos.Value.Y;
+
+            WorldSnapshotMessage? snap = null;
+            for (var t = 0; t < 35; t++)
+            {
+                var tickOut = sim.StepTick();
+                var latest = tickOut.Where(m => m.PlayerId == player.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().LastOrDefault();
+                if (latest is not null) snap = latest;
+            }
+
+            Assert.NotNull(snap);
+            Assert.NotNull(snap.ViewportTileRows);
+            Assert.True(snap.ViewportOriginX < -400 && snap.ViewportOriginY < -400);
+            Assert.Contains(snap.Monsters, m => Math.Abs(m.X - player.Record.X) <= 35 && Math.Abs(m.Y - player.Record.Y) <= 35);
+        }
+        finally
+        {
+            CleanupDir(dir);
+        }
+    }
+
+    [Fact]
+    public void ActiveSkills_AllowsUnlockingUnlimitedActivesAndEquippingUpTo10()
+    {
+        var (dir, db, classes) = CreateTestEnv();
+        try
+        {
+            var sim = new WorldSimulation(db, classes, mapSeed: 1337, rngSeed: 77);
+            var (player, init) = sim.ConnectPlayer("MestreDasSkills", "mago");
+            var sheet = init.Select(m => m.Message).OfType<CharacterSheetMessage>().First();
+
+            // Dá nível e pontos suficientes para desbloquear > 15 habilidades ativas sem nenhum limite!
+            player.Record.Level = 100;
+            player.Record.UnspentSkillPoints = 120;
+
+            // Desbloqueia nós em BFS a partir dos nós iniciais (ou sem pai) até acumular >= 14 ativas desbloqueadas
+            var unlockedActiveIds = new List<string>();
+            var unlockedNodeSet = new HashSet<string>(player.Record.UnlockedNodeIds, StringComparer.OrdinalIgnoreCase);
+
+            for (var pass = 0; pass < 8 && unlockedActiveIds.Count < 14; pass++)
+            {
+                foreach (var node in sheet.AvailableTreeNodes)
+                {
+                    if (unlockedNodeSet.Contains(node.NodeId))
+                        continue;
+                    var parents = node.GetEffectiveParentIds().ToList();
+                    if (parents.Count > 0 && !parents.Any(p => unlockedNodeSet.Contains(p)))
+                        continue;
+
+                    sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent(node.NodeId));
+                    sim.StepTick();
+                    if (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        unlockedNodeSet.Add(node.NodeId);
+                        if (node.Skill.Kind == SkillKind.Active && !unlockedActiveIds.Contains(node.Skill.Id, StringComparer.OrdinalIgnoreCase))
+                            unlockedActiveIds.Add(node.Skill.Id);
+                    }
+                    if (unlockedActiveIds.Count >= 14)
+                        break;
+                }
+            }
+
+            Assert.True(unlockedActiveIds.Count >= 14, $"Personagem deve poder desbloquear ilimitadas ativas (desbloqueadas: {unlockedActiveIds.Count}).");
+            // Máximo 10 equipadas automaticamente
+            Assert.Equal(WorldSimulation.MaxEquippedActiveSkills, player.Record.EquippedActiveSkillIds.Count);
+
+            // Tentar equipar uma 11ª sem desequipar deve retornar erro!
+            var eleventhId = unlockedActiveIds.First(id => !player.Record.EquippedActiveSkillIds.Contains(id, StringComparer.OrdinalIgnoreCase));
+            sim.EnqueueCommand(player.Record.Id, new ToggleEquipSkillIntent(eleventhId));
+            var errOut = sim.StepTick();
+            Assert.Contains(errOut, m => m.PlayerId == player.Record.Id && m.Message is ErrorMessage);
+
+            // Desequipa a primeira e equipa a 11ª no lugar (troca livre pelo menu do Inventário!)
+            var firstEquipped = player.Record.EquippedActiveSkillIds[0];
+            sim.EnqueueCommand(player.Record.Id, new ToggleEquipSkillIntent(firstEquipped));
+            sim.StepTick();
+            Assert.Equal(9, player.Record.EquippedActiveSkillIds.Count);
+
+            sim.EnqueueCommand(player.Record.Id, new ToggleEquipSkillIntent(eleventhId));
+            sim.StepTick();
+            Assert.Equal(10, player.Record.EquippedActiveSkillIds.Count);
+            Assert.Contains(eleventhId, player.Record.EquippedActiveSkillIds, StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            CleanupDir(dir);
+        }
+    }
 }

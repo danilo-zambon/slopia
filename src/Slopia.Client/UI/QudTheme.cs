@@ -55,4 +55,38 @@ public static class QudTheme
     public static readonly (Color Fg, Color Bg) AbyssGround = (new(178, 78, 158), new(26, 11, 28));
     public static readonly (Color Fg, Color Bg) Crystal = (new(134, 236, 255), new(20, 28, 48));
     public static readonly (Color Fg, Color Bg) Bridge = (new(204, 154, 92), new(42, 28, 16));
+    public static readonly (Color Fg, Color Bg) CherryGround = (new(244, 156, 202), new(34, 18, 28));
+    public static readonly (Color Fg, Color Bg) MushroomFloor = (new(192, 114, 242), new(24, 14, 34));
+    public static readonly (Color Fg, Color Bg) SavannaGrass = (new(218, 178, 84), new(36, 28, 14));
+    public static readonly (Color Fg, Color Bg) GraveyardSoil = (new(132, 152, 156), new(18, 20, 26));
+    public static readonly (Color Fg, Color Bg) JungleFloor = (new(74, 202, 118), new(10, 30, 18));
+    public static readonly (Color Fg, Color Bg) AshGround = (new(168, 154, 150), new(28, 20, 20));
+
+    public static Color FromHex(string? hex, Color fallback)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+            return fallback;
+
+        var span = hex.AsSpan().Trim();
+        if (span.StartsWith("#"))
+            span = span[1..];
+
+        if (span.Length == 6 &&
+            byte.TryParse(span[0..2], System.Globalization.NumberStyles.HexNumber, null, out var r) &&
+            byte.TryParse(span[2..4], System.Globalization.NumberStyles.HexNumber, null, out var g) &&
+            byte.TryParse(span[4..6], System.Globalization.NumberStyles.HexNumber, null, out var b))
+        {
+            return new Color(r, g, b);
+        }
+
+        if (span.Length == 3 &&
+            byte.TryParse(span[0..1], System.Globalization.NumberStyles.HexNumber, null, out var r3) &&
+            byte.TryParse(span[1..2], System.Globalization.NumberStyles.HexNumber, null, out var g3) &&
+            byte.TryParse(span[2..3], System.Globalization.NumberStyles.HexNumber, null, out var b3))
+        {
+            return new Color((byte)(r3 * 17), (byte)(g3 * 17), (byte)(b3 * 17));
+        }
+
+        return fallback;
+    }
 }
