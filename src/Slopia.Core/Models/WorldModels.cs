@@ -1,0 +1,89 @@
+namespace Slopia.Core.Models;
+
+public enum TileType : byte
+{
+    Grass = 0,
+    Tree = 1,
+    Water = 2,
+    StoneWall = 3,
+    Road = 4,
+    TownFloor = 5,
+    PvpGround = 6,
+    DungeonPortal = 7
+}
+
+public enum ZoneType : byte
+{
+    SafeTown = 0,
+    WildPve = 1,
+    OpenPvp = 2
+}
+
+public readonly record struct GridPos(int X, int Y)
+{
+    public int ManhattanDistance(GridPos other) => Math.Abs(X - other.X) + Math.Abs(Y - other.Y);
+}
+
+public sealed record PlayerSummaryDto(
+    string Id,
+    string Name,
+    int X,
+    int Y,
+    int Level,
+    int Hp,
+    int MaxHp,
+    int Mp,
+    int MaxMp,
+    string? InBattleId,
+    bool IsAlive);
+
+public sealed record MonsterSummaryDto(
+    string Id,
+    string Name,
+    char Glyph,
+    string ColorHex,
+    int X,
+    int Y,
+    int Level,
+    int Hp,
+    int MaxHp,
+    string? InBattleId);
+
+public sealed record BattleMarkerDto(
+    string BattleId,
+    int X,
+    int Y,
+    int AllyCount,
+    int EnemyCount,
+    bool IsPvp);
+
+public static class TileGlyphs
+{
+    public static char ToChar(TileType tile) => tile switch
+    {
+        TileType.Grass => '.',
+        TileType.Tree => 'T',
+        TileType.Water => '~',
+        TileType.StoneWall => '#',
+        TileType.Road => ':',
+        TileType.TownFloor => '_',
+        TileType.PvpGround => ',',
+        TileType.DungeonPortal => 'O',
+        _ => '.'
+    };
+
+    public static TileType FromChar(char c) => c switch
+    {
+        '.' => TileType.Grass,
+        'T' => TileType.Tree,
+        '~' => TileType.Water,
+        '#' => TileType.StoneWall,
+        ':' => TileType.Road,
+        '_' => TileType.TownFloor,
+        ',' => TileType.PvpGround,
+        'O' => TileType.DungeonPortal,
+        _ => TileType.Grass
+    };
+
+    public static bool IsWalkable(TileType tile) => tile is not (TileType.Tree or TileType.Water or TileType.StoneWall);
+}

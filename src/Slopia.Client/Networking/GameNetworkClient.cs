@@ -1,0 +1,224 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading.Channels;
+using Slopia.Core.Protocol;
+
+namespace Slopia.Client.Networking;
+
+public sealed record UiLogEntry(string Category, string Text);
+
+/// <summary>
+/// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
+/// </summary>
+public sealed class GameNetworkClient : IAsyncDisposable
+{
+    private readonly object _stateLock = new();
+    private readonly Channel<ClientMessage> _outbound = Channel.CreateUnbounded<ClientMessage>();
+    private readonly ConcurrentQueue<UiLogEntry> _logs = new();
+
+    private ClientWebSocket? _socket;
+    private CancellationTokenSource? _cts;
+    private Task? _networkTask;
+
+    public bool IsConnected { get; private set; }
+    public bool IsConnecting { get; private set; }
+    public string StatusText { get; private set; } = "Desconectado";
+
+    public WelcomeMessage? Welcome { get; private set; }
+    public WorldSnapshotMessage? LatestWorld { get; private set; }
+    public BattleStateMessage? ActiveBattle { get; private set; }
+
+    public void Connect(string serverUrl, string playerName)
+    {
+        if (IsConnecting || IsConnected)
+            return;
+
+        IsConnecting = true;
+        StatusText = $"Conectando a {serverUrl}...";
+        _cts = new CancellationTokenSource();
+        _networkTask = Task.Run(() => RunNetworkLoopAsync(serverUrl, playerName, _cts.Token));
+    }
+
+    public void EnqueueSend(ClientMessage message)
+    {
+        if (!IsConnected)
+            return;
+
+        _outbound.Writer.TryWrite(message);
+    }
+
+    public List<UiLogEntry> DrainNewLogs()
+    {
+        var list = new List<UiLogEntry>();
+        while (_logs.TryDequeue(out var entry))
+        {
+            list.Add(entry);
+        }
+        return list;
+    }
+
+    public (WelcomeMessage? Welcome, WorldSnapshotMessage? World, BattleStateMessage? Battle) GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return (Welcome, LatestWorld, ActiveBattle);
+        }
+    }
+
+    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, CancellationToken ct)
+    {
+        try
+        {
+            _socket = new ClientWebSocket();
+            await _socket.ConnectAsync(new Uri(serverUrl), ct);
+
+            IsConnecting = false;
+            IsConnected = true;
+            StatusText = "Conectado";
+
+            // Envia LoginIntent imediatamente
+            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName)), ct);
+
+            var sendLoop = Task.Run(() => SendLoopAsync(_socket, ct), ct);
+            var receiveLoop = Task.Run(() => ReceiveLoopAsync(_socket, ct), ct);
+
+            await Task.WhenAny(sendLoop, receiveLoop);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Desconectado";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Erro de conexão: {ex.Message}";
+            _logs.Enqueue(new UiLogEntry("error", $"Falha ao conectar em {serverUrl}: {ex.Message}"));
+        }
+        finally
+        {
+            IsConnecting = false;
+            IsConnected = false;
+            if (_socket is not null)
+            {
+                try
+                {
+                    if (_socket.State == WebSocketState.Open)
+                    {
+                        await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Cliente fechado", CancellationToken.None);
+                    }
+                }
+                catch
+                {
+                    // Ignorar erro de fechamento
+                }
+                _socket.Dispose();
+                _socket = null;
+            }
+        }
+    }
+
+    private async Task SendLoopAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        await foreach (var message in _outbound.Reader.ReadAllAsync(ct))
+        {
+            if (socket.State != WebSocketState.Open)
+                break;
+
+            var json = ProtocolSerializer.SerializeClient(message);
+            await SendRawAsync(socket, json, ct);
+        }
+    }
+
+    private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        var buffer = new byte[8192];
+        while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            using var ms = new MemoryStream();
+            WebSocketReceiveResult result;
+            do
+            {
+                result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    StatusText = "Servidor encerrou a conexão.";
+                    return;
+                }
+                ms.Write(buffer, 0, result.Count);
+            }
+            while (!result.EndOfMessage);
+
+            var json = Encoding.UTF8.GetString(ms.ToArray());
+            var msg = ProtocolSerializer.DeserializeServer(json);
+            if (msg is null)
+                continue;
+
+            HandleServerMessage(msg);
+        }
+    }
+
+    private void HandleServerMessage(ServerMessage msg)
+    {
+        lock (_stateLock)
+        {
+            switch (msg)
+            {
+                case WelcomeMessage welcome:
+                    Welcome = welcome;
+                    break;
+
+                case WorldSnapshotMessage world:
+                    LatestWorld = world;
+                    if (world.Self.InBattleId is null)
+                    {
+                        ActiveBattle = null;
+                    }
+                    break;
+
+                case BattleStateMessage battle:
+                    ActiveBattle = battle;
+                    break;
+
+                case BattleEndedMessage ended:
+                    ActiveBattle = null;
+                    _logs.Enqueue(new UiLogEntry("combat", ended.Summary));
+                    break;
+
+                case LogMessage log:
+                    _logs.Enqueue(new UiLogEntry(log.Category, log.Text));
+                    break;
+
+                case ErrorMessage err:
+                    _logs.Enqueue(new UiLogEntry("error", $"[Erro] {err.Text}"));
+                    break;
+            }
+        }
+    }
+
+    private static async Task SendRawAsync(ClientWebSocket socket, string json, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync();
+            _cts.Dispose();
+        }
+
+        if (_networkTask is not null)
+        {
+            try
+            {
+                await _networkTask.WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            catch
+            {
+                // Ignorar timeout no desligamento
+            }
+        }
+    }
+}

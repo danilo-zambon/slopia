@@ -18,14 +18,14 @@ flowchart LR
 - [x] Definir arquitetura geral, estratégia de IA local, game design e melhorias.
 - [x] Criar estrutura completa do `memory-bank/` e `AGENTS.md`.
 - [x] Fechar as 5 decisões técnicas/design em [`07-active-context.md`](./07-active-context.md) (`C# / .NET`, `SadConsole`, `RTX 5060 Ti 16 GB`, `PvP Duelos + Zonas Abertas com drop parcial`, `PT-BR`).
-- [ ] Inicializar solução `Slopia.sln` (`Slopia.Core`, `Slopia.Server`, `Slopia.Client`, `Slopia.AI`, `Slopia.Tests`) e pasta `data/` (transição para Fase 1).
+- [x] Inicializar solução `Slopia.sln` (`Slopia.Core`, `Slopia.Server`, `Slopia.Client`, `Slopia.AI`, `Slopia.Tests`) e pasta `data/`.
 
-## Fase 1 — Vertical Slice Jogável (Multiplayer + ASCII + BTA)
+## Fase 1 — Vertical Slice Jogável (Multiplayer + ASCII + BTA) *(Concluída)*
 **Critério de Pronto:** Rodar `slopia-server` e conectar **2 instâncias** de `slopia-client` (Windows/Linux) no mesmo mapa ASCII, ver um ao outro andar, iniciar combate contra um monstro e o 2º jogador entrar na batalha visível para ajudar usando BTA em tempo real.
-- [ ] Tick loop autoritativo de 20 Hz no servidor + persistência SQLite (WAL) inicial.
-- [ ] Protocolo de rede cliente ↔ servidor com AOI básica.
-- [ ] Cliente ASCII funcional com telas de conexão, mapa/exploração e combate BTA com atalhos rápidos.
-- [ ] Motor BTA base (`0..1000`, `DEX`, `Atacar`, `Defender`, entrada em batalha em andamento).
+- [x] Tick loop autoritativo de 20 Hz no servidor + persistência SQLite (WAL) inicial.
+- [x] Protocolo de rede cliente ↔ servidor (`WebSockets` + JSON polimórfico) com snapshots periódicos.
+- [x] Cliente ASCII funcional em `SadConsole` (MonoGame DesktopGL) com telas de conexão, mapa/exploração, HUD FF7, chat e combate BTA com atalhos rápidos.
+- [x] Motor BTA base (`0..1000`, `DEX`, `Atacar`, `Defender`, `Fugir`, anti-AFK, pré-seleção de ação e entrada em batalha em andamento) + testes `xUnit`.
 
 ## Fase 2 — Núcleo RPG (FF7 + Classes Duplas + Equipamentos + Mapa Procedural)
 **Critério de Pronto:** Criar personagem com 15 pontos aleatórios + Classe de Nascença (aleatória) + Classe Especializada (escolhida), evoluir de nível ganhando pontos de stat/skill, equipar itens nos 9 slots e explorar overworld procedural com biomas.
