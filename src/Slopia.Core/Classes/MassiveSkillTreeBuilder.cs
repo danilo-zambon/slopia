@@ -4,600 +4,668 @@ using Slopia.Core.Models;
 namespace Slopia.Core.Classes;
 
 /// <summary>
-/// Construtor determinístico da Árvore de Habilidades Massiva (200 nós por personagem):
-/// - 2 árvores completas (Árvore 1: Classe de Nascença = 100 nós | Árvore 2: Especializada/Maestria = 100 nós)
-/// - 5 caminhos visuais estilo Hero Siege × 20 patamares (Lv 1..95) por árvore = 100 nós/árvore = 200 nós totais!
-/// - Habilidades únicas inspiradas em Jujutsu Kaisen, Overlord, Tibia, Naruto, Pokémon, Tensei Slime (roubo de skill!) e Path of Exile 1 & 2.
+/// Construtor determinístico da Árvore Ramificada de 200 Nós (100 nós por classe × 2 classes).
+/// - 5 Caminhos temáticos 100% originais de Slopia (zero nomes externos de animes ou jogos)
+/// - Topologia verdadeiramente ramificada: bifurcações, pontes laterais e convergências multi-pais
+/// - Variedade completa: Cura, Invocação, Transformação, Roubo de Técnica, Execução, Buffs, Debuffs, Domínios
+/// - Organizada estritamente por força (PowerRating crescente da Linha 0 até a Linha 19)
+/// - Chance rara (~2,5%) por personagem de despertar habilidades "Anomalia Proibida" extremamente fortes e únicas!
 /// </summary>
 public static class MassiveSkillTreeBuilder
 {
+    public const int TreesPerCharacter = 2;
     public const int BranchesPerTree = 5;
     public const int RowsPerTree = 20;
     public const int NodesPerTree = BranchesPerTree * RowsPerTree; // 100
-    public const int TotalNodesPerCharacter = NodesPerTree * 2;    // 200
+    public const int TotalNodesPerCharacter = TreesPerCharacter * NodesPerTree; // 200
 
     public static readonly string[] BranchNames =
     [
-        "Dominio JJK",
-        "Supremo/Tibia",
-        "Ninja/Pokemon",
-        "Predador Slime",
-        "PoE Keystones"
+        "Furia & Lamina",
+        "Luz & Cura",
+        "Dominio & Tempo",
+        "Invocacao & Forma",
+        "Devorador & Sombra"
     ];
 
+    public static readonly string[] BranchSchools =
+    [
+        "Combate & Execucao",
+        "Cura & Protecao",
+        "Dominio & Crono",
+        "Invocacao & Forma",
+        "Devorador & Maldicao"
+    ];
+
+    // 20 patamares de nível (Lv.1 até Lv.95)
+    private static readonly int[] RowLevels =
+    [
+        1, 2, 6, 10, 15, 20, 25, 30, 35, 40,
+        45, 50, 55, 60, 65, 70, 75, 82, 88, 95
+    ];
+
+    private sealed record Blueprint(
+        string Name,
+        string Desc,
+        string SchoolTag,
+        string Icon,
+        string VisualFx,
+        bool IsPassive,
+        SkillTarget Target,
+        ElementType Element,
+        int BaseMp,
+        Func<StatKind, double, int, List<EffectOperation>> BuildEffects);
+
+    /// <summary>
+    /// Gera exatamente 200 nós únicos (100 da Classe de Nascença + 100 da Classe Especializada/Maestria).
+    /// O treeSeed determinístico (derivado do ID do jogador) controla o surgimento raro (~2,5%) de Anomalias Proibidas.
+    /// </summary>
     public static List<SkillTreeNode> BuildCharacter200NodeTree(
         BaseClassDefinition birthClass,
-        BaseClassDefinition specializedClass)
+        BaseClassDefinition specializedClass,
+        int treeSeed = 1337)
     {
+        var nodes = new List<SkillTreeNode>(TotalNodesPerCharacter);
         var isPureblood = birthClass.Id.Equals(specializedClass.Id, StringComparison.OrdinalIgnoreCase);
-        var result = new List<SkillTreeNode>(TotalNodesPerCharacter);
 
-        result.AddRange(BuildClass100NodeTree(birthClass, treeSlot: 0, isPurebloodMastery: false));
-        result.AddRange(BuildClass100NodeTree(specializedClass, treeSlot: 1, isPurebloodMastery: isPureblood));
+        nodes.AddRange(BuildClass100NodeTree(birthClass, treeSlot: 0, isPurebloodMastery: false, treeSeed: unchecked(treeSeed * 31 + 17)));
+        nodes.AddRange(BuildClass100NodeTree(specializedClass, treeSlot: 1, isPurebloodMastery: isPureblood, treeSeed: unchecked(treeSeed * 97 + 53)));
 
-        return result;
+        return nodes;
     }
 
-    public static List<SkillTreeNode> BuildClass100NodeTree(
+    public static int ComputeDeterministicSeed(string key)
+    {
+        unchecked
+        {
+            var hash = 2166136261u;
+            foreach (var ch in key)
+            {
+                hash ^= ch;
+                hash *= 16777619u;
+            }
+            return (int)(hash & 0x7FFFFFFF);
+        }
+    }
+
+    private static List<SkillTreeNode> BuildClass100NodeTree(
         BaseClassDefinition cls,
         int treeSlot,
-        bool isPurebloodMastery)
+        bool isPurebloodMastery,
+        int treeSeed)
     {
-        var nodes = new List<SkillTreeNode>(NodesPerTree);
-        var prefix = isPurebloodMastery ? $"{cls.Id}_m" : $"{cls.Id}_t{treeSlot}";
-        var primaryStat = cls.PrimaryStats.FirstOrDefault();
-        var secondaryStat = cls.PrimaryStats.Count > 1 ? cls.PrimaryStats[1] : StatKind.Dex;
-        var preferredElem = cls.PreferredElements.FirstOrDefault();
-        var isMagicClass = primaryStat is StatKind.Mag or StatKind.Spr;
+        var result = new List<SkillTreeNode>(NodesPerTree);
+        var primaryStat = cls.PrimaryStats.Count > 0 ? cls.PrimaryStats[0] : StatKind.Str;
+        var secondaryStat = cls.PrimaryStats.Count > 1 ? cls.PrimaryStats[1] : primaryStat;
+        var primaryElem = cls.PreferredElements.Count > 0 ? cls.PreferredElements[0] : ElementType.Physical;
+        var prefix = isPurebloodMastery ? $"{cls.Id}_m" : cls.Id;
 
-        // Mapeia nós do StarterTree (para compatibilidade 100% com saves e testes existentes!)
         var starterRoot = !isPurebloodMastery ? cls.StarterTree.FirstOrDefault(n => n.ParentNodeId is null) : null;
-        var starterChildren = !isPurebloodMastery ? cls.StarterTree.Where(n => n.ParentNodeId is not null).ToList() : [];
+        var starterChildren = !isPurebloodMastery
+            ? cls.StarterTree.Where(n => n.ParentNodeId is not null).ToList()
+            : [];
 
-        for (var branch = 0; branch < BranchesPerTree; branch++)
+        // Pré-calcula os NodeIds da grade [5 × 20] para montar o grafo ramificado com múltiplos pais!
+        var gridIds = new string[BranchesPerTree, RowsPerTree];
+        for (var r = 0; r < RowsPerTree; r++)
         {
-            var templates = GetBranchTemplates(branch);
-            string? prevNodeId = null;
-
-            for (var row = 0; row < RowsPerTree; row++)
+            for (var b = 0; b < BranchesPerTree; b++)
             {
-                var reqLevel = row == 0 ? 1 : (row == 1 ? 2 : Math.Min(95, row * 5));
-                var tier = (row / 4) + 1; // Tiers 1..5
-                var maxRank = row == RowsPerTree - 1 ? 1 : (row >= 17 ? 3 : 5);
-                var tpl = templates[row];
-
-                // Preserva IDs exatos do StarterTree nos nós iniciais dos caminhos 0..2
-                string nodeId;
-                SkillDefinition skill;
-                if (row == 0 && branch == 0 && starterRoot is not null)
-                {
-                    nodeId = starterRoot.NodeId;
-                    skill = starterRoot.Skill;
-                }
-                else if (row == 1 && branch < starterChildren.Count)
-                {
-                    var stChild = starterChildren[branch];
-                    nodeId = stChild.NodeId;
-                    skill = stChild.Skill;
-                }
+                if (r == 0 && b == 0 && starterRoot is not null)
+                    gridIds[b, r] = starterRoot.NodeId;
+                else if (r == 1 && b < starterChildren.Count)
+                    gridIds[b, r] = starterChildren[b].NodeId;
                 else
+                    gridIds[b, r] = $"{prefix}_b{b}_r{r:D2}";
+            }
+        }
+
+        // Sorteio raro (~2,5% nas linhas 6..18, máx. 2 anomalias por árvore = até 4 por personagem!)
+        var rng = new Random(treeSeed ^ ComputeDeterministicSeed(prefix));
+        var anomalySlots = new Dictionary<(int B, int R), int>();
+        var anomaliesAdded = 0;
+        for (var r = 6; r <= 18 && anomaliesAdded < 2; r++)
+        {
+            for (var b = 0; b < BranchesPerTree && anomaliesAdded < 2; b++)
+            {
+                if (rng.NextDouble() < 0.025)
                 {
-                    nodeId = $"{prefix}_b{branch}_r{row:D2}";
-                    skill = BuildUniqueSkillFromTemplate(
-                        nodeId,
-                        tpl,
-                        cls,
-                        isPurebloodMastery,
-                        primaryStat,
-                        secondaryStat,
-                        preferredElem,
-                        isMagicClass,
-                        reqLevel);
+                    anomalySlots[(b, r)] = rng.Next(AnomalyBlueprints.Length);
+                    anomaliesAdded++;
+                }
+            }
+        }
+
+        // Mantém poder mínimo crescente por coluna para garantir ordenação estrita por força!
+        var lastPowerByBranch = new int[BranchesPerTree];
+
+        for (var r = 0; r < RowsPerTree; r++)
+        {
+            var reqLevel = RowLevels[r];
+            var tier = r switch
+            {
+                <= 2 => 1,
+                <= 7 => 2,
+                <= 12 => 3,
+                <= 17 => 4,
+                _ => 5
+            };
+            var maxRank = r == RowsPerTree - 1 ? 1 : (r >= 17 ? 3 : 5);
+            // Escala de multiplicador estritamente crescente da linha 0 até a linha 19!
+            var powerScale = 0.78 + (r * 0.115) + (isPurebloodMastery ? 0.06 : 0.0);
+
+            for (var b = 0; b < BranchesPerTree; b++)
+            {
+                var nodeId = gridIds[b, r];
+                var parentIds = ResolveBranchingParents(gridIds, b, r, starterRoot is not null);
+                var primaryParent = parentIds.Count > 0 ? parentIds[0] : null;
+
+                // Preserva nós iniciais de classes.json para compatibilidade total com saves e testes existentes
+                if (r == 0 && b == 0 && starterRoot is not null)
+                {
+                    var pwr = Math.Max(16, SkillPowerEvaluator.CalculatePower(starterRoot.Skill));
+                    lastPowerByBranch[b] = pwr;
+                    result.Add(new SkillTreeNode
+                    {
+                        NodeId = starterRoot.NodeId,
+                        ClassId = cls.Id,
+                        Tier = 1,
+                        RequiredLevel = 1,
+                        ParentNodeId = null,
+                        ParentNodeIds = [],
+                        Skill = starterRoot.Skill,
+                        MaxRank = 5,
+                        TreeSlot = treeSlot,
+                        BranchIndex = b,
+                        RowIndex = r,
+                        BranchName = BranchNames[b],
+                        InspirationTag = BranchSchools[b],
+                        IconSymbol = "+",
+                        PowerRating = pwr,
+                        IsRareAnomaly = false
+                    });
+                    continue;
                 }
 
-                // Nó raiz de cada um dos 5 caminhos (row == 0) tem ParentNodeId = null para livre escolha de build!
-                var parentId = row == 0 ? null : prevNodeId;
-                if (row == 1 && branch < starterChildren.Count && starterChildren[branch].ParentNodeId is not null)
+                if (r == 1 && b < starterChildren.Count)
                 {
-                    parentId = starterChildren[branch].ParentNodeId;
+                    var stChild = starterChildren[b];
+                    var childParents = new List<string>(parentIds);
+                    if (!string.IsNullOrWhiteSpace(stChild.ParentNodeId) &&
+                        !childParents.Contains(stChild.ParentNodeId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        childParents.Insert(0, stChild.ParentNodeId);
+                    }
+                    var pwr = Math.Max(lastPowerByBranch[b] + 2, SkillPowerEvaluator.CalculatePower(stChild.Skill));
+                    lastPowerByBranch[b] = pwr;
+                    result.Add(new SkillTreeNode
+                    {
+                        NodeId = stChild.NodeId,
+                        ClassId = cls.Id,
+                        Tier = 1,
+                        RequiredLevel = stChild.RequiredLevel,
+                        ParentNodeId = childParents[0],
+                        ParentNodeIds = childParents,
+                        Skill = stChild.Skill,
+                        MaxRank = 5,
+                        TreeSlot = treeSlot,
+                        BranchIndex = b,
+                        RowIndex = r,
+                        BranchName = BranchNames[b],
+                        InspirationTag = BranchSchools[b],
+                        IconSymbol = "*",
+                        PowerRating = pwr,
+                        IsRareAnomaly = false
+                    });
+                    continue;
                 }
 
-                nodes.Add(new SkillTreeNode
+                var isAnomaly = anomalySlots.TryGetValue((b, r), out var anomalyIdx);
+                var bp = isAnomaly
+                    ? AnomalyBlueprints[anomalyIdx]
+                    : GetBlueprint(b, r);
+
+                var stat = b switch
+                {
+                    0 => StatKind.Str,
+                    1 => StatKind.Spr,
+                    2 => StatKind.Mag,
+                    3 => (r % 2 == 0 ? secondaryStat : primaryStat),
+                    _ => (r % 2 == 0 ? StatKind.Mag : StatKind.Dex)
+                };
+
+                var effectiveScale = isAnomaly ? powerScale * 1.45 : powerScale;
+                var elem = bp.Element == ElementType.Physical && primaryElem != ElementType.Physical && r % 3 == 1
+                    ? primaryElem
+                    : bp.Element;
+
+                var effects = bp.BuildEffects(stat, effectiveScale, reqLevel);
+                var mpCost = bp.IsPassive
+                    ? 0
+                    : Math.Clamp(bp.BaseMp + (r * 2) + (isAnomaly ? 8 : 0), 6, 75);
+
+                var skillTitle = isPurebloodMastery && !isAnomaly
+                    ? $"{bp.Name} +"
+                    : bp.Name;
+
+                var tags = new List<string> { BranchSchools[b].ToLowerInvariant() };
+                if (isAnomaly) tags.Add("anomalia");
+                if (r == RowsPerTree - 1) tags.Add("pedra_angular");
+
+                var skill = new SkillDefinition
+                {
+                    Id = $"sk_{nodeId}",
+                    Name = skillTitle,
+                    Description = bp.Desc,
+                    Kind = bp.IsPassive ? SkillKind.Passive : SkillKind.Active,
+                    Target = bp.IsPassive ? SkillTarget.Self : bp.Target,
+                    Element = elem,
+                    MpCost = mpCost,
+                    AtbCost = 1000,
+                    VisualFx = bp.VisualFx,
+                    Effects = effects,
+                    Tags = tags
+                };
+
+                // Calcula Poder e garante progressão ordenada por força da Linha 0 até a Linha 19
+                var rawPower = SkillPowerEvaluator.CalculatePower(skill);
+                var orderedPower = isAnomaly
+                    ? Math.Max(rawPower + 28, lastPowerByBranch[b] + 24)
+                    : Math.Max(rawPower, lastPowerByBranch[b] + 3);
+                if (!isAnomaly)
+                    lastPowerByBranch[b] = orderedPower;
+
+                result.Add(new SkillTreeNode
                 {
                     NodeId = nodeId,
                     ClassId = cls.Id,
                     Tier = tier,
                     RequiredLevel = reqLevel,
-                    ParentNodeId = parentId,
+                    ParentNodeId = primaryParent,
+                    ParentNodeIds = parentIds,
                     Skill = skill,
-                    MaxRank = maxRank,
+                    MaxRank = isAnomaly ? 3 : maxRank,
                     TreeSlot = treeSlot,
-                    BranchIndex = branch,
-                    RowIndex = row,
-                    BranchName = BranchNames[branch],
-                    InspirationTag = tpl.Inspiration,
-                    IconSymbol = tpl.Icon
+                    BranchIndex = b,
+                    RowIndex = r,
+                    BranchName = BranchNames[b],
+                    InspirationTag = isAnomaly ? "Anomalia Proibida" : bp.SchoolTag,
+                    IconSymbol = isAnomaly ? "!" : bp.Icon,
+                    PowerRating = orderedPower,
+                    IsRareAnomaly = isAnomaly
                 });
-
-                prevNodeId = nodeId;
             }
         }
 
-        return nodes;
+        return result;
     }
 
-    private sealed record ArchetypeNodeTemplate(
-        string BaseName,
-        string Inspiration,
-        string Icon,
-        SkillKind Kind,
-        SkillTarget Target,
-        ElementType? ForcedElement,
-        string MechanicKey,
-        string Description);
-
-    private static SkillDefinition BuildUniqueSkillFromTemplate(
-        string nodeId,
-        ArchetypeNodeTemplate tpl,
-        BaseClassDefinition cls,
-        bool isMastery,
-        StatKind primaryStat,
-        StatKind secondaryStat,
-        ElementType classElem,
-        bool isMagicClass,
-        int reqLevel)
+    /// <summary>
+    /// Topologia verdadeiramente ramificada (não linear!):
+    /// - Raízes centrais/laterais se bifurcam para os lados
+    /// - Pontes diagonais permitem cruzar entre caminhos vizinhos (ex: Cura -> Invocação, Lâmina -> Domínio)
+    /// - Portais de convergência aceitam QUALQUER um de 2 ou 3 pais desbloqueados!
+    /// </summary>
+    private static List<string> ResolveBranchingParents(string[,] gridIds, int b, int r, bool hasStarterRoot)
     {
-        var elem = tpl.ForcedElement ?? classElem;
-        var dmgType = (elem is ElementType.Physical && !isMagicClass) ? DamageType.Physical : DamageType.Magical;
-        if (tpl.MechanicKey is "black_flash" or "flicker" or "exori_gran" or "multistrike" or "eight_gates" or "world_slash")
-            dmgType = DamageType.Physical;
-
-        var scaleStat = dmgType == DamageType.Magical ? (isMagicClass ? primaryStat : StatKind.Mag) : (isMagicClass ? secondaryStat : primaryStat);
-        var lvlFactor = 1.0 + (reqLevel * 0.008);
-        var mpCost = tpl.Kind == SkillKind.Passive ? 0 : Math.Clamp(8 + (reqLevel / 4) + (tpl.Target == SkillTarget.AllEnemies ? 5 : 0), 8, 42);
-        var masteryTag = isMastery ? " II" : "";
-        var name = $"{tpl.BaseName}{masteryTag}";
-        if (name.Length > 34) name = name[..34];
-
-        var effects = BuildEffects(tpl.MechanicKey, scaleStat, secondaryStat, dmgType, elem, lvlFactor);
-
-        return new SkillDefinition
+        if (r == 0)
         {
-            Id = $"sk_{nodeId}",
-            Name = name,
-            Description = $"[{tpl.Inspiration}] {tpl.Description} (Sintonia: {cls.Name}).",
-            Kind = tpl.Kind,
-            Target = tpl.Kind == SkillKind.Passive ? SkillTarget.Self : tpl.Target,
-            Element = elem,
-            MpCost = mpCost,
-            AtbCost = tpl.Kind == SkillKind.Passive ? 0 : 1000,
-            Effects = effects,
-            Tags = [tpl.Inspiration.ToLowerInvariant().Replace(' ', '_'), cls.Id, tpl.MechanicKey]
-        };
-    }
+            // Linha 0: Raiz Principal no centro (Col 2) e Raiz Inicial (Col 0) são abertas;
+            // Col 1 e Col 3 ramificam a partir da Raiz Central (Col 2)! Col 4 ramifica da Col 3!
+            return b switch
+            {
+                0 => [],
+                2 => [],
+                1 => hasStarterRoot ? [gridIds[2, 0], gridIds[0, 0]] : [gridIds[2, 0]],
+                3 => [gridIds[2, 0]],
+                4 => [gridIds[3, 0]],
+                _ => []
+            };
+        }
 
-    private static List<EffectOperation> BuildEffects(
-        string key,
-        StatKind mainStat,
-        StatKind secStat,
-        DamageType dmgType,
-        ElementType elem,
-        double f)
-    {
-        double M(double v) => Math.Clamp(Math.Round(v * f, 2), 0.55, 2.55);
-
-        return key switch
+        var parents = new List<string>();
+        void AddUnique(int pb, int pr)
         {
-            // === JUJUTSU KAISEN ===
-            "cursed_strike" => [new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.25), DamageType = dmgType, Element = ElementType.Shadow }],
-            "black_flash" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = 0.70,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.10), DamageType = DamageType.Physical, Element = ElementType.Shadow },
-                        new() { Op = EffectOp.AtbShift, Delta = 260 }
-                    ]
-                }
-            ],
-            "ratio_73" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = M(1.55), DamageType = DamageType.Physical, Element = ElementType.Physical },
-                new() { Op = EffectOp.StatMod, ScalingStat = StatKind.Lck, Percent = 0.25, DurationTurns = 3 }
-            ],
-            "boogie_woogie" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = secStat, Multiplier = M(1.20), DamageType = dmgType, Element = ElementType.Arcane },
-                new() { Op = EffectOp.AtbShift, Delta = -320 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.65, DurationTurns = 2, Potency = 0.30 }
-            ],
-            "reverse_cursed" =>
-            [
-                new() { Op = EffectOp.Heal, ScalingStat = StatKind.Spr, Multiplier = M(1.65) },
-                new() { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 2 }
-            ],
-            "hollow_purple" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.75), DamageType = DamageType.Magical, Element = ElementType.Arcane },
-                new() { Op = EffectOp.Dispel, DispelKind = "buff", Count = 2 },
-                new() { Op = EffectOp.AtbShift, Delta = -220 }
-            ],
-            "malevolent_shrine" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.45), DamageType = DamageType.Physical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.75, DurationTurns = 3, Potency = 0.14 }
-            ],
-            "unlimited_void" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.30), DamageType = DamageType.Magical, Element = ElementType.Arcane },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.55, DurationTurns = 2, Potency = 1.0 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.70, DurationTurns = 2, Potency = 1.0 }
-            ],
-            "world_slash" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.95), DamageType = DamageType.Physical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.Dispel, DispelKind = "buff", Count = 2 }
-            ],
-            "domain_barrier" =>
-            [
-                new() { Op = EffectOp.Shield, ScalingStat = StatKind.Spr, Multiplier = M(1.85), DurationTurns = 3 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3, Potency = 0.35 }
-            ],
+            if (pb < 0 || pb >= BranchesPerTree || pr < 0 || pr >= RowsPerTree) return;
+            var id = gridIds[pb, pr];
+            if (!parents.Contains(id, StringComparer.OrdinalIgnoreCase))
+                parents.Add(id);
+        }
 
-            // === OVERLORD & TIBIA ===
-            "exura_vita" =>
-            [
-                new() { Op = EffectOp.Heal, ScalingStat = StatKind.Spr, Multiplier = M(1.70) },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Regen, Chance = 1.0, DurationTurns = 3, Potency = 0.10 }
-            ],
-            "sudden_death" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.80), DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.45, DurationTurns = 2, Potency = 0.12 }
-            ],
-            "utamo_vita" =>
-            [
-                new() { Op = EffectOp.Shield, ScalingStat = StatKind.Mag, Multiplier = M(2.10), DurationTurns = 3 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.MBarrier, Chance = 1.0, DurationTurns = 3, Potency = 0.35 }
-            ],
-            "exori_gran" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = M(1.40), DamageType = DamageType.Physical, Element = ElementType.Physical },
-                new() { Op = EffectOp.ThreatMod, Multiplier = 1.4, Flat = 30 }
-            ],
-            "grasp_heart" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.65), DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.55, DurationTurns = 1, Potency = 1.0 },
-                new() { Op = EffectOp.AtbShift, Delta = -300 }
-            ],
-            "despair_aura" =>
-            [
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.85, DurationTurns = 3, Potency = 0.40 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.65, DurationTurns = 2, Potency = 0.35 }
-            ],
-            "fallen_down" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.60), DamageType = DamageType.Magical, Element = ElementType.Holy },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.80, DurationTurns = 3, Potency = 0.14 }
-            ],
-            "mas_flam" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.50), DamageType = DamageType.Magical, Element = ElementType.Fire },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.70, DurationTurns = 3, Potency = 0.12 }
-            ],
-            "overlord_tgoalid" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.90), DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.90, DurationTurns = 4, Potency = 0.16 },
-                new() { Op = EffectOp.Dispel, DispelKind = "buff", Count = 2 }
-            ],
+        // Padrão cíclico de ramificação (4 linhas por bloco de árvore):
+        // r % 4 == 1: Expansão (pai direto + bifurcação a partir do centro)
+        // r % 4 == 2: Bifurcação diagonal (colunas externas herdam das internas)
+        // r % 4 == 3: Pontes Laterais (cruzamento entre caminhos vizinhos!)
+        // r % 4 == 0: Convergência (nós de marco unem 2 ou 3 caminhos!)
+        switch (r % 4)
+        {
+            case 1:
+                AddUnique(b, r - 1);
+                if (b == 1 || b == 3) AddUnique(2, r - 1);
+                break;
 
-            // === NARUTO & POKEMON ===
-            "quick_attack" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = M(1.15), DamageType = DamageType.Physical, Element = ElementType.Physical },
-                new() { Op = EffectOp.AtbShift, Delta = 240 }
-            ],
-            "shadow_clones" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = 0.40,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(0.75), DamageType = DamageType.Physical, Element = elem }
-                    ]
-                }
-            ],
-            "chidori" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = M(1.65), DamageType = DamageType.Magical, Element = ElementType.Lightning },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.45, DurationTurns = 1, Potency = 1.0 }
-            ],
-            "dragon_dance" =>
-            [
-                new() { Op = EffectOp.StatMod, ScalingStat = StatKind.Str, Percent = 0.25, DurationTurns = 3 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 1.0, DurationTurns = 3, Potency = 0.50 }
-            ],
-            "rasenshuriken" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.50), DamageType = DamageType.Magical, Element = ElementType.Arcane },
-                new() { Op = EffectOp.AtbShift, Delta = -240 }
-            ],
-            "giga_drain" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.30), DamageType = DamageType.Magical, Element = ElementType.Poison },
-                new() { Op = EffectOp.Lifesteal, Percent = 0.50 }
-            ],
-            "amaterasu" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.45), DamageType = DamageType.Magical, Element = ElementType.Fire },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 1.0, DurationTurns = 4, Potency = 0.16 }
-            ],
-            "eight_gates" =>
-            [
-                new() { Op = EffectOp.StatMod, ScalingStat = StatKind.Str, Percent = 0.35, DurationTurns = 3 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 1.0, DurationTurns = 3, Potency = 0.50 },
-                new() { Op = EffectOp.AtbShift, Delta = 300 }
-            ],
-            "hyper_beam" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(2.15), DamageType = DamageType.Magical, Element = ElementType.Arcane }
-            ],
-            "susanoo" =>
-            [
-                new() { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = M(2.10), DurationTurns = 3 },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3, Potency = 0.35 },
-                new() { Op = EffectOp.ThreatMod, Multiplier = 1.8, Flat = 50 }
-            ],
+            case 2:
+                if (b == 0) { AddUnique(1, r - 1); AddUnique(0, r - 1); }
+                else if (b == 4) { AddUnique(3, r - 1); AddUnique(4, r - 1); }
+                else if (b == 1) { AddUnique(2, r - 1); AddUnique(1, r - 1); }
+                else if (b == 3) { AddUnique(2, r - 1); AddUnique(3, r - 1); }
+                else { AddUnique(2, r - 1); }
+                break;
 
-            // === TENSEI SLIME (RIMURU - ROUBO DE HABILIDADES!) ===
-            "slime_predator" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.25), DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.StealSkill, Chance = 0.55 },
-                new() { Op = EffectOp.Lifesteal, Percent = 0.25 }
-            ],
-            "slime_beelzebuth" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.65), DamageType = DamageType.Magical, Element = ElementType.Shadow },
-                new() { Op = EffectOp.Lifesteal, Percent = 0.40 },
-                new() { Op = EffectOp.StealSkill, Chance = 0.85 }
-            ],
-            "slime_great_sage" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 0.55,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.RestoreMp, Amount = 10 },
-                        new() { Op = EffectOp.AtbShift, Delta = 140 }
-                    ]
-                }
-            ],
-            "slime_regen" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = 0.50,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.Heal, ScalingStat = StatKind.Vit, Multiplier = M(0.85) }
-                    ]
-                }
-            ],
-            "slime_megiddo" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.55), DamageType = DamageType.Magical, Element = ElementType.Holy },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.70, DurationTurns = 2, Potency = 0.35 }
-            ],
-            "slime_steel_thread" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = M(1.25), DamageType = DamageType.Physical, Element = ElementType.Physical },
-                new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.85, DurationTurns = 3, Potency = 0.40 },
-                new() { Op = EffectOp.AtbShift, Delta = -220 }
-            ],
+            case 3:
+                AddUnique(b, r - 1);
+                // Pontes cruzadas entre colunas adjacentes!
+                if (b == 0) AddUnique(1, r - 1);
+                else if (b == 1) { AddUnique(0, r - 1); AddUnique(2, r - 1); }
+                else if (b == 2) { AddUnique(1, r - 1); AddUnique(3, r - 1); }
+                else if (b == 3) { AddUnique(2, r - 1); AddUnique(4, r - 1); }
+                else if (b == 4) AddUnique(3, r - 1);
+                break;
 
-            // === PATH OF EXILE 1 & 2 ===
-            "flicker" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = M(1.30), DamageType = DamageType.Physical, Element = ElementType.Lightning },
-                new() { Op = EffectOp.AtbShift, Delta = 320 }
-            ],
-            "cast_on_crit" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = 0.80,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = M(1.25), DamageType = DamageType.Magical, Element = ElementType.Ice },
-                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.60, DurationTurns = 2, Potency = 0.35 }
-                    ]
-                }
-            ],
-            "headhunter" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = 1.0,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 1.0, DurationTurns = 3, Potency = 0.50 },
-                        new() { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = M(1.50), DurationTurns = 3 }
-                    ]
-                }
-            ],
-            "righteous_fire" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 0.65,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Regen, Chance = 1.0, DurationTurns = 2, Potency = 0.10 },
-                        new() { Op = EffectOp.StatMod, ScalingStat = StatKind.Mag, Percent = 0.20, DurationTurns = 2 }
-                    ]
-                }
-            ],
-            "vaal_pact" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.45), DamageType = dmgType, Element = ElementType.Shadow },
-                new() { Op = EffectOp.Lifesteal, Percent = 0.55 }
-            ],
-            "herald_shatter" =>
-            [
-                new()
-                {
-                    Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = 1.0,
-                    TriggeredEffects =
-                    [
-                        new() { Op = EffectOp.AtbShift, Delta = 350 },
-                        new() { Op = EffectOp.RestoreMp, Amount = 16 }
-                    ]
-                }
-            ],
-            "multistrike" =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(0.85), DamageType = DamageType.Physical, Element = elem },
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(0.95), DamageType = DamageType.Physical, Element = elem }
-            ],
-            _ =>
-            [
-                new() { Op = EffectOp.Damage, ScalingStat = mainStat, Multiplier = M(1.40), DamageType = dmgType, Element = elem }
-            ]
-        };
+            case 0:
+                // Convergência de patamar!
+                AddUnique(b, r - 1);
+                if (b == 2) { AddUnique(1, r - 1); AddUnique(3, r - 1); }
+                else if (b == 1) AddUnique(0, r - 1);
+                else if (b == 3) AddUnique(4, r - 1);
+                else if (b == 0) AddUnique(1, r - 1);
+                else if (b == 4) AddUnique(3, r - 1);
+                break;
+        }
+
+        return parents;
     }
 
-    private static ArchetypeNodeTemplate[] GetBranchTemplates(int branchIndex) => branchIndex switch
+    // =========================================================================
+    // 6 ANOMALIAS PROIBIDAS RARAS (~2,5% DE CHANCE — ÚNICAS E QUASE DESBALANCEADAS)
+    // =========================================================================
+    private static readonly Blueprint[] AnomalyBlueprints =
+    [
+        new("Fenda do Vazio", "ANOMALIA RARA: Rasga o campo causando dano brutal em area, rouba tecnica inimiga e acelera seu turno.",
+            "Anomalia Proibida", "!", "anomaly", false, SkillTarget.AllEnemies, ElementType.Arcane, 24,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.85 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane },
+                new EffectOperation { Op = EffectOp.StealSkill, Chance = 0.90 },
+                new EffectOperation { Op = EffectOp.AtbShift, Delta = -320 }
+            ]),
+        new("Ascensao Primordial", "ANOMALIA RARA: Assume a Forma Primordial (+60% poder), invoca um Colosso Astral e ergue escudo divino.",
+            "Anomalia Proibida", "!", "transform", false, SkillTarget.Self, ElementType.Holy, 26,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma Primordial", Percent = 0.60, DurationTurns = 5, Element = ElementType.Holy },
+                new EffectOperation { Op = EffectOp.Summon, SummonName = "Colosso Astral", ScalingStat = s, Multiplier = Math.Round(1.25 * m, 2), DurationTurns = 4, Element = ElementType.Arcane, DamageType = DamageType.Magical },
+                new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.40 * m, 2), Element = ElementType.Holy }
+            ]),
+        new("Eclipse dos Tempos", "ANOMALIA RARA: Paralisa o tempo de todos os inimigos, executa alvos abaixo de 45% Vida e drena vida.",
+            "Anomalia Proibida", "!", "anomaly", false, SkillTarget.AllEnemies, ElementType.Shadow, 28,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.65 * m, 2), Percent = 0.45, DamageType = DamageType.Magical, Element = ElementType.Shadow },
+                new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.65, DurationTurns = 2 },
+                new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.55 }
+            ]),
+        new("Juizo das Estrelas", "ANOMALIA RARA: Chuva de meteoros ancestrais com queimadura severa e restauracao completa de Mana.",
+            "Anomalia Proibida", "!", "meteor", false, SkillTarget.AllEnemies, ElementType.Fire, 25,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(2.05 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Fire },
+                new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.95, DurationTurns = 4, Potency = 0.14 },
+                new EffectOperation { Op = EffectOp.RestoreMp, Amount = 30 }
+            ]),
+        new("Soberania da Luz", "ANOMALIA RARA: Cura massiva em todos os aliados, purifica penalidades, da Aceleracao e invoca Serafim.",
+            "Anomalia Proibida", "!", "heal", false, SkillTarget.AllAllies, ElementType.Holy, 26,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Heal, ScalingStat = StatKind.Spr, Multiplier = Math.Round(1.90 * m, 2), Element = ElementType.Holy },
+                new EffectOperation { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 3 },
+                new EffectOperation { Op = EffectOp.Summon, SummonName = "Serafim Solar", ScalingStat = StatKind.Spr, Multiplier = Math.Round(1.15 * m, 2), DurationTurns = 4, Element = ElementType.Holy }
+            ]),
+        new("Lamina do Infinito", "ANOMALIA RARA: Golpe fisico de execucao abaixo de 50% Vida com atordoamento garantido e dreno total.",
+            "Anomalia Proibida", "!", "anomaly", false, SkillTarget.SingleEnemy, ElementType.Physical, 22,
+            (s, m, _) => [
+                new EffectOperation { Op = EffectOp.Execute, ScalingStat = StatKind.Str, Multiplier = Math.Round(2.10 * m, 2), Percent = 0.50, DamageType = DamageType.Physical, Element = ElementType.Physical },
+                new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.85, DurationTurns = 2 },
+                new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.60 }
+            ])
+    ];
+
+    private static Blueprint GetBlueprint(int branch, int row) => branch switch
     {
-        // CAMINHO 0: JUJUTSU KAISEN (20 nós únicos)
-        0 =>
-        [
-            new("Energia Amaldicoada", "Jujutsu Kaisen", "*", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "cursed_strike", "Canaliza energia amaldicoada em um golpe concentrado."),
-            new("Fulgor Negro (Black Flash)", "Jujutsu Kaisen", "!", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "black_flash", "Passiva: Criticos distorcem o espaco causando dano sombrio extra e +260 BTA!"),
-            new("Tecnica da Relacao 7:3", "Jujutsu Kaisen", "/", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Physical, "ratio_73", "Cria um ponto fraco forcado no alvo elevando sua Sorte critica."),
-            new("Dominio Simples", "Jujutsu Kaisen", "O", SkillKind.Active, SkillTarget.Self, ElementType.Arcane, "domain_barrier", "Ergue barreira anti-dominio com Escudo e reducao de dano."),
-            new("Boogie Woogie", "Jujutsu Kaisen", "~", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "boogie_woogie", "Palmas que trocam posicoes, cegam e atrasam drasticamente o BTA do alvo."),
-            new("Energia Reversa", "Jujutsu Kaisen", "+", SkillKind.Active, SkillTarget.Self, ElementType.Holy, "reverse_cursed", "Converte energia amaldicoada em cura intensa e purifica 2 debuffs."),
-            new("Fogo de Jogo: Meteoro", "Jujutsu Kaisen", "^", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Fire, "mas_flam", "Invoca chamas vulcanicas amaldicoadas que queimam todos os inimigos."),
-            new("Lamina da Alma", "Jujutsu Kaisen", "X", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "world_slash", "Corta diretamente a alma do inimigo removendo buffs."),
-            new("Voto Vinculativo", "Jujutsu Kaisen", "&", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "black_flash", "Pacto de risco que potencializa ataques criticos e ritmo BTA."),
-            new("Azul: Atracao Infinita", "Jujutsu Kaisen", "@", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "boogie_woogie", "Campo gravitacional que puxa inimigos e atrasa sua barra BTA."),
-            new("Vermelho: Repulsao", "Jujutsu Kaisen", "#", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Fire, "hollow_purple", "Explosao repulsiva que dissipa buffs e empurra o BTA inimigo."),
-            new("Dez Sombras: Cao Divino", "Jujutsu Kaisen", "W", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "shadow_clones", "Passiva: Invocacao das sombras ataca junto ao acertar o alvo."),
-            new("Santuario Malevolente", "Jujutsu Kaisen", "S", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Shadow, "malevolent_shrine", "Chuva implacavel de cortes invisiveis em toda a arena."),
-            new("Energia Reversa Coletiva", "Jujutsu Kaisen", "+", SkillKind.Active, SkillTarget.AllAllies, ElementType.Holy, "reverse_cursed", "Irradia energia positiva curando e purificando todo o grupo."),
-            new("Vazio Roxo (Hollow Purple)", "Jujutsu Kaisen", "%", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "hollow_purple", "Colisao de massa imaginaria que aniquila defesas e buffs."),
-            new("Roda de Mahoraga", "Jujutsu Kaisen", "0", SkillKind.Passive, SkillTarget.Self, ElementType.Holy, "slime_regen", "Passiva: Ao sofrer dano, adapta-se regenerando HP automaticamente."),
-            new("Vazio Ilimitado", "Jujutsu Kaisen", "8", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "unlimited_void", "Sobrecarga sensorial infinita aplicando Stop e Silencio em area!"),
-            new("Corte que Divide o Mundo", "Jujutsu Kaisen", "Z", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "world_slash", "Corte espacial absoluto ignorando protecoes."),
-            new("Fulgor Negro Perpetuo", "Jujutsu Kaisen", "!", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "black_flash", "Passiva Elite: Entra na Zona, encadeando criticos e turnos extras."),
-            new("KEYSTONE: Expansao Absoluta", "Jujutsu Kaisen", "K", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "unlimited_void", "Keystone Suprema: Dominio perfeito congelando o BTA de todos os inimigos!")
-        ],
-
-        // CAMINHO 1: OVERLORD & TIBIA (20 nós únicos)
-        1 =>
-        [
-            new("Exura Vita", "Tibia", "+", SkillKind.Active, SkillTarget.Self, ElementType.Holy, "exura_vita", "Cura classica instantanea de emergencia com Regeneracao."),
-            new("Runa Sudden Death (SD)", "Tibia", "D", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "sudden_death", "Dispara a lendaria runa negra de dano letal em alvo unico."),
-            new("Utamo Vita (Mana Shield)", "Tibia", "O", SkillKind.Active, SkillTarget.Self, ElementType.Arcane, "utamo_vita", "Escudo de Mana massivo escalado por MAG + Barreira Magica."),
-            new("Exori Gran", "Tibia", "X", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Physical, "exori_gran", "Giro brutal de arma acertando todos os inimigos e gerando Aggro."),
-            new("Grasp Heart", "Overlord", "H", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "grasp_heart", "Feitico favorito de Ainz: esmaga o coracao, atordoa e drena BTA!"),
-            new("Aura do Desespero", "Overlord", "~", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Shadow, "despair_aura", "Terror de Nazarick aplicando Lentidao e Cegueira em todos."),
-            new("Exevo Gran Mas Flam", "Tibia", "^", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Fire, "mas_flam", "Inferno de fogo em area classica dos Master Sorcerers."),
-            new("Tripla Maximizacao", "Overlord", "M", SkillKind.Passive, SkillTarget.Self, ElementType.Arcane, "slime_great_sage", "Passiva: Recupera MP e acelera BTA no inicio do turno."),
-            new("Reality Slash", "Overlord", "/", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "world_slash", "Rasga o tecido da realidade removendo buffs do alvo."),
-            new("Exeta Res (Desafio)", "Tibia", "T", SkillKind.Active, SkillTarget.Self, ElementType.Physical, "susanoo", "Provocacao absoluta de Knight com Escudo e Barreira."),
-            new("Black Hole de Nazarick", "Overlord", "@", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Shadow, "boogie_woogie", "Singularidade que suga inimigos e destrói seu BTA."),
-            new("Exevo Gran Mas Frigo", "Tibia", "*", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Ice, "rasenshuriken", "Tempestade glacial eterna retardando toda a linha inimiga."),
-            new("Armadura de Momon", "Overlord", "A", SkillKind.Active, SkillTarget.Self, ElementType.Physical, "domain_barrier", "Conjuracao marcial sombria conferindo defesa suprema."),
-            new("Fallen Down", "Overlord", "F", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Holy, "fallen_down", "Magia de Super-Patamar: pilar de luz incinerando toda a arena!"),
-            new("Exura Sio Coletivo", "Tibia", "+", SkillKind.Active, SkillTarget.AllAllies, ElementType.Holy, "exura_vita", "Cura druida instantanea sustentando toda a Party/Raid."),
-            new("Time Stop de Nazarick", "Overlord", "8", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "unlimited_void", "Congela o tempo dos inimigos aplicando Stop e Silencio."),
-            new("The Goal of All Life", "Overlord", "Z", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "overlord_tgoalid", "Anula imunidades e aplica dano sombrio + veneno mortal!"),
-            new("Runa Avalanche Suprema", "Tibia", "V", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Ice, "fallen_down", "Barragem gelida massiva em area."),
-            new("Senhor dos Mortos", "Overlord", "L", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "headhunter", "Passiva Elite: Ao abater inimigos ganha Haste e Escudo."),
-            new("KEYSTONE: Trono de Nazarick", "Overlord", "K", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Shadow, "overlord_tgoalid", "Keystone Suprema: Super-Tier Magic de destruicao total!")
-        ],
-
-        // CAMINHO 2: NARUTO & POKEMON (20 nós únicos)
-        2 =>
-        [
-            new("Ataque Rapido", "Pokemon", ">", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Physical, "quick_attack", "Golpe prioritario que ja adianta +240 na sua barra BTA!"),
-            new("Clones das Sombras", "Naruto", "C", SkillKind.Passive, SkillTarget.Self, ElementType.Physical, "shadow_clones", "Passiva: 40% de chance ao acertar de um clone atacar junto!"),
-            new("Danca do Dragao", "Pokemon", "D", SkillKind.Active, SkillTarget.Self, ElementType.Fire, "dragon_dance", "Buff classico: eleva STR e ativa Haste (+50% BTA)!"),
-            new("Chidori Relampago", "Naruto", "!", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Lightning, "chidori", "Estocada eletrica veloz com chance de Atordoar."),
-            new("Giga Dreno", "Pokemon", "G", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Poison, "giga_drain", "Absorve 50% do dano causado como cura vital."),
-            new("Rasengan", "Naruto", "@", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "rasenshuriken", "Esfera de chakra espiral causando impacto e atrasando BTA."),
-            new("Toxico + Proteger", "Pokemon", "P", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Poison, "sudden_death", "Envenena progressivamente enquanto prepara defesa."),
-            new("Substituicao (Kawarimi)", "Naruto", "~", SkillKind.Passive, SkillTarget.Self, ElementType.Physical, "slime_regen", "Passiva: Ao receber dano, troca por tronco recuperando HP."),
-            new("Investida Trovao", "Pokemon", "T", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Lightning, "chidori", "Descarga eletrica em area com chance de paralisia/stun."),
-            new("Amaterasu", "Naruto", "^", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Fire, "amaterasu", "Chamas negras inextinguiveis garantindo Queimadura severa!"),
-            new("Velocidade Extrema", "Pokemon", ">", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Physical, "flicker", "Prioridade maxima com enorme ganho de BTA (+320)!"),
-            new("Tsukuyomi", "Naruto", "8", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "grasp_heart", "Genjutsu de 72 horas em 1 segundo: Stun + dreno de BTA."),
-            new("Oito Portoes Internos", "Naruto", "8", SkillKind.Active, SkillTarget.Self, ElementType.Fire, "eight_gates", "Explosao fisica: +35% STR, Haste e +300 BTA instantaneo!"),
-            new("Hiper Raio", "Pokemon", "#", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "hyper_beam", "Feixe colossal de altissimo multiplicador em alvo unico!"),
-            new("Rasenshuriken", "Naruto", "*", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "rasenshuriken", "Lamina celular de vento destruindo todos os inimigos."),
-            new("Susanoo Perfeito", "Naruto", "S", SkillKind.Active, SkillTarget.Self, ElementType.Arcane, "susanoo", "Avatar colossal concedendo Escudo, Barreira e Aggro."),
-            new("Julgamento de Arceus", "Pokemon", "J", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Holy, "fallen_down", "Chuva divina de luz pura sobre toda a arena."),
-            new("Kamui Dimensional", "Naruto", "O", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "world_slash", "Distorce o espaco removendo buffs e causando dano extremo."),
-            new("Vontade do Fogo", "Naruto", "+", SkillKind.Passive, SkillTarget.Self, ElementType.Fire, "righteous_fire", "Passiva Elite: Regenera vida e amplifica poder a cada turno."),
-            new("KEYSTONE: Seis Caminhos", "Naruto", "K", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Holy, "fallen_down", "Keystone Suprema: Poder divino combinado sobre todos os inimigos!")
-        ],
-
-        // CAMINHO 3: TENSEI SLIME / RIMURU (ROUBO DE HABILIDADES!) (20 nós únicos)
-        3 =>
-        [
-            new("Predador: Devorar Skill", "Tensei Slime", "P", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "slime_predator", "Habilidade de Rimuru: causa dano e ROUBA uma skill ativa do monstro alvo!"),
-            new("Regeneracao Celular", "Tensei Slime", "+", SkillKind.Passive, SkillTarget.Self, ElementType.Holy, "slime_regen", "Passiva: Ao sofrer dano, celulas de slime curam voce automaticamente."),
-            new("Fio Pegajoso de Aco", "Tensei Slime", "~", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Physical, "slime_steel_thread", "Prende o alvo com fios de aco aplicando Lentidao e -220 BTA."),
-            new("Grande Sabio: Analise", "Tensei Slime", "G", SkillKind.Passive, SkillTarget.Self, ElementType.Arcane, "slime_great_sage", "Passiva: A cada turno recupera MP e adianta +140 BTA."),
-            new("Chama Negra de Ifrit", "Tensei Slime", "^", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Fire, "amaterasu", "Chamas absorvidas de Ifrit incinerando inimigos com Queimadura."),
-            new("Mimetismo Monstruoso", "Tensei Slime", "M", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "slime_predator", "Copia a essencia do monstro roubando sua habilidade de combate!"),
-            new("Sopro Paralizante", "Tensei Slime", "!", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Poison, "grasp_heart", "Toxina absorvida que atordoa e atrasa o inimigo."),
-            new("Defesa Absoluta: Uriel", "Tensei Slime", "O", SkillKind.Active, SkillTarget.Self, ElementType.Holy, "utamo_vita", "Barreira espacial de Uriel absorvendo ataques magicos e fisicos."),
-            new("Lamina de Agua Cortante", "Tensei Slime", "/", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Ice, "ratio_73", "Jato de alta pressao com alta chance critica."),
-            new("Sombra do Lobo Tempest", "Tensei Slime", "W", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Lightning, "flicker", "Investida relampago de Ranga acelerando +320 BTA!"),
-            new("Absorcao de Mana", "Tensei Slime", "E", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "giga_drain", "Drena vitalidade e essencia diretamente do oponente."),
-            new("Gula (Gluttony)", "Tensei Slime", "B", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "slime_beelzebuth", "Evolucao de Predador: 85% de chance de ROUBAR skill + 40% Lifesteal!"),
-            new("Megiddo: Ira dos Deuses", "Tensei Slime", "*", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Holy, "slime_megiddo", "Raios solares concentrados por gotas d'agua cegando e abatendo alvos!"),
-            new("Rafael: Sabedoria Suprema", "Tensei Slime", "R", SkillKind.Passive, SkillTarget.Self, ElementType.Arcane, "slime_great_sage", "Passiva: Otimiza seus turnos com MP continuo e avanco de BTA."),
-            new("Tempestade de Veldora", "Tensei Slime", "T", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Lightning, "rasenshuriken", "Furia do Dragao da Tempestade varrendo todos os inimigos."),
-            new("Corpo Universal", "Tensei Slime", "U", SkillKind.Active, SkillTarget.AllAllies, ElementType.Holy, "reverse_cursed", "Purifica debuffs e regenera toda a equipe."),
-            new("Rei da Gula: Beelzebuth", "Tensei Slime", "Z", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "slime_beelzebuth", "Devoracao suprema: alto dano, drenagem e ROUBO quase garantido de skill!"),
-            new("Prisao Infinita", "Tensei Slime", "8", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Arcane, "unlimited_void", "Sela o inimigo em dimensao imaginaria aplicando Stop!"),
-            new("Soberania Demoniaca", "Tensei Slime", "D", SkillKind.Passive, SkillTarget.Self, ElementType.Shadow, "headhunter", "Passiva Elite: Ao abater alvos absorve poder ganhando Haste e Escudo."),
-            new("KEYSTONE: Azathoth Devorador", "Tensei Slime", "K", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "slime_beelzebuth", "Keystone Suprema: Deus do Vazio que devora vida e rouba habilidades de Bosses!")
-        ],
-
-        // CAMINHO 4: PATH OF EXILE 1 & 2 (20 nós únicos)
-        _ =>
-        [
-            new("Flicker Strike", "Path of Exile", ">", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Lightning, "flicker", "Teleporta golpeando o alvo e recarrega +320 BTA para combos freneticos!"),
-            new("Herald of Ice", "Path of Exile", "*", SkillKind.Passive, SkillTarget.Self, ElementType.Ice, "herald_shatter", "Passiva: Ao abater um inimigo, explode em gelo dando +350 BTA e +16 MP!"),
-            new("Vaal Pact", "Path of Exile", "V", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "vaal_pact", "Pacto Vaal convertendo 55% do dano causado em cura imediata!"),
-            new("Multistrike Support", "Path of Exile", "X", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Physical, "multistrike", "Desfere dois impactos consecutivos em um unico turno!"),
-            new("Righteous Fire", "Path of Exile", "^", SkillKind.Passive, SkillTarget.Self, ElementType.Fire, "righteous_fire", "Passiva: Aura flamejante que ativa Regen e buff de MAG todo turno."),
-            new("Cast on Crit: Cometa", "Path of Exile 2", "!", SkillKind.Passive, SkillTarget.Self, ElementType.Ice, "cast_on_crit", "Passiva PoE 2: Criticos disparam automaticamente um Cometa Gelido!"),
-            new("Temporal Chains", "Path of Exile", "~", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Arcane, "despair_aura", "Maldicao temporal retardando e cegando todos os inimigos."),
-            new("Essence Drain", "Path of Exile", "E", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Shadow, "giga_drain", "Dreno caotico continuo que sustenta seu HP."),
-            new("Cyclone Giratorio", "Path of Exile", "@", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Physical, "exori_gran", "Giro imparavel atingindo toda a arena e gerando Aggro."),
-            new("Eldritch Battery", "Path of Exile", "B", SkillKind.Active, SkillTarget.Self, ElementType.Arcane, "utamo_vita", "Converte energia arcana em Escudo de Energia massivo."),
-            new("Bell of the Monk", "Path of Exile 2", "O", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Lightning, "chidori", "Sino resonante de PoE 2 irradiando choques eletricos e Stun."),
-            new("Herald of Thunder", "Path of Exile", "T", SkillKind.Passive, SkillTarget.Self, ElementType.Lightning, "shadow_clones", "Passiva: Raios automaticos atingem inimigos apos seus golpes."),
-            new("Shattering Concoction", "Path of Exile 2", "S", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Ice, "rasenshuriken", "Frasco alquimico explosivo atrasando o BTA de todos os alvos."),
-            new("Headhunter: Cacador", "Path of Exile", "H", SkillKind.Passive, SkillTarget.Self, ElementType.Holy, "headhunter", "Passiva Iconica: Ao matar um inimigo, rouba seus afixos (Haste + Escudo)!"),
-            new("Archmage Surge", "Path of Exile", "A", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Lightning, "hyper_beam", "Descarrega poder arcano macico escalado por magia!"),
-            new("Blight & Contagion", "Path of Exile", "P", SkillKind.Active, SkillTarget.AllEnemies, ElementType.Poison, "overlord_tgoalid", "Praga caotica que se espalha corroendo defesas."),
-            new("Chaos Inoculation", "Path of Exile", "C", SkillKind.Active, SkillTarget.Self, ElementType.Arcane, "domain_barrier", "Imunidade caotica: Escudo denso + Barreira contra dano."),
-            new("Hammer of the Gods", "Path of Exile 2", "G", SkillKind.Active, SkillTarget.SingleEnemy, ElementType.Fire, "world_slash", "Martelo colossal de PoE 2 esmagando buffs e armaduras!"),
-            new("Cast on Shock: Raio", "Path of Exile 2", "!", SkillKind.Passive, SkillTarget.Self, ElementType.Lightning, "cast_on_crit", "Passiva Elite PoE 2: Criticos descarregam tempestade elemental!"),
-            new("KEYSTONE: Mageblood", "Path of Exile", "K", SkillKind.Active, SkillTarget.Self, ElementType.Holy, "eight_gates", "Keystone Suprema: Frascos permanentes concedendo +35% Stat, Haste e +300 BTA!")
-        ]
+        0 => BladeBlueprints[row],
+        1 => HealBlueprints[row],
+        2 => DomainChronoBlueprints[row],
+        3 => SummonTransformBlueprints[row],
+        _ => DevourShadowBlueprints[row]
     };
+
+    // =========================================================================
+    // CAMINHO 0: FÚRIA & LÂMINA (Cortes, Execuções, Quebra-Defesa, Contra-Ataque)
+    // =========================================================================
+    private static readonly Blueprint[] BladeBlueprints =
+    [
+        new("Talho Firme", "Corte rapido e preciso que abre a guarda do adversario.", "Lamina", "/", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 6,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2), DamageType = DamageType.Physical }]),
+        new("Impulso Marcial", "Passiva: ao acertar golpes, chance de acelerar o proprio ritmo BTA.", "Lamina", ">", "slash", true, SkillTarget.Self, ElementType.Physical, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = 0.25, TriggeredEffects = [new EffectOperation { Op = EffectOp.AtbShift, Delta = 140 }] }]),
+        new("Corte Sangrento", "Ferida profunda que deixa o inimigo queimando em sangramento.", "Lamina", "/", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 9,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.12 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.60, DurationTurns = 2, Potency = 0.08 }]),
+        new("Quebra-Escudo", "Golpe pesado que dissipa 1 protecao do inimigo e causa dano.", "Lamina", "X", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 10,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.Dispel, DispelKind = "buff", Count = 1 }]),
+        new("Postura do Bastião", "Aumenta FOR em +20% e ergue um escudo de combate.", "Combate", "#", "shield", false, SkillTarget.Self, ElementType.Physical, 11,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Str, Percent = 0.20, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(0.85 * m, 2) }]),
+        new("Giro Cortante", "Varredura em arco que atinge todos os inimigos na arena.", "Lamina", "X", "slash", false, SkillTarget.AllEnemies, ElementType.Physical, 14,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), DamageType = DamageType.Physical }]),
+        new("Sede de Combate", "Passiva: ao abater um inimigo, recupera Vida e avanca o ritmo BTA.", "Furia", "+", "devour", true, SkillTarget.Self, ElementType.Physical, 0,
+            (_, m, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = 0.85, TriggeredEffects = [new EffectOperation { Op = EffectOp.Heal, ScalingStat = StatKind.Vit, Multiplier = Math.Round(0.75 * m, 2) }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 260 }] }]),
+        new("Golpe Atordoante", "Pancada certeira com chance de atordoar e interromper conjuracoes.", "Combate", "!", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 14,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.20 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.45, DurationTurns = 1 }]),
+        new("Lamina Vampira", "Corte feroz que converte parte do dano causado em cura imediata.", "Furia", "/", "devour", false, SkillTarget.SingleEnemy, ElementType.Physical, 15,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.22 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.32 }]),
+        new("Grito de Guerra", "Inspira todos os aliados com +22% FOR e Aceleracao.", "Combate", "!", "shield", false, SkillTarget.AllAllies, ElementType.Physical, 16,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Str, Percent = 0.22, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 0.85, DurationTurns = 2 }]),
+        new("Guilhotina", "Execucao brutal: causa DOBRO de dano em inimigos abaixo de 30% Vida!", "Execucao", "X", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 18,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.25 * m, 2), Percent = 0.30, DamageType = DamageType.Physical }]),
+        new("Contra-Golpe", "Passiva: ao sofrer dano, chance de erguer Barreira e acelerar seu turno.", "Combate", "#", "shield", true, SkillTarget.Self, ElementType.Physical, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = 0.40, TriggeredEffects = [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 180 }] }]),
+        new("Tempestade de Aco", "Chuva de cortes em todos os inimigos com atraso no BTA deles.", "Lamina", "X", "slash", false, SkillTarget.AllEnemies, ElementType.Physical, 20,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.12 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -160 }]),
+        new("Impacto Trovejante", "Golpe eletrificado que desce dos ceus em um inimigo e o atordoa.", "Lamina", "*", "lightning", false, SkillTarget.SingleEnemy, ElementType.Lightning, 22,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.38 * m, 2), DamageType = DamageType.Physical, Element = ElementType.Lightning }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.50, DurationTurns = 1 }]),
+        new("Frenesi Critico", "Passiva: golpes criticos restauram Mana e aceleram o proximo turno.", "Furia", "!", "slash", true, SkillTarget.Self, ElementType.Physical, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnCrit, Chance = 0.75, TriggeredEffects = [new EffectOperation { Op = EffectOp.RestoreMp, Amount = 12 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 260 }] }]),
+        new("Fenda Flamejante", "Lamina incandescente que rasga todos os inimigos e incendeia a arena.", "Furia", "*", "fire", false, SkillTarget.AllEnemies, ElementType.Fire, 24,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.22 * m, 2), DamageType = DamageType.Physical, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.80, DurationTurns = 3, Potency = 0.11 }]),
+        new("Sentenca de Ferro", "Execucao implacavel abaixo de 35% de Vida com roubo de vida.", "Execucao", "X", "slash", false, SkillTarget.SingleEnemy, ElementType.Physical, 26,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.42 * m, 2), Percent = 0.35, DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.35 }]),
+        new("Avatar da Guerra", "Transformacao marcial: assume o Aspecto da Guerra (+40% poder e Escudo).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Fire, 28,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Aspecto da Guerra", Percent = 0.40, DurationTurns = 4, Element = ElementType.Fire }]),
+        new("Cataclismo Marcial", "Onda sismica de laminas em todos os inimigos com atordoamento.", "Lamina", "X", "meteor", false, SkillTarget.AllEnemies, ElementType.Physical, 32,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.42 * m, 2), DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.45, DurationTurns = 1 }]),
+        new("Apice: Lamina Eterna", "PEDRA ANGULAR LV.95: Execucao em area (<40% Vida) + Dreno Vital + Atordoamento.", "Pedra Angular", "#", "anomaly", false, SkillTarget.AllEnemies, ElementType.Physical, 38,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.60 * m, 2), Percent = 0.40, DamageType = DamageType.Physical }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.40 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.55, DurationTurns = 1 }])
+    ];
+
+    // =========================================================================
+    // CAMINHO 1: LUZ & CURA (Curas, Regeneração, Purificação, Barreiras, Mana)
+    // =========================================================================
+    private static readonly Blueprint[] HealBlueprints =
+    [
+        new("Toque Curativo", "Restaura a Vida de um aliado com energia luminosa.", "Cura", "+", "heal", false, SkillTarget.SingleAlly, ElementType.Holy, 7,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.10 * m, 2), Element = ElementType.Holy }]),
+        new("Voto de Vitalidade", "Passiva: no inicio do turno, recupera Mana automaticamente.", "Cura", "+", "heal", true, SkillTarget.Self, ElementType.Holy, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 1.0, TriggeredEffects = [new EffectOperation { Op = EffectOp.RestoreMp, Amount = 6 }] }]),
+        new("Brisa Restauradora", "Aplica Regeneracao continua em um aliado por 3 turnos.", "Cura", "+", "heal", false, SkillTarget.SingleAlly, ElementType.Holy, 9,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(0.85 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Regen, Chance = 1.0, DurationTurns = 3, Potency = 0.09 }]),
+        new("Purificacao", "Remove ate 2 penalidades de um aliado e restaura Vida.", "Protecao", "+", "heal", false, SkillTarget.SingleAlly, ElementType.Holy, 10,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 2 }, new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), Element = ElementType.Holy }]),
+        new("Egide de Luz", "Cria um escudo protetor e Barreira Fisica em um aliado.", "Protecao", "#", "shield", false, SkillTarget.SingleAlly, ElementType.Holy, 12,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3 }]),
+        new("Prece Coletiva", "Cura todos os aliados simultaneamente com luz serena.", "Cura", "+", "heal", false, SkillTarget.AllAllies, ElementType.Holy, 15,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), Element = ElementType.Holy }]),
+        new("Manto Arcano", "Envolve todos os aliados com Barreira Magica por 3 turnos.", "Protecao", "#", "shield", false, SkillTarget.AllAllies, ElementType.Holy, 15,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.MBarrier, Chance = 1.0, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(0.80 * m, 2), Element = ElementType.Holy }]),
+        new("Raio Purificador", "Dano sagrado em um inimigo que tambem cura o conjurador.", "Luz", "*", "magic", false, SkillTarget.SingleEnemy, ElementType.Holy, 14,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.45 }]),
+        new("Fonte de Mana", "Restaura Mana de todos os aliados e concede +18% ESP.", "Suporte", "+", "heal", false, SkillTarget.AllAllies, ElementType.Arcane, 10,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.RestoreMp, Amount = 16 }, new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Spr, Percent = 0.18, DurationTurns = 3 }]),
+        new("Santuario Vivo", "Cura todos os aliados e aplica Regeneracao por 3 turnos.", "Cura", "+", "heal", false, SkillTarget.AllAllies, ElementType.Holy, 18,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Regen, Chance = 1.0, DurationTurns = 3, Potency = 0.10 }]),
+        new("Anjo Guardiao", "Invoca um Guardiao de Luz que cura todo o grupo a cada turno!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Holy, 20,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Guardiao de Luz", ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), DurationTurns = 4, Element = ElementType.Holy }]),
+        new("Escudo Reativo", "Passiva: ao sofrer dano, chance de curar-se e ativar Barreira.", "Protecao", "#", "shield", true, SkillTarget.Self, ElementType.Holy, 0,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = 0.45, TriggeredEffects = [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(0.70 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 2 }] }]),
+        new("Bencao Acelerada", "Concede Aceleracao e +240 BTA para todos os aliados.", "Suporte", ">", "chrono", false, SkillTarget.AllAllies, ElementType.Holy, 20,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 1.0, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 240 }]),
+        new("Julgamento Solar", "Claridade sagrada que fere todos os inimigos e os cega.", "Luz", "*", "domain", false, SkillTarget.AllEnemies, ElementType.Holy, 22,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.70, DurationTurns = 2 }]),
+        new("Muralha Celestial", "Escudo massivo e purificacao completa para todo o grupo.", "Protecao", "#", "shield", false, SkillTarget.AllAllies, ElementType.Holy, 24,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.25 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 2 }]),
+        new("Milagre da Aurora", "Cura profunda em grupo + restauracao de Mana.", "Cura", "+", "heal", false, SkillTarget.AllAllies, ElementType.Holy, 26,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.38 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 16 }]),
+        new("Encarnacao Solar", "Transformacao: assume a Forma Solar (+42% poder de cura/dano e Aceleracao).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Holy, 28,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma Solar", Percent = 0.42, DurationTurns = 4, Element = ElementType.Holy }]),
+        new("Hino da Imortalidade", "Concede Barreira Fisica, Barreira Magica e Regeneracao ao grupo.", "Protecao", "#", "shield", false, SkillTarget.AllAllies, ElementType.Holy, 30,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.MBarrier, Chance = 1.0, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Regen, Chance = 1.0, DurationTurns = 3, Potency = 0.12 }]),
+        new("Sol Nascente", "Explosao solar que cura todos os aliados e avanca o ritmo BTA.", "Cura", "+", "heal", false, SkillTarget.AllAllies, ElementType.Holy, 32,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.55 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 280 }]),
+        new("Apice: Luz Eterna", "PEDRA ANGULAR LV.95: Cura total em grupo + Escudo + Purificacao + Aceleracao.", "Pedra Angular", "#", "anomaly", false, SkillTarget.AllAllies, ElementType.Holy, 38,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.85 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.40 * m, 2), Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.Dispel, DispelKind = "debuff", Count = 3 }])
+    ];
+
+    // =========================================================================
+    // CAMINHO 2: DOMÍNIO & TEMPO (Raiz Central — Magias, Raios, Meteoros, Crono)
+    // =========================================================================
+    private static readonly Blueprint[] DomainChronoBlueprints =
+    [
+        new("Pulso Arcano", "Raiz central: projetil de energia pura que abre os 5 caminhos da arvore.", "Arcano", "*", "magic", false, SkillTarget.SingleEnemy, ElementType.Arcane, 6,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.08 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }]),
+        new("Sopro Gelido", "Lanca de gelo que fere e atrasa a barra BTA do inimigo.", "Elemental", "*", "ice", false, SkillTarget.SingleEnemy, ElementType.Ice, 9,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Ice }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -140 }]),
+        new("Fagulha Relampago", "Raio descendo do ceu com alta precisao em um inimigo.", "Tempestade", "*", "lightning", false, SkillTarget.SingleEnemy, ElementType.Lightning, 10,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.22 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Lightning }]),
+        new("Brasa Ardente", "Bola de fogo que causa dano magico e deixa Queimadura.", "Elemental", "*", "fire", false, SkillTarget.SingleEnemy, ElementType.Fire, 11,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.16 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.70, DurationTurns = 2, Potency = 0.09 }]),
+        new("Acelerar Ritmo", "Aumenta a velocidade temporal do aliado com Aceleracao.", "Cronomancia", ">", "chrono", false, SkillTarget.SingleAlly, ElementType.Arcane, 12,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Haste, Chance = 1.0, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 220 }]),
+        new("Campo de Lentidao", "Retarda todos os inimigos e reduz o ritmo BTA deles.", "Cronomancia", "~", "chrono", false, SkillTarget.AllEnemies, ElementType.Arcane, 14,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.85, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -180 }]),
+        new("Mente Cristalina", "Passiva: ao acertar ataques, chance de recuperar Mana e +120 BTA.", "Arcano", "+", "chrono", true, SkillTarget.Self, ElementType.Arcane, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = 0.35, TriggeredEffects = [new EffectOperation { Op = EffectOp.RestoreMp, Amount = 10 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 120 }] }]),
+        new("Trovao em Cadeia", "Raios caem sobre todos os inimigos na arena simultaneamente!", "Tempestade", "*", "lightning", false, SkillTarget.AllEnemies, ElementType.Lightning, 17,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.06 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Lightning }]),
+        new("Amplificar Magia", "Concede +28% MAG e restaura Mana para o conjurador.", "Arcano", "+", "shield", false, SkillTarget.Self, ElementType.Arcane, 12,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Mag, Percent = 0.28, DurationTurns = 3 }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 18 }]),
+        new("Selo de Silencio", "Dano arcano que silencia o inimigo e interrompe conjuracoes.", "Dominio", "!", "domain", false, SkillTarget.SingleEnemy, ElementType.Arcane, 17,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.25 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.75, DurationTurns = 2 }]),
+        new("Prisao do Tempo", "Congela o fluxo temporal de um inimigo (Paralisia Temporal)!", "Cronomancia", "~", "chrono", false, SkillTarget.SingleEnemy, ElementType.Ice, 20,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Ice }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.55, DurationTurns = 2 }]),
+        new("Chuva de Meteoros", "Invoca meteoros flamejantes do ceu sobre todos os inimigos!", "Elemental", "*", "meteor", false, SkillTarget.AllEnemies, ElementType.Fire, 23,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.70, DurationTurns = 2, Potency = 0.10 }]),
+        new("Dominio do Vacuo", "Expande um dominio arcano que fere e silencia todos os inimigos.", "Dominio", "O", "domain", false, SkillTarget.AllEnemies, ElementType.Arcane, 25,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.22 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.50, DurationTurns = 2 }]),
+        new("Eco Temporal", "Passiva: no inicio do turno, chance de ganhar Aceleracao e +200 BTA.", "Cronomancia", ">", "chrono", true, SkillTarget.Self, ElementType.Arcane, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 0.55, TriggeredEffects = [new EffectOperation { Op = EffectOp.AtbShift, Delta = 200 }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 12 }] }]),
+        new("Nevasca Absoluta", "Tempestade glacial em area que atrasa drasticamente todos os inimigos.", "Elemental", "*", "ice", false, SkillTarget.AllEnemies, ElementType.Ice, 26,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.28 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Ice }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -260 }]),
+        new("Tormenta Divina", "Relampagos em area com chance de atordoamento em todos os alvos.", "Tempestade", "*", "lightning", false, SkillTarget.AllEnemies, ElementType.Lightning, 28,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.34 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Lightning }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stun, Chance = 0.40, DurationTurns = 1 }]),
+        new("Colapso Estelar", "Meteoro colossal que esmaga todos os inimigos e dissipa seus bonus.", "Elemental", "*", "meteor", false, SkillTarget.AllEnemies, ElementType.Fire, 31,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.45 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.Dispel, DispelKind = "buff", Count = 2 }]),
+        new("Dominio da Eternidade", "Expansao temporal em area: dano arcano pesado e Paralisia Temporal.", "Dominio", "O", "domain", false, SkillTarget.AllEnemies, ElementType.Arcane, 34,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.44 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.45, DurationTurns = 1 }]),
+        new("Singularidade", "Ruptura espacial que reduz BTA inimigo ao minimo e causa dano devastador.", "Dominio", "O", "domain", false, SkillTarget.AllEnemies, ElementType.Arcane, 36,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.56 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -350 }]),
+        new("Apice: Dominio Total", "PEDRA ANGULAR LV.95: Expande o Dominio Absoluto — dano supremo em area + Paralisia + Silencio.", "Pedra Angular", "#", "anomaly", false, SkillTarget.AllEnemies, ElementType.Arcane, 42,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.75 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Stop, Chance = 0.55, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.70, DurationTurns = 2 }])
+    ];
+
+    // =========================================================================
+    // CAMINHO 3: INVOCAÇÃO & FORMA (Invocações reais + Transformações reais!)
+    // =========================================================================
+    private static readonly Blueprint[] SummonTransformBlueprints =
+    [
+        new("Chamar Familiar", "Invoca um Lobo Espiritual aliado para lutar ao seu lado por 3 turnos!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Arcane, 10,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Lobo Espiritual", ScalingStat = s, Multiplier = Math.Round(0.75 * m, 2), DurationTurns = 3, Element = ElementType.Physical }]),
+        new("Pele de Pedra", "Transformacao leve: endurece o corpo com Escudo e +18% VIT.", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Physical, 9,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2) }, new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Vit, Percent = 0.18, DurationTurns = 3 }]),
+        new("Corvo de Raios", "Invoca um Corvo Eletrico que dispara raios nos inimigos por 3 turnos.", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Lightning, 12,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Corvo de Raios", ScalingStat = s, Multiplier = Math.Round(0.82 * m, 2), DurationTurns = 3, Element = ElementType.Lightning, DamageType = DamageType.Magical }]),
+        new("Forma de Fera", "Transforma-se em Fera Selvagem (+24% poder, Aceleracao e Escudo).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Physical, 14,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma de Fera", Percent = 0.24, DurationTurns = 3, Element = ElementType.Physical }]),
+        new("Laco Espiritual", "Passiva: no inicio do turno, recupera Vida e Mana por vinculo etereo.", "Invocacao", "+", "summon", true, SkillTarget.Self, ElementType.Arcane, 0,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnTurnStart, Chance = 0.70, TriggeredEffects = [new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(0.45 * m, 2) }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 8 }] }]),
+        new("Golem Runico", "Invoca um Golem Runico resistente para esmagar os inimigos por 4 turnos!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Physical, 16,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Golem Runico", ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), DurationTurns = 4, Element = ElementType.Physical }]),
+        new("Espelho Etereo", "Cria clones ilusorios que concedem Escudo e +25% DES.", "Transformacao", "@", "shield", false, SkillTarget.Self, ElementType.Arcane, 15,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2), Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Dex, Percent = 0.25, DurationTurns = 3 }]),
+        new("Espectro das Chamas", "Invoca um Espectro Igneo que queima os inimigos por 4 turnos.", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Fire, 18,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Espectro Igneo", ScalingStat = s, Multiplier = Math.Round(1.02 * m, 2), DurationTurns = 4, Element = ElementType.Fire, DamageType = DamageType.Magical }]),
+        new("Aspecto Glacial", "Transforma-se em Aspecto Glacial (+30% poder e congelamento).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Ice, 20,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Aspecto Glacial", Percent = 0.30, DurationTurns = 4, Element = ElementType.Ice }]),
+        new("Comando da Matilha", "Acelera todo o grupo e todas as invocacoes ativas (+250 BTA)!", "Invocacao", ">", "chrono", false, SkillTarget.AllAllies, ElementType.Arcane, 18,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.AtbShift, Delta = 250 }, new EffectOperation { Op = EffectOp.StatMod, ScalingStat = StatKind.Str, Percent = 0.20, DurationTurns = 3 }]),
+        new("Fenix de Cinzas", "Invoca uma Fenix de Cinzas que ataca e cura aliados com fogo sagrado!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Holy, 22,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Fenix de Cinzas", ScalingStat = s, Multiplier = Math.Round(1.10 * m, 2), DurationTurns = 4, Element = ElementType.Holy }]),
+        new("Avatar da Tempestade", "Transforma-se no Avatar da Tempestade (+36% poder, Aceleracao e Escudo).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Lightning, 24,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Avatar da Tempestade", Percent = 0.36, DurationTurns = 4, Element = ElementType.Lightning }]),
+        new("Legiao Espectral", "Dano em area combinado com invocacao imediata de um Cavaleiro Astral.", "Invocacao", "&", "summon", false, SkillTarget.AllEnemies, ElementType.Arcane, 26,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.Summon, SummonName = "Cavaleiro Astral", ScalingStat = s, Multiplier = Math.Round(1.05 * m, 2), DurationTurns = 4, Element = ElementType.Arcane, DamageType = DamageType.Magical }]),
+        new("Sangue de Dragao", "Passiva: ao sofrer dano, chance de erguer Escudo draconico e +160 BTA.", "Transformacao", "@", "transform", true, SkillTarget.Self, ElementType.Fire, 0,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnDamaged, Chance = 0.50, TriggeredEffects = [new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), Element = ElementType.Fire }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 160 }] }]),
+        new("Aspecto Draconico", "Transformacao superior: assume a Forma Draconica (+44% poder por 4 turnos)!", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Fire, 28,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma Draconica", Percent = 0.44, DurationTurns = 4, Element = ElementType.Fire }]),
+        new("Tita de Cristal", "Invoca um Tita de Cristal de alto poder por 5 turnos!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Ice, 30,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Tita de Cristal", ScalingStat = s, Multiplier = Math.Round(1.25 * m, 2), DurationTurns = 5, Element = ElementType.Ice, DamageType = DamageType.Magical }]),
+        new("Forma do Ceifador", "Transforma-se no Ceifador Espectral (+48% poder) e causa dano em area.", "Transformacao", "@", "transform", false, SkillTarget.AllEnemies, ElementType.Shadow, 32,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma do Ceifador", Percent = 0.48, DurationTurns = 4, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.10 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }]),
+        new("Serafim do Abismo", "Invoca um Serafim Arcano devastador + Escudo coletivo.", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Arcane, 34,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Serafim Arcano", ScalingStat = s, Multiplier = Math.Round(1.35 * m, 2), DurationTurns = 5, Element = ElementType.Arcane, DamageType = DamageType.Magical }, new EffectOperation { Op = EffectOp.Shield, ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2) }]),
+        new("Ascensao Celestial", "Transformacao maxima (+54% poder) + cura propria + Aceleracao.", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Holy, 36,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma Celestial", Percent = 0.54, DurationTurns = 5, Element = ElementType.Holy }, new EffectOperation { Op = EffectOp.Heal, ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2), Element = ElementType.Holy }]),
+        new("Apice: Soberano Astral", "PEDRA ANGULAR LV.95: Transformacao Suprema (+60% poder) + Invoca Dragao Astral por 5 turnos!", "Pedra Angular", "#", "anomaly", false, SkillTarget.Self, ElementType.Arcane, 42,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Soberano Astral", Percent = 0.60, DurationTurns = 5, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.Summon, SummonName = "Dragao Astral", ScalingStat = s, Multiplier = Math.Round(1.45 * m, 2), DurationTurns = 5, Element = ElementType.Arcane, DamageType = DamageType.Magical }])
+    ];
+
+    // =========================================================================
+    // CAMINHO 4: DEVORADOR & SOMBRA (Roubo de Técnica, Dreno, Veneno, Maldições)
+    // =========================================================================
+    private static readonly Blueprint[] DevourShadowBlueprints =
+    [
+        new("Devorar Essencia", "Dano sombrio com 45% de chance de ROUBAR uma tecnica ativa do monstro!", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Shadow, 9,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.StealSkill, Chance = 0.45 }]),
+        new("Agulha Venenosa", "Perfura o inimigo com veneno corrosivo por 3 turnos.", "Maldicao", "~", "curse", false, SkillTarget.SingleEnemy, ElementType.Poison, 8,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.02 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.75, DurationTurns = 3, Potency = 0.09 }]),
+        new("Sifao Sombrio", "Dano magico sombrio que drena 35% do dano como cura.", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Shadow, 11,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.12 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.35 }]),
+        new("Maldicao da Nevoa", "Aplica Cegueira e Lentidao em um inimigo, quebrando sua ofensiva.", "Maldicao", "~", "curse", false, SkillTarget.SingleEnemy, ElementType.Shadow, 11,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.85, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Slow, Chance = 0.85, DurationTurns = 2 }]),
+        new("Assimilacao", "Passiva: ao abater inimigos, drena Mana e acelera o proximo turno.", "Devorador", "%", "devour", true, SkillTarget.Self, ElementType.Shadow, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnKill, Chance = 0.85, TriggeredEffects = [new EffectOperation { Op = EffectOp.RestoreMp, Amount = 16 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = 260 }] }]),
+        new("Mimetismo Sombrio", "Golpe arcano com 60% de chance de ROUBAR a tecnica ativa do alvo!", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Arcane, 14,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.12 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Arcane }, new EffectOperation { Op = EffectOp.StealSkill, Chance = 0.60 }]),
+        new("Nuvem Pestilenta", "Envenena todos os inimigos na arena com veneno duradouro.", "Maldicao", "~", "curse", false, SkillTarget.AllEnemies, ElementType.Poison, 16,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(0.95 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Poison }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.80, DurationTurns = 3, Potency = 0.11 }]),
+        new("Mordaca Abissal", "Silencia o alvo e dissipa ate 2 bonus de protecao dele.", "Maldicao", "~", "curse", false, SkillTarget.SingleEnemy, ElementType.Shadow, 15,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.75, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.Dispel, DispelKind = "buff", Count = 2 }]),
+        new("Fome Insaciavel", "Dano pesado em um inimigo + 45% de dreno vital + restauracao de Mana.", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Shadow, 17,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.24 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.45 }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 10 }]),
+        new("Lamina da Execucao", "Execucao sombria: dobra o dano em alvos abaixo de 32% de Vida.", "Execucao", "X", "slash", false, SkillTarget.SingleEnemy, ElementType.Shadow, 19,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.26 * m, 2), Percent = 0.32, DamageType = DamageType.Magical, Element = ElementType.Shadow }]),
+        new("Voracidade", "Ataque voraz com 75% de chance de ROUBAR tecnica inimiga e drenar Vida!", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Shadow, 21,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.28 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.StealSkill, Chance = 0.75 }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.35 }]),
+        new("Pacto Sombrio", "Passiva: ao acertar ataques, chance de drenar Vida e envenenar o alvo.", "Maldicao", "~", "curse", true, SkillTarget.Self, ElementType.Poison, 0,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.PassiveTrigger, TriggerEvent = PassiveTriggerEvent.OnHit, Chance = 0.40, TriggeredEffects = [new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.85, DurationTurns = 2, Potency = 0.10 }, new EffectOperation { Op = EffectOp.RestoreMp, Amount = 8 }] }]),
+        new("Praga do Eclipse", "Maldicao em area que causa dano sombrio, Queimadura e Veneno.", "Maldicao", "~", "curse", false, SkillTarget.AllEnemies, ElementType.Shadow, 24,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.18 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.75, DurationTurns = 3, Potency = 0.11 }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Burn, Chance = 0.65, DurationTurns = 2, Potency = 0.10 }]),
+        new("Sombra Viva", "Invoca um Espectro Devorador que luta ao seu lado por 4 turnos!", "Invocacao", "&", "summon", false, SkillTarget.Self, ElementType.Shadow, 25,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Summon, SummonName = "Espectro Devorador", ScalingStat = s, Multiplier = Math.Round(1.15 * m, 2), DurationTurns = 4, Element = ElementType.Shadow, DamageType = DamageType.Magical }]),
+        new("Banquete de Almas", "Dano sombrio em todos os inimigos drenando 42% do dano total em Vida!", "Devorador", "%", "devour", false, SkillTarget.AllEnemies, ElementType.Shadow, 27,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.26 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.42 }]),
+        new("Rei Devorador", "85% de chance de ROUBAR tecnica inimiga + dano massivo + atraso BTA!", "Devorador", "%", "devour", false, SkillTarget.SingleEnemy, ElementType.Shadow, 29,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.42 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.StealSkill, Chance = 0.85 }, new EffectOperation { Op = EffectOp.AtbShift, Delta = -240 }]),
+        new("Forma do Abismo", "Transforma-se na Forma do Abismo (+46% poder sombrio e Escudo).", "Transformacao", "@", "transform", false, SkillTarget.Self, ElementType.Shadow, 31,
+            (_, _, _) => [new EffectOperation { Op = EffectOp.Transform, TransformName = "Forma do Abismo", Percent = 0.46, DurationTurns = 4, Element = ElementType.Shadow }]),
+        new("Colheita Macabra", "Execucao em area abaixo de 35% de Vida com Veneno letal.", "Execucao", "X", "curse", false, SkillTarget.AllEnemies, ElementType.Shadow, 33,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Execute, ScalingStat = s, Multiplier = Math.Round(1.36 * m, 2), Percent = 0.35, DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.85, DurationTurns = 3, Potency = 0.13 }]),
+        new("Abismo Silencioso", "Dominio sombrio em area com Silencio, Cegueira e dreno vital.", "Maldicao", "O", "domain", false, SkillTarget.AllEnemies, ElementType.Shadow, 36,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.48 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Silence, Chance = 0.70, DurationTurns = 2 }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.40 }]),
+        new("Apice: Devorador Supremo", "PEDRA ANGULAR LV.95: Dano abissal em area + 100% ROUBO DE TECNICA + Dreno Vital 50%!", "Pedra Angular", "#", "anomaly", false, SkillTarget.AllEnemies, ElementType.Shadow, 42,
+            (s, m, _) => [new EffectOperation { Op = EffectOp.Damage, ScalingStat = s, Multiplier = Math.Round(1.68 * m, 2), DamageType = DamageType.Magical, Element = ElementType.Shadow }, new EffectOperation { Op = EffectOp.StealSkill, Chance = 1.0 }, new EffectOperation { Op = EffectOp.Lifesteal, Percent = 0.50 }])
+    ];
 }

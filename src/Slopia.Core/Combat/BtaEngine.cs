@@ -220,7 +220,7 @@ public static class BtaEngine
             ExecutePlayerTurn(battle, actor, rng, tickEvents);
         }
 
-        DecrementTurnStatuses(actor);
+        DecrementTurnStatuses(actor, battle, tickEvents);
     }
 
     private static void ExecutePlayerTurn(BattleState battle, CombatantState actor, Random rng, List<string> tickEvents)
@@ -532,6 +532,7 @@ public static class BtaEngine
             return;
 
         RecordLog(battle, tickEvents, $"{actor.Name} usou [{skill.Name}]!");
+        var skillFx = ResolveSkillVisualFx(skill);
 
         var totalDamageDealt = 0;
         foreach (var target in targets)
@@ -541,12 +542,48 @@ public static class BtaEngine
 
             foreach (var op in skill.Effects)
             {
-                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp))
+                if (!target.IsAlive && op.Op is not (EffectOp.Lifesteal or EffectOp.ThreatMod or EffectOp.RestoreMp or EffectOp.Summon or EffectOp.Transform))
                     continue;
 
-                totalDamageDealt += ExecuteOperation(battle, actor, target, op, totalDamageDealt, rng, tickEvents, skill.Name);
+                totalDamageDealt += ExecuteOperation(battle, actor, target, op, totalDamageDealt, rng, tickEvents, skill.Name, skillFx);
             }
         }
+    }
+
+    private static string ResolveSkillVisualFx(SkillDefinition skill)
+    {
+        if (!string.IsNullOrWhiteSpace(skill.VisualFx))
+            return skill.VisualFx.Trim().ToLowerInvariant();
+
+        if (skill.Tags.Any(t => t.Equals("anomalia", StringComparison.OrdinalIgnoreCase)))
+            return "anomaly";
+        if (skill.Effects.Any(e => e.Op == EffectOp.Summon))
+            return "summon";
+        if (skill.Effects.Any(e => e.Op == EffectOp.Transform))
+            return "transform";
+        if (skill.Effects.Any(e => e.Op == EffectOp.StealSkill))
+            return "devour";
+        if (skill.Effects.Any(e => e.Op == EffectOp.AtbShift || (e.Op == EffectOp.ApplyStatus && e.Status is StatusEffectKind.Stop or StatusEffectKind.Haste or StatusEffectKind.Slow)))
+            return "chrono";
+        if (skill.Effects.Any(e => e.Op == EffectOp.Heal) && !skill.Effects.Any(e => e.Op == EffectOp.Damage))
+            return "heal";
+        if (skill.Effects.Any(e => e.Op == EffectOp.Shield) && !skill.Effects.Any(e => e.Op == EffectOp.Damage))
+            return "shield";
+        if (skill.Target == SkillTarget.AllEnemies && skill.Element is ElementType.Arcane or ElementType.Shadow)
+            return "domain";
+        if (skill.Element == ElementType.Lightning)
+            return "lightning";
+        if (skill.Element == ElementType.Fire && skill.Target == SkillTarget.AllEnemies)
+            return "meteor";
+        if (skill.Element == ElementType.Fire)
+            return "fire";
+        if (skill.Element == ElementType.Ice)
+            return "ice";
+        if (skill.Element is ElementType.Poison or ElementType.Shadow)
+            return "curse";
+        if (skill.Effects.Any(e => e.Op is EffectOp.Execute || (e.Op == EffectOp.Damage && e.DamageType == DamageType.Physical)))
+            return "slash";
+        return "magic";
     }
 
     private static int ExecuteOperation(
@@ -557,23 +594,47 @@ public static class BtaEngine
         int accumulatedDamage,
         Random rng,
         List<string> tickEvents,
-        string? skillName)
+        string? skillName,
+        string? skillFx = null)
     {
         switch (op.Op)
         {
             case EffectOp.Damage:
-                return ApplyDamageOperation(battle, actor, target, op, rng, tickEvents, skillName);
+                return ApplyDamageOperation(battle, actor, target, op, rng, tickEvents, skillName, skillFx);
+
+            case EffectOp.Execute:
+            {
+                var hpRatio = target.MaxHp > 0 ? (double)target.Hp / target.MaxHp : 1.0;
+                var threshold = Math.Clamp(op.Percent > 0 ? op.Percent : 0.30, 0.15, 0.55);
+                var isExecute = hpRatio <= threshold;
+                var effectiveMult = isExecute ? op.Multiplier * 2.0 : op.Multiplier;
+                var execOp = new EffectOperation
+                {
+                    Op = EffectOp.Damage,
+                    ScalingStat = op.ScalingStat,
+                    Multiplier = effectiveMult,
+                    DamageType = op.DamageType,
+                    Element = op.Element
+                };
+                var dmg = ApplyDamageOperation(battle, actor, target, execOp, rng, tickEvents, isExecute ? $"EXECUÇÃO: {skillName}" : skillName, isExecute ? "anomaly" : (skillFx ?? "slash"));
+                if (isExecute && dmg > 0)
+                {
+                    battle.AddVisualEvent(actor.Id, target.Id, "slash", dmg, true, $"EXECUÇÃO -{dmg}!", op.Element);
+                }
+                return dmg;
+            }
 
             case EffectOp.Heal:
             {
                 var statVal = GetEffectiveStat(actor, op.ScalingStat);
-                var amount = Math.Max(4, (int)Math.Round((statVal * 2.2 + actor.Level * 3) * op.Multiplier));
+                var formMult = 1.0 + actor.TransformDamageBonus;
+                var amount = Math.Max(4, (int)Math.Round((statVal * 2.2 + actor.Level * 3) * op.Multiplier * formMult));
                 var before = target.Hp;
                 target.Hp = Math.Min(target.MaxHp, target.Hp + amount);
                 var actual = target.Hp - before;
                 actor.Threat += actual * 0.5;
-                battle.AddVisualEvent(actor.Id, target.Id, "heal", actual, false, $"+{actual} HP", ElementType.Holy);
-                RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{actual} HP.");
+                battle.AddVisualEvent(actor.Id, target.Id, "heal", actual, false, $"+{actual} VIDA", ElementType.Holy);
+                RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{actual} de Vida.");
                 return 0;
             }
 
@@ -582,7 +643,10 @@ public static class BtaEngine
                 var gain = op.Amount > 0 ? op.Amount : (int)Math.Round(target.MaxMp * op.Percent);
                 var before = target.Mp;
                 target.Mp = Math.Min(target.MaxMp, target.Mp + Math.Max(1, gain));
-                RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{target.Mp - before} MP.");
+                var gained = target.Mp - before;
+                if (gained > 0)
+                    battle.AddVisualEvent(actor.Id, target.Id, "heal", gained, false, $"+{gained} MANA", ElementType.Arcane);
+                RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{gained} de Mana.");
                 return 0;
             }
 
@@ -596,7 +660,12 @@ public static class BtaEngine
                         RemainingTurns = Math.Max(1, op.DurationTurns),
                         Potency = op.Potency
                     });
-                    RecordLog(battle, tickEvents, $"  -> {target.Name} recebeu [{FormatStatusPtBr(op.Status)}] ({op.DurationTurns}t).");
+                    var statusName = FormatStatusPtBr(op.Status);
+                    var fxForStatus = op.Status is StatusEffectKind.Haste or StatusEffectKind.Slow or StatusEffectKind.Stop
+                        ? "chrono"
+                        : (IsDebuff(op.Status) ? "curse" : "shield");
+                    battle.AddVisualEvent(actor.Id, target.Id, fxForStatus, 0, false, statusName.ToUpperInvariant(), op.Element);
+                    RecordLog(battle, tickEvents, $"  -> {target.Name} recebeu [{statusName}] ({op.DurationTurns}t).");
                     if (op.Status is StatusEffectKind.Stun or StatusEffectKind.Silence)
                     {
                         TryInterruptActiveTelegraph(battle, actor, target, tickEvents);
@@ -620,6 +689,8 @@ public static class BtaEngine
                         RecordLog(battle, tickEvents, $"  -> [{FormatStatusPtBr(kind)}] removido de {target.Name}.");
                     }
                 }
+                if (removed > 0)
+                    battle.AddVisualEvent(actor.Id, target.Id, wantDebuff ? "heal" : "curse", removed, false, wantDebuff ? "PURIFICADO" : "DISSIPADO", ElementType.Holy);
                 return 0;
             }
 
@@ -629,7 +700,8 @@ public static class BtaEngine
                 {
                     var heal = Math.Max(1, (int)Math.Round(accumulatedDamage * op.Percent));
                     actor.Hp = Math.Min(actor.MaxHp, actor.Hp + heal);
-                    RecordLog(battle, tickEvents, $"  -> {actor.Name} drenou +{heal} HP.");
+                    battle.AddVisualEvent(actor.Id, target.Id, "devour", heal, false, $"+{heal} DRENO", ElementType.Shadow);
+                    RecordLog(battle, tickEvents, $"  -> {actor.Name} drenou +{heal} de Vida.");
                 }
                 return 0;
             }
@@ -639,7 +711,8 @@ public static class BtaEngine
                 var delta = Math.Clamp(op.Delta, -500, 500);
                 target.Atb = Math.Clamp(target.Atb + delta, 0, StatsCalculator.AtbMax);
                 var dir = delta >= 0 ? $"+{delta}" : delta.ToString();
-                RecordLog(battle, tickEvents, $"  -> BTA de {target.Name} alterado em {dir}.");
+                battle.AddVisualEvent(actor.Id, target.Id, "chrono", delta, false, delta >= 0 ? $"ACELERAR {dir}" : $"ATRASAR {dir}", ElementType.Arcane);
+                RecordLog(battle, tickEvents, $"  -> Ritmo BTA de {target.Name} alterado em {dir}.");
                 if (delta <= -150)
                 {
                     TryInterruptActiveTelegraph(battle, actor, target, tickEvents);
@@ -653,7 +726,7 @@ public static class BtaEngine
                 var shieldAmount = Math.Max(8, (int)Math.Round((statVal * 1.8 + actor.Level * 3) * op.Multiplier));
                 target.ShieldHp += shieldAmount;
                 battle.AddVisualEvent(actor.Id, target.Id, "shield", shieldAmount, false, $"+{shieldAmount} ESCUDO", ElementType.Holy);
-                RecordLog(battle, tickEvents, $"  -> {target.Name} ganhou Escudo de {shieldAmount} HP.");
+                RecordLog(battle, tickEvents, $"  -> {target.Name} ganhou Escudo de {shieldAmount} de Vida.");
                 return 0;
             }
 
@@ -661,7 +734,7 @@ public static class BtaEngine
             {
                 target.Statuses.Add(new ActiveStatusEffect
                 {
-                    Kind = op.Percent >= 0 ? StatusEffectKind.Haste : StatusEffectKind.Slow, // marcador leve + mod stat real
+                    Kind = op.Percent >= 0 ? StatusEffectKind.Haste : StatusEffectKind.Slow,
                     RemainingTurns = Math.Max(1, op.DurationTurns),
                     Potency = Math.Abs(op.Percent),
                     ModStat = op.ScalingStat,
@@ -669,7 +742,9 @@ public static class BtaEngine
                 });
                 var pct = (int)Math.Round(op.Percent * 100);
                 var sign = pct >= 0 ? "+" : "";
-                RecordLog(battle, tickEvents, $"  -> {op.ScalingStat.ToString().ToUpperInvariant()} de {target.Name} {sign}{pct}% ({op.DurationTurns}t).");
+                var statPt = PtBrLabels.FormatStat(op.ScalingStat);
+                battle.AddVisualEvent(actor.Id, target.Id, pct >= 0 ? "shield" : "curse", pct, false, $"{statPt} {sign}{pct}%", op.Element);
+                RecordLog(battle, tickEvents, $"  -> {statPt} de {target.Name} {sign}{pct}% ({op.DurationTurns}t).");
                 return 0;
             }
 
@@ -677,13 +752,14 @@ public static class BtaEngine
             {
                 var mult = op.Multiplier > 0 ? op.Multiplier : 1.0;
                 actor.Threat = Math.Max(1.0, (actor.Threat * mult) + op.Flat);
-                RecordLog(battle, tickEvents, $"  -> {actor.Name} provocou atenção dos inimigos!");
+                battle.AddVisualEvent(actor.Id, actor.Id, "shield", 0, false, "PROVOCAR!", ElementType.Physical);
+                RecordLog(battle, tickEvents, $"  -> {actor.Name} provocou a atenção dos inimigos!");
                 return 0;
             }
 
             case EffectOp.StealSkill:
             {
-                // Mecânica Rimuru / Tensei Slime: rouba e copia uma skill ativa do monstro/boss alvo para esta batalha!
+                // Mecânica de Devorador: rouba e copia uma habilidade ativa do alvo para esta batalha!
                 if (rng.NextDouble() <= Math.Clamp(op.Chance, 0.15, 1.0))
                 {
                     var stealable = target.Skills
@@ -698,31 +774,137 @@ public static class BtaEngine
                         {
                             Id = $"stolen_{stolen.Id}",
                             Name = $"[Roubada] {stolen.Name}",
-                            Description = $"Skill absorvida de {target.Name}: {stolen.Description}",
+                            Description = $"Técnica absorvida de {target.Name}: {stolen.Description}",
                             Kind = SkillKind.Active,
                             Target = stolen.Target,
                             Element = stolen.Element,
                             MpCost = Math.Max(6, stolen.MpCost),
                             AtbCost = 1000,
+                            VisualFx = stolen.VisualFx,
                             Effects = [.. stolen.Effects],
-                            Tags = [.. stolen.Tags, "predador_slime"]
+                            Tags = [.. stolen.Tags, "devorador"]
                         };
                         if (!actor.Skills.Any(s => s.Id.Equals(copied.Id, StringComparison.OrdinalIgnoreCase)))
                         {
                             actor.Skills.Add(copied);
-                            battle.AddVisualEvent(actor.Id, target.Id, "interrupt", 0, true, $"ROUBOU: {stolen.Name}!", ElementType.Arcane);
-                            RecordLog(battle, tickEvents, $"[PREDADOR SLIME!] {actor.Name} devorou a essência de {target.Name} e aprendeu [{copied.Name}]!");
+                            battle.AddVisualEvent(actor.Id, target.Id, "devour", 0, true, $"ROUBOU: {stolen.Name}!", ElementType.Arcane);
+                            RecordLog(battle, tickEvents, $"[DEVORADOR!] {actor.Name} absorveu a essência de {target.Name} e aprendeu [{copied.Name}]!");
                         }
                     }
                     else
                     {
-                        // Se o alvo não tem skill nova, absorve essência (MP + Shield leve)
                         var mpGain = Math.Max(8, (int)Math.Round(actor.MaxMp * 0.15));
                         actor.Mp = Math.Min(actor.MaxMp, actor.Mp + mpGain);
-                        battle.AddVisualEvent(actor.Id, actor.Id, "heal", mpGain, false, $"+{mpGain} MP", ElementType.Arcane);
-                        RecordLog(battle, tickEvents, $"[PREDADOR SLIME!] {actor.Name} absorveu essência de {target.Name} (+{mpGain} MP)!");
+                        battle.AddVisualEvent(actor.Id, target.Id, "devour", mpGain, false, $"+{mpGain} MANA", ElementType.Arcane);
+                        RecordLog(battle, tickEvents, $"[DEVORADOR!] {actor.Name} absorveu essência de {target.Name} (+{mpGain} de Mana)!");
                     }
                 }
+                return 0;
+            }
+
+            case EffectOp.Summon:
+            {
+                var summonName = string.IsNullOrWhiteSpace(op.SummonName) ? "Espírito Invocado" : op.SummonName;
+                var turns = Math.Clamp(op.DurationTurns, 2, 6);
+                var existingSummons = battle.Combatants
+                    .Where(c => c.IsSummon && c.OwnerId == actor.Id && c.IsAlive)
+                    .ToList();
+
+                if (existingSummons.Count >= 2)
+                {
+                    var refreshed = existingSummons[0];
+                    refreshed.SummonRemainingTurns = Math.Max(refreshed.SummonRemainingTurns, turns);
+                    refreshed.Hp = refreshed.MaxHp;
+                    refreshed.Atb = Math.Min(StatsCalculator.AtbMax, refreshed.Atb + 350);
+                    battle.AddVisualEvent(actor.Id, refreshed.Id, "summon", refreshed.MaxHp, false, $"FORTALECEU {refreshed.Name}!", op.Element);
+                    RecordLog(battle, tickEvents, $"[INVOCAÇÃO!] {actor.Name} fortaleceu [{refreshed.Name}] ({turns} turnos)!");
+                    return 0;
+                }
+
+                var mult = Math.Clamp(op.Multiplier, 0.45, 2.20);
+                var sStats = new PrimaryStats(
+                    Math.Max(4, (int)Math.Round(actor.Stats.Str * mult)),
+                    Math.Max(4, (int)Math.Round(actor.Stats.Vit * mult)),
+                    Math.Max(4, (int)Math.Round(actor.Stats.Mag * mult)),
+                    Math.Max(4, (int)Math.Round(actor.Stats.Spr * mult)),
+                    Math.Max(6, (int)Math.Round(actor.Stats.Dex * Math.Max(0.85, mult))),
+                    Math.Max(4, actor.Stats.Lck));
+                var sDerived = StatsCalculator.CalculateDerived(actor.Level, sStats);
+                var isHealerSummon = op.Element == ElementType.Holy;
+
+                var summon = new CombatantState
+                {
+                    Id = $"inv_{actor.Id}_{battle.Tick}_{existingSummons.Count + 1}",
+                    Name = summonName,
+                    Glyph = '&',
+                    IsPlayer = false,
+                    IsNpcAlly = true,
+                    IsSummon = true,
+                    OwnerId = actor.Id,
+                    SummonRemainingTurns = turns,
+                    Side = actor.Side,
+                    Level = actor.Level,
+                    Stats = sStats,
+                    Derived = sDerived,
+                    Hp = Math.Max(25, (int)Math.Round(sDerived.MaxHp * 0.65)),
+                    MaxHp = Math.Max(25, (int)Math.Round(sDerived.MaxHp * 0.65)),
+                    Mp = Math.Max(20, sDerived.MaxMp),
+                    MaxMp = Math.Max(20, sDerived.MaxMp),
+                    Atb = StatsCalculator.AtbMax * 0.55
+                };
+
+                summon.Skills.Add(isHealerSummon
+                    ? new SkillDefinition
+                    {
+                        Id = $"{summon.Id}_luz",
+                        Name = "Toque Restaurador",
+                        Description = "Cura os aliados feridos.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.AllAllies,
+                        Element = ElementType.Holy,
+                        MpCost = 4,
+                        VisualFx = "heal",
+                        Effects = [new EffectOperation { Op = EffectOp.Heal, ScalingStat = StatKind.Spr, Multiplier = 0.85, Element = ElementType.Holy }]
+                    }
+                    : new SkillDefinition
+                    {
+                        Id = $"{summon.Id}_golpe",
+                        Name = "Investida Espiritual",
+                        Description = "Ataque da criatura invocada.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.SingleEnemy,
+                        Element = op.Element,
+                        MpCost = 4,
+                        VisualFx = op.Element == ElementType.Lightning ? "lightning" : (op.Element == ElementType.Fire ? "fire" : "magic"),
+                        Effects = [new EffectOperation { Op = EffectOp.Damage, ScalingStat = op.ScalingStat, Multiplier = Math.Clamp(1.05 * mult, 0.85, 2.2), DamageType = op.DamageType, Element = op.Element }]
+                    });
+
+                battle.Combatants.Add(summon);
+                battle.AddVisualEvent(actor.Id, summon.Id, "summon", summon.MaxHp, true, $"INVOCOU: {summonName}!", op.Element);
+                RecordLog(battle, tickEvents, $"[INVOCAÇÃO!] {actor.Name} invocou [{summonName}] por {turns} turnos!");
+                return 0;
+            }
+
+            case EffectOp.Transform:
+            {
+                var formName = string.IsNullOrWhiteSpace(op.TransformName) ? "Forma Desperta" : op.TransformName;
+                var turns = Math.Clamp(op.DurationTurns, 2, 6);
+                var bonus = Math.Clamp(op.Percent > 0 ? op.Percent : 0.30, 0.15, 0.85);
+                actor.ActiveFormName = formName;
+                actor.TransformRemainingTurns = turns;
+                actor.TransformDamageBonus = bonus;
+
+                var shieldGain = Math.Max(15, (int)Math.Round(actor.MaxHp * (0.18 + bonus * 0.25)));
+                actor.ShieldHp += shieldGain;
+                ApplyOrRefreshStatus(actor, new ActiveStatusEffect
+                {
+                    Kind = StatusEffectKind.Haste,
+                    RemainingTurns = turns,
+                    Potency = 0.30
+                });
+
+                battle.AddVisualEvent(actor.Id, actor.Id, "transform", (int)(bonus * 100), true, $"FORMA: {formName}!", op.Element);
+                RecordLog(battle, tickEvents, $"[TRANSFORMAÇÃO!] {actor.Name} assumiu [{formName}] (+{(int)(bonus * 100)}% poder, +{shieldGain} Escudo por {turns}t)!");
                 return 0;
             }
 
@@ -738,9 +920,10 @@ public static class BtaEngine
         EffectOperation op,
         Random rng,
         List<string> tickEvents,
-        string? skillName)
+        string? skillName,
+        string? overrideFxKind = null)
     {
-        // Esquiva (Blind aumenta chance de erro)
+        // Esquiva (Cegueira aumenta chance de erro)
         var missChance = (target.Derived.EvadeChance * 0.5) + (attacker.HasStatus(StatusEffectKind.Blind) ? 0.30 : 0.0);
         if (rng.NextDouble() < Math.Min(0.75, missChance))
         {
@@ -762,7 +945,8 @@ public static class BtaEngine
             defensivePower = target.Derived.Def * 0.80;
         }
 
-        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier));
+        var transformMult = 1.0 + attacker.TransformDamageBonus;
+        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult);
         var variance = 0.90 + (rng.NextDouble() * 0.20);
         var isCrit = rng.NextDouble() < attacker.Derived.CritChance;
         var damage = baseDamage * variance * (isCrit ? 1.65 : 1.0);
@@ -790,8 +974,10 @@ public static class BtaEngine
         var shieldTag = absorbed > 0 ? $" (Escudo -{absorbed})" : string.Empty;
         var defTag = target.IsDefending ? " (Defendido)" : string.Empty;
         var actionLabel = skillName is null ? "golpeou" : $"atingiu ({skillName})";
-        var fxKind = op.DamageType == DamageType.Magical ? "magic" : "attack";
-        var popupLabel = isCrit ? $"CRIT -{finalDamage}!" : (absorbed > 0 && finalDamage == 0 ? "BLOQUEIO!" : $"-{finalDamage}");
+        var fxKind = !string.IsNullOrWhiteSpace(overrideFxKind)
+            ? overrideFxKind
+            : (op.DamageType == DamageType.Magical ? "magic" : "attack");
+        var popupLabel = isCrit ? $"CRÍT -{finalDamage}!" : (absorbed > 0 && finalDamage == 0 ? "BLOQUEIO!" : $"-{finalDamage}");
         battle.AddVisualEvent(attacker.Id, target.Id, fxKind, finalDamage, isCrit, popupLabel, op.Element);
 
         RecordLog(battle, tickEvents, $"{attacker.Name} {actionLabel} {target.Name} causando {finalDamage} de dano{critTag}{shieldTag}{defTag}.");
@@ -928,7 +1114,7 @@ public static class BtaEngine
         }
     }
 
-    private static void DecrementTurnStatuses(CombatantState combatant)
+    private static void DecrementTurnStatuses(CombatantState combatant, BattleState? battle = null, List<string>? tickEvents = null)
     {
         for (var i = combatant.Statuses.Count - 1; i >= 0; i--)
         {
@@ -936,6 +1122,30 @@ public static class BtaEngine
             if (combatant.Statuses[i].RemainingTurns <= 0)
             {
                 combatant.Statuses.RemoveAt(i);
+            }
+        }
+
+        if (combatant.TransformRemainingTurns > 0)
+        {
+            combatant.TransformRemainingTurns--;
+            if (combatant.TransformRemainingTurns <= 0)
+            {
+                var ended = combatant.ActiveFormName;
+                combatant.ActiveFormName = null;
+                combatant.TransformDamageBonus = 0;
+                if (battle is not null && tickEvents is not null && !string.IsNullOrWhiteSpace(ended))
+                    RecordLog(battle, tickEvents, $"[{ended}] dissipou-se de {combatant.Name}.");
+            }
+        }
+
+        if (combatant.IsSummon && combatant.SummonRemainingTurns > 0)
+        {
+            combatant.SummonRemainingTurns--;
+            if (combatant.SummonRemainingTurns <= 0)
+            {
+                combatant.Hp = 0;
+                if (battle is not null && tickEvents is not null)
+                    RecordLog(battle, tickEvents, $"A invocação [{combatant.Name}] retornou ao plano etéreo.");
             }
         }
     }
@@ -990,29 +1200,15 @@ public static class BtaEngine
         StatusEffectKind.Slow or StatusEffectKind.Stop or StatusEffectKind.Poison or
         StatusEffectKind.Burn or StatusEffectKind.Silence or StatusEffectKind.Blind or StatusEffectKind.Stun;
 
-    public static string FormatStatusPtBr(StatusEffectKind kind) => kind switch
-    {
-        StatusEffectKind.Haste => "Haste",
-        StatusEffectKind.Slow => "Lentidao",
-        StatusEffectKind.Stop => "Stop",
-        StatusEffectKind.Poison => "Veneno",
-        StatusEffectKind.Burn => "Queimadura",
-        StatusEffectKind.Regen => "Regen",
-        StatusEffectKind.Barrier => "Barreira",
-        StatusEffectKind.MBarrier => "MBarreira",
-        StatusEffectKind.Silence => "Silencio",
-        StatusEffectKind.Blind => "Cegueira",
-        StatusEffectKind.Stun => "Atordoar",
-        _ => kind.ToString()
-    };
+    public static string FormatStatusPtBr(StatusEffectKind kind) => PtBrLabels.FormatStatus(kind);
 
     private static void UpdateOutcome(BattleState battle, List<string> tickEvents)
     {
         if (battle.Outcome != BattleOutcome.Ongoing)
             return;
 
-        var anyAllyAlive = battle.Combatants.Any(c => c.Side == CombatantSide.Allies && c.IsAlive);
-        var anyEnemyAlive = battle.Combatants.Any(c => c.Side == CombatantSide.Enemies && c.IsAlive);
+        var anyAllyAlive = battle.Combatants.Any(c => c.Side == CombatantSide.Allies && !c.IsSummon && c.IsAlive);
+        var anyEnemyAlive = battle.Combatants.Any(c => c.Side == CombatantSide.Enemies && !c.IsSummon && c.IsAlive);
 
         if (!anyEnemyAlive)
         {

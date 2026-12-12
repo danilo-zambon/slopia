@@ -277,11 +277,11 @@ public sealed partial class SlopiaRootScreen
 
         var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
         if (monster is not null)
-            return $"[INIMIGO] {monster.Name} Lv.{monster.Level} (HP {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
+            return $"[INIMIGO] {monster.Name} Nv.{monster.Level} (Vida {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
 
         var player = world.Players.FirstOrDefault(p => p.Id != world.Self.Id && p.X == worldX && p.Y == worldY);
         if (player is not null)
-            return $"[JOGADOR] {player.Name} Lv.{player.Level} ({player.SpecializedClassName})";
+            return $"[JOGADOR] {player.Name} Nv.{player.Level} ({player.SpecializedClassName})";
 
         if (worldY >= 0 && worldY < tileRows.Length && worldX >= 0 && worldX < tileRows[worldY].Length)
         {
@@ -292,7 +292,7 @@ public sealed partial class SlopiaRootScreen
                 TileType.DungeonPortal => "Portal de Masmorra (O) - Clique para entrar/sair",
                 TileType.TrapTile => "Armadilha Oculta (!) - Cuidado!",
                 TileType.TownFloor => "Vila Segura de Slopia - Clique para andar",
-                TileType.PvpGround => "Fronteira PvP Aberta (Drop Parcial!)",
+                TileType.PvpGround => "Fronteira PvP Aberta (Perda Parcial!)",
                 TileType.Water => "Agua Profunda (Intransponivel)",
                 TileType.StoneWall => "Muralha de Pedra",
                 TileType.Tree => "Arvore Ancestral",

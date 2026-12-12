@@ -675,14 +675,20 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(node.ParentNodeId))
+        var parents = node.GetEffectiveParentIds().ToList();
+        if (parents.Count > 0)
         {
-            var parentRank = player.Record.SkillNodeRanks.TryGetValue(node.ParentNodeId, out var pr)
-                ? pr
-                : (player.Record.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
-            if (parentRank <= 0)
+            var anyParentUnlocked = parents.Any(pid =>
             {
-                outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro a habilidade anterior neste caminho.")));
+                var pr = player.Record.SkillNodeRanks.TryGetValue(pid, out var rankVal)
+                    ? rankVal
+                    : (player.Record.UnlockedNodeIds.Contains(pid, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
+                return pr > 0;
+            });
+
+            if (!anyParentUnlocked)
+            {
+                outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro uma habilidade conectada no patamar anterior.")));
                 return;
             }
         }
@@ -1377,8 +1383,9 @@ public sealed partial class WorldSimulation
         var birth = _classes.GetRequired(player.Record.BirthClassId);
         var spec = _classes.GetRequired(player.Record.SpecializedClassId);
 
-        // Árvore Massiva de 200 nós (100 Nascença + 100 Especializada/Maestria — 5 caminhos × 20 linhas)
-        var nodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec);
+        // Árvore Ramificada de 200 nós (100 Nascença + 100 Especializada/Maestria — 5 caminhos × 20 linhas + anomalias raras por personagem)
+        var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(player.Record.Id);
+        var nodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec, treeSeed);
 
         // Sobrescreve/anexa nós personalizados gerados por IA local (Ollama) se presentes
         foreach (var custom in player.CustomTreeNodes)

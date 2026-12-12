@@ -11,7 +11,7 @@ public sealed class SkillTreeNode
     public string? ParentNodeId { get; init; }
     public required SkillDefinition Skill { get; init; }
 
-    // Metadados Hero Siege: níveis de upgrade (0/MaxRank), caminho visual (5 colunas × 20 linhas × 2 árvores = 200 nós)
+    // Metadados da árvore ramificada (200 nós): níveis de evolução, múltiplos pais, força e anomalias raras
     public int MaxRank { get; init; } = 5;
     public int TreeSlot { get; init; }
     public int BranchIndex { get; init; }
@@ -19,6 +19,18 @@ public sealed class SkillTreeNode
     public string BranchName { get; init; } = string.Empty;
     public string InspirationTag { get; init; } = string.Empty;
     public string IconSymbol { get; init; } = "*";
+    public List<string>? ParentNodeIds { get; init; }
+    public int PowerRating { get; init; }
+    public bool IsRareAnomaly { get; init; }
+
+    public IEnumerable<string> GetEffectiveParentIds()
+    {
+        if (ParentNodeIds is { Count: > 0 })
+            return ParentNodeIds;
+        if (!string.IsNullOrWhiteSpace(ParentNodeId))
+            return [ParentNodeId];
+        return [];
+    }
 }
 
 public sealed class BaseClassDefinition

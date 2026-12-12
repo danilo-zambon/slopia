@@ -271,7 +271,9 @@ public static class PowerBudgetValidator
             Potency = pot,
             DispelKind = op.DispelKind,
             Count = Math.Clamp(op.Count, 1, 2),
-            Delta = delta
+            Delta = delta,
+            SummonName = op.SummonName,
+            TransformName = op.TransformName
         };
     }
 
@@ -304,13 +306,16 @@ public static class PowerBudgetValidator
             Potency = Math.Clamp(Math.Round(op.Potency * scale, 2), 0.05, 0.50),
             DispelKind = op.DispelKind,
             Count = op.Count,
-            Delta = (int)Math.Round(op.Delta * scale)
+            Delta = (int)Math.Round(op.Delta * scale),
+            SummonName = op.SummonName,
+            TransformName = op.TransformName
         };
     }
 
     private static double ScoreOperation(EffectOperation op) => op.Op switch
     {
         EffectOp.Damage => 18.0 * op.Multiplier,
+        EffectOp.Execute => (20.0 * op.Multiplier) + (18.0 * op.Percent),
         EffectOp.Heal => 16.0 * op.Multiplier,
         EffectOp.RestoreMp => Math.Max(op.Amount * 0.6, op.Percent * 40.0),
         EffectOp.ApplyStatus => StatusWeight(op.Status) * op.Chance * (0.7 + op.DurationTurns * 0.25),
@@ -321,6 +326,8 @@ public static class PowerBudgetValidator
         EffectOp.StatMod => Math.Abs(op.Percent) * 35.0 * (0.6 + op.DurationTurns * 0.2),
         EffectOp.ThreatMod => 4.0,
         EffectOp.StealSkill => 18.0 * Math.Clamp(op.Chance, 0.25, 1.0),
+        EffectOp.Summon => 22.0 + (12.0 * op.Multiplier),
+        EffectOp.Transform => 24.0 + (32.0 * op.Percent),
         EffectOp.PassiveTrigger => op.Chance * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 1.35,
         _ => 5.0
     };

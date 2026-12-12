@@ -1,7 +1,7 @@
 ## Contrato de Geração: Patamar (Tier) de Skill Tree
 
 Gere exatamente **3 nós** únicos e criativos para o patamar (`tier`) solicitado de uma classe do personagem, levando em conta a sinergia entre a **Classe de Nascença** e a **Classe Especializada** do jogador.
-- **Estilo e Inspiração Criativa (Obrigatório):** Crie mecânicas memoráveis inspiradas em animes e ARPGs clássicos — como *Jujutsu Kaisen* (Expansão de Domínio, Fulgor Negro On-Crit, Energia Reversa), *Overlord* (Grasp Heart, Fallen Down, Super-Tier Magic), *Naruto* (Clones On-Hit, Oito Portões, Rasenshuriken), *Tensei Shitara Slime* (Predador usando `steal_skill` para roubar skills de monstros!), *Path of Exile 1 & 2* (Cast on Crit, Flicker Strike com +ATB, Headhunter On-Kill), *Tibia* (Sudden Death, Utamo Vita, Exori Gran) e *Pokémon* (Dragon Dance, Ataque Rápido, Hiper Raio).
+- **Originalidade e Variedade Criativa (Obrigatório):** Crie mecânicas memoráveis e bem variadas em **Português (PT-BR) 100% original do universo Slopia** — incluindo curas, invocações reais (`Summon`), transformações (`Transform`), roubo de técnicas inimigas (`StealSkill`), execuções (`Execute`), expansões de domínio em área, manipulação temporal (`AtbShift`, `Stop`, `Haste`), buffs e maldições. **NUNCA mencione nomes de animes, mangás, personagens ou outros jogos reais** em títulos, descrições ou tags.
 - Nó 1: Habilidade Ativa principal do patamar (conectada ao `parentNodeId` informado).
 - Nó 2: Habilidade Ativa tática, de controle ou de roubo/área (conectada ao Nó 1).
 - Nó 3: Habilidade Passiva (`PassiveTrigger` — ex: OnCrit / OnKill / OnHit / OnTurnStart) ou sinergia híbrida entre as duas classes (conectada ao Nó 1).

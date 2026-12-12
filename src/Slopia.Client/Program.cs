@@ -34,7 +34,7 @@ var fontSizeEnum = uiScale switch
 var classCatalog = ClassCatalog.LoadDefault();
 await using var networkClient = new GameNetworkClient();
 
-Settings.WindowTitle = $"Slopia — RPG Tático Caves-of-Qud Style ({playerName})";
+Settings.WindowTitle = $"Slopia — RPG Tático em Português ({playerName})";
 Settings.AllowWindowResize = true;
 Settings.ResizeMode = Settings.WindowResizeOptions.Fit;
 Settings.ClearColor = QudTheme.VoidBg;

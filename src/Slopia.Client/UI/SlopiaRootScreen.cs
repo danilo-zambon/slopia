@@ -1057,17 +1057,17 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
             var sel = sheet.Inventory[_inventoryCursor];
             AsciiUiHelpers.DrawDivider(this, 2, 28, 62);
-            this.Print(2, 29, AsciiUiHelpers.Truncate($"{sel.Name} (Lv.{sel.RequiredLevel}) | ATK+{sel.BonusAtk} DEF+{sel.BonusDef} MATK+{sel.BonusMatk} MDEF+{sel.BonusMdef}", 62), GetRarityColor(sel.Rarity), QudTheme.PanelBg);
+            this.Print(2, 29, AsciiUiHelpers.Truncate($"{sel.Name} (Nv.{sel.RequiredLevel}) | ATQ+{sel.BonusAtk} DEF+{sel.BonusDef} MATQ+{sel.BonusMatk} MDEF+{sel.BonusMdef}", 62), GetRarityColor(sel.Rarity), QudTheme.PanelBg);
             var st = sel.BonusStats;
-            this.Print(2, 30, $"Stats: STR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} SPR+{st.Spr} DEX+{st.Dex} LCK+{st.Lck}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            this.Print(2, 30, $"Atributos: FOR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} ESP+{st.Spr} DES+{st.Dex} SOR+{st.Lck}", QudTheme.TextPrimary, QudTheme.PanelBg);
             if (!sel.IsIdentified)
                 this.Print(2, 31, "Item selado! Clique em [Identificar IA] para revelar poder!", QudTheme.AccentMagenta, QudTheme.PanelBg);
             else if (sel.ProtectsEquipmentOnPvpDeath)
                 this.Print(2, 31, "[AMULETO DE PROTECAO] Salva TODOS equipamentos ao morrer em PvP!", QudTheme.AccentGold, QudTheme.PanelBg);
             else if (sel.IsConsumable)
-                this.Print(2, 31, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} HP / +{sel.RestoreMp} MP.", QudTheme.AccentEmerald, QudTheme.PanelBg);
+                this.Print(2, 31, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana.", QudTheme.AccentEmerald, QudTheme.PanelBg);
             else if (sel.GrantedSkill is not null)
-                this.Print(2, 31, AsciiUiHelpers.Truncate($"Efeito DSL: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
+                this.Print(2, 31, AsciiUiHelpers.Truncate($"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
         }
 
         // Botões clicáveis de inventário
@@ -1112,12 +1112,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var t = sheet.TotalStats;
         (StatKind Kind, string Label, int BaseVal, int TotalVal)[] rows =
         [
-            (StatKind.Str, "[1] STR (Forca)     ", b.Str, t.Str),
+            (StatKind.Str, "[1] FOR (Forca)     ", b.Str, t.Str),
             (StatKind.Vit, "[2] VIT (Vitalidade)", b.Vit, t.Vit),
             (StatKind.Mag, "[3] MAG (Magia)     ", b.Mag, t.Mag),
-            (StatKind.Spr, "[4] SPR (Espirito)  ", b.Spr, t.Spr),
-            (StatKind.Dex, "[5] DEX (Destreza)  ", b.Dex, t.Dex),
-            (StatKind.Lck, "[6] LCK (Sorte)     ", b.Lck, t.Lck)
+            (StatKind.Spr, "[4] ESP (Espirito)  ", b.Spr, t.Spr),
+            (StatKind.Dex, "[5] DES (Destreza)  ", b.Dex, t.Dex),
+            (StatKind.Lck, "[6] SOR (Sorte)     ", b.Lck, t.Lck)
         ];
 
         for (var i = 0; i < rows.Length; i++)
@@ -1125,20 +1125,20 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var r = rows[i];
             this.Print(2, 11 + i, $"{r.Label}: Base {r.BaseVal,3} | Total {r.TotalVal,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
             AddButton(48, 11 + i, "+1", sheet.UnspentStatPoints > 0 ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
-                _network.EnqueueSend(new AllocateStatIntent(r.Kind)), tooltip: $"Alocar +1 ponto em {r.Kind}");
+                _network.EnqueueSend(new AllocateStatIntent(r.Kind)), tooltip: $"Alocar +1 ponto em {PtBrLabels.FormatStatFull(r.Kind)}");
         }
 
         var d = sheet.Derived;
         AsciiUiHelpers.DrawDivider(this, 2, 19, 62);
         this.Print(2, 20, "ATRIBUTOS DERIVADOS (COM EQUIPAMENTOS):", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(2, 22, $"HP Max : {d.MaxHp,5}      MP Max : {d.MaxMp,5}", QudTheme.AccentEmerald, QudTheme.PanelBg);
-        this.Print(2, 23, $"ATK    : {d.Atk,5}      DEF    : {d.Def,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(2, 24, $"MATK   : {d.Matk,5}      MDEF   : {d.Mdef,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(2, 25, $"CRIT%  : {d.CritChance * 100,4:F1}%     EVA%   : {d.EvadeChance * 100,4:F1}%", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(2, 26, $"BTA/t  : {d.AtbRatePerTick,5:F1} (a 20 Hz)", QudTheme.AccentCobalt, QudTheme.PanelBg);
+        this.Print(2, 22, $"Vida Max: {d.MaxHp,5}     Mana Max: {d.MaxMp,5}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        this.Print(2, 23, $"ATQ     : {d.Atk,5}     DEF     : {d.Def,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(2, 24, $"MATQ    : {d.Matk,5}     MDEF    : {d.Mdef,5}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(2, 25, $"CRIT%   : {d.CritChance * 100,4:F1}%    ESQ%    : {d.EvadeChance * 100,4:F1}%", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(2, 26, $"BTA/t   : {d.AtbRatePerTick,5:F1} (a 20 Hz)", QudTheme.AccentCobalt, QudTheme.PanelBg);
 
         AddButton(2, 33, "[I] Inventario", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory);
-        AddButton(20, 33, "[K] Skills", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
+        AddButton(20, 33, "[K] Habilidades", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
         AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
@@ -1151,18 +1151,18 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var battleTitle = battle.PvpMode switch
         {
             PvpMode.ConsensualDuel => $"DUELO CONSENSUAL BTA (SEM PERDA) - {battle.BattleId}",
-            PvpMode.OpenWorldPvp => $"PVP ABERTO TIBIA (DROP PARCIAL!) - {battle.BattleId}",
-            _ => $"COMBATE BTA - PALCO LOOP HERO ({battle.BattleId})"
+            PvpMode.OpenWorldPvp => $"PVP ABERTO (PERDA PARCIAL!) - {battle.BattleId}",
+            _ => $"ARENA DE COMBATE BTA ({battle.BattleId})"
         };
         var borderCol = battle.PvpMode == PvpMode.OpenWorldPvp ? QudTheme.BorderCrimson : (battle.IsPvp ? QudTheme.BorderViolet : QudTheme.AccentAmber);
         AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, battleTitle, borderCol);
 
-        // Linha 1: Cabeçalho de Boss/Fase ou dica do Palco Loop Hero
+        // Linha 1: Cabeçalho de Chefe/Fase ou dica da Arena
         if (battle.BossState is not null)
         {
             var bs = battle.BossState;
             var aggro = string.IsNullOrWhiteSpace(bs.TopThreatTargetName) ? "-" : bs.TopThreatTargetName;
-            this.Print(2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AGGRO: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else
         {
@@ -1214,7 +1214,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var a = allies[i];
             var isSelf = a.Id == selfId;
             var atbPct = (int)Math.Round(100.0 * a.Atb / Math.Max(1, a.AtbMax));
-            var statusTag = a.IsDefending ? " [D]" : (a.ShieldHp > 0 ? $" [S{a.ShieldHp}]" : "");
+            var statusTag = a.IsDefending
+                ? " [D]"
+                : (!string.IsNullOrWhiteSpace(a.ActiveFormName)
+                    ? " [F]"
+                    : (a.ShieldHp > 0 ? $" [E{a.ShieldHp}]" : (a.IsSummon ? " [I]" : "")));
             var line = $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, 9)} {a.Hp}/{a.MaxHp} BTA:{atbPct,3}%{statusTag}";
             this.Print(2, 14 + i, AsciiUiHelpers.Truncate(line, 30), !a.IsAlive ? QudTheme.TextDim : (isSelf ? QudTheme.AccentGold : QudTheme.AccentCyan), QudTheme.PanelBg);
         }
@@ -1282,12 +1286,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AddButton(33, 22, "[0]Interr", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.Interrupt, battle.ActiveTelegraph?.CasterId ?? selectedId, displayLabel: "Interromp"));
 
-        // Botão Auto-Battle (DESLIGADO por padrão!)
-        AddButton(45, 22, _autoBattleEnabled ? "[A]Auto:ON " : "[A]Auto:OFF",
+        // Botão Combate Automático (DESLIGADO por padrão!)
+        AddButton(45, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
             _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextMuted,
             () => _autoBattleEnabled = !_autoBattleEnabled,
             isActive: _autoBattleEnabled,
-            tooltip: "Ligar/Desligar Auto-Battle (desligado por padrao)");
+            tooltip: "Ligar/Desligar Combate Automatico (desligado por padrao)");
 
         if (selfCombatant is not null && selfCombatant.ActiveSkills.Count > 0)
         {
@@ -1295,7 +1299,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var sk = selfCombatant.ActiveSkills[i];
                 var canCast = selfCombatant.Mp >= sk.MpCost;
-                var line = $"[{4 + i}] {sk.Name} ({sk.MpCost} MP) - {sk.Target}";
+                var targetPt = PtBrLabels.FormatTarget(sk.Target);
+                var line = $"[{4 + i}] {sk.Name} ({sk.MpCost} Mana) - {targetPt}";
                 var hovered = AddRowHotspot(4, 24 + i, 58, () =>
                     EnqueueBattleAction(battle.BattleId, BattleActionType.UseSkill, selectedId, sk.Id, sk.Name),
                     sk.Description);
@@ -1305,10 +1310,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else
         {
-            this.Print(4, 25, "(Desbloqueie skills na arvore [K] ou equipe itens Raros+)", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(4, 25, "(Desbloqueie habilidades na arvore [K] ou equipe itens Raros+)", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
-        this.Print(2, 30, "LOG DE COMBATE:", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(2, 30, "REGISTRO DE COMBATE:", QudTheme.TextMuted, QudTheme.PanelBg);
         var recent = battle.RecentLog.TakeLast(4).ToList();
         for (var i = 0; i < recent.Count; i++)
         {
@@ -1323,7 +1328,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AsciiUiHelpers.DrawBox(this, 66, 0, 34, 36, "PERSONAGEM & MUNDO", QudTheme.BorderTeal);
 
         var self = world.Self;
-        this.Print(68, 2, $"{AsciiUiHelpers.Truncate(self.Name, 17)} Lv.{self.Level} {world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(68, 2, $"{AsciiUiHelpers.Truncate(self.Name, 17)} Nv.{self.Level} {world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
         if (!string.IsNullOrEmpty(self.BirthClassName))
             this.Print(68, 3, AsciiUiHelpers.Truncate($"{self.BirthClassName} / {self.SpecializedClassName}", 30), QudTheme.AccentCyan, QudTheme.PanelBg);
 
@@ -1336,32 +1341,32 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         this.Print(68, 4, AsciiUiHelpers.Truncate($"Zona: {zoneLabel}", 30), zoneColor, QudTheme.PanelBg);
 
         if (world.CombatLockSeconds > 0)
-            this.Print(68, 5, $"[COMBAT LOCK PVP: {world.CombatLockSeconds}s!]", QudTheme.AccentCrimson, QudTheme.DangerBg);
+            this.Print(68, 5, $"[TRAVA DE COMBATE: {world.CombatLockSeconds}s!]", QudTheme.AccentCrimson, QudTheme.DangerBg);
         else if (state.PendingPartyInvite is not null || state.PendingDuelInvite is not null || state.PendingTradeFromName is not null)
             this.Print(68, 5, "[!] CONVITE PENDENTE -> [P]/[T]", QudTheme.AccentGold, QudTheme.HeaderBg);
 
-        this.Print(68, 6, $"HP {self.Hp}/{self.MaxHp}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        this.Print(68, 6, $"Vida {self.Hp}/{self.MaxHp}", QudTheme.AccentEmerald, QudTheme.PanelBg);
         AsciiUiHelpers.DrawBar(this, 68, 7, 26, self.Hp, self.MaxHp, QudTheme.AccentEmerald, QudTheme.VoidBg);
 
-        this.Print(68, 9, $"MP {self.Mp}/{self.MaxMp}", QudTheme.AccentCobalt, QudTheme.PanelBg);
+        this.Print(68, 9, $"Mana {self.Mp}/{self.MaxMp}", QudTheme.AccentCobalt, QudTheme.PanelBg);
         AsciiUiHelpers.DrawBar(this, 68, 10, 26, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
 
-        this.Print(68, 12, $"XP {world.Xp}/{world.XpToNextLevel}", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(68, 12, $"EXP  {world.Xp}/{world.XpToNextLevel}", QudTheme.AccentGold, QudTheme.PanelBg);
         AsciiUiHelpers.DrawBar(this, 68, 13, 26, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
 
         if (world.UnspentStatPoints > 0 || world.UnspentSkillPoints > 0)
-            this.Print(68, 15, $"PONTOS! Stat:{world.UnspentStatPoints}[C] Skill:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(68, 15, $"PONTOS! Atr:{world.UnspentStatPoints}[C] Hab:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.PanelBg);
         else
-            this.Print(68, 15, "ATRIBUTOS TOTAIS (FF7):", QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(68, 15, "ATRIBUTOS TOTAIS:", QudTheme.AccentCyan, QudTheme.PanelBg);
 
         var s = world.SelfStats;
-        this.Print(68, 16, $"STR:{s.Str,3}  VIT:{s.Vit,3}  MAG:{s.Mag,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(68, 17, $"SPR:{s.Spr,3}  DEX:{s.Dex,3}  LCK:{s.Lck,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(68, 16, $"FOR:{s.Str,3}  VIT:{s.Vit,3}  MAG:{s.Mag,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(68, 17, $"ESP:{s.Spr,3}  DES:{s.Dex,3}  SOR:{s.Lck,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
 
         var bagCount = sheet?.Inventory.Count ?? 0;
         var eqCount = sheet?.Equipped.Count ?? 0;
-        this.Print(68, 19, $"Equip:{eqCount}/9 Bag:{bagCount} Ouro:{world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(68, 20, $"On:{world.Players.Count} Mon:{world.Monsters.Count} NPC:{world.Npcs?.Count ?? 0}", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(68, 19, $"Equip:{eqCount}/9 Moch:{bagCount} Ouro:{world.Gold}g", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(68, 20, $"Jog:{world.Players.Count} Mon:{world.Monsters.Count} NPC:{world.Npcs?.Count ?? 0}", QudTheme.TextMuted, QudTheme.PanelBg);
 
         if (state.Party is not null)
         {
@@ -1381,7 +1386,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AddButton(84, 25, "[I] Itens", QudTheme.AccentGold, () => _overlay = _overlay == ActiveOverlay.Inventory ? ActiveOverlay.None : ActiveOverlay.Inventory, isActive: _overlay == ActiveOverlay.Inventory, fixedWidth: 14);
 
         AddButton(68, 27, "[C] Ficha", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character, isActive: _overlay == ActiveOverlay.Character, fixedWidth: 15);
-        AddButton(84, 27, "[K] Skills", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree, isActive: _overlay == ActiveOverlay.SkillTree, fixedWidth: 14);
+        AddButton(84, 27, "[K] Arvore", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree, isActive: _overlay == ActiveOverlay.SkillTree, fixedWidth: 14);
 
         AddButton(68, 29, "[P] Social/PvP", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.SocialParty ? ActiveOverlay.None : ActiveOverlay.SocialParty, isActive: _overlay == ActiveOverlay.SocialParty, fixedWidth: 15);
         AddButton(84, 29, "[T] Troca", QudTheme.AccentGold, () =>
@@ -1391,20 +1396,20 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             else _overlay = ActiveOverlay.SocialParty;
         }, isActive: _overlay == ActiveOverlay.Trade, fixedWidth: 14);
 
-        AddButton(68, 31, "[M] Masmorras & Raids", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 30);
+        AddButton(68, 31, "[M] Masmorras & Raides", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 30);
 
-        AddButton(68, 33, _useQudTiles ? "[V] Qud 16px" : "[V] ASCII", QudTheme.BorderBright, () => _useQudTiles = !_useQudTiles, fixedWidth: 14, tooltip: "Alternar Qud 16px / ASCII");
+        AddButton(68, 33, _useQudTiles ? "[V] Sprites" : "[V] ASCII", QudTheme.BorderBright, () => _useQudTiles = !_useQudTiles, fixedWidth: 14, tooltip: "Alternar Sprites 16px / ASCII");
         AddButton(83, 33, "[F11] Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 15, tooltip: "Alternar Tela Cheia (ideal para 4K!)");
-        this.Print(68, 34, $"AutoBTA:{(_autoBattleEnabled ? "ON " : "OFF")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
+        this.Print(68, 34, $"AutoBTA:{(_autoBattleEnabled ? "LIG" : "DES")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
     }
 
     private void RenderLogPanel()
     {
         var title = _npcTalkInputActive
-            ? "FALAR COM NPC (ENTER envia p/ IA local / ESC cancela)"
+            ? "FALAR COM NPC (ENTER envia / ESC cancela)"
             : (_chatInputActive
-                ? $"CHAT [{_chatChannel.ToString().ToUpperInvariant()}] ([TAB] canal | /w Nome msg | ENTER envia)"
-                : "REGISTRO DO MUNDO & CHAT");
+                ? $"CONVERSA [{PtBrLabels.FormatChatChannel(_chatChannel).ToUpperInvariant()}] ([TAB] canal | /w Nome msg | ENTER envia)"
+                : "REGISTRO DO MUNDO & CONVERSA");
         AsciiUiHelpers.DrawBox(this, 0, 36, 100, 8, title, (_chatInputActive || _npcTalkInputActive) ? QudTheme.BorderGold : QudTheme.BorderTeal);
 
         // Abas clicáveis de canal de chat no canto superior direito do painel de log
@@ -1442,7 +1447,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (_chatInputActive || _npcTalkInputActive)
         {
-            var prefix = _npcTalkInputActive ? "[NPC] > " : $"[{_chatChannel}] > ";
+            var prefix = _npcTalkInputActive ? "[NPC] > " : $"[{PtBrLabels.FormatChatChannel(_chatChannel)}] > ";
             this.Print(2, 42, (prefix + AsciiUiHelpers.Truncate(_chatBuffer.ToString(), 84) + "_").PadRight(96), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else
@@ -1501,28 +1506,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _ => "Slopia"
     };
 
-    private static string FormatStatusShort(StatusEffectKind status) => status switch
-    {
-        StatusEffectKind.Haste => "HASTE",
-        StatusEffectKind.Slow => "SLOW",
-        StatusEffectKind.Stop => "STOP",
-        StatusEffectKind.Poison => "VEN",
-        StatusEffectKind.Burn => "QUEIM",
-        StatusEffectKind.Regen => "REGEN",
-        StatusEffectKind.Barrier => "BARR",
-        StatusEffectKind.MBarrier => "MBARR",
-        StatusEffectKind.Silence => "SIL",
-        StatusEffectKind.Blind => "CEG",
-        StatusEffectKind.Stun => "STUN",
-        _ => status.ToString().ToUpperInvariant()
-    };
+    private static string FormatStatusShort(StatusEffectKind status) => PtBrLabels.FormatStatusShort(status);
 
     private static string FormatActionPtBr(BattleActionType action) => action switch
     {
         BattleActionType.Attack => "Atacar",
         BattleActionType.Defend => "Defender",
         BattleActionType.Flee => "Fugir",
-        BattleActionType.UseSkill => "Skill",
+        BattleActionType.UseSkill => "Habil.",
         BattleActionType.Interrupt => "Interromp",
         _ => "-"
     };

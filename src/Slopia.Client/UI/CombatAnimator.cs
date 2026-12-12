@@ -12,16 +12,19 @@ internal sealed class CombatUnitAnimState
     public int LungeDirection; // +1 (esquerda->direita) ou -1 (direita->esquerda)
     public double HitFlashTimer;
     public double DefendPulseTimer;
+    public double TransformPulseTimer;
 }
 
 internal sealed class CombatFxSprite
 {
     public required QudGlyph Glyph { get; init; }
     public Color Color { get; init; }
+    public Color? Background { get; init; }
     public double StartX { get; init; }
     public double StartY { get; init; }
     public double EndX { get; init; }
     public double EndY { get; init; }
+    public double Delay { get; init; }
     public double Elapsed { get; set; }
     public double Duration { get; init; } = 0.35;
 }
@@ -37,10 +40,10 @@ internal sealed class FloatingCombatPopup
 }
 
 /// <summary>
-/// Motor de animação estilo Loop Hero para a arena de combate BTA:
-/// - Diorama lateral 32×11 em sprites Caves of Qud 16×16 (escalados 2x/3x para 4K!)
-/// - Respiração idle, investida (lunge) ao atacar, projéteis/cortes elementais,
-///   hit-flash com recuo, screen-shake em críticos e números flutuantes!
+/// Motor de animação de combate BTA com palco lateral 32×11 em sprites 16×16:
+/// - Seleção de inimigo perfeitamente alinhada SOBRE o sprite do alvo (com moldura lateral > <)
+/// - Animações próprias para cada tipo de habilidade: Corte, Fogo, Gelo, Raio, Meteoro, Domínio,
+///   Invocação, Transformação, Devorador/Dreno, Cura, Escudo, Maldição, Cronomancia e Anomalia!
 /// </summary>
 public sealed class LoopHeroCombatAnimator
 {
@@ -54,10 +57,12 @@ public sealed class LoopHeroCombatAnimator
     private string? _lastBattleId;
     private long _lastProcessedVisualSeq;
     private double _shakeTimer;
+    private double _domainFlashTimer;
+    private Color _domainFlashColor = new(34, 14, 52);
     private double _elapsed;
 
-    // Coordenadas fixas da formação estilo Loop Hero (Esquerda: Aliados, Direita: Inimigos)
-    private static readonly (int X, int Y)[] AllySlots = [(6, 5), (4, 3), (4, 8), (8, 7)];
+    // 6 posições aliadas (4 jogadores + até 2 invocações) e 4 posições inimigas
+    private static readonly (int X, int Y)[] AllySlots = [(6, 5), (4, 3), (4, 8), (8, 7), (10, 4), (10, 8)];
     private static readonly (int X, int Y)[] EnemySlots = [(24, 5), (26, 3), (26, 8), (22, 7)];
 
     public void Reset()
@@ -68,6 +73,7 @@ public sealed class LoopHeroCombatAnimator
         _lastBattleId = null;
         _lastProcessedVisualSeq = 0;
         _shakeTimer = 0;
+        _domainFlashTimer = 0;
     }
 
     public void Update(double deltaSeconds, BattleSnapshotDto battle, string selfId)
@@ -82,18 +88,21 @@ public sealed class LoopHeroCombatAnimator
 
         if (_shakeTimer > 0)
             _shakeTimer = Math.Max(0, _shakeTimer - deltaSeconds);
+        if (_domainFlashTimer > 0)
+            _domainFlashTimer = Math.Max(0, _domainFlashTimer - deltaSeconds);
 
         foreach (var st in _unitStates.Values)
         {
             if (st.LungeTimer > 0) st.LungeTimer = Math.Max(0, st.LungeTimer - deltaSeconds);
             if (st.HitFlashTimer > 0) st.HitFlashTimer = Math.Max(0, st.HitFlashTimer - deltaSeconds);
             if (st.DefendPulseTimer > 0) st.DefendPulseTimer = Math.Max(0, st.DefendPulseTimer - deltaSeconds);
+            if (st.TransformPulseTimer > 0) st.TransformPulseTimer = Math.Max(0, st.TransformPulseTimer - deltaSeconds);
         }
 
         for (var i = _activeFx.Count - 1; i >= 0; i--)
         {
             _activeFx[i].Elapsed += deltaSeconds;
-            if (_activeFx[i].Elapsed >= _activeFx[i].Duration)
+            if (_activeFx[i].Elapsed >= _activeFx[i].Delay + _activeFx[i].Duration)
                 _activeFx.RemoveAt(i);
         }
 
@@ -104,7 +113,6 @@ public sealed class LoopHeroCombatAnimator
                 _popups.RemoveAt(i);
         }
 
-        // Consome novos eventos visuais emitidos pelo BtaEngine autoritativo
         if (battle.RecentVisualEvents is { Count: > 0 })
         {
             var slotPositions = ComputeSlotPositions(battle, selfId);
@@ -136,7 +144,6 @@ public sealed class LoopHeroCombatAnimator
 
         string? hoveredEnemyId = null;
 
-        // Desenha todos os combatentes com respiração idle, sombra no chão, lunge de ataque e hit-flash!
         for (var idx = 0; idx < battle.Combatants.Count; idx++)
         {
             var c = battle.Combatants[idx];
@@ -146,12 +153,11 @@ public sealed class LoopHeroCombatAnimator
             var anim = GetOrCreateState(c.Id);
             var isAllyVisual = c.Side == selfSide;
 
-            // Calcula deslocamento de investida (Loop Hero lunge) e recuo ao levar golpe
             var offsetX = 0;
             if (anim.LungeTimer > 0)
             {
                 var progress = 1.0 - (anim.LungeTimer / anim.LungeDuration);
-                var curve = Math.Sin(progress * Math.PI); // avança suave e retorna
+                var curve = Math.Sin(progress * Math.PI);
                 offsetX += (int)Math.Round(curve * 6.0) * anim.LungeDirection;
             }
             if (anim.HitFlashTimer > 0)
@@ -159,19 +165,20 @@ public sealed class LoopHeroCombatAnimator
                 offsetX += isAllyVisual ? -1 : 1;
             }
 
-            // Respiração idle sutil (alterna leve pulso de brilho/posição a cada 0.65s)
+            // Respiração sutil sem deslocar o inimigo selecionado para outra linha (evita desalinhamento!)
+            var isSelectedEnemy = !isAllyVisual && c.Id == selectedEnemyId && c.IsAlive;
             var breathPhase = Math.Sin((_elapsed * 3.8) + (idx * 1.4));
-            var breathY = (c.IsAlive && anim.LungeTimer <= 0 && breathPhase > 0.75) ? -1 : 0;
+            var breathY = (c.IsAlive && !isSelectedEnemy && anim.LungeTimer <= 0 && breathPhase > 0.80) ? -1 : 0;
 
             var drawX = Math.Clamp(basePos.X + offsetX + shakeX, 1, StageCols - 2);
             var drawY = Math.Clamp(basePos.Y + breathY, 1, StageRows - 2);
 
-            // Verifica clique/hover direto no sprite do inimigo!
+            // Clique/hover diretamente sobre o sprite do inimigo (e sua margem imediata horizontal)
             if (!isAllyVisual && c.IsAlive && hoveredStageCell.HasValue)
             {
                 var dx = Math.Abs(hoveredStageCell.Value.X - drawX);
                 var dy = Math.Abs(hoveredStageCell.Value.Y - drawY);
-                if (dx <= 1 && dy <= 1)
+                if (dx <= 1 && dy == 0)
                     hoveredEnemyId = c.Id;
             }
 
@@ -181,7 +188,15 @@ public sealed class LoopHeroCombatAnimator
                 stageSurface.SetGlyph(drawX, basePos.Y + 1, (int)QudGlyph.FxGroundShadow, QudTheme.TextDim, stageSurface.GetBackground(drawX, basePos.Y + 1));
             }
 
-            // Aura de Telegraph ao redor do Boss conjurando
+            // Aura de Transformação ativa ao redor da unidade transformada!
+            if (c.IsAlive && (!string.IsNullOrWhiteSpace(c.ActiveFormName) || anim.TransformPulseTimer > 0))
+            {
+                var formPulse = ((int)(_elapsed * 6) % 2 == 0) ? QudTheme.AccentGold : QudTheme.AccentMagenta;
+                if (drawX - 1 >= 0) stageSurface.SetGlyph(drawX - 1, drawY, (int)QudGlyph.FxAmbientMote, formPulse, stageSurface.GetBackground(drawX - 1, drawY));
+                if (drawX + 1 < StageCols) stageSurface.SetGlyph(drawX + 1, drawY, (int)QudGlyph.FxAmbientMote, formPulse, stageSurface.GetBackground(drawX + 1, drawY));
+            }
+
+            // Aura de Conjuração (Telegraph) ao redor do Chefe
             if (battle.ActiveTelegraph is not null && battle.ActiveTelegraph.CasterId == c.Id)
             {
                 var telePulse = ((int)(_elapsed * 8) % 2 == 0) ? QudTheme.AccentGold : QudTheme.AccentCrimson;
@@ -189,15 +204,6 @@ public sealed class LoopHeroCombatAnimator
                 if (drawX + 1 < StageCols) stageSurface.SetGlyph(drawX + 1, drawY, (int)QudGlyph.EventBeacon, telePulse, QudTheme.DangerBg);
             }
 
-            // Retícula de mira no inimigo selecionado
-            if (!isAllyVisual && c.Id == selectedEnemyId && c.IsAlive)
-            {
-                stageSurface.SetBackground(drawX, drawY, QudTheme.HoverBg);
-                if (drawY - 1 >= 0)
-                    stageSurface.SetGlyph(drawX, drawY - 1, (int)QudGlyph.HoverReticle, QudTheme.AccentGold, stageSurface.GetBackground(drawX, drawY - 1));
-            }
-
-            // Escolhe sprite 16×16 e cor com suporte a hit-flash e derrota
             var glyph = PickCombatantGlyph(c, selfId, isAllyVisual);
             Color fg;
             Color bg = stageSurface.GetBackground(drawX, drawY);
@@ -211,9 +217,24 @@ public sealed class LoopHeroCombatAnimator
                 fg = Color.White;
                 bg = QudTheme.DangerBg;
             }
+            else if (isSelectedEnemy)
+            {
+                // Destaque dourado diretamente NO slot do próprio sprite do inimigo selecionado!
+                fg = glyph == QudGlyph.BossRaid ? QudTheme.AccentGold : Color.White;
+                bg = ((int)(_elapsed * 4) % 2 == 0) ? new Color(76, 56, 16) : new Color(56, 40, 14);
+            }
+            else if (!string.IsNullOrWhiteSpace(c.ActiveFormName))
+            {
+                fg = QudTheme.AccentGold;
+                bg = new Color(42, 24, 52);
+            }
             else if (c.Id == selfId)
             {
                 fg = QudTheme.AccentGold;
+            }
+            else if (c.IsSummon)
+            {
+                fg = QudTheme.AccentEmerald;
             }
             else if (isAllyVisual)
             {
@@ -226,6 +247,23 @@ public sealed class LoopHeroCombatAnimator
 
             stageSurface.SetGlyph(drawX, drawY, (int)glyph, fg, bg);
 
+            // Colchetes de mira diretamente nos lados esquerdo e direito DO PRÓPRIO SPRITE (mesma linha drawY!)
+            if (isSelectedEnemy)
+            {
+                var bracketCol = ((int)(_elapsed * 5) % 2 == 0) ? QudTheme.AccentGold : Color.White;
+                var leftUiX = Math.Clamp((drawX * 2) - 1, 0, popupSurface.Width - 1);
+                var rightUiX = Math.Clamp((drawX * 2) + 2, 0, popupSurface.Width - 1);
+                popupSurface.Print(leftUiX, drawY, ">", bracketCol, Color.Transparent);
+                popupSurface.Print(rightUiX, drawY, "<", bracketCol, Color.Transparent);
+            }
+            else if (!isAllyVisual && c.Id == hoveredEnemyId && c.IsAlive)
+            {
+                var leftUiX = Math.Clamp((drawX * 2) - 1, 0, popupSurface.Width - 1);
+                var rightUiX = Math.Clamp((drawX * 2) + 2, 0, popupSurface.Width - 1);
+                popupSurface.Print(leftUiX, drawY, "[", QudTheme.AccentCyan, Color.Transparent);
+                popupSurface.Print(rightUiX, drawY, "]", QudTheme.AccentCyan, Color.Transparent);
+            }
+
             // Escudo / Defesa visual ao lado da unidade
             if (c.IsAlive && (c.IsDefending || c.ShieldHp > 0 || anim.DefendPulseTimer > 0))
             {
@@ -234,23 +272,28 @@ public sealed class LoopHeroCombatAnimator
             }
         }
 
-        // Desenha projéteis, cortes de espada, explosões mágicas e curas!
+        // Desenha todas as animações próprias das habilidades (projéteis, raios, meteoros, domínios, invocações, transformações!)
         foreach (var fx in _activeFx)
         {
-            var t = Math.Clamp(fx.Elapsed / Math.Max(0.01, fx.Duration), 0.0, 1.0);
+            if (fx.Elapsed < fx.Delay)
+                continue;
+
+            var localTime = fx.Elapsed - fx.Delay;
+            var t = Math.Clamp(localTime / Math.Max(0.01, fx.Duration), 0.0, 1.0);
             var fxX = Math.Clamp((int)Math.Round(fx.StartX + (fx.EndX - fx.StartX) * t), 0, StageCols - 1);
             var fxY = Math.Clamp((int)Math.Round(fx.StartY + (fx.EndY - fx.StartY) * t), 0, StageRows - 1);
-            stageSurface.SetGlyph(fxX, fxY, (int)fx.Glyph, fx.Color, stageSurface.GetBackground(fxX, fxY));
+            var fxBg = fx.Background ?? stageSurface.GetBackground(fxX, fxY);
+            stageSurface.SetGlyph(fxX, fxY, (int)fx.Glyph, fx.Color, fxBg);
         }
 
         stageSurface.IsDirty = true;
 
-        // Números flutuantes (dano, CRIT, cura, escudo, esquiva) desenhados nítidos sobre o palco Loop Hero!
+        // Números e textos flutuantes nítidos (dano, CRÍT, cura, escudo, invocação, transformação, roubo!)
         foreach (var p in _popups)
         {
             var rise = (int)Math.Floor((p.Elapsed / p.Duration) * 2.5);
             var py = Math.Clamp(p.BaseUiY - rise, 0, StageRows - 1);
-            var px = Math.Clamp(p.UiX, 0, Math.Max(0, popupSurface.Width - 14));
+            var px = Math.Clamp(p.UiX, 0, Math.Max(0, popupSurface.Width - 18));
             popupSurface.Print(px, py, $" {AsciiUiHelpers.ToSafeAscii(p.Text)} ", p.Color, QudTheme.VoidBg);
         }
 
@@ -261,81 +304,229 @@ public sealed class LoopHeroCombatAnimator
     {
         var hasActor = positions.TryGetValue(ev.ActorId, out var aPos);
         var hasTarget = positions.TryGetValue(ev.TargetId, out var tPos);
-
-        if (hasActor)
+        if (!hasTarget && hasActor)
         {
-            var actorAnim = GetOrCreateState(ev.ActorId);
-            if (ev.Kind is "attack" or "magic" or "miss" or "interrupt")
-            {
+            tPos = aPos;
+            hasTarget = true;
+        }
+        if (!hasTarget)
+            return;
+
+        if (!hasActor)
+            aPos = tPos;
+
+        var actorAnim = GetOrCreateState(ev.ActorId);
+        var targetAnim = GetOrCreateState(ev.TargetId);
+        var fxColor = GetElementColor(ev.Element, ev.Kind);
+
+        switch (ev.Kind)
+        {
+            case "meteor":
+                actorAnim.LungeDuration = 0.28;
+                actorAnim.LungeTimer = 0.28;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = 0.32;
+                _shakeTimer = 0.26;
+                _domainFlashColor = new Color(48, 18, 12);
+                _domainFlashTimer = 0.35;
+                // Meteoro caindo na diagonal do céu até o inimigo + explosão em cruz!
+                AddFx(QudGlyph.FxMeteor, QudTheme.AccentAmber, Math.Max(1, tPos.X - 6), 0, tPos.X, tPos.Y, 0.30, 0.0, new Color(56, 20, 10));
+                AddFx(QudGlyph.FxFireball, QudTheme.AccentCrimson, tPos.X, tPos.Y, tPos.X - 2, tPos.Y, 0.24, 0.24);
+                AddFx(QudGlyph.FxFireball, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X + 2, tPos.Y, 0.24, 0.24);
+                AddFx(QudGlyph.FxFireball, QudTheme.AccentAmber, tPos.X, tPos.Y, tPos.X, Math.Max(1, tPos.Y - 2), 0.24, 0.24);
+                break;
+
+            case "lightning":
+                actorAnim.LungeDuration = 0.24;
+                actorAnim.LungeTimer = 0.24;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = 0.26;
+                _shakeTimer = 0.16;
+                // Raio em cascata descendo do topo da tela sobre o alvo!
+                for (var ry = 0; ry <= tPos.Y; ry++)
+                {
+                    var jitter = (ry % 2 == 0) ? 0 : (tPos.X > 16 ? -1 : 1);
+                    AddFx(QudGlyph.FxLightning, ry == tPos.Y ? Color.White : QudTheme.AccentGold, tPos.X + jitter, ry, tPos.X, ry, 0.22, ry * 0.025, new Color(30, 34, 62));
+                }
+                AddFx(QudGlyph.FxArcaneBolt, QudTheme.AccentCyan, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.24, 0.14);
+                break;
+
+            case "domain":
+                targetAnim.HitFlashTimer = 0.30;
+                _shakeTimer = 0.22;
+                _domainFlashColor = new Color(36, 14, 58);
+                _domainFlashTimer = 0.65;
+                // Anéis rúnicos de expansão de domínio pulsando ao redor do alvo!
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentMagenta, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.45, 0.0, new Color(46, 16, 68));
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X - 2, tPos.Y, 0.36, 0.08);
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentMagenta, tPos.X, tPos.Y, tPos.X + 2, tPos.Y, 0.36, 0.08);
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentCyan, tPos.X, tPos.Y, tPos.X, Math.Max(1, tPos.Y - 2), 0.36, 0.12);
+                break;
+
+            case "summon":
+                _domainFlashColor = new Color(12, 36, 42);
+                _domainFlashTimer = 0.45;
+                // Círculo de invocação + faíscas ascendentes no local da criatura invocada!
+                AddFx(QudGlyph.FxSummonCircle, QudTheme.AccentCyan, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.50, 0.0, new Color(14, 44, 52));
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentEmerald, tPos.X - 1, Math.Min(StageRows - 1, tPos.Y + 1), tPos.X - 1, Math.Max(1, tPos.Y - 2), 0.42, 0.06);
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentGold, tPos.X + 1, Math.Min(StageRows - 1, tPos.Y + 1), tPos.X + 1, Math.Max(1, tPos.Y - 2), 0.42, 0.10);
+                break;
+
+            case "transform":
+                actorAnim.TransformPulseTimer = 0.75;
+                _shakeTimer = 0.18;
+                _domainFlashColor = new Color(48, 34, 12);
+                _domainFlashTimer = 0.55;
+                // Explosão radiante de ascensão em 4 direções ao redor do conjurador!
+                AddFx(QudGlyph.FxTransformBurst, QudTheme.AccentGold, aPos.X, aPos.Y, aPos.X, aPos.Y, 0.50, 0.0, new Color(62, 42, 12));
+                AddFx(QudGlyph.FxTransformBurst, QudTheme.AccentMagenta, aPos.X, aPos.Y, aPos.X - 2, aPos.Y - 1, 0.38, 0.05);
+                AddFx(QudGlyph.FxTransformBurst, QudTheme.AccentGold, aPos.X, aPos.Y, aPos.X + 2, aPos.Y - 1, 0.38, 0.05);
+                AddFx(QudGlyph.FxTransformBurst, Color.White, aPos.X, aPos.Y, aPos.X, Math.Max(1, aPos.Y - 2), 0.38, 0.08);
+                break;
+
+            case "devour":
+                targetAnim.HitFlashTimer = 0.24;
+                // Vórtice sugando energia DO INIMIGO DE VOLTA PARA O CONJURADOR!
+                AddFx(QudGlyph.FxDevourVortex, QudTheme.AccentMagenta, tPos.X, tPos.Y, aPos.X, aPos.Y, 0.42, 0.0);
+                AddFx(QudGlyph.FxDevourVortex, QudTheme.AccentEmerald, tPos.X, tPos.Y, aPos.X, aPos.Y, 0.42, 0.10);
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentEmerald, aPos.X, aPos.Y, aPos.X, Math.Max(1, aPos.Y - 1), 0.32, 0.28);
+                break;
+
+            case "chrono":
+                // Ampulheta temporal pulsando ao redor do alvo!
+                AddFx(QudGlyph.FxChronoClock, QudTheme.AccentCyan, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.44, 0.0, new Color(14, 34, 56));
+                AddFx(QudGlyph.FxAmbientMote, Color.White, tPos.X - 2, tPos.Y, tPos.X + 2, tPos.Y, 0.34, 0.05);
+                break;
+
+            case "curse":
+                targetAnim.HitFlashTimer = 0.20;
+                // Crânio espectral de maldição descendo sobre o inimigo!
+                AddFx(QudGlyph.FxCurseSkull, ev.Element == ElementType.Poison ? QudTheme.AccentEmerald : QudTheme.AccentMagenta, tPos.X, Math.Max(0, tPos.Y - 2), tPos.X, tPos.Y, 0.40, 0.0);
+                break;
+
+            case "heal":
+                // Três brilhos de cura subindo suavemente sobre o aliado!
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentEmerald, tPos.X, tPos.Y, tPos.X, Math.Max(1, tPos.Y - 2), 0.42, 0.0);
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentGold, Math.Max(0, tPos.X - 1), tPos.Y, Math.Max(0, tPos.X - 1), Math.Max(1, tPos.Y - 2), 0.38, 0.08);
+                AddFx(QudGlyph.FxHealSparkle, QudTheme.AccentEmerald, Math.Min(StageCols - 1, tPos.X + 1), tPos.Y, Math.Min(StageCols - 1, tPos.X + 1), Math.Max(1, tPos.Y - 2), 0.38, 0.14);
+                break;
+
+            case "shield":
+            case "defend":
+                actorAnim.DefendPulseTimer = 0.55;
+                AddFx(QudGlyph.FxShieldAura, QudTheme.AccentCyan, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.42, 0.0);
+                AddFx(QudGlyph.FxShieldAura, Color.White, tPos.X, tPos.Y, tPos.X + (tPos.X < 16 ? 1 : -1), tPos.Y, 0.34, 0.06);
+                break;
+
+            case "fire":
+                actorAnim.LungeDuration = 0.30;
+                actorAnim.LungeTimer = 0.30;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = 0.24;
+                AddFx(QudGlyph.FxFireball, QudTheme.AccentAmber, aPos.X, aPos.Y, tPos.X, tPos.Y, 0.30, 0.0);
+                AddFx(QudGlyph.FxFireball, QudTheme.AccentCrimson, tPos.X, tPos.Y, tPos.X, Math.Max(1, tPos.Y - 1), 0.22, 0.22);
+                break;
+
+            case "ice":
+                actorAnim.LungeDuration = 0.28;
+                actorAnim.LungeTimer = 0.28;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = 0.24;
+                AddFx(QudGlyph.FxArcaneBolt, QudTheme.AccentCobalt, aPos.X, aPos.Y, tPos.X, tPos.Y, 0.30, 0.0);
+                AddFx(QudGlyph.FxShieldAura, Color.White, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.26, 0.22);
+                break;
+
+            case "slash":
                 actorAnim.LungeDuration = 0.34;
                 actorAnim.LungeTimer = 0.34;
-                actorAnim.LungeDirection = (hasTarget && tPos.X < aPos.X) ? -1 : 1;
-            }
-            else if (ev.Kind is "defend" or "shield")
-            {
-                actorAnim.DefendPulseTimer = 0.55;
-            }
-        }
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = ev.IsCrit ? 0.30 : 0.22;
+                if (ev.IsCrit) _shakeTimer = 0.20;
+                // Corte duplo cruzado no alvo!
+                AddFx(QudGlyph.FxSlash1, fxColor, tPos.X - 1, tPos.Y, tPos.X, tPos.Y, 0.20, 0.0);
+                AddFx(QudGlyph.FxSlash2, ev.IsCrit ? QudTheme.AccentGold : Color.White, tPos.X + 1, tPos.Y, tPos.X, tPos.Y, 0.22, 0.09);
+                break;
 
-        if (hasTarget)
-        {
-            var targetAnim = GetOrCreateState(ev.TargetId);
-            if (ev.Kind is "attack" or "magic" or "interrupt")
-            {
-                targetAnim.HitFlashTimer = ev.IsCrit ? 0.30 : 0.20;
-                if (ev.IsCrit)
-                    _shakeTimer = 0.20;
-            }
+            case "anomaly":
+                actorAnim.LungeDuration = 0.36;
+                actorAnim.LungeTimer = 0.36;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                targetAnim.HitFlashTimer = 0.36;
+                _shakeTimer = 0.34;
+                _domainFlashColor = new Color(58, 12, 34);
+                _domainFlashTimer = 0.70;
+                // Sequência mítica de Anomalia Proibida!
+                AddFx(QudGlyph.FxAnomalyStar, QudTheme.AccentGold, tPos.X, tPos.Y, tPos.X, tPos.Y, 0.46, 0.0, new Color(72, 14, 32));
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentCrimson, tPos.X, tPos.Y, tPos.X - 2, tPos.Y, 0.38, 0.08);
+                AddFx(QudGlyph.FxDomainRing, QudTheme.AccentMagenta, tPos.X, tPos.Y, tPos.X + 2, tPos.Y, 0.38, 0.08);
+                AddFx(QudGlyph.FxLightning, Color.White, tPos.X, 0, tPos.X, tPos.Y, 0.28, 0.12);
+                break;
 
-            // Spawna FX sprite animado (corte, bola de fogo, raio arcano, cura, escudo)
-            var fxColor = GetElementColor(ev.Element, ev.Kind);
-            var (fxGlyph, fromX, fromY) = ev.Kind switch
-            {
-                "magic" => (ev.Element == ElementType.Fire ? QudGlyph.FxFireball : QudGlyph.FxArcaneBolt, hasActor ? aPos.X : tPos.X, hasActor ? aPos.Y : tPos.Y),
-                "heal" => (QudGlyph.FxHealSparkle, tPos.X, tPos.Y),
-                "shield" or "defend" => (QudGlyph.FxShieldAura, tPos.X, tPos.Y),
-                "interrupt" => (QudGlyph.FxArcaneBolt, tPos.X, tPos.Y),
-                _ => (ev.IsCrit ? QudGlyph.FxSlash2 : QudGlyph.FxSlash1, tPos.X, tPos.Y)
-            };
+            case "miss":
+                actorAnim.LungeDuration = 0.28;
+                actorAnim.LungeTimer = 0.28;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                break;
 
-            if (ev.Kind != "miss")
-            {
-                _activeFx.Add(new CombatFxSprite
+            default:
+                actorAnim.LungeDuration = 0.34;
+                actorAnim.LungeTimer = 0.34;
+                actorAnim.LungeDirection = tPos.X < aPos.X ? -1 : 1;
+                if (ev.Kind is "attack" or "magic" or "interrupt")
                 {
-                    Glyph = fxGlyph,
-                    Color = fxColor,
-                    StartX = fromX,
-                    StartY = fromY,
-                    EndX = tPos.X,
-                    EndY = tPos.Y,
-                    Duration = ev.Kind == "magic" ? 0.32 : 0.28
-                });
-            }
-
-            // Popup flutuante acima da unidade atingida (converte StageCol -> UI Col = 1 + x*2)
-            var popupColor = ev.Kind switch
-            {
-                "heal" => QudTheme.AccentEmerald,
-                "shield" or "defend" => QudTheme.AccentCyan,
-                "miss" => QudTheme.TextMuted,
-                "interrupt" => QudTheme.AccentGold,
-                _ => ev.IsCrit ? QudTheme.AccentGold : QudTheme.AccentCrimson
-            };
-
-            _popups.Add(new FloatingCombatPopup
-            {
-                Text = ev.Label,
-                Color = popupColor,
-                UiX = Math.Clamp((tPos.X * 2) - 3, 1, 50),
-                BaseUiY = Math.Clamp(tPos.Y - 1, 1, StageRows - 2),
-                Duration = ev.IsCrit ? 1.35 : 1.05
-            });
+                    targetAnim.HitFlashTimer = ev.IsCrit ? 0.30 : 0.20;
+                    if (ev.IsCrit) _shakeTimer = 0.20;
+                }
+                var defaultGlyph = ev.Kind == "magic"
+                    ? (ev.Element == ElementType.Fire ? QudGlyph.FxFireball : QudGlyph.FxArcaneBolt)
+                    : (ev.Kind == "interrupt" ? QudGlyph.FxLightning : (ev.IsCrit ? QudGlyph.FxSlash2 : QudGlyph.FxSlash1));
+                var startX = ev.Kind == "magic" ? aPos.X : tPos.X;
+                var startY = ev.Kind == "magic" ? aPos.Y : tPos.Y;
+                AddFx(defaultGlyph, fxColor, startX, startY, tPos.X, tPos.Y, ev.Kind == "magic" ? 0.32 : 0.26, 0.0);
+                break;
         }
+
+        var popupColor = ev.Kind switch
+        {
+            "heal" or "summon" => QudTheme.AccentEmerald,
+            "shield" or "defend" or "chrono" => QudTheme.AccentCyan,
+            "transform" or "interrupt" or "anomaly" => QudTheme.AccentGold,
+            "devour" or "domain" or "curse" => QudTheme.AccentMagenta,
+            "miss" => QudTheme.TextMuted,
+            _ => ev.IsCrit ? QudTheme.AccentGold : QudTheme.AccentCrimson
+        };
+
+        _popups.Add(new FloatingCombatPopup
+        {
+            Text = ev.Label,
+            Color = popupColor,
+            UiX = Math.Clamp((tPos.X * 2) - 4, 1, 46),
+            BaseUiY = Math.Clamp(tPos.Y - 1, 1, StageRows - 2),
+            Duration = ev.IsCrit || ev.Kind is "anomaly" or "transform" or "summon" ? 1.40 : 1.05
+        });
+    }
+
+    private void AddFx(QudGlyph glyph, Color color, double sx, double sy, double ex, double ey, double duration, double delay = 0.0, Color? bg = null)
+    {
+        _activeFx.Add(new CombatFxSprite
+        {
+            Glyph = glyph,
+            Color = color,
+            Background = bg,
+            StartX = sx,
+            StartY = sy,
+            EndX = ex,
+            EndY = ey,
+            Duration = duration,
+            Delay = delay
+        });
     }
 
     private void DrawStageBackdrop(ICellSurface surf, BiomeType biome, bool isOpenPvp, bool telegraphActive)
     {
-        var skyBg = isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28));
+        var skyBg = _domainFlashTimer > 0
+            ? _domainFlashColor
+            : (isOpenPvp ? new Color(24, 10, 14) : (telegraphActive ? new Color(34, 12, 18) : new Color(11, 18, 28)));
         var groundBg = biome switch
         {
             BiomeType.Forest => new Color(14, 28, 20),
@@ -377,7 +568,6 @@ public sealed class LoopHeroCombatAnimator
             }
         }
 
-        // Partículas ambientes flutuantes (brasas / vaga-lumes / faíscas místicas)
         for (var p = 0; p < 6; p++)
         {
             var px = (int)(((_elapsed * (2.5 + p * 0.6)) + (p * 7)) % StageCols);
@@ -393,7 +583,11 @@ public sealed class LoopHeroCombatAnimator
         var self = battle.Combatants.FirstOrDefault(c => c.Id == selfId);
         var selfSide = self?.Side ?? CombatantSide.Allies;
 
-        var allies = battle.Combatants.Where(c => c.Side == selfSide).OrderByDescending(c => c.Id == selfId).ToList();
+        var allies = battle.Combatants
+            .Where(c => c.Side == selfSide)
+            .OrderByDescending(c => c.Id == selfId)
+            .ThenBy(c => c.IsSummon)
+            .ToList();
         var enemies = battle.Combatants.Where(c => c.Side != selfSide).ToList();
 
         for (var i = 0; i < allies.Count; i++)
@@ -408,6 +602,7 @@ public sealed class LoopHeroCombatAnimator
     private static QudGlyph PickCombatantGlyph(CombatantSnapshotDto c, string selfId, bool isAllyVisual)
     {
         if (c.Id == selfId) return QudGlyph.HeroSelf;
+        if (c.IsSummon) return QudGlyph.SummonAlly;
         if (c.IsPlayer) return isAllyVisual ? QudGlyph.PartyAlly : QudGlyph.OtherPlayer;
         if (isAllyVisual) return QudGlyph.NpcGuard;
 
@@ -417,9 +612,10 @@ public sealed class LoopHeroCombatAnimator
 
     private static Color GetElementColor(ElementType element, string kind)
     {
-        if (kind == "heal") return QudTheme.AccentEmerald;
-        if (kind is "shield" or "defend") return QudTheme.AccentCyan;
-        if (kind == "interrupt") return QudTheme.AccentGold;
+        if (kind is "heal" or "summon") return QudTheme.AccentEmerald;
+        if (kind is "shield" or "defend" or "chrono") return QudTheme.AccentCyan;
+        if (kind is "interrupt" or "transform" or "anomaly") return QudTheme.AccentGold;
+        if (kind is "devour" or "domain" or "curse") return QudTheme.AccentMagenta;
         return element switch
         {
             ElementType.Fire => QudTheme.AccentAmber,

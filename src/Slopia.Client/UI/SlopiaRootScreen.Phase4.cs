@@ -291,8 +291,8 @@ public sealed partial class SlopiaRootScreen
                 var hovered = AddRowHotspot(2, 4 + idx, 62, () => _socialCursor = idx, $"Selecionar {p.Name}");
                 var sel = idx == _socialCursor;
                 var dist = new GridPos(world.Self.X, world.Self.Y).ManhattanDistance(new GridPos(p.X, p.Y));
-                var lockTag = p.CombatLockSeconds > 0 ? $" [LOCK:{p.CombatLockSeconds}s]" : "";
-                var line = $"{(sel ? ">" : " ")} {p.Name} Lv.{p.Level} HP:{p.Hp}/{p.MaxHp} Dist:{dist}{lockTag}";
+                var lockTag = p.CombatLockSeconds > 0 ? $" [TRAVA:{p.CombatLockSeconds}s]" : "";
+                var line = $"{(sel ? ">" : " ")} {p.Name} Nv.{p.Level} Vida:{p.Hp}/{p.MaxHp} Dist:{dist}{lockTag}";
                 var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
                 this.Print(2, 4 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextPrimary, bg);
             }
@@ -308,7 +308,7 @@ public sealed partial class SlopiaRootScreen
             foreach (var m in state.Party.Members.Take(5))
             {
                 var crown = m.PlayerId == state.Party.LeaderId ? "[LIDER] " : "";
-                this.Print(4, y++, AsciiUiHelpers.Truncate($"{crown}{m.Name} Lv.{m.Level} HP:{m.Hp}/{m.MaxHp} MP:{m.Mp}/{m.MaxMp}", 58), QudTheme.TextPrimary, QudTheme.PanelBg);
+                this.Print(4, y++, AsciiUiHelpers.Truncate($"{crown}{m.Name} Nv.{m.Level} Vida:{m.Hp}/{m.MaxHp} Mana:{m.Mp}/{m.MaxMp}", 58), QudTheme.TextPrimary, QudTheme.PanelBg);
             }
         }
         else if (state.PendingPartyInvite is not null)
@@ -317,7 +317,7 @@ public sealed partial class SlopiaRootScreen
         }
         else
         {
-            this.Print(2, 17, "Voce nao esta em um grupo (Party).", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(2, 17, "Voce nao esta em um grupo no momento.", QudTheme.TextDim, QudTheme.PanelBg);
         }
 
         if (state.PendingDuelInvite is not null)

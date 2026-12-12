@@ -50,6 +50,12 @@ public sealed class CombatantState
     public char Glyph { get; init; } = '@';
     public bool IsPlayer { get; init; }
     public bool IsNpcAlly { get; init; }
+    public bool IsSummon { get; init; }
+    public string? OwnerId { get; init; }
+    public int SummonRemainingTurns { get; set; }
+    public string? ActiveFormName { get; set; }
+    public int TransformRemainingTurns { get; set; }
+    public double TransformDamageBonus { get; set; }
     public bool IsRaidBoss { get; init; }
     public int BossPhase { get; set; } = 1;
     public int TotalBossPhases { get; init; } = 1;
@@ -128,7 +134,7 @@ public sealed class BattleState
     public void AddVisualEvent(string actorId, string targetId, string kind, int amount, bool isCrit, string label, ElementType element = ElementType.Physical)
     {
         RecentVisualEvents.Enqueue(new BattleVisualEventDto(++_visualEventSeq, Tick, actorId, targetId, kind, amount, isCrit, label, element));
-        while (RecentVisualEvents.Count > 16)
+        while (RecentVisualEvents.Count > 24)
         {
             RecentVisualEvents.Dequeue();
         }
@@ -169,7 +175,9 @@ public sealed class BattleState
                 .Select(s => new CombatSkillSummaryDto(s.Id, s.Name, s.MpCost, s.Target, s.Description))
                 .ToList(),
             c.Threat,
-            new List<QueuedBattleAction>(c.ActionQueue))).ToList();
+            new List<QueuedBattleAction>(c.ActionQueue),
+            c.IsSummon,
+            c.ActiveFormName)).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -248,7 +256,9 @@ public sealed record CombatantSnapshotDto(
     List<StatusEffectKind> ActiveStatuses,
     List<CombatSkillSummaryDto> ActiveSkills,
     double Threat = 10.0,
-    List<QueuedBattleAction>? ActionQueue = null);
+    List<QueuedBattleAction>? ActionQueue = null,
+    bool IsSummon = false,
+    string? ActiveFormName = null);
 
 public sealed record BattleSnapshotDto(
     string BattleId,
