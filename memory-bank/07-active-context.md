@@ -15,7 +15,11 @@
   - **Persistência SQLite WAL v5 (`WorldDatabase.cs`):** Nova tabela `raid_progress` e transação atômica `RecordRaidClearAtomic` (loot Mítico + XP + ouro + clears/melhor tempo).
   - **Cliente SadConsole (`SlopiaRootScreen.cs`, `SlopiaRootScreen.Phase5.cs`):** Renderização de instâncias (`=`, `$`, `!`, `O`), overlay `[M] Masmorras & Raids`, cabeçalho de Fase/Aggro e barra piscante de Telegraph + atalho `[0] Interromper` no BTA.
   - **Balanceamento, Carga & Empacotamento:** `data/balance/progression.json`, auditoria automatizada Lv 1–100, teste de carga com 20 jogadores simultâneos + IA assíncrona sob 20 Hz, scripts `scripts/publish.ps1` (Windows) e `scripts/publish.sh` (Linux) e `README.md` completo.
-  - **Qualidade:** **31/31 testes xUnit aprovados** em `0,25s` (**0 avisos, 0 erros** no build `Release` de `Slopia.sln`).
+  - **Qualidade:** **33/33 testes xUnit aprovados** em `0,28s` (**0 avisos, 0 erros** no build `Release` de `Slopia.sln`).
+- **Polimento Visual & UX v1.1 (Caves of Qud + Mouse + Fila de 3 Ações):**
+  - **Gráficos Estilo Caves of Qud (`QudTilesetFactory.cs`, `QudTheme.cs`, `AsciiUiHelpers.cs`):** Atlas procedural pixel-art `16×16` (45 sprites com 3 níveis de sombreamento para terrenos, água/portais animados, heróis, 5 tipos de NPCs, 11 monstros/bosses, espadas cruzadas, baús, armadilhas e cadáveres PvP) em viewport dedicada (`32×34` tiles) + molduras CP437 ornamentadas (`╔══╡ TÍTULO ╞══╗`), barras suaves (`█░`) e paleta abissal `#0A1118` (com alternância `[V]` Qud 16px / ASCII).
+  - **Interface 100% Utilizável com Mouse (`SlopiaRootScreen.Mouse.cs`):** Clique/arraste no mapa para caminhar ou interagir com NPCs/monstros/baús/portais/corpos/batalhas, clique direito para interagir, inspector ao passar o mouse, scroll da roda do mouse em listas, botões clicáveis com hover em Login, HUD, Chat (abas Global/Local/Grupo), Combate BTA e todos os 7 overlays.
+  - **Fila de Combate BTA de 3 Ações (`BtaEngine.cs`, `BattleModels.cs`):** `MaxQueuedActions = 3` com execução sequencial por turno, limpeza `[Backspace]`/`[Limpar]`, exibição visual `FILA [X/3]` na arena e prioridade tática de `Interrupt` para furar fila durante Telegraphs de Bosses.
 
 ## 2. Variáveis de Ambiente do Servidor (IA Local)
 - `SLOPIA_PORT` (`5050` padrão)

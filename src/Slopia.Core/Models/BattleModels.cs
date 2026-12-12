@@ -26,6 +26,12 @@ public enum BattleOutcome : byte
     Fled = 3
 }
 
+public sealed record QueuedBattleAction(
+    BattleActionType Action,
+    string? TargetId = null,
+    string? SkillId = null,
+    string? Label = null);
+
 public sealed class CombatantState
 {
     public required string Id { get; init; }
@@ -61,11 +67,33 @@ public sealed class CombatantState
     public string? QueuedTargetId { get; set; }
     public string? QueuedSkillId { get; set; }
 
+    /// <summary>
+    /// Fila de até 3 ações pré-selecionadas em combate BTA.
+    /// </summary>
+    public List<QueuedBattleAction> ActionQueue { get; } = [];
+
     public List<ActiveStatusEffect> Statuses { get; } = [];
     public List<SkillDefinition> Skills { get; } = [];
 
     public bool IsAlive => Hp > 0;
     public bool HasStatus(StatusEffectKind kind) => Statuses.Any(s => s.Kind == kind && s.RemainingTurns > 0);
+
+    public void SyncLegacyQueuedFields()
+    {
+        if (ActionQueue.Count > 0)
+        {
+            var head = ActionQueue[0];
+            QueuedAction = head.Action;
+            QueuedTargetId = head.TargetId;
+            QueuedSkillId = head.SkillId;
+        }
+        else
+        {
+            QueuedAction = BattleActionType.None;
+            QueuedTargetId = null;
+            QueuedSkillId = null;
+        }
+    }
 }
 
 public sealed class BattleState
@@ -118,7 +146,8 @@ public sealed class BattleState
             c.Skills.Where(s => s.Kind == SkillKind.Active)
                 .Select(s => new CombatSkillSummaryDto(s.Id, s.Name, s.MpCost, s.Target, s.Description))
                 .ToList(),
-            c.Threat)).ToList();
+            c.Threat,
+            new List<QueuedBattleAction>(c.ActionQueue))).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -195,7 +224,8 @@ public sealed record CombatantSnapshotDto(
     bool IsAlive,
     List<StatusEffectKind> ActiveStatuses,
     List<CombatSkillSummaryDto> ActiveSkills,
-    double Threat = 10.0);
+    double Threat = 10.0,
+    List<QueuedBattleAction>? ActionQueue = null);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

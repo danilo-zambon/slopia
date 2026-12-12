@@ -44,17 +44,19 @@ dotnet run --project src/Slopia.Client -- --name Danilo --class guardiao --autoc
 dotnet run --project src/Slopia.Client -- --name Aliado --class cronomante --autoconnect
 ```
 
-### 3. Controles no Jogo
-- **Exploração:** `WASD` / `Setas` mover | `[E]` ou `Espaço` interagir (NPC, Baú `$`, Portal `O`, Corpo PvP `%`, Batalha `X`, Monstro ou Descanso na Vila).
+### 3. Controles no Jogo (Mouse & Teclado)
+- **Mouse Completo:** Clique/segure no mapa para caminhar ou clique direto em NPCs, Monstros, Baús (`$`), Portais (`O`), Corpos (`%`) e Batalhas para interagir; clique direito interage; passe o mouse para inspecionar; todos os menus, abas de chat, lojas, inventário, troca e ações de combate são clicáveis (com scroll da roda do mouse nas listas).
+- **Visual Caves of Qud:** Tileset pixel-art `16×16` ativado por padrão (`[V]` alterna entre **Qud 16px** e **ASCII Clássico**).
+- **Exploração:** `WASD` / `Setas` ou clique no mapa | `[E]` / `Espaço` / clique direito interagir.
 - **Menus:**
-  - `[I]` **Equipamentos (9 Slots) & Mochila** (`TAB` alterna, `ENTER` equipa/usa consumível, `[R]` Identificar relíquia com IA).
-  - `[C]` **Ficha & Stats FF7** (`1..6` alocam pontos).
-  - `[K]` **Árvores de Habilidades** (`ENTER` desbloqueia nós T1–T5).
-  - `[P]` **Social, Party, Duelos & PvP Aberto** (`1..6` ações rápidas).
-  - `[T]` **Troca Segura em 2 Etapas** (`ENTER` item, `Esq/Dir` ouro, `[L]` Travar, `[F]` Confirmar).
-  - `[M]` **Masmorras Temáticas (Lv 1–100) & Raids Endgame (Lv 40/60/80/100)** (`TAB` alterna, `ENTER` entrar, `[X]` sair da instância).
-  - `[ENTER]` **Chat Segmentado** (`TAB` alterna `Global`/`Local`/`Party`; comandos `/g`, `/l`, `/p`, `/w Nome msg`, `/masmorra`, `/raid`, `/sair`, `/evento`).
-- **Combate BTA:** `[1]` Atacar | `[2]` Defender | `[3]` Fugir | **`[0]` Interromper Telegraph** | `[4]..[9]` Skills da Effect DSL | `[TAB]` Trocar alvo.
+  - `[I]` **Equipamentos (9 Slots) & Mochila** (`TAB` alterna, `ENTER` ou clique equipa/usa consumível, `[R]` Identificar relíquia com IA).
+  - `[C]` **Ficha & Stats FF7** (`1..6` ou botões `+1`).
+  - `[K]` **Árvores de Habilidades** (`ENTER` ou clique desbloqueia nós T1–T5).
+  - `[P]` **Social, Party, Duelos & PvP Aberto** (`1..6` ou botões clicáveis).
+  - `[T]` **Troca Segura em 2 Etapas** (clique nos itens, `-10g`/`+10g`, `[L]` Travar, `[F]` Confirmar).
+  - `[M]` **Masmorras Temáticas (Lv 1–100) & Raids Endgame (Lv 40/60/80/100)** (`TAB` alterna, `ENTER` ou clique entrar, `[X]` sair da instância).
+  - `[ENTER]` **Chat Segmentado** (`TAB` ou abas clicáveis `Global`/`Local`/`Grupo`; comandos `/g`, `/l`, `/p`, `/w Nome msg`, `/masmorra`, `/raid`, `/sair`, `/evento`).
+- **Combate BTA (Fila de até 3 Ações):** `[1]` Atacar | `[2]` Defender | `[3]` Fugir | **`[0]` Interromper Telegraph** | `[4]..[9]` Skills da Effect DSL | `[Backspace]` ou `[Limpar]` limpa a fila de 3 ações | `[TAB]` ou clique no inimigo troca o alvo.
 
 ---
 
@@ -87,4 +89,4 @@ chmod +x scripts/publish.sh
 ```bash
 dotnet test tests/Slopia.Tests/Slopia.Tests.csproj
 ```
-Suíte completa `xUnit` (**31/31 testes** cobrindo BTA, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).
+Suíte completa `xUnit` (**33/33 testes** cobrindo BTA + fila de 3 ações, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).

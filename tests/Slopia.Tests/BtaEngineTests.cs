@@ -86,6 +86,89 @@ public sealed class BtaEngineTests
         Assert.Equal(0, player.AfkTicksAtFullAtb);
     }
 
+    [Fact]
+    public void ActionQueue_SupportsUpTo3QueuedActionsAndExecutesSequentially()
+    {
+        var battle = new BattleState { BattleId = "test_queue3" };
+        var pStats = new PrimaryStats(12, 20, 10, 10, Dex: 20, Lck: 5);
+        var eStats = new PrimaryStats(1, 30, 1, 1, Dex: 1, Lck: 1);
+
+        var player = CreateCombatant("p1", "ComboHero", true, CombatantSide.Allies, pStats);
+        var enemy = CreateCombatant("m1", "Boneco", false, CombatantSide.Enemies, eStats);
+        enemy.Hp = 9999;
+        enemy.MaxHp = 9999;
+        battle.Combatants.AddRange([player, enemy]);
+
+        // Enfileira exatamente 3 ações; a 4ª deve ser rejeitada (limite = 3)
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, enemy.Id));
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Defend, null));
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, enemy.Id));
+        Assert.False(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Defend, null));
+        Assert.Equal(3, player.ActionQueue.Count);
+
+        var rng = new Random(123);
+        var hpBefore = enemy.Hp;
+
+        // 1º turno: executa Attack -> sobram 2 na fila
+        player.Atb = StatsCalculator.AtbMax;
+        BtaEngine.AdvanceTick(battle, rng);
+        Assert.Equal(2, player.ActionQueue.Count);
+        Assert.Equal(BattleActionType.Defend, player.ActionQueue[0].Action);
+        Assert.True(enemy.Hp < hpBefore);
+
+        // 2º turno: executa Defend -> sobra 1 na fila
+        player.Atb = StatsCalculator.AtbMax;
+        BtaEngine.AdvanceTick(battle, rng);
+        Assert.Single(player.ActionQueue);
+        Assert.True(player.IsDefending);
+        Assert.Equal(BattleActionType.Attack, player.ActionQueue[0].Action);
+
+        // 3º turno: executa 2º Attack -> fila esvazia
+        var hpBeforeSecondAttack = enemy.Hp;
+        player.Atb = StatsCalculator.AtbMax;
+        BtaEngine.AdvanceTick(battle, rng);
+        Assert.Empty(player.ActionQueue);
+        Assert.False(player.IsDefending);
+        Assert.True(enemy.Hp < hpBeforeSecondAttack);
+    }
+
+    [Fact]
+    public void ActionQueue_ClearAndUrgentTelegraphInterruptWorkCorrectly()
+    {
+        var battle = new BattleState { BattleId = "test_queue_int" };
+        var pStats = new PrimaryStats(12, 20, 10, 10, Dex: 20, Lck: 5);
+        var bStats = new PrimaryStats(10, 30, 10, 10, Dex: 10, Lck: 5);
+
+        var player = CreateCombatant("p1", "Interrupter", true, CombatantSide.Allies, pStats);
+        var boss = CreateCombatant("boss1", "Boss", false, CombatantSide.Enemies, bStats);
+        boss.Hp = 5000;
+        boss.MaxHp = 5000;
+        battle.Combatants.AddRange([player, boss]);
+
+        // Enche os 3 slots da fila com ataques normais
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, boss.Id));
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, boss.Id));
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Attack, boss.Id));
+        Assert.Equal(3, player.ActionQueue.Count);
+
+        // Quando surge um Telegraph ativo, Interrupt fura para a posição 0 mantendo limite de 3!
+        battle.ActiveTelegraph = new ActiveBossTelegraph
+        {
+            CasterId = boss.Id,
+            CasterName = boss.Name,
+            SkillName = "CATACLISMO",
+            Interruptible = true,
+            MaxChargeTicks = 80
+        };
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.Interrupt, boss.Id));
+        Assert.Equal(3, player.ActionQueue.Count);
+        Assert.Equal(BattleActionType.Interrupt, player.ActionQueue[0].Action);
+
+        // Limpar fila esvazia todos os slots
+        Assert.True(BtaEngine.QueueAction(battle, player.Id, BattleActionType.None, null));
+        Assert.Empty(player.ActionQueue);
+    }
+
     private static CombatantState CreateCombatant(string id, string name, bool isPlayer, CombatantSide side, PrimaryStats stats)
     {
         var derived = StatsCalculator.CalculateDerived(1, stats);

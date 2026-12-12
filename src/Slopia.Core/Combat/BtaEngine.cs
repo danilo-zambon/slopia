@@ -10,13 +10,9 @@ namespace Slopia.Core.Combat;
 public static class BtaEngine
 {
     public const int AntiAfkTicks = 300; // 15s a 20 Hz
+    public const int MaxQueuedActions = 3;
 
-    public static bool QueueAction(
-        BattleState battle,
-        string combatantId,
-        BattleActionType action,
-        string? targetId,
-        string? skillId = null)
+    public static bool ClearActionQueue(BattleState battle, string combatantId)
     {
         if (battle.Outcome != BattleOutcome.Ongoing)
             return false;
@@ -25,16 +21,77 @@ public static class BtaEngine
         if (actor is null)
             return false;
 
+        actor.ActionQueue.Clear();
+        actor.SyncLegacyQueuedFields();
+        return true;
+    }
+
+    public static bool QueueAction(
+        BattleState battle,
+        string combatantId,
+        BattleActionType action,
+        string? targetId,
+        string? skillId = null,
+        bool clearQueueFirst = false)
+    {
+        if (battle.Outcome != BattleOutcome.Ongoing)
+            return false;
+
+        var actor = battle.Combatants.FirstOrDefault(c => c.Id == combatantId && c.IsAlive);
+        if (actor is null)
+            return false;
+
+        if (action == BattleActionType.None)
+        {
+            actor.ActionQueue.Clear();
+            actor.SyncLegacyQueuedFields();
+            return true;
+        }
+
+        string label;
         if (action == BattleActionType.UseSkill)
         {
             var skill = actor.Skills.FirstOrDefault(s => s.Kind == SkillKind.Active && s.Id.Equals(skillId, StringComparison.OrdinalIgnoreCase));
             if (skill is null)
                 return false;
+            label = skill.Name;
+        }
+        else
+        {
+            label = action switch
+            {
+                BattleActionType.Attack => "Atacar",
+                BattleActionType.Defend => "Defender",
+                BattleActionType.Flee => "Fugir",
+                BattleActionType.Interrupt => "Interromper",
+                _ => action.ToString()
+            };
         }
 
-        actor.QueuedAction = action;
-        actor.QueuedTargetId = targetId;
-        actor.QueuedSkillId = skillId;
+        if (clearQueueFirst)
+        {
+            actor.ActionQueue.Clear();
+        }
+
+        var entry = new QueuedBattleAction(action, targetId, skillId, label);
+
+        // Interrupção de Telegraph tem prioridade tática: fura para a frente da fila (mantendo limite de 3)
+        if (action == BattleActionType.Interrupt && battle.ActiveTelegraph is not null)
+        {
+            actor.ActionQueue.Insert(0, entry);
+            while (actor.ActionQueue.Count > MaxQueuedActions)
+            {
+                actor.ActionQueue.RemoveAt(actor.ActionQueue.Count - 1);
+            }
+        }
+        else
+        {
+            if (actor.ActionQueue.Count >= MaxQueuedActions)
+                return false;
+            actor.ActionQueue.Add(entry);
+        }
+
+        actor.SyncLegacyQueuedFields();
         actor.AfkTicksAtFullAtb = 0;
         return true;
     }
@@ -50,8 +107,8 @@ public static class BtaEngine
         ally.Atb = Math.Clamp(100 + (ally.Stats.Dex * 10), 100, 300);
         ally.IsDefending = false;
         ally.AfkTicksAtFullAtb = 0;
-        ally.QueuedAction = BattleActionType.None;
-        ally.QueuedSkillId = null;
+        ally.ActionQueue.Clear();
+        ally.SyncLegacyQueuedFields();
         battle.Combatants.Add(ally);
         battle.AddLog($">>> {ally.Name} entrou na batalha para ajudar!");
         return true;
@@ -93,12 +150,13 @@ public static class BtaEngine
                     TickDownStatus(combatant, StatusEffectKind.Stop, battle, tickEvents);
                 }
             }
-            else if (combatant.IsPlayer && combatant.QueuedAction == BattleActionType.None)
+            else if (combatant.IsPlayer && combatant.ActionQueue.Count == 0 && combatant.QueuedAction == BattleActionType.None)
             {
                 combatant.AfkTicksAtFullAtb++;
                 if (combatant.AfkTicksAtFullAtb >= AntiAfkTicks)
                 {
-                    combatant.QueuedAction = BattleActionType.Defend;
+                    combatant.ActionQueue.Add(new QueuedBattleAction(BattleActionType.Defend, null, null, "Defender"));
+                    combatant.SyncLegacyQueuedFields();
                 }
             }
         }
@@ -118,7 +176,7 @@ public static class BtaEngine
             {
                 ExecuteTurnWithLifecycle(battle, actor, rng, tickEvents, isMonster: true);
             }
-            else if (actor.QueuedAction != BattleActionType.None)
+            else if (actor.ActionQueue.Count > 0 || actor.QueuedAction != BattleActionType.None)
             {
                 ExecuteTurnWithLifecycle(battle, actor, rng, tickEvents, isMonster: false);
             }
@@ -146,8 +204,9 @@ public static class BtaEngine
         {
             RecordLog(battle, tickEvents, $"{actor.Name} está atordoado e perdeu o turno!");
             actor.Atb = 0;
-            actor.QueuedAction = BattleActionType.None;
-            actor.QueuedSkillId = null;
+            if (actor.ActionQueue.Count > 0)
+                actor.ActionQueue.RemoveAt(0);
+            actor.SyncLegacyQueuedFields();
             DecrementTurnStatuses(actor);
             return;
         }
@@ -166,13 +225,26 @@ public static class BtaEngine
 
     private static void ExecutePlayerTurn(BattleState battle, CombatantState actor, Random rng, List<string> tickEvents)
     {
-        var action = actor.QueuedAction;
-        var targetId = actor.QueuedTargetId;
-        var skillId = actor.QueuedSkillId;
+        BattleActionType action;
+        string? targetId;
+        string? skillId;
 
-        actor.QueuedAction = BattleActionType.None;
-        actor.QueuedTargetId = null;
-        actor.QueuedSkillId = null;
+        if (actor.ActionQueue.Count > 0)
+        {
+            var next = actor.ActionQueue[0];
+            actor.ActionQueue.RemoveAt(0);
+            action = next.Action;
+            targetId = next.TargetId;
+            skillId = next.SkillId;
+        }
+        else
+        {
+            action = actor.QueuedAction;
+            targetId = actor.QueuedTargetId;
+            skillId = actor.QueuedSkillId;
+        }
+
+        actor.SyncLegacyQueuedFields();
         actor.AfkTicksAtFullAtb = 0;
 
         switch (action)

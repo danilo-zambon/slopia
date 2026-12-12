@@ -34,7 +34,7 @@ public sealed record LoginIntent(string PlayerName, string? SpecializedClassId =
 public sealed record MoveIntent(int Dx, int Dy) : ClientMessage;
 public sealed record InteractIntent() : ClientMessage;
 public sealed record JoinBattleIntent(string BattleId) : ClientMessage;
-public sealed record BattleActionIntent(string BattleId, BattleActionType Action, string? TargetId, string? SkillId = null) : ClientMessage;
+public sealed record BattleActionIntent(string BattleId, BattleActionType Action, string? TargetId, string? SkillId = null, bool ClearQueue = false) : ClientMessage;
 public sealed record ChatSendIntent(string Text, ChatChannel Channel = ChatChannel.Global, string? TargetPlayerName = null) : ClientMessage;
 public sealed record AllocateStatIntent(StatKind Stat) : ClientMessage;
 public sealed record UnlockSkillNodeIntent(string NodeId) : ClientMessage;

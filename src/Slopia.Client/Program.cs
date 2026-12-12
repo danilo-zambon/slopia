@@ -32,7 +32,7 @@ for (var i = 0; i < args.Length; i++)
 var classCatalog = ClassCatalog.LoadDefault();
 await using var networkClient = new GameNetworkClient();
 
-Settings.WindowTitle = $"Slopia — Cliente ASCII ({playerName})";
+Settings.WindowTitle = $"Slopia — RPG Tático Caves-of-Qud Style ({playerName})";
 
 var startup = new Builder()
     .SetWindowSizeInCells(SlopiaRootScreen.ScreenWidth, SlopiaRootScreen.ScreenHeight)

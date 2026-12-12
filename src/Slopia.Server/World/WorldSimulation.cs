@@ -1032,7 +1032,7 @@ public sealed partial class WorldSimulation
         if (!_battles.TryGetValue(intent.BattleId, out var battle))
             return;
 
-        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, intent.SkillId))
+        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, intent.SkillId, intent.ClearQueue))
         {
             if (battle.PvpMode == PvpMode.OpenWorldPvp)
             {

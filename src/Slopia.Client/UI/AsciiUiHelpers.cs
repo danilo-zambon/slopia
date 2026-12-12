@@ -6,10 +6,25 @@ using SadConsoleCanvas = SadConsole.Console;
 namespace Slopia.Client.UI;
 
 /// <summary>
-/// Utilitários ASCII/CP437 para renderização consistente na fonte padrão do SadConsole em Windows e Linux.
+/// Utilitários CP437 / Caves of Qud para molduras ornamentadas (╔══╡ TÍTULO ╞══╗),
+/// barras suaves em blocos (█▓▒░) e botões interativos com hover para mouse em Windows e Linux.
 /// </summary>
 public static class AsciiUiHelpers
 {
+    // Glifos CP437 autênticos da fonte padrão IBM_8x16 do SadConsole
+    public const int GlyphTopLeft = 201;      // ╔
+    public const int GlyphTopRight = 187;     // ╗
+    public const int GlyphBottomLeft = 200;   // ╚
+    public const int GlyphBottomRight = 188;  // ╝
+    public const int GlyphHoriz = 205;        // ═
+    public const int GlyphVert = 186;         // ║
+    public const int GlyphTitleLeft = 181;    // ╡
+    public const int GlyphTitleRight = 198;   // ╞
+    public const int GlyphSepHoriz = 196;     // ─
+    public const int GlyphBlockFull = 219;    // █
+    public const int GlyphBlockLight = 176;   // ░
+    public const int GlyphBullet = 7;         // •
+
     public static string ToSafeAscii(string input)
     {
         if (string.IsNullOrEmpty(input))
@@ -33,6 +48,7 @@ public static class AsciiUiHelpers
                 'ç' => 'c',
                 'Ç' => 'C',
                 '⚔' => 'X',
+                'Ω' => 'O',
                 '—' or '–' => '-',
                 _ when c >= 32 && c <= 126 => c,
                 _ => ' '
@@ -52,7 +68,7 @@ public static class AsciiUiHelpers
         Color borderColor,
         Color? fillBg = null)
     {
-        var bg = fillBg ?? Color.Black;
+        var bg = fillBg ?? QudTheme.PanelBg;
         for (var row = y; row < y + height; row++)
         {
             for (var col = x; col < x + width; col++)
@@ -62,31 +78,43 @@ public static class AsciiUiHelpers
                 var isLeft = col == x;
                 var isRight = col == x + width - 1;
 
-                if ((isTop || isBottom) && (isLeft || isRight))
-                {
-                    console.SetGlyph(col, row, '+', borderColor, bg);
-                }
+                if (isTop && isLeft)
+                    console.SetGlyph(col, row, GlyphTopLeft, borderColor, bg);
+                else if (isTop && isRight)
+                    console.SetGlyph(col, row, GlyphTopRight, borderColor, bg);
+                else if (isBottom && isLeft)
+                    console.SetGlyph(col, row, GlyphBottomLeft, borderColor, bg);
+                else if (isBottom && isRight)
+                    console.SetGlyph(col, row, GlyphBottomRight, borderColor, bg);
                 else if (isTop || isBottom)
-                {
-                    console.SetGlyph(col, row, '-', borderColor, bg);
-                }
+                    console.SetGlyph(col, row, GlyphHoriz, borderColor, bg);
                 else if (isLeft || isRight)
-                {
-                    console.SetGlyph(col, row, '|', borderColor, bg);
-                }
+                    console.SetGlyph(col, row, GlyphVert, borderColor, bg);
                 else
-                {
-                    console.SetGlyph(col, row, ' ', Color.White, bg);
-                }
+                    console.SetGlyph(col, row, ' ', QudTheme.TextPrimary, bg);
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(title) && width > 6)
+        if (!string.IsNullOrWhiteSpace(title) && width > 8)
         {
-            var safeTitle = ToSafeAscii($" {title} ");
-            if (safeTitle.Length > width - 4)
-                safeTitle = safeTitle[..(width - 4)];
-            console.Print(x + 2, y, safeTitle, borderColor, bg);
+            var maxTitle = width - 6;
+            var safeTitle = ToSafeAscii(title.Trim());
+            if (safeTitle.Length > maxTitle)
+                safeTitle = safeTitle[..maxTitle];
+
+            var startX = x + 2;
+            console.SetGlyph(startX, y, GlyphTitleLeft, borderColor, bg);
+            console.Print(startX + 1, y, $" {safeTitle} ", QudTheme.AccentGold, QudTheme.HeaderBg);
+            console.SetGlyph(startX + safeTitle.Length + 3, y, GlyphTitleRight, borderColor, bg);
+        }
+    }
+
+    public static void DrawDivider(SadConsoleCanvas console, int x, int y, int width, Color? color = null)
+    {
+        var fg = color ?? QudTheme.BorderTeal;
+        for (var i = 0; i < width; i++)
+        {
+            console.SetGlyph(x + i, y, GlyphSepHoriz, fg, QudTheme.PanelBg);
         }
     }
 
@@ -103,14 +131,35 @@ public static class AsciiUiHelpers
         var ratio = max <= 0 ? 0.0 : Math.Clamp((double)current / max, 0.0, 1.0);
         var filled = (int)Math.Round(ratio * barWidth);
 
-        console.SetGlyph(x, y, '[', Color.Gray, Color.Black);
+        console.SetGlyph(x, y, '[', QudTheme.BorderTeal, QudTheme.PanelBg);
         for (var i = 0; i < barWidth; i++)
         {
-            var ch = i < filled ? '#' : '-';
+            var glyph = i < filled ? GlyphBlockFull : GlyphBlockLight;
             var fg = i < filled ? fillColor : emptyColor;
-            console.SetGlyph(x + 1 + i, y, ch, fg, Color.Black);
+            console.SetGlyph(x + 1 + i, y, glyph, fg, QudTheme.VoidBg);
         }
-        console.SetGlyph(x + 1 + barWidth, y, ']', Color.Gray, Color.Black);
+        console.SetGlyph(x + 1 + barWidth, y, ']', QudTheme.BorderTeal, QudTheme.PanelBg);
+    }
+
+    public static void DrawButton(
+        SadConsoleCanvas console,
+        int x,
+        int y,
+        string label,
+        Color fg,
+        bool isHovered,
+        bool isActive = false,
+        int? fixedWidth = null)
+    {
+        var text = $" {ToSafeAscii(label)} ";
+        if (fixedWidth.HasValue && text.Length < fixedWidth.Value)
+            text = text.PadRight(fixedWidth.Value);
+        else if (fixedWidth.HasValue && text.Length > fixedWidth.Value)
+            text = text[..fixedWidth.Value];
+
+        var bg = isHovered ? QudTheme.HoverBg : (isActive ? QudTheme.SelectedBg : QudTheme.HeaderBg);
+        var textFg = isHovered ? QudTheme.AccentGold : fg;
+        console.Print(x, y, text, textFg, bg);
     }
 
     public static string Truncate(string text, int maxLen)

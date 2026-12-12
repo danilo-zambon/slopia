@@ -1,0 +1,295 @@
+using SadConsole.Input;
+using SadRogue.Primitives;
+using Slopia.Client.Networking;
+using Slopia.Core.Models;
+using Slopia.Core.Protocol;
+
+namespace Slopia.Client.UI;
+
+internal readonly record struct UiHotspot(int X, int Y, int W, int H, Action OnClick, string? Tooltip = null);
+
+public sealed partial class SlopiaRootScreen
+{
+    private readonly List<UiHotspot> _hotspots = [];
+    private Point _mouseCell = new(-1, -1);
+    private bool _mouseOnScreen;
+    private string? _hoverInfoText;
+    private double _lastHoldMoveTime;
+
+    private int _lastMapCamX;
+    private int _lastMapCamY;
+    private int _lastMapWidth;
+    private int _lastMapHeight;
+
+    private bool IsMouseInRect(int x, int y, int w, int h) =>
+        _mouseOnScreen &&
+        _mouseCell.X >= x && _mouseCell.X < x + w &&
+        _mouseCell.Y >= y && _mouseCell.Y < y + h;
+
+    private void AddButton(
+        int x,
+        int y,
+        string label,
+        Color fg,
+        Action onClick,
+        bool isActive = false,
+        int? fixedWidth = null,
+        string? tooltip = null)
+    {
+        var textLen = AsciiUiHelpers.ToSafeAscii(label).Length + 2;
+        var w = fixedWidth ?? textLen;
+        var hovered = IsMouseInRect(x, y, w, 1);
+        AsciiUiHelpers.DrawButton(this, x, y, label, fg, hovered, isActive, fixedWidth);
+        _hotspots.Add(new UiHotspot(x, y, w, 1, onClick, tooltip));
+        if (hovered && !string.IsNullOrWhiteSpace(tooltip))
+        {
+            _hoverInfoText = tooltip;
+        }
+    }
+
+    private bool AddRowHotspot(int x, int y, int w, Action onClick, string? tooltip = null)
+    {
+        var hovered = IsMouseInRect(x, y, w, 1);
+        _hotspots.Add(new UiHotspot(x, y, w, 1, onClick, tooltip));
+        if (hovered && !string.IsNullOrWhiteSpace(tooltip))
+        {
+            _hoverInfoText = tooltip;
+        }
+        return hovered;
+    }
+
+    public override bool ProcessMouse(MouseScreenObjectState state)
+    {
+        _mouseOnScreen = state.IsOnScreenObject;
+        _mouseCell = state.SurfaceCellPosition;
+
+        var snap = _network.GetFullStateSnapshot();
+
+        // Scroll da roda do mouse nos painéis com listas
+        if (state.Mouse.ScrollWheelValueChange != 0 && _overlay != ActiveOverlay.None)
+        {
+            var delta = state.Mouse.ScrollWheelValueChange > 0 ? 1 : -1;
+            HandleMouseWheelScroll(delta, snap);
+        }
+
+        if (state.Mouse.LeftClicked)
+        {
+            // Verifica botões/linhas clicáveis registrados na última renderização (do topo para baixo)
+            for (var i = _hotspots.Count - 1; i >= 0; i--)
+            {
+                var h = _hotspots[i];
+                if (_mouseCell.X >= h.X && _mouseCell.X < h.X + h.W &&
+                    _mouseCell.Y >= h.Y && _mouseCell.Y < h.Y + h.H)
+                {
+                    h.OnClick();
+                    return true;
+                }
+            }
+
+            // Clique direto no mapa de exploração (mover ou interagir com entidade clicada)
+            if (_network.IsConnected && snap.World is not null &&
+                _overlay == ActiveOverlay.None &&
+                (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
+                TryGetHoveredMapWorldCoord(out var wx, out var wy))
+            {
+                HandleMapClick(wx, wy, snap);
+                _lastHoldMoveTime = _elapsedSeconds;
+                return true;
+            }
+        }
+        else if (state.Mouse.LeftButtonDown &&
+                 _elapsedSeconds - _lastHoldMoveTime >= 0.14 &&
+                 _network.IsConnected && snap.World is not null &&
+                 _overlay == ActiveOverlay.None &&
+                 (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
+                 TryGetHoveredMapWorldCoord(out var holdX, out var holdY))
+        {
+            // Segurar botão esquerdo no mapa caminha continuamente em direção ao cursor!
+            var dx = Math.Sign(holdX - snap.World.Self.X);
+            var dy = Math.Sign(holdY - snap.World.Self.Y);
+            if (dx != 0 || dy != 0)
+            {
+                _network.EnqueueSend(new MoveIntent(dx, dy));
+                _lastHoldMoveTime = _elapsedSeconds;
+                return true;
+            }
+        }
+        else if (state.Mouse.RightClicked &&
+                 _network.IsConnected && snap.World is not null &&
+                 _overlay == ActiveOverlay.None &&
+                 (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
+                 TryGetHoveredMapWorldCoord(out _, out _))
+        {
+            // Clique direito no mapa interage rapidamente (mesmo que [E])
+            _network.EnqueueSend(new InteractIntent());
+            return true;
+        }
+
+        return base.ProcessMouse(state);
+    }
+
+    private void HandleMouseWheelScroll(int delta, ClientStateSnapshot snap)
+    {
+        switch (_overlay)
+        {
+            case ActiveOverlay.Inventory when snap.Sheet is { Inventory.Count: > 0 }:
+                _inventoryFocusSlots = false;
+                _inventoryCursor = (_inventoryCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
+                break;
+            case ActiveOverlay.SkillTree when snap.Sheet is { AvailableTreeNodes.Count: > 0 }:
+                _skillCursor = (_skillCursor + delta + snap.Sheet.AvailableTreeNodes.Count) % snap.Sheet.AvailableTreeNodes.Count;
+                break;
+            case ActiveOverlay.NpcDialog when snap.ActiveNpcDialog is { ShopOffers.Count: > 0 }:
+                _shopCursor = (_shopCursor + delta + snap.ActiveNpcDialog.ShopOffers.Count) % snap.ActiveNpcDialog.ShopOffers.Count;
+                break;
+            case ActiveOverlay.Trade when snap.Sheet is { Inventory.Count: > 0 }:
+                _tradeInvCursor = (_tradeInvCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
+                break;
+            case ActiveOverlay.DungeonsAndRaids:
+                if (_endgameFocusRaids)
+                    _raidCursor = (_raidCursor + delta + EndgameCatalog.Raids.Count) % EndgameCatalog.Raids.Count;
+                else
+                    _dungeonCursor = (_dungeonCursor + delta + EndgameCatalog.DungeonTiers.Count) % EndgameCatalog.DungeonTiers.Count;
+                break;
+        }
+    }
+
+    private bool TryGetHoveredMapWorldCoord(out int worldX, out int worldY)
+    {
+        worldX = 0;
+        worldY = 0;
+        if (!_mouseOnScreen)
+            return false;
+
+        if (_mouseCell.X < 1 || _mouseCell.X > ViewportWidth || _mouseCell.Y < 1 || _mouseCell.Y > ViewportHeight)
+            return false;
+
+        var vx = _useQudTiles ? (_mouseCell.X - 1) / 2 : (_mouseCell.X - 1);
+        var vy = _mouseCell.Y - 1;
+        worldX = _lastMapCamX + vx;
+        worldY = _lastMapCamY + vy;
+        return worldX >= 0 && worldY >= 0 && worldX < _lastMapWidth && worldY < _lastMapHeight;
+    }
+
+    private void HandleMapClick(int worldX, int worldY, ClientStateSnapshot state)
+    {
+        var world = state.World!;
+        var selfPos = new GridPos(world.Self.X, world.Self.Y);
+        var clickPos = new GridPos(worldX, worldY);
+        var dist = selfPos.ManhattanDistance(clickPos);
+
+        // 1. Clicou em Corpse Container (%)
+        var corpse = world.Corpses?.FirstOrDefault(c => c.X == worldX && c.Y == worldY);
+        if (corpse is not null && dist <= 2)
+        {
+            _network.EnqueueSend(new LootCorpseIntent(corpse.CorpseId));
+            return;
+        }
+
+        // 2. Clicou em NPC (abre diálogo/loja)
+        var npc = world.Npcs?.FirstOrDefault(n => n.X == worldX && n.Y == worldY);
+        if (npc is not null && dist <= 4)
+        {
+            _network.EnqueueSend(new NpcChatIntent(npc.Id, string.Empty));
+            return;
+        }
+
+        // 3. Clicou em Batalha ativa (entra para ajudar!)
+        var battle = world.Battles.FirstOrDefault(b => b.X == worldX && b.Y == worldY);
+        if (battle is not null && dist <= 12)
+        {
+            _network.EnqueueSend(new JoinBattleIntent(battle.BattleId));
+            return;
+        }
+
+        // 4. Clicou em Monstro próximo (inicia combate!)
+        var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
+        if (monster is not null && dist <= 2)
+        {
+            _network.EnqueueSend(new InteractIntent());
+            return;
+        }
+
+        // 5. Clicou em rival em Zona PvP Aberta
+        if (world.CurrentZoneType == ZoneType.OpenPvp)
+        {
+            var rival = world.Players.FirstOrDefault(p => p.Id != world.Self.Id && p.X == worldX && p.Y == worldY);
+            if (rival is not null && dist <= 6)
+            {
+                _network.EnqueueSend(new PvpAttackIntent(rival.Id));
+                return;
+            }
+        }
+
+        // 6. Clicou no próprio tile ou tile adjacente especial (Baú/Portal/Descanso)
+        if (dist <= 1)
+        {
+            var tileRows = state.InstanceState?.TileRows ?? state.Welcome?.TileRows;
+            if (tileRows is not null && worldY < tileRows.Length && worldX < tileRows[worldY].Length)
+            {
+                var ch = tileRows[worldY][worldX];
+                if (ch is '$' or 'O' || dist == 0)
+                {
+                    _network.EnqueueSend(new InteractIntent());
+                    return;
+                }
+            }
+        }
+
+        // 7. Caminha 1 passo na direção clicada
+        var dx = Math.Sign(worldX - world.Self.X);
+        var dy = Math.Sign(worldY - world.Self.Y);
+        if (dx != 0 || dy != 0)
+        {
+            _network.EnqueueSend(new MoveIntent(dx, dy));
+        }
+    }
+
+    private string? InspectMapTileTooltip(int worldX, int worldY, WorldSnapshotMessage world, string[] tileRows)
+    {
+        var npc = world.Npcs?.FirstOrDefault(n => n.X == worldX && n.Y == worldY);
+        if (npc is not null)
+            return $"[NPC] {npc.Name} ({npc.RoleLabel}) - Clique para falar/loja";
+
+        var corpse = world.Corpses?.FirstOrDefault(c => c.X == worldX && c.Y == worldY);
+        if (corpse is not null)
+            return $"[CORPO PVP] {corpse.OwnerName}: {corpse.Gold}g, {corpse.ItemCount} item(ns) - Clique p/ saquear";
+
+        var battle = world.Battles.FirstOrDefault(b => b.X == worldX && b.Y == worldY);
+        if (battle is not null)
+            return $"[BATALHA {(battle.IsPvp ? "PVP" : "CO-OP")}] {battle.AllyCount}v{battle.EnemyCount} - Clique p/ entrar";
+
+        var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
+        if (monster is not null)
+            return $"[INIMIGO] {monster.Name} Lv.{monster.Level} (HP {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
+
+        var player = world.Players.FirstOrDefault(p => p.Id != world.Self.Id && p.X == worldX && p.Y == worldY);
+        if (player is not null)
+            return $"[JOGADOR] {player.Name} Lv.{player.Level} ({player.SpecializedClassName})";
+
+        if (worldY >= 0 && worldY < tileRows.Length && worldX >= 0 && worldX < tileRows[worldY].Length)
+        {
+            var tile = TileGlyphs.FromChar(tileRows[worldY][worldX]);
+            var label = tile switch
+            {
+                TileType.TreasureChest => "Bau do Tesouro ($) - Clique para abrir",
+                TileType.DungeonPortal => "Portal de Masmorra (O) - Clique para entrar/sair",
+                TileType.TrapTile => "Armadilha Oculta (!) - Cuidado!",
+                TileType.TownFloor => "Vila Segura de Slopia - Clique para andar",
+                TileType.PvpGround => "Fronteira PvP Aberta (Drop Parcial!)",
+                TileType.Water => "Agua Profunda (Intransponivel)",
+                TileType.StoneWall => "Muralha de Pedra",
+                TileType.Tree => "Arvore Ancestral",
+                TileType.Mountain => "Montanha Rochosa",
+                TileType.Swamp => "Pantano Sombrio",
+                TileType.Sand => "Dunas do Deserto",
+                TileType.Road => "Estrada Real",
+                TileType.DungeonFloor => "Piso de Masmorra",
+                _ => "Planicies de Slopia"
+            };
+            return $"({worldX},{worldY}) {label}";
+        }
+
+        return null;
+    }
+}

@@ -66,44 +66,77 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderDungeonsAndRaidsOverlay(ClientStateSnapshot state)
     {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "MASMORRAS TEMATICAS (Lv 1-100) & RAIDS ENDGAME [TAB troca]", Color.MediumOrchid);
+        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "MASMORRAS TEMATICAS (Lv 1-100) & RAIDS ENDGAME", QudTheme.BorderViolet);
 
         if (state.InstanceState?.Instance is { } inst)
         {
-            this.Print(2, 2, AsciiUiHelpers.Truncate($"INSTANCIA ATIVA: {inst.Name} | Escala:{inst.DifficultyScale:F2}x", 62), Color.Yellow);
-            this.Print(2, 3, $"Inimigos restantes: {inst.RemainingMonsters} | Boss derrotado: {(inst.BossDefeated ? "SIM" : "NAO")} | [X] Sair", Color.LimeGreen);
+            this.Print(2, 2, AsciiUiHelpers.Truncate($"INSTANCIA ATIVA: {inst.Name} | Escala:{inst.DifficultyScale:F2}x", 62), QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(2, 3, $"Inimigos: {inst.RemainingMonsters} | Boss derrotado: {(inst.BossDefeated ? "SIM" : "NAO")}", QudTheme.AccentEmerald, QudTheme.PanelBg);
         }
         else
         {
-            this.Print(2, 2, "Voce esta no Overworld. Entre solo ou com sua Party inteira!", Color.LightSteelBlue);
+            this.Print(2, 2, "Overworld ativo — clique numa Masmorra ou Raid para entrar!", QudTheme.AccentCyan, QudTheme.PanelBg);
         }
 
-        this.Print(2, 5, !_endgameFocusRaids ? "> MASMORRAS POR FAIXA DE 10 NIVEIS ([ENTER] entrar):" : "  MASMORRAS POR FAIXA DE 10 NIVEIS:", !_endgameFocusRaids ? Color.Yellow : Color.Gray);
+        this.Print(2, 5, !_endgameFocusRaids ? "> MASMORRAS POR FAIXA DE 10 NIVEIS:" : "  MASMORRAS POR FAIXA DE 10 NIVEIS:", !_endgameFocusRaids ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
         for (var i = 0; i < EndgameCatalog.DungeonTiers.Count; i++)
         {
-            var t = EndgameCatalog.DungeonTiers[i];
-            var sel = !_endgameFocusRaids && i == _dungeonCursor;
+            var idx = i;
+            var t = EndgameCatalog.DungeonTiers[idx];
+            var hovered = AddRowHotspot(2, 6 + idx, 62, () =>
+            {
+                _endgameFocusRaids = false;
+                _dungeonCursor = idx;
+            }, $"{t.Lore} (Boss: {t.BossName})");
+            var sel = !_endgameFocusRaids && idx == _dungeonCursor;
             var marker = sel ? ">" : " ";
-            var line = $"{marker} Lv.{t.BracketMin,2}-{t.BracketMax,-3} {t.Name} (Boss: {t.BossName})";
-            this.Print(2, 6 + i, AsciiUiHelpers.Truncate(line, 62), sel ? Color.Yellow : Color.White);
+            var line = $"{marker} Lv.{t.BracketMin,2}-{t.BracketMax,-3} {t.Name} ({t.BossName})";
+            var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
+            this.Print(2, 6 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : QudTheme.TextPrimary, bg);
         }
 
-        this.Print(2, 17, new string('-', 62), Color.DarkGray);
-        this.Print(2, 18, _endgameFocusRaids ? "> RAIDS ENDGAME (4-8+ JOGADORES | LOOT MITICO):" : "  RAIDS ENDGAME (4-8+ JOGADORES | LOOT MITICO):", _endgameFocusRaids ? Color.Yellow : Color.Crimson);
+        AsciiUiHelpers.DrawDivider(this, 2, 17, 62);
+        this.Print(2, 18, _endgameFocusRaids ? "> RAIDS ENDGAME (4-8+ JOGADORES | LOOT MITICO):" : "  RAIDS ENDGAME (4-8+ JOGADORES | LOOT MITICO):", _endgameFocusRaids ? QudTheme.AccentGold : QudTheme.AccentCrimson, QudTheme.PanelBg);
 
         for (var i = 0; i < EndgameCatalog.Raids.Count; i++)
         {
-            var r = EndgameCatalog.Raids[i];
+            var idx = i;
+            var r = EndgameCatalog.Raids[idx];
             var prog = state.RaidProgress.FirstOrDefault(p => p.RaidId == r.Id);
-            var clears = prog is { ClearsCount: > 0 } ? $" [Clears:{prog.ClearsCount} | {prog.BestClearSeconds}s]" : "";
-            var sel = _endgameFocusRaids && i == _raidCursor;
+            var clears = prog is { ClearsCount: > 0 } ? $" [Clears:{prog.ClearsCount}|{prog.BestClearSeconds}s]" : "";
+            var hovered = AddRowHotspot(2, 20 + (idx * 2), 62, () =>
+            {
+                _endgameFocusRaids = true;
+                _raidCursor = idx;
+            }, $"{r.Lore}");
+            var sel = _endgameFocusRaids && idx == _raidCursor;
             var marker = sel ? ">" : " ";
             var line = $"{marker} [Lv.{r.RecommendedLevel,3}] {r.Name} - {r.BossName}{clears}";
-            this.Print(2, 20 + (i * 2), AsciiUiHelpers.Truncate(line, 62), sel ? Color.Yellow : Color.Crimson);
-            this.Print(4, 21 + (i * 2), AsciiUiHelpers.Truncate($"Fases: {r.Phases.Count} | {r.Lore}", 60), Color.DarkGray);
+            var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
+            this.Print(2, 20 + (idx * 2), AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : QudTheme.AccentCrimson, bg);
+            this.Print(4, 21 + (idx * 2), AsciiUiHelpers.Truncate($"Fases: {r.Phases.Count} | {r.Lore}", 60), QudTheme.TextDim, QudTheme.PanelBg);
         }
 
-        this.Print(2, 32, "Em Raids: use [0] Interromper durante Telegraphs [CONJURANDO]!", Color.Gold);
-        this.Print(2, 34, "[TAB] Masmorras/Raids [ENTER] Entrar [X] Sair Instancia [ESC] Voltar", Color.Gray);
+        // Botões de ação clicáveis
+        AddButton(2, 31, _endgameFocusRaids ? "[ENTER] Entrar Raid" : "[ENTER] Entrar Masmorra", QudTheme.AccentEmerald, () =>
+        {
+            if (_endgameFocusRaids)
+                _network.EnqueueSend(new EnterRaidIntent(EndgameCatalog.Raids[_raidCursor].Id));
+            else
+                _network.EnqueueSend(new EnterDungeonIntent(EndgameCatalog.DungeonTiers[_dungeonCursor].BracketMin, AsParty: true));
+            _overlay = ActiveOverlay.None;
+        });
+
+        if (state.InstanceState?.Instance is not null)
+        {
+            AddButton(29, 31, "[X] Sair Instancia", QudTheme.AccentAmber, () =>
+            {
+                _network.EnqueueSend(new LeaveInstanceIntent());
+                _overlay = ActiveOverlay.None;
+            });
+        }
+
+        AddButton(52, 31, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        this.Print(2, 34, "Em Raids: clique ou pressione [0] Interromper nos Telegraphs!", QudTheme.AccentGold, QudTheme.PanelBg);
     }
 }
