@@ -17,12 +17,15 @@ public sealed class ConnectedPlayer
     public PrimaryStats TotalStats { get; set; } = PrimaryStats.CreateDefaultLevel1();
     public List<SkillTreeNode> CustomTreeNodes { get; } = [];
     public string? InBattleId { get; set; }
+    public string? PartyId { get; set; }
+    public long CombatLockUntilTick { get; set; }
+    public bool IsDisconnected { get; set; }
     public ZoneType LastZoneType { get; set; } = ZoneType.SafeTown;
     public BiomeType LastBiome { get; set; } = BiomeType.Town;
     public long LastMoveTick { get; set; }
     public bool IsDirty { get; set; } = true;
 
-    public PlayerSummaryDto ToSummary(ClassCatalog classes) => new(
+    public PlayerSummaryDto ToSummary(ClassCatalog classes, int combatLockSeconds = 0) => new(
         Record.Id,
         Record.Name,
         Record.X,
@@ -35,7 +38,11 @@ public sealed class ConnectedPlayer
         InBattleId,
         Record.Hp > 0,
         classes.GetRequired(Record.BirthClassId).Name,
-        classes.GetRequired(Record.SpecializedClassId).Name);
+        classes.GetRequired(Record.SpecializedClassId).Name,
+        Record.Gold,
+        combatLockSeconds,
+        PartyId,
+        IsDisconnected);
 }
 
 public sealed class WorldMonster
@@ -52,6 +59,9 @@ public sealed class WorldMonster
     public int X { get; set; }
     public int Y { get; set; }
     public string? InBattleId { get; set; }
+    public string? WorldEventId { get; init; }
+    public WorldEventType EventType { get; init; } = WorldEventType.None;
+    public bool GuaranteedRarePlusDrop { get; init; }
 
     public MonsterSummaryDto ToSummary() => new(
         Id,
@@ -69,19 +79,24 @@ public sealed class WorldMonster
 public readonly record struct OutboundMessage(string PlayerId, ServerMessage Message);
 
 /// <summary>
-/// Simulação autoritativa do mundo (20 ticks/s) — Fase 2 (Núcleo RPG completo).
+/// Simulação autoritativa do mundo (20 ticks/s) — Fases 1–4:
+/// Núcleo RPG FF7 + BTA + IA Local Assíncrona + Mundo Vivo (NPCs, Economia, World Director, Social & PvP Tibia).
 /// </summary>
-public sealed class WorldSimulation
+public sealed partial class WorldSimulation
 {
     private const int TargetMonsterCount = 18;
     private const int MonsterRespawnIntervalTicks = 100; // 5s
     private const int MonsterWanderIntervalTicks = 45;
     private const int TownRegenIntervalTicks = 40;
+    private const int EconomyRestockIntervalTicks = 600; // 30s
+    private const int CorpseCleanupIntervalTicks = 40;   // 2s
     private const int SnapshotBroadcastIntervalTicks = 2; // 10 Hz
 
     private readonly WorldDatabase _database;
     private readonly ClassCatalog _classes;
     private readonly AiJobDispatcher? _aiDispatcher;
+    private readonly PvpBalanceConfig _pvpConfig;
+    private readonly int _worldEventIntervalTicks;
     private readonly Random _rng;
     private readonly ConcurrentQueue<(string PlayerId, ClientMessage Message)> _incomingCommands = new();
     private readonly Dictionary<string, ConnectedPlayer> _players = new(StringComparer.Ordinal);
@@ -101,14 +116,24 @@ public sealed class WorldSimulation
         ClassCatalog classes,
         AiJobDispatcher? aiDispatcher = null,
         int mapSeed = 1337,
-        int? rngSeed = null)
+        int? rngSeed = null,
+        PvpBalanceConfig? pvpConfig = null,
+        int worldEventIntervalTicks = 1800)
     {
         _database = database;
         _classes = classes;
         _aiDispatcher = aiDispatcher;
+        _pvpConfig = pvpConfig ?? PvpBalanceConfig.LoadDefault();
+        _worldEventIntervalTicks = worldEventIntervalTicks;
+        _nextWorldEventTick = worldEventIntervalTicks;
         Map = new ProceduralMapGenerator(mapSeed);
         _rng = rngSeed.HasValue ? new Random(rngSeed.Value) : new Random();
 
+        InitializeNpcsAndEconomyLocked();
+        foreach (var corpse in _database.LoadActiveCorpses(DateTimeOffset.UtcNow))
+        {
+            _corpses[corpse.CorpseId] = corpse;
+        }
         SpawnInitialMonsters();
     }
 
@@ -122,6 +147,21 @@ public sealed class WorldSimulation
         get { lock (_simLock) return _battles.Count; }
     }
 
+    public int NpcCount
+    {
+        get { lock (_simLock) return _npcs.Count; }
+    }
+
+    public int ActiveCorpseCount
+    {
+        get { lock (_simLock) return _corpses.Count; }
+    }
+
+    public int ActivePartyCount
+    {
+        get { lock (_simLock) return _parties.Count; }
+    }
+
     public (ConnectedPlayer Player, List<OutboundMessage> InitialMessages) ConnectPlayer(
         string rawName,
         string? specializedClassId = null)
@@ -131,32 +171,47 @@ public sealed class WorldSimulation
 
         lock (_simLock)
         {
-            if (_players.Values.Any(p => p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase)))
+            // Se o personagem ainda está no mundo sob Combat Lock (desconectado), reconecta à sessão viva!
+            var lingering = _players.Values.FirstOrDefault(p =>
+                p.IsDisconnected && p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase));
+
+            ConnectedPlayer player;
+            PlayerRecord record;
+            if (lingering is not null)
             {
-                safeName = $"{safeName}_{_rng.Next(10, 99)}";
+                lingering.IsDisconnected = false;
+                player = lingering;
+                record = lingering.Record;
             }
-
-            var record = _database.LoadOrCreatePlayer(safeName, Map.TownSpawn, _classes, specializedClassId, _rng);
-            if (!Map.IsWalkable(record.X, record.Y))
+            else
             {
-                record.X = Map.TownSpawn.X;
-                record.Y = Map.TownSpawn.Y;
+                if (_players.Values.Any(p => p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    safeName = $"{safeName}_{_rng.Next(10, 99)}";
+                }
+
+                record = _database.LoadOrCreatePlayer(safeName, Map.TownSpawn, _classes, specializedClassId, _rng);
+                if (!Map.IsWalkable(record.X, record.Y))
+                {
+                    record.X = Map.TownSpawn.X;
+                    record.Y = Map.TownSpawn.Y;
+                }
+
+                player = new ConnectedPlayer
+                {
+                    Record = record,
+                    LastZoneType = Map.GetZoneType(record.X, record.Y),
+                    LastBiome = Map.GetBiome(record.X, record.Y)
+                };
+                player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
+
+                RecalculatePlayerStats(player, clampVitals: true);
+                if (player.Record.Hp <= 0)
+                    player.Record.Hp = player.Derived.MaxHp;
+
+                _players[record.Id] = player;
+                EnsureUpcomingSkillTreeTiersQueuedLocked(player);
             }
-
-            var player = new ConnectedPlayer
-            {
-                Record = record,
-                LastZoneType = Map.GetZoneType(record.X, record.Y),
-                LastBiome = Map.GetBiome(record.X, record.Y)
-            };
-            player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
-
-            RecalculatePlayerStats(player, clampVitals: true);
-            if (player.Record.Hp <= 0)
-                player.Record.Hp = player.Derived.MaxHp;
-
-            _players[record.Id] = player;
-            EnsureUpcomingSkillTreeTiersQueuedLocked(player);
 
             var birthName = _classes.GetRequired(record.BirthClassId).Name;
             var specName = _classes.GetRequired(record.SpecializedClassId).Name;
@@ -177,11 +232,21 @@ public sealed class WorldSimulation
 
             outbox.Add(new OutboundMessage(
                 record.Id,
-                new LogMessage("system", $"Bem-vindo, {record.Name}! Classes: {synergyLabel}. Use [I] Equipamentos, [C] Stats, [K] Skills, [E] Lutar/Ajudar.")));
+                new LogMessage("system", $"Bem-vindo, {record.Name}! Classes: {synergyLabel}. [E] Interagir/NPC/Corpo, [I] Itens, [C] Stats, [K] Skills, [P] Social/PvP, [T] Troca.")));
+
+            if (_activeWorldEvent is not null)
+            {
+                var evSum = _activeWorldEvent.ToSummary(CurrentTick);
+                outbox.Add(new OutboundMessage(record.Id, new WorldEventBannerMessage(evSum, $"[EVENTO ATIVO] {evSum.Title}")));
+            }
 
             BroadcastLogLocked(outbox, "system", $"{record.Name} ({specName}) entrou em {Map.ZoneName}.", excludePlayerId: record.Id);
             outbox.Add(new OutboundMessage(record.Id, BuildCharacterSheetLocked(player)));
             outbox.Add(new OutboundMessage(record.Id, BuildWorldSnapshotLocked(player)));
+            if (player.InBattleId is not null && _battles.TryGetValue(player.InBattleId, out var ongoing))
+            {
+                outbox.Add(new OutboundMessage(record.Id, new BattleStateMessage(ongoing.ToSnapshot())));
+            }
 
             return (player, outbox);
         }
@@ -192,8 +257,27 @@ public sealed class WorldSimulation
         var outbox = new List<OutboundMessage>();
         lock (_simLock)
         {
-            if (!_players.Remove(playerId, out var player))
+            if (!_players.TryGetValue(playerId, out var player))
                 return outbox;
+
+            // Sempre cancela trocas abertas em caso de desconexão
+            CancelActiveTradeForPlayerLocked(playerId, outbox, $"{player.Record.Name} desconectou-se; troca cancelada.");
+
+            // Anti-Logout Abuse (Combat Lock estilo Tibia): permanece vulnerável no mundo até o timer encerrar!
+            var inOpenPvpBattle = player.InBattleId is not null &&
+                                  _battles.TryGetValue(player.InBattleId, out var curBattle) &&
+                                  curBattle.PvpMode == PvpMode.OpenWorldPvp;
+            if (inOpenPvpBattle || player.CombatLockUntilTick > CurrentTick)
+            {
+                player.IsDisconnected = true;
+                var rem = GetRemainingCombatLockSecondsLocked(player);
+                BroadcastLogLocked(outbox, "pvp", $"[Combat Lock] {player.Record.Name} desconectou-se em PvP e permanecerá vulnerável no mundo por {Math.Max(1, rem)}s!");
+                _database.SavePlayer(player.Record);
+                return outbox;
+            }
+
+            _players.Remove(playerId);
+            RemovePlayerFromPartyLocked(player, outbox, reason: "desconectou-se");
 
             if (player.InBattleId is not null && _battles.TryGetValue(player.InBattleId, out var battle))
             {
@@ -265,12 +349,26 @@ public sealed class WorldSimulation
                 SpawnMonsterLocked();
             }
 
+            if (CurrentTick % EconomyRestockIntervalTicks == 0)
+            {
+                RestockEconomyGraduallyLocked();
+            }
+
+            if (CurrentTick % CorpseCleanupIntervalTicks == 0)
+            {
+                CleanupExpiredCorpsesLocked();
+            }
+
+            StepWorldDirectorLocked(outbox);
             AdvanceBattlesLocked(outbox);
+            ProcessDisconnectedCombatLockedPlayersLocked(outbox);
 
             if (CurrentTick % SnapshotBroadcastIntervalTicks == 0)
             {
                 foreach (var player in _players.Values)
                 {
+                    if (player.IsDisconnected) continue;
+
                     outbox.Add(new OutboundMessage(player.Record.Id, BuildWorldSnapshotLocked(player)));
 
                     if (player.InBattleId is not null && _battles.TryGetValue(player.InBattleId, out var battle))
@@ -308,7 +406,7 @@ public sealed class WorldSimulation
                 break;
 
             case ChatSendIntent chat:
-                HandleChatLocked(player, chat.Text, outbox);
+                HandleChatLocked(player, chat, outbox);
                 break;
 
             case AllocateStatIntent alloc:
@@ -329,6 +427,38 @@ public sealed class WorldSimulation
 
             case IdentifyItemIntent identify:
                 HandleIdentifyItemLocked(player, identify.ItemId, outbox);
+                break;
+
+            case PartyIntent party:
+                HandlePartyLocked(player, party, outbox);
+                break;
+
+            case TradeIntent trade:
+                HandleTradeLocked(player, trade, outbox);
+                break;
+
+            case DuelRequestIntent duel:
+                HandleDuelRequestLocked(player, duel, outbox);
+                break;
+
+            case PvpAttackIntent pvp:
+                HandlePvpAttackLocked(player, pvp.TargetPlayerId, outbox);
+                break;
+
+            case LootCorpseIntent loot:
+                HandleLootCorpseLocked(player, loot.CorpseId, outbox);
+                break;
+
+            case NpcChatIntent npcChat:
+                HandleNpcChatLocked(player, npcChat, outbox);
+                break;
+
+            case ShopTransactionIntent shop:
+                HandleShopTransactionLocked(player, shop, outbox);
+                break;
+
+            case UseItemIntent useItem:
+                HandleUseItemLocked(player, useItem.ItemId, outbox);
                 break;
         }
     }
@@ -439,6 +569,22 @@ public sealed class WorldSimulation
                     outbox,
                     "system",
                     $"[Bestiário] Nova técnica catalogada para {bestiaryEvt.MonsterName}: [{bestiaryEvt.Skill.Name}].");
+                break;
+
+            case NpcDialogueGeneratedEvent npcEvt:
+                if (_players.TryGetValue(npcEvt.PlayerId, out var npcPlayer) &&
+                    _npcs.TryGetValue(npcEvt.NpcId, out var npcObj))
+                {
+                    ApplyNpcDialogueOutcomeLocked(
+                        npcPlayer,
+                        npcObj,
+                        npcEvt.Reply,
+                        npcEvt.Action,
+                        npcEvt.ReputationDelta,
+                        npcEvt.MemorySummary,
+                        npcEvt.GeneratedByLlm,
+                        outbox);
+                }
                 break;
         }
     }
@@ -585,7 +731,9 @@ public sealed class WorldSimulation
             player.LastZoneType = newZone;
             var label = ProceduralMapGenerator.GetBiomeLabelPtBr(newBiome);
             var category = newZone == ZoneType.OpenPvp ? "pvp" : "system";
-            var extra = newZone == ZoneType.OpenPvp ? " (ATENCAO: PvP aberto com drop parcial na Fase 4!)" : "";
+            var extra = newZone == ZoneType.OpenPvp
+                ? $" (ATENCAO: PvP aberto estilo Tibia! Combat Lock {_pvpConfig.CombatLockSeconds}s + drop parcial de itens/ouro!)"
+                : "";
             outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Região: {label}{extra}")));
         }
     }
@@ -597,8 +745,46 @@ public sealed class WorldSimulation
 
         var playerPos = new GridPos(player.Record.X, player.Record.Y);
 
+        // 1. Saquear Corpse Container (%) próximo
+        var nearbyCorpse = _corpses.Values
+            .OrderBy(c => playerPos.ManhattanDistance(new GridPos(c.X, c.Y)))
+            .FirstOrDefault(c => playerPos.ManhattanDistance(new GridPos(c.X, c.Y)) <= 2);
+
+        if (nearbyCorpse is not null)
+        {
+            HandleLootCorpseLocked(player, nearbyCorpse.CorpseId, outbox);
+            return;
+        }
+
+        // 2. Fora da Vila Segura, monstro colado (dist <= 1) tem prioridade sobre NPCs de evento (ex: caravana emboscada)
+        if (Map.GetZoneType(player.Record.X, player.Record.Y) != ZoneType.SafeTown)
+        {
+            var immediateMonster = _monsters.Values
+                .Where(m => m.InBattleId is null && m.Hp > 0)
+                .OrderBy(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)))
+                .FirstOrDefault(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)) <= 1);
+
+            if (immediateMonster is not null)
+            {
+                StartMonsterBattleLocked(player, immediateMonster, outbox);
+                return;
+            }
+        }
+
+        // 3. Conversar/abrir loja de NPC próximo
+        var nearbyNpc = _npcs.Values
+            .OrderBy(n => playerPos.ManhattanDistance(new GridPos(n.X, n.Y)))
+            .FirstOrDefault(n => playerPos.ManhattanDistance(new GridPos(n.X, n.Y)) <= 2);
+
+        if (nearbyNpc is not null)
+        {
+            OpenNpcDialogLocked(player, nearbyNpc, outbox);
+            return;
+        }
+
+        // 3. Entrar em batalha PvE visível próxima para auxiliar
         var nearbyBattle = _battles.Values
-            .Where(b => b.Outcome == BattleOutcome.Ongoing)
+            .Where(b => b.Outcome == BattleOutcome.Ongoing && !b.IsPvp)
             .OrderBy(b => playerPos.ManhattanDistance(new GridPos(b.OriginX, b.OriginY)))
             .FirstOrDefault(b => playerPos.ManhattanDistance(new GridPos(b.OriginX, b.OriginY)) <= 5);
 
@@ -608,6 +794,7 @@ public sealed class WorldSimulation
             return;
         }
 
+        // 4. Iniciar combate PvE contra monstro próximo
         var nearbyMonster = _monsters.Values
             .Where(m => m.InBattleId is null && m.Hp > 0)
             .OrderBy(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)))
@@ -619,6 +806,21 @@ public sealed class WorldSimulation
             return;
         }
 
+        // 5. Em Zona PvP Aberta, interagir ao lado de outro jogador inicia combate PvP!
+        if (Map.GetZoneType(player.Record.X, player.Record.Y) == ZoneType.OpenPvp)
+        {
+            var nearbyRival = _players.Values
+                .Where(p => p.Record.Id != player.Record.Id && !AreInSamePartyLocked(player.Record.Id, p.Record.Id))
+                .OrderBy(p => playerPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)))
+                .FirstOrDefault(p => playerPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)) <= 2);
+
+            if (nearbyRival is not null)
+            {
+                HandlePvpAttackLocked(player, nearbyRival.Record.Id, outbox);
+                return;
+            }
+        }
+
         if (Map.GetZoneType(player.Record.X, player.Record.Y) == ZoneType.SafeTown)
         {
             player.Record.Hp = player.Derived.MaxHp;
@@ -628,7 +830,7 @@ public sealed class WorldSimulation
             return;
         }
 
-        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "Nenhum monstro ou batalha próxima para interagir.")));
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "Nenhum NPC, corpo, monstro ou batalha próxima para interagir.")));
     }
 
     private void StartMonsterBattleLocked(ConnectedPlayer starter, WorldMonster primaryMonster, List<OutboundMessage> outbox)
@@ -644,6 +846,15 @@ public sealed class WorldSimulation
 
         battle.Combatants.Add(CreatePlayerCombatant(starter, initialAtb: 350));
         starter.InBattleId = battleId;
+
+        // Se Capitã Valeria (NPC) jurou acompanhar o jogador, entra como aliada controlada por IA!
+        if (_playerPendingGuardAssists.TryGetValue(starter.Record.Id, out var assists) && assists > 0)
+        {
+            _playerPendingGuardAssists[starter.Record.Id] = assists - 1;
+            var guardAlly = WorldNpcCatalog.CreateGuardAssistCombatant(starter.Record.Level);
+            battle.Combatants.Add(guardAlly);
+            battle.AddLog($"[Aliado NPC] {guardAlly.Name} entrou na batalha ao lado de {starter.Record.Name}!");
+        }
 
         var enemies = new List<WorldMonster> { primaryMonster };
         var extra = _monsters.Values.FirstOrDefault(m =>
@@ -737,20 +948,12 @@ public sealed class WorldSimulation
 
         if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, intent.SkillId))
         {
+            if (battle.PvpMode == PvpMode.OpenWorldPvp)
+            {
+                RefreshCombatLockLocked(player);
+            }
             outbox.Add(new OutboundMessage(player.Record.Id, new BattleStateMessage(battle.ToSnapshot())));
         }
-    }
-
-    private void HandleChatLocked(ConnectedPlayer player, string text, List<OutboundMessage> outbox)
-    {
-        var cleaned = text.Trim();
-        if (string.IsNullOrEmpty(cleaned))
-            return;
-
-        if (cleaned.Length > 140)
-            cleaned = cleaned[..140];
-
-        BroadcastLogLocked(outbox, "chat", $"{player.Record.Name}: {cleaned}");
     }
 
     private void AdvanceBattlesLocked(List<OutboundMessage> outbox)
@@ -801,6 +1004,12 @@ public sealed class WorldSimulation
 
     private void ResolveEndedBattleLocked(BattleState battle, List<OutboundMessage> outbox)
     {
+        if (battle.IsPvp)
+        {
+            ResolveEndedPvpBattleLocked(battle, outbox);
+            return;
+        }
+
         var enemyCombatants = battle.Combatants.Where(c => c.Side == CombatantSide.Enemies).ToList();
         var allyPlayers = battle.Combatants
             .Where(c => c.IsPlayer && _players.ContainsKey(c.Id))
@@ -808,19 +1017,29 @@ public sealed class WorldSimulation
             .ToList();
 
         var totalXp = enemyCombatants.Sum(e => 30 + (e.Level * 20));
+        var totalGold = enemyCombatants.Sum(e => 12 + (e.Level * 8));
         var maxEnemyLevel = enemyCombatants.Count > 0 ? enemyCombatants.Max(e => e.Level) : 1;
 
+        var defeatedMonsters = new List<WorldMonster>();
+        var guaranteedRarePlus = false;
         foreach (var enemy in enemyCombatants)
         {
             if (battle.Outcome == BattleOutcome.AlliesWon || !enemy.IsAlive)
             {
-                _monsters.Remove(enemy.Id);
+                if (_monsters.Remove(enemy.Id, out var deadMonster))
+                {
+                    defeatedMonsters.Add(deadMonster);
+                    if (deadMonster.GuaranteedRarePlusDrop)
+                        guaranteedRarePlus = true;
+                }
             }
             else if (_monsters.TryGetValue(enemy.Id, out var monster))
             {
                 monster.InBattleId = null;
             }
         }
+
+        var hasPartyBonus = allyPlayers.Count > 1 && allyPlayers.Any(p => p.PartyId is not null && allyPlayers.Count(o => o.PartyId == p.PartyId) > 1);
 
         foreach (var player in allyPlayers)
         {
@@ -829,29 +1048,36 @@ public sealed class WorldSimulation
             string summary;
             if (battle.Outcome == BattleOutcome.AlliesWon)
             {
-                var xpGain = Math.Max(15, totalXp / Math.Max(1, allyPlayers.Count));
+                var baseXpGain = Math.Max(15, totalXp / Math.Max(1, allyPlayers.Count));
+                var xpGain = hasPartyBonus ? (int)Math.Round(baseXpGain * 1.10) : baseXpGain;
+                var goldGain = Math.Max(8, totalGold / Math.Max(1, allyPlayers.Count));
+                player.Record.Gold += goldGain;
+
                 var levelsGained = GrantXpLocked(player, xpGain);
 
                 // Chance de drop de item procedural / pool IA / Relíquia Não Identificada
                 string dropNote = string.Empty;
-                var dropChance = Math.Min(0.95, 0.65 + (player.TotalStats.Lck * 0.004));
+                var dropChance = guaranteedRarePlus ? 1.0 : Math.Min(0.95, 0.65 + (player.TotalStats.Lck * 0.004));
                 if (_rng.NextDouble() <= dropChance && player.Record.Inventory.Count < 40)
                 {
-                    var loot = AcquireDropItemLocked(maxEnemyLevel);
+                    var loot = AcquireDropItemLocked(maxEnemyLevel, forceMinRare: guaranteedRarePlus);
                     player.Record.Inventory.Add(loot);
                     dropNote = loot.IsIdentified
                         ? $" | Drop: [{loot.Rarity}] {loot.Name}!"
                         : $" | Drop: [{loot.Rarity}] {loot.Name} (use [I] -> [R] Identificar)!";
                 }
 
+                var partyNote = hasPartyBonus ? " (+10% Grupo)" : "";
                 summary = levelsGained > 0
-                    ? $"Vitória! +{xpGain} XP — SUBIU PARA LV.{player.Record.Level} (+{levelsGained} Stat / +{levelsGained} Skill)!{dropNote}"
-                    : $"Vitória! +{xpGain} XP.{dropNote}";
+                    ? $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g — SUBIU PARA LV.{player.Record.Level} (+{levelsGained} Stat / +{levelsGained} Skill)!{dropNote}"
+                    : $"Vitória! +{xpGain} XP{partyNote} +{goldGain}g.{dropNote}";
 
                 if (player.Record.Hp <= 0)
                 {
                     player.Record.Hp = Math.Max(1, player.Derived.MaxHp / 4);
                 }
+
+                AdvancePlayerNpcQuestsLocked(player, defeatedMonsters, outbox);
             }
             else if (battle.Outcome == BattleOutcome.Fled)
             {
@@ -871,6 +1097,11 @@ public sealed class WorldSimulation
             outbox.Add(new OutboundMessage(player.Record.Id, new BattleEndedMessage(battle.BattleId, battle.Outcome, summary)));
             outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("combat", summary)));
             outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+        }
+
+        if (battle.Outcome == BattleOutcome.AlliesWon && defeatedMonsters.Count > 0)
+        {
+            NotifyWorldEventMonsterDefeatedLocked(defeatedMonsters, allyPlayers, outbox);
         }
     }
 
@@ -899,10 +1130,37 @@ public sealed class WorldSimulation
         return levelsGained;
     }
 
-    private ItemInstance AcquireDropItemLocked(int enemyLevel)
+    private ItemInstance AcquireDropItemLocked(int enemyLevel, bool forceMinRare = false)
     {
         var bracket = Math.Max(1, ((enemyLevel - 1) / 5) * 5 + 1);
         var rolled = ProceduralItemGenerator.RollLootDrop(enemyLevel, _rng);
+        if (forceMinRare && rolled.Rarity < ItemRarity.Raro)
+        {
+            var pooledForce = _database.TryPopPooledItem(bracket, ItemRarity.Raro);
+            _aiDispatcher?.TryEnqueue(new RefillItemPoolJob(bracket, ItemRarity.Raro), $"pool:{bracket}:Raro");
+            if (pooledForce is not null)
+                return pooledForce;
+
+            rolled = new ItemInstance
+            {
+                Id = rolled.Id,
+                Name = $"Estelar {rolled.Name}",
+                Description = "Reliquia forjada em energia de meteoro (Raro+).",
+                Slot = rolled.Slot,
+                HandRule = rolled.HandRule,
+                Rarity = ItemRarity.Raro,
+                RequiredLevel = rolled.RequiredLevel,
+                BonusAtk = rolled.BonusAtk + 3,
+                BonusDef = rolled.BonusDef + 3,
+                BonusMatk = rolled.BonusMatk + 3,
+                BonusMdef = rolled.BonusMdef + 2,
+                BonusHp = rolled.BonusHp + 15,
+                BonusMp = rolled.BonusMp + 10,
+                BonusStats = rolled.BonusStats,
+                GrantedSkill = rolled.GrantedSkill,
+                IsIdentified = true
+            };
+        }
 
         if (rolled.Rarity >= ItemRarity.Epico)
         {
@@ -1036,7 +1294,7 @@ public sealed class WorldSimulation
         return list;
     }
 
-    private CombatantState CreatePlayerCombatant(ConnectedPlayer player, double initialAtb)
+    private CombatantState CreatePlayerCombatant(ConnectedPlayer player, double initialAtb, CombatantSide side = CombatantSide.Allies)
     {
         var combatant = new CombatantState
         {
@@ -1044,7 +1302,7 @@ public sealed class WorldSimulation
             Name = player.Record.Name,
             Glyph = '@',
             IsPlayer = true,
-            Side = CombatantSide.Allies,
+            Side = side,
             Level = player.Record.Level,
             Stats = player.TotalStats,
             Derived = player.Derived,
@@ -1269,12 +1527,15 @@ public sealed class WorldSimulation
             new Dictionary<EquipmentSlot, ItemInstance>(player.Record.Equipment.Equipped),
             new List<ItemInstance>(player.Record.Inventory),
             GetPlayerClassTreeNodes(player),
-            new List<string>(player.Record.UnlockedNodeIds));
+            new List<string>(player.Record.UnlockedNodeIds),
+            player.Record.Gold);
     }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)
     {
-        var players = _players.Values.Select(p => p.ToSummary(_classes)).ToList();
+        var players = _players.Values
+            .Select(p => p.ToSummary(_classes, GetRemainingCombatLockSecondsLocked(p)))
+            .ToList();
         var monsters = _monsters.Values.Where(m => m.Hp > 0).Select(m => m.ToSummary()).ToList();
         var battles = _battles.Values
             .Where(b => b.Outcome == BattleOutcome.Ongoing)
@@ -1287,12 +1548,35 @@ public sealed class WorldSimulation
                 b.IsPvp))
             .ToList();
 
+        var npcs = _npcs.Values
+            .Select(n => n.ToSummary(hasQuestAvailable: n.AllowedActions.Contains("offer_quest")))
+            .ToList();
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var corpses = _corpses.Values
+            .Where(c => c.ExpiresAtUtc > nowUtc)
+            .Select(c => new CorpseSummaryDto(
+                c.CorpseId,
+                c.OwnerName,
+                c.X,
+                c.Y,
+                c.Gold,
+                c.Items.Count,
+                c.PriorityKillerId,
+                c.PriorityUntilUtc.HasValue && c.PriorityUntilUtc.Value > nowUtc
+                    ? (int)Math.Ceiling((c.PriorityUntilUtc.Value - nowUtc).TotalSeconds)
+                    : 0,
+                (int)Math.Ceiling((c.ExpiresAtUtc - nowUtc).TotalSeconds)))
+            .ToList();
+
+        var selfCombatLock = GetRemainingCombatLockSecondsLocked(viewer);
+
         return new WorldSnapshotMessage(
             CurrentTick,
             Map.ZoneName,
             Map.GetZoneType(viewer.Record.X, viewer.Record.Y),
             Map.GetBiome(viewer.Record.X, viewer.Record.Y),
-            viewer.ToSummary(_classes),
+            viewer.ToSummary(_classes, selfCombatLock),
             viewer.TotalStats,
             viewer.Record.Xp,
             StatsCalculator.XpRequiredForNextLevel(viewer.Record.Level),
@@ -1300,7 +1584,12 @@ public sealed class WorldSimulation
             viewer.Record.UnspentSkillPoints,
             players,
             monsters,
-            battles);
+            battles,
+            viewer.Record.Gold,
+            selfCombatLock,
+            npcs,
+            corpses,
+            _activeWorldEvent?.ToSummary(CurrentTick));
     }
 
     private void BroadcastLogLocked(List<OutboundMessage> outbox, string category, string text, string? excludePlayerId = null)

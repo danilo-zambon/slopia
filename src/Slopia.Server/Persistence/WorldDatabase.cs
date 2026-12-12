@@ -22,10 +22,46 @@ public sealed class PlayerRecord
     public int Mp { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int Gold { get; set; } = 100;
 
     public EquipmentLoadout Equipment { get; set; } = new();
     public List<ItemInstance> Inventory { get; set; } = [];
     public List<string> UnlockedNodeIds { get; set; } = [];
+}
+
+public sealed class NpcMemoryRecord
+{
+    public required string NpcId { get; init; }
+    public required string PlayerId { get; init; }
+    public int Reputation { get; set; }
+    public string MemorySummary { get; set; } = string.Empty;
+    public DateTimeOffset? HaggleDiscountUntilUtc { get; set; }
+    public DateTimeOffset? DefenderBonusUntilUtc { get; set; }
+    public NpcQuestDto? ActiveQuest { get; set; }
+}
+
+public sealed class EconomyStockRecord
+{
+    public required string NpcId { get; init; }
+    public required string ItemTemplateId { get; init; }
+    public int Stock { get; set; }
+    public int TargetStock { get; set; }
+    public int TotalBought { get; set; }
+    public int TotalSold { get; set; }
+}
+
+public sealed class CorpseRecord
+{
+    public required string CorpseId { get; init; }
+    public required string OwnerPlayerId { get; init; }
+    public required string OwnerName { get; init; }
+    public int X { get; init; }
+    public int Y { get; init; }
+    public int Gold { get; init; }
+    public List<ItemInstance> Items { get; init; } = [];
+    public string? PriorityKillerId { get; init; }
+    public DateTimeOffset? PriorityUntilUtc { get; init; }
+    public DateTimeOffset ExpiresAtUtc { get; init; }
 }
 
 /// <summary>
@@ -95,6 +131,7 @@ public sealed class WorldDatabase
                         mp INTEGER NOT NULL,
                         x INTEGER NOT NULL,
                         y INTEGER NOT NULL,
+                        gold INTEGER NOT NULL DEFAULT 100,
                         equipment_json TEXT NOT NULL DEFAULT '{}',
                         inventory_json TEXT NOT NULL DEFAULT '[]',
                         unlocked_nodes_json TEXT NOT NULL DEFAULT '[]',
@@ -125,6 +162,48 @@ public sealed class WorldDatabase
                         node_json TEXT NOT NULL,
                         PRIMARY KEY (player_id, node_id)
                     );
+
+                    CREATE TABLE IF NOT EXISTS npc_memories (
+                        npc_id TEXT NOT NULL,
+                        player_id TEXT NOT NULL,
+                        reputation INTEGER NOT NULL DEFAULT 0,
+                        memory_summary TEXT NOT NULL DEFAULT '',
+                        haggle_discount_until_utc TEXT,
+                        defender_bonus_until_utc TEXT,
+                        active_quest_json TEXT,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (npc_id, player_id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS economy_ledger (
+                        npc_id TEXT NOT NULL,
+                        item_template_id TEXT NOT NULL,
+                        stock INTEGER NOT NULL,
+                        target_stock INTEGER NOT NULL,
+                        total_bought INTEGER NOT NULL DEFAULT 0,
+                        total_sold INTEGER NOT NULL DEFAULT 0,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (npc_id, item_template_id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS corpses (
+                        corpse_id TEXT PRIMARY KEY,
+                        owner_player_id TEXT NOT NULL,
+                        owner_name TEXT NOT NULL,
+                        x INTEGER NOT NULL,
+                        y INTEGER NOT NULL,
+                        gold INTEGER NOT NULL DEFAULT 0,
+                        items_json TEXT NOT NULL DEFAULT '[]',
+                        priority_killer_id TEXT,
+                        priority_until_utc TEXT,
+                        expires_at_utc TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS world_state (
+                        key TEXT PRIMARY KEY,
+                        value_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
                     """;
                 cmd.ExecuteNonQuery();
             }
@@ -154,7 +233,8 @@ public sealed class WorldDatabase
             ("specialized_class_id", "TEXT NOT NULL DEFAULT 'guerreiro'"),
             ("equipment_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("inventory_json", "TEXT NOT NULL DEFAULT '[]'"),
-            ("unlocked_nodes_json", "TEXT NOT NULL DEFAULT '[]'")
+            ("unlocked_nodes_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("gold", "INTEGER NOT NULL DEFAULT 100")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -187,7 +267,7 @@ public sealed class WorldDatabase
                     SELECT id, name, level, xp, unspent_stat_points, unspent_skill_points,
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
-                           equipment_json, inventory_json, unlocked_nodes_json
+                           equipment_json, inventory_json, unlocked_nodes_json, gold
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -222,6 +302,7 @@ public sealed class WorldDatabase
                         Mp = reader.GetInt32(15),
                         X = reader.GetInt32(16),
                         Y = reader.GetInt32(17),
+                        Gold = reader.IsDBNull(21) ? 100 : reader.GetInt32(21),
                         Equipment = new EquipmentLoadout { Equipped = equipDict },
                         Inventory = invList,
                         UnlockedNodeIds = unlocked
@@ -265,13 +346,14 @@ public sealed class WorldDatabase
                 Mp = derived.MaxMp,
                 X = spawnPos.X,
                 Y = spawnPos.Y,
+                Gold = 100,
                 Equipment = equipment,
                 Inventory = [],
                 UnlockedNodeIds = []
             };
 
             EnsureStarterSkillRoots(record, classes);
-            SavePlayerInternal(conn, record);
+            SavePlayerInternal(conn, record, tx: null);
             return record;
         }
     }
@@ -282,8 +364,341 @@ public sealed class WorldDatabase
         {
             using var conn = new SqliteConnection(_connectionString);
             conn.Open();
-            SavePlayerInternal(conn, record);
+            SavePlayerInternal(conn, record, tx: null);
         }
+    }
+
+    /// <summary>
+    /// Executa troca bilateral de itens/ouro entre dois jogadores em uma única transação SQLite ACID.
+    /// </summary>
+    public void ExecuteAtomicTrade(PlayerRecord playerA, PlayerRecord playerB)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            SavePlayerInternal(conn, playerA, tx);
+            SavePlayerInternal(conn, playerB, tx);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Persiste compra/venda em NPC e atualização de estoque/ledger em transação atômica única.
+    /// </summary>
+    public void ExecuteAtomicShopTransaction(PlayerRecord player, EconomyStockRecord stock)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            SavePlayerInternal(conn, player, tx);
+            UpsertEconomyStockInternal(conn, stock, tx);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Morte em Zona PvP Aberta (estilo Tibia): persiste o inventário/equipamento/ouro/respawn da vítima
+    /// e cria o Corpse Container saqueável em uma única transação atômica SQLite.
+    /// </summary>
+    public void ExecuteAtomicPvpDeathCorpse(PlayerRecord victim, CorpseRecord corpse)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            SavePlayerInternal(conn, victim, tx);
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT OR REPLACE INTO corpses (
+                        corpse_id, owner_player_id, owner_name, x, y, gold, items_json,
+                        priority_killer_id, priority_until_utc, expires_at_utc
+                    ) VALUES (
+                        $id, $ownerId, $ownerName, $x, $y, $gold, $itemsJson,
+                        $killerId, $priorityUntil, $expiresAt
+                    );
+                    """;
+                cmd.Parameters.AddWithValue("$id", corpse.CorpseId);
+                cmd.Parameters.AddWithValue("$ownerId", corpse.OwnerPlayerId);
+                cmd.Parameters.AddWithValue("$ownerName", corpse.OwnerName);
+                cmd.Parameters.AddWithValue("$x", corpse.X);
+                cmd.Parameters.AddWithValue("$y", corpse.Y);
+                cmd.Parameters.AddWithValue("$gold", corpse.Gold);
+                cmd.Parameters.AddWithValue("$itemsJson", JsonSerializer.Serialize(corpse.Items, JsonOptions));
+                cmd.Parameters.AddWithValue("$killerId", (object?)corpse.PriorityKillerId ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$priorityUntil", corpse.PriorityUntilUtc?.ToString("O") ?? (object)DBNull.Value);
+                cmd.Parameters.AddWithValue("$expiresAt", corpse.ExpiresAtUtc.ToString("O"));
+                cmd.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Saqueia um Corpse Container atomicamente (remove o corpo e salva o saqueador na mesma transação).
+    /// Retorna false se o corpo já tiver sido saqueado por outro jogador.
+    /// </summary>
+    public bool ExecuteAtomicLootCorpse(PlayerRecord looter, string corpseId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            int affected;
+            using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = "DELETE FROM corpses WHERE corpse_id = $id;";
+                del.Parameters.AddWithValue("$id", corpseId);
+                affected = del.ExecuteNonQuery();
+            }
+
+            if (affected == 0)
+            {
+                tx.Rollback();
+                return false;
+            }
+
+            SavePlayerInternal(conn, looter, tx);
+            tx.Commit();
+            return true;
+        }
+    }
+
+    public List<CorpseRecord> LoadActiveCorpses(DateTimeOffset nowUtc)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT corpse_id, owner_player_id, owner_name, x, y, gold, items_json,
+                       priority_killer_id, priority_until_utc, expires_at_utc
+                FROM corpses;
+                """;
+            var result = new List<CorpseRecord>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var expiresAt = DateTimeOffset.TryParse(reader.GetString(9), out var exp) ? exp : nowUtc;
+                if (expiresAt <= nowUtc)
+                    continue;
+
+                DateTimeOffset? priorityUntil = null;
+                if (!reader.IsDBNull(8) && DateTimeOffset.TryParse(reader.GetString(8), out var prio))
+                    priorityUntil = prio;
+
+                result.Add(new CorpseRecord
+                {
+                    CorpseId = reader.GetString(0),
+                    OwnerPlayerId = reader.GetString(1),
+                    OwnerName = reader.GetString(2),
+                    X = reader.GetInt32(3),
+                    Y = reader.GetInt32(4),
+                    Gold = reader.GetInt32(5),
+                    Items = DeserializeOrDefault(reader.GetString(6), new List<ItemInstance>()),
+                    PriorityKillerId = reader.IsDBNull(7) ? null : reader.GetString(7),
+                    PriorityUntilUtc = priorityUntil,
+                    ExpiresAtUtc = expiresAt
+                });
+            }
+            return result;
+        }
+    }
+
+    public void DeleteCorpse(string corpseId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM corpses WHERE corpse_id = $id;";
+            cmd.Parameters.AddWithValue("$id", corpseId);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public int GetActiveCorpseCount()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM corpses;";
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+    }
+
+    public NpcMemoryRecord LoadOrCreateNpcMemory(string npcId, string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT reputation, memory_summary, haggle_discount_until_utc, defender_bonus_until_utc, active_quest_json
+                FROM npc_memories
+                WHERE npc_id = $npc AND player_id = $pid
+                LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("$npc", npcId);
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            using var reader = cmd.ExecuteReader();
+            if (reader.Read())
+            {
+                DateTimeOffset? haggle = !reader.IsDBNull(2) && DateTimeOffset.TryParse(reader.GetString(2), out var h) ? h : null;
+                DateTimeOffset? defender = !reader.IsDBNull(3) && DateTimeOffset.TryParse(reader.GetString(3), out var d) ? d : null;
+                NpcQuestDto? quest = !reader.IsDBNull(4) ? DeserializeOrDefault<NpcQuestDto?>(reader.GetString(4), null) : null;
+
+                return new NpcMemoryRecord
+                {
+                    NpcId = npcId,
+                    PlayerId = playerId,
+                    Reputation = reader.GetInt32(0),
+                    MemorySummary = reader.GetString(1),
+                    HaggleDiscountUntilUtc = haggle,
+                    DefenderBonusUntilUtc = defender,
+                    ActiveQuest = quest
+                };
+            }
+
+            return new NpcMemoryRecord
+            {
+                NpcId = npcId,
+                PlayerId = playerId,
+                Reputation = 0,
+                MemorySummary = string.Empty
+            };
+        }
+    }
+
+    public void SaveNpcMemory(NpcMemoryRecord memory)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO npc_memories (
+                    npc_id, player_id, reputation, memory_summary,
+                    haggle_discount_until_utc, defender_bonus_until_utc, active_quest_json, updated_at
+                ) VALUES (
+                    $npc, $pid, $rep, $summary, $haggle, $defender, $questJson, $updatedAt
+                )
+                ON CONFLICT(npc_id, player_id) DO UPDATE SET
+                    reputation = excluded.reputation,
+                    memory_summary = excluded.memory_summary,
+                    haggle_discount_until_utc = excluded.haggle_discount_until_utc,
+                    defender_bonus_until_utc = excluded.defender_bonus_until_utc,
+                    active_quest_json = excluded.active_quest_json,
+                    updated_at = excluded.updated_at;
+                """;
+            cmd.Parameters.AddWithValue("$npc", memory.NpcId);
+            cmd.Parameters.AddWithValue("$pid", memory.PlayerId);
+            cmd.Parameters.AddWithValue("$rep", Math.Clamp(memory.Reputation, -100, 100));
+            cmd.Parameters.AddWithValue("$summary", memory.MemorySummary);
+            cmd.Parameters.AddWithValue("$haggle", memory.HaggleDiscountUntilUtc?.ToString("O") ?? (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$defender", memory.DefenderBonusUntilUtc?.ToString("O") ?? (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$questJson", memory.ActiveQuest is not null ? JsonSerializer.Serialize(memory.ActiveQuest, JsonOptions) : (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public List<EconomyStockRecord> LoadEconomyStocks()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT npc_id, item_template_id, stock, target_stock, total_bought, total_sold FROM economy_ledger;";
+            var list = new List<EconomyStockRecord>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                list.Add(new EconomyStockRecord
+                {
+                    NpcId = reader.GetString(0),
+                    ItemTemplateId = reader.GetString(1),
+                    Stock = reader.GetInt32(2),
+                    TargetStock = reader.GetInt32(3),
+                    TotalBought = reader.GetInt32(4),
+                    TotalSold = reader.GetInt32(5)
+                });
+            }
+            return list;
+        }
+    }
+
+    public void UpsertEconomyStock(EconomyStockRecord stock)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            UpsertEconomyStockInternal(conn, stock, tx: null);
+        }
+    }
+
+    public void SaveWorldState(string key, string valueJson)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO world_state (key, value_json, updated_at)
+                VALUES ($key, $val, $updatedAt)
+                ON CONFLICT(key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    updated_at = excluded.updated_at;
+                """;
+            cmd.Parameters.AddWithValue("$key", key);
+            cmd.Parameters.AddWithValue("$val", valueJson);
+            cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private static void UpsertEconomyStockInternal(SqliteConnection conn, EconomyStockRecord stock, SqliteTransaction? tx)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO economy_ledger (npc_id, item_template_id, stock, target_stock, total_bought, total_sold, updated_at)
+            VALUES ($npc, $tpl, $stock, $target, $bought, $sold, $updatedAt)
+            ON CONFLICT(npc_id, item_template_id) DO UPDATE SET
+                stock = excluded.stock,
+                target_stock = excluded.target_stock,
+                total_bought = excluded.total_bought,
+                total_sold = excluded.total_sold,
+                updated_at = excluded.updated_at;
+            """;
+        cmd.Parameters.AddWithValue("$npc", stock.NpcId);
+        cmd.Parameters.AddWithValue("$tpl", stock.ItemTemplateId);
+        cmd.Parameters.AddWithValue("$stock", Math.Max(0, stock.Stock));
+        cmd.Parameters.AddWithValue("$target", Math.Max(1, stock.TargetStock));
+        cmd.Parameters.AddWithValue("$bought", stock.TotalBought);
+        cmd.Parameters.AddWithValue("$sold", stock.TotalSold);
+        cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.ExecuteNonQuery();
     }
 
     public List<SkillDefinition>? TryGetBestiarySkills(string templateKey)
@@ -484,20 +899,21 @@ public sealed class WorldDatabase
         }
     }
 
-    private static void SavePlayerInternal(SqliteConnection conn, PlayerRecord record)
+    private static void SavePlayerInternal(SqliteConnection conn, PlayerRecord record, SqliteTransaction? tx)
     {
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO players (
                 id, name, level, xp, unspent_stat_points, unspent_skill_points,
                 birth_class_id, specialized_class_id,
-                str, vit, mag, spr, dex, lck, hp, mp, x, y,
+                str, vit, mag, spr, dex, lck, hp, mp, x, y, gold,
                 equipment_json, inventory_json, unlocked_nodes_json, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
-                $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y,
+                $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $gold,
                 $equipJson, $invJson, $nodesJson, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
@@ -517,6 +933,7 @@ public sealed class WorldDatabase
                 mp = excluded.mp,
                 x = excluded.x,
                 y = excluded.y,
+                gold = excluded.gold,
                 equipment_json = excluded.equipment_json,
                 inventory_json = excluded.inventory_json,
                 unlocked_nodes_json = excluded.unlocked_nodes_json,
@@ -540,6 +957,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$mp", record.Mp);
         cmd.Parameters.AddWithValue("$x", record.X);
         cmd.Parameters.AddWithValue("$y", record.Y);
+        cmd.Parameters.AddWithValue("$gold", Math.Max(0, record.Gold));
         cmd.Parameters.AddWithValue("$equipJson", JsonSerializer.Serialize(record.Equipment.Equipped, JsonOptions));
         cmd.Parameters.AddWithValue("$invJson", JsonSerializer.Serialize(record.Inventory, JsonOptions));
         cmd.Parameters.AddWithValue("$nodesJson", JsonSerializer.Serialize(record.UnlockedNodeIds, JsonOptions));

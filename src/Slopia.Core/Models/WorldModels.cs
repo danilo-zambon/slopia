@@ -50,7 +50,11 @@ public sealed record PlayerSummaryDto(
     string? InBattleId,
     bool IsAlive,
     string BirthClassName = "",
-    string SpecializedClassName = "");
+    string SpecializedClassName = "",
+    int Gold = 0,
+    int CombatLockSeconds = 0,
+    string? PartyId = null,
+    bool IsDisconnectedCombatLocked = false);
 
 public sealed record MonsterSummaryDto(
     string Id,

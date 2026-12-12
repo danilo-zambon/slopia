@@ -17,6 +17,14 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(EquipItemIntent), "equip_item")]
 [JsonDerivedType(typeof(UnequipSlotIntent), "unequip_slot")]
 [JsonDerivedType(typeof(IdentifyItemIntent), "identify_item")]
+[JsonDerivedType(typeof(PartyIntent), "party")]
+[JsonDerivedType(typeof(TradeIntent), "trade")]
+[JsonDerivedType(typeof(DuelRequestIntent), "duel_request")]
+[JsonDerivedType(typeof(PvpAttackIntent), "pvp_attack")]
+[JsonDerivedType(typeof(LootCorpseIntent), "loot_corpse")]
+[JsonDerivedType(typeof(NpcChatIntent), "npc_chat")]
+[JsonDerivedType(typeof(ShopTransactionIntent), "shop_transaction")]
+[JsonDerivedType(typeof(UseItemIntent), "use_item")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null) : ClientMessage;
@@ -24,12 +32,20 @@ public sealed record MoveIntent(int Dx, int Dy) : ClientMessage;
 public sealed record InteractIntent() : ClientMessage;
 public sealed record JoinBattleIntent(string BattleId) : ClientMessage;
 public sealed record BattleActionIntent(string BattleId, BattleActionType Action, string? TargetId, string? SkillId = null) : ClientMessage;
-public sealed record ChatSendIntent(string Text) : ClientMessage;
+public sealed record ChatSendIntent(string Text, ChatChannel Channel = ChatChannel.Global, string? TargetPlayerName = null) : ClientMessage;
 public sealed record AllocateStatIntent(StatKind Stat) : ClientMessage;
 public sealed record UnlockSkillNodeIntent(string NodeId) : ClientMessage;
 public sealed record EquipItemIntent(string ItemId, EquipmentSlot? TargetSlot = null) : ClientMessage;
 public sealed record UnequipSlotIntent(EquipmentSlot Slot) : ClientMessage;
 public sealed record IdentifyItemIntent(string ItemId) : ClientMessage;
+public sealed record PartyIntent(string Action, string? TargetPlayerId = null) : ClientMessage;
+public sealed record TradeIntent(string Action, string? TargetPlayerId = null, string? ItemId = null, int Gold = 0) : ClientMessage;
+public sealed record DuelRequestIntent(string Action, string TargetPlayerId) : ClientMessage;
+public sealed record PvpAttackIntent(string TargetPlayerId) : ClientMessage;
+public sealed record LootCorpseIntent(string CorpseId) : ClientMessage;
+public sealed record NpcChatIntent(string NpcId, string Message) : ClientMessage;
+public sealed record ShopTransactionIntent(string NpcId, string Action, string ItemId = "", int Quantity = 1) : ClientMessage;
+public sealed record UseItemIntent(string ItemId) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -39,6 +55,11 @@ public sealed record IdentifyItemIntent(string ItemId) : ClientMessage;
 [JsonDerivedType(typeof(BattleEndedMessage), "battle_ended")]
 [JsonDerivedType(typeof(LogMessage), "log")]
 [JsonDerivedType(typeof(ErrorMessage), "error")]
+[JsonDerivedType(typeof(PartyUpdateMessage), "party_update")]
+[JsonDerivedType(typeof(TradeUpdateMessage), "trade_update")]
+[JsonDerivedType(typeof(DuelInviteMessage), "duel_invite")]
+[JsonDerivedType(typeof(NpcDialogMessage), "npc_dialog")]
+[JsonDerivedType(typeof(WorldEventBannerMessage), "world_event_banner")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -63,7 +84,12 @@ public sealed record WorldSnapshotMessage(
     int UnspentSkillPoints,
     List<PlayerSummaryDto> Players,
     List<MonsterSummaryDto> Monsters,
-    List<BattleMarkerDto> Battles) : ServerMessage;
+    List<BattleMarkerDto> Battles,
+    int Gold = 0,
+    int CombatLockSeconds = 0,
+    List<NpcSummaryDto>? Npcs = null,
+    List<CorpseSummaryDto>? Corpses = null,
+    WorldEventSummaryDto? ActiveEvent = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -84,7 +110,8 @@ public sealed record CharacterSheetMessage(
     Dictionary<EquipmentSlot, ItemInstance> Equipped,
     List<ItemInstance> Inventory,
     List<SkillTreeNode> AvailableTreeNodes,
-    List<string> UnlockedNodeIds) : ServerMessage;
+    List<string> UnlockedNodeIds,
+    int Gold = 0) : ServerMessage;
 
 public sealed record BattleStateMessage(BattleSnapshotDto Battle) : ServerMessage;
 
@@ -96,6 +123,25 @@ public sealed record BattleEndedMessage(
 public sealed record LogMessage(string Category, string Text) : ServerMessage;
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
+
+public sealed record PartyUpdateMessage(
+    PartyStateDto? Party,
+    PartyInviteDto? PendingInvite = null) : ServerMessage;
+
+public sealed record TradeUpdateMessage(
+    TradeSessionDto? Trade,
+    string? PendingFromPlayerId = null,
+    string? PendingFromPlayerName = null) : ServerMessage;
+
+public sealed record DuelInviteMessage(
+    string FromPlayerId,
+    string FromPlayerName) : ServerMessage;
+
+public sealed record NpcDialogMessage(NpcDialogStateDto Dialog) : ServerMessage;
+
+public sealed record WorldEventBannerMessage(
+    WorldEventSummaryDto? ActiveEvent,
+    string BannerText) : ServerMessage;
 
 public static class ProtocolSerializer
 {

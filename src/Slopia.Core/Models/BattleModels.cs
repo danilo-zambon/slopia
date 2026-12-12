@@ -31,6 +31,7 @@ public sealed class CombatantState
     public required string Name { get; init; }
     public char Glyph { get; init; } = '@';
     public bool IsPlayer { get; init; }
+    public bool IsNpcAlly { get; init; }
     public CombatantSide Side { get; init; }
     public int Level { get; init; } = 1;
     public required PrimaryStats Stats { get; init; }
@@ -67,6 +68,8 @@ public sealed class BattleState
     public int OriginX { get; init; }
     public int OriginY { get; init; }
     public bool IsPvp { get; init; }
+    public PvpMode PvpMode { get; init; } = PvpMode.None;
+    public string? InitiatorId { get; init; }
     public long Tick { get; set; }
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
     public List<CombatantState> Combatants { get; } = [];
@@ -115,7 +118,8 @@ public sealed class BattleState
             Outcome,
             Tick,
             list,
-            RecentLog.ToList());
+            RecentLog.ToList(),
+            PvpMode);
     }
 }
 
@@ -156,4 +160,5 @@ public sealed record BattleSnapshotDto(
     BattleOutcome Outcome,
     long Tick,
     List<CombatantSnapshotDto> Combatants,
-    List<string> RecentLog);
+    List<string> RecentLog,
+    PvpMode PvpMode = PvpMode.None);

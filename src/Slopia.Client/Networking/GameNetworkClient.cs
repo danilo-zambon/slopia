@@ -2,11 +2,27 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using Slopia.Core.Models;
 using Slopia.Core.Protocol;
 
 namespace Slopia.Client.Networking;
 
 public sealed record UiLogEntry(string Category, string Text);
+
+public sealed record ClientStateSnapshot(
+    WelcomeMessage? Welcome,
+    WorldSnapshotMessage? World,
+    CharacterSheetMessage? Sheet,
+    BattleStateMessage? Battle,
+    PartyStateDto? Party,
+    PartyInviteDto? PendingPartyInvite,
+    TradeSessionDto? ActiveTrade,
+    string? PendingTradeFromId,
+    string? PendingTradeFromName,
+    DuelInviteMessage? PendingDuelInvite,
+    NpcDialogStateDto? ActiveNpcDialog,
+    int NpcDialogVersion,
+    WorldEventSummaryDto? ActiveWorldEvent);
 
 /// <summary>
 /// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
@@ -29,6 +45,15 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public WorldSnapshotMessage? LatestWorld { get; private set; }
     public CharacterSheetMessage? CharacterSheet { get; private set; }
     public BattleStateMessage? ActiveBattle { get; private set; }
+    public PartyStateDto? Party { get; private set; }
+    public PartyInviteDto? PendingPartyInvite { get; private set; }
+    public TradeSessionDto? ActiveTrade { get; private set; }
+    public string? PendingTradeFromId { get; private set; }
+    public string? PendingTradeFromName { get; private set; }
+    public DuelInviteMessage? PendingDuelInvite { get; private set; }
+    public NpcDialogStateDto? ActiveNpcDialog { get; private set; }
+    public int NpcDialogVersion { get; private set; }
+    public WorldEventSummaryDto? ActiveWorldEvent { get; private set; }
 
     public void Connect(string serverUrl, string playerName, string? specializedClassId = null)
     {
@@ -64,6 +89,43 @@ public sealed class GameNetworkClient : IAsyncDisposable
         lock (_stateLock)
         {
             return (Welcome, LatestWorld, CharacterSheet, ActiveBattle);
+        }
+    }
+
+    public ClientStateSnapshot GetFullStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new ClientStateSnapshot(
+                Welcome,
+                LatestWorld,
+                CharacterSheet,
+                ActiveBattle,
+                Party,
+                PendingPartyInvite,
+                ActiveTrade,
+                PendingTradeFromId,
+                PendingTradeFromName,
+                PendingDuelInvite,
+                ActiveNpcDialog,
+                NpcDialogVersion,
+                ActiveWorldEvent);
+        }
+    }
+
+    public void ClearNpcDialog()
+    {
+        lock (_stateLock)
+        {
+            ActiveNpcDialog = null;
+        }
+    }
+
+    public void ClearPendingDuelInvite()
+    {
+        lock (_stateLock)
+        {
+            PendingDuelInvite = null;
         }
     }
 
@@ -169,6 +231,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case WorldSnapshotMessage world:
                     LatestWorld = world;
+                    ActiveWorldEvent = world.ActiveEvent;
                     if (world.Self.InBattleId is null)
                     {
                         ActiveBattle = null;
@@ -181,11 +244,36 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case BattleStateMessage battle:
                     ActiveBattle = battle;
+                    PendingDuelInvite = null;
                     break;
 
                 case BattleEndedMessage ended:
                     ActiveBattle = null;
                     _logs.Enqueue(new UiLogEntry("combat", ended.Summary));
+                    break;
+
+                case PartyUpdateMessage partyMsg:
+                    Party = partyMsg.Party;
+                    PendingPartyInvite = partyMsg.PendingInvite;
+                    break;
+
+                case TradeUpdateMessage tradeMsg:
+                    ActiveTrade = tradeMsg.Trade;
+                    PendingTradeFromId = tradeMsg.PendingFromPlayerId;
+                    PendingTradeFromName = tradeMsg.PendingFromPlayerName;
+                    break;
+
+                case DuelInviteMessage duelMsg:
+                    PendingDuelInvite = duelMsg;
+                    break;
+
+                case NpcDialogMessage npcMsg:
+                    ActiveNpcDialog = npcMsg.Dialog;
+                    NpcDialogVersion++;
+                    break;
+
+                case WorldEventBannerMessage evMsg:
+                    ActiveWorldEvent = evMsg.ActiveEvent;
                     break;
 
                 case LogMessage log:

@@ -193,15 +193,26 @@ public static class BtaEngine
             case BattleActionType.Flee:
                 actor.IsDefending = false;
                 actor.Atb = 0;
-                var fleeChance = Math.Clamp(0.55 + (actor.Stats.Dex * 0.01), 0.55, 0.90);
-                if (rng.NextDouble() <= fleeChance)
+                if (battle.PvpMode == PvpMode.ConsensualDuel)
                 {
-                    battle.Outcome = BattleOutcome.Fled;
-                    RecordLog(battle, tickEvents, $"{actor.Name} abriu rota de fuga! O grupo escapou da batalha.");
+                    // Em duelo consensual, fugir equivale a desistir (vitória do adversário sem perda de itens)
+                    battle.Outcome = actor.Side == CombatantSide.Allies
+                        ? BattleOutcome.EnemiesWon
+                        : BattleOutcome.AlliesWon;
+                    RecordLog(battle, tickEvents, $"{actor.Name} desistiu do duelo!");
                 }
                 else
                 {
-                    RecordLog(battle, tickEvents, $"{actor.Name} tentou fugir, mas o inimigo bloqueou a saída!");
+                    var fleeChance = Math.Clamp(0.55 + (actor.Stats.Dex * 0.01), 0.55, 0.90);
+                    if (rng.NextDouble() <= fleeChance)
+                    {
+                        battle.Outcome = BattleOutcome.Fled;
+                        RecordLog(battle, tickEvents, $"{actor.Name} abriu rota de fuga! Combate encerrado.");
+                    }
+                    else
+                    {
+                        RecordLog(battle, tickEvents, $"{actor.Name} tentou fugir, mas o inimigo bloqueou a saída!");
+                    }
                 }
                 break;
 
@@ -216,12 +227,13 @@ public static class BtaEngine
     private static void ExecuteMonsterTurn(BattleState battle, CombatantState monster, Random rng, List<string> tickEvents)
     {
         monster.IsDefending = false;
-        var livingAllies = battle.Combatants.Where(c => c.Side == CombatantSide.Allies && c.IsAlive).ToList();
-        if (livingAllies.Count == 0)
+        var enemySide = OppositeSide(monster.Side);
+        var livingTargets = battle.Combatants.Where(c => c.Side == enemySide && c.IsAlive).ToList();
+        if (livingTargets.Count == 0)
             return;
 
-        // Escolha de alvo ponderada por Threat (prepara terreno para tanques e Raids!)
-        var target = PickTargetByThreat(livingAllies, rng);
+        // Escolha de alvo ponderada por Threat (prepara terreno para tanques, NPCs aliados e Raids!)
+        var target = PickTargetByThreat(livingTargets, rng);
 
         // 40% de chance de usar uma skill DSL do monstro se tiver MP
         var usableSkills = monster.Skills

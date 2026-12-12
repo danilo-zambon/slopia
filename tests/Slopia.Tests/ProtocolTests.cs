@@ -22,7 +22,17 @@ public sealed class ProtocolTests
             new UnlockSkillNodeIntent("mag_t1_tempestade_arcana"),
             new EquipItemIntent("itm_123", EquipmentSlot.MainHand),
             new UnequipSlotIntent(EquipmentSlot.OffHand),
-            new IdentifyItemIntent("itm_relic_01")
+            new IdentifyItemIntent("itm_relic_01"),
+            new ChatSendIntent("Oi grupo!", ChatChannel.Party),
+            new ChatSendIntent("Segredo", ChatChannel.Whisper, "Aliado"),
+            new PartyIntent("invite", "p2"),
+            new TradeIntent("set_gold", Gold: 50),
+            new DuelRequestIntent("challenge", "p2"),
+            new PvpAttackIntent("p2"),
+            new LootCorpseIntent("crp_1"),
+            new NpcChatIntent("npc_aldo", "Ola mercador!"),
+            new ShopTransactionIntent("npc_aldo", "buy", "pocao_vida"),
+            new UseItemIntent("itm_pot_1")
         ];
 
         foreach (var original in messages)
@@ -43,7 +53,11 @@ public sealed class ProtocolTests
             new WelcomeMessage("p1", "Danilo", "Continente de Slopia", 96, 54, ["###", "#.#", "###"], 20),
             new BattleEndedMessage("bat_1", BattleOutcome.AlliesWon, "Vitória! +40 XP"),
             new LogMessage("combat", "Golpe crítico!"),
-            new ErrorMessage("Ação inválida.")
+            new ErrorMessage("Ação inválida."),
+            new PartyUpdateMessage(new PartyStateDto("pty_1", "p1", []), null),
+            new TradeUpdateMessage(null, "p2", "Aliado"),
+            new DuelInviteMessage("p2", "Aliado"),
+            new WorldEventBannerMessage(null, "Evento encerrado")
         ];
 
         foreach (var original in messages)

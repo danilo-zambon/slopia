@@ -66,6 +66,17 @@ public sealed class ItemInstance
     public SkillDefinition? GrantedSkill { get; init; }
 
     public bool IsIdentified { get; set; } = true;
+    public bool IsConsumable { get; init; }
+    public int RestoreHp { get; init; }
+    public int RestoreMp { get; init; }
+
+    /// <summary>
+    /// Amuleto de Proteção (estilo Amulet of Loss do Tibia): consumido ao morrer em Zona PvP Aberta
+    /// para impedir que qualquer item equipado nos 9 slots seja dropado no Corpse Container.
+    /// </summary>
+    public bool ProtectsEquipmentOnPvpDeath { get; init; }
+
+    public int BasePrice { get; init; }
 }
 
 public sealed class EquipmentLoadout
@@ -118,6 +129,9 @@ public sealed class EquipmentLoadout
     public (bool Success, string? Error, List<ItemInstance> Unequipped) TryEquip(ItemInstance item, int playerLevel, EquipmentSlot? preferredSlot = null)
     {
         var unequipped = new List<ItemInstance>();
+
+        if (item.IsConsumable)
+            return (false, "Itens consumíveis devem ser usados, não equipados.", unequipped);
 
         if (!item.IsIdentified)
             return (false, "Este item ainda precisa ser identificado antes de ser equipado.", unequipped);

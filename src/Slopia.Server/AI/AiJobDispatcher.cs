@@ -44,6 +44,18 @@ public sealed record RefillItemPoolJob(
     int LevelBracket,
     ItemRarity Rarity) : AiJob(AiJobPriority.Low);
 
+public sealed record NpcDialogueJob(
+    string PlayerId,
+    string NpcId,
+    string NpcName,
+    string NpcRole,
+    string NpcPersonality,
+    int Reputation,
+    string WorldContext,
+    string CalculatedPricesSummary,
+    IReadOnlyList<string> AllowedActions,
+    string RawPlayerUtterance) : AiJob(AiJobPriority.High);
+
 public abstract record AiJobCompletedEvent;
 
 public sealed record ItemIdentifiedEvent(
@@ -65,6 +77,15 @@ public sealed record BestiaryEnrichedEvent(
     string TemplateKey,
     string MonsterName,
     SkillDefinition Skill,
+    bool GeneratedByLlm) : AiJobCompletedEvent;
+
+public sealed record NpcDialogueGeneratedEvent(
+    string PlayerId,
+    string NpcId,
+    string Reply,
+    string Action,
+    int ReputationDelta,
+    string MemorySummary,
     bool GeneratedByLlm) : AiJobCompletedEvent;
 
 /// <summary>
@@ -219,6 +240,29 @@ public sealed class AiJobDispatcher
                         IsIdentified = true
                     };
                     database.PushPooledItem(refill.LevelBracket, enriched);
+                    break;
+
+                case NpcDialogueJob npcJob:
+                    dedupeKey = $"npc:{npcJob.NpcId}:{npcJob.PlayerId}";
+                    var reply = await ai.GenerateNpcReplyAsync(
+                        npcJob.NpcName,
+                        npcJob.NpcRole,
+                        npcJob.NpcPersonality,
+                        npcJob.Reputation,
+                        npcJob.WorldContext,
+                        npcJob.CalculatedPricesSummary,
+                        npcJob.AllowedActions,
+                        npcJob.RawPlayerUtterance,
+                        ct);
+
+                    PublishCompleted(new NpcDialogueGeneratedEvent(
+                        npcJob.PlayerId,
+                        npcJob.NpcId,
+                        reply.Reply,
+                        reply.Action,
+                        reply.ReputationDelta,
+                        reply.MemorySummary,
+                        reply.GeneratedByLlm));
                     break;
             }
         }
