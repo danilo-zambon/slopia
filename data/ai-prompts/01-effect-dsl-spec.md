@@ -27,6 +27,7 @@ Toda habilidade (`SkillDefinition`) deve seguir este formato JSON:
 - `Shield`: `scalingStat` (`Vit|Spr|Mag`), `multiplier` (`0.8` a `2.6`), `durationTurns` (`2` a `3`)
 - `StatMod`: `scalingStat` (`Str|Vit|Mag|Spr|Dex|Lck`), `percent` (`-0.30` a `+0.35`), `durationTurns` (`2` a `4`)
 - `ThreatMod`: `flat` (`20` a `200`), `multiplier` (`1.0` a `2.0`)
+- `StealSkill`: `chance` (`0.25` a `0.85`) — mecânica Predador (Tensei Slime): rouba e copia uma skill ativa do monstro alvo para a batalha!
 - `PassiveTrigger` (apenas para `kind: "Passive"`): `triggerEvent` (`OnHit|OnCrit|OnDamaged|OnKill|OnTurnStart`), `chance` (`0.15` a `1.0`), `triggeredEffects` (1 a 2 operações atômicas simples, sem aninhar outro `PassiveTrigger`)
 
 ### Guardrails de Balanceamento

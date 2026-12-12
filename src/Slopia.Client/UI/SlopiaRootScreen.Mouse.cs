@@ -152,8 +152,8 @@ public sealed partial class SlopiaRootScreen
                 _inventoryFocusSlots = false;
                 _inventoryCursor = (_inventoryCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
                 break;
-            case ActiveOverlay.SkillTree when snap.Sheet is { AvailableTreeNodes.Count: > 0 }:
-                _skillCursor = (_skillCursor + delta + snap.Sheet.AvailableTreeNodes.Count) % snap.Sheet.AvailableTreeNodes.Count;
+            case ActiveOverlay.SkillTree:
+                ScrollHeroSiegeTree(delta);
                 break;
             case ActiveOverlay.NpcDialog when snap.ActiveNpcDialog is { ShopOffers.Count: > 0 }:
                 _shopCursor = (_shopCursor + delta + snap.ActiveNpcDialog.ShopOffers.Count) % snap.ActiveNpcDialog.ShopOffers.Count;

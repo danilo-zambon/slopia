@@ -72,7 +72,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private int _inventoryCursor;
     private bool _inventoryFocusSlots;
     private int _slotCursor;
-    private int _skillCursor;
     private int _shopCursor;
     private int _socialCursor;
     private int _tradeInvCursor;
@@ -481,18 +480,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
-        if (_overlay == ActiveOverlay.SkillTree && sheet.AvailableTreeNodes.Count > 0)
+        if (_overlay == ActiveOverlay.SkillTree && sheet is not null)
         {
-            _skillCursor = Math.Clamp(_skillCursor, 0, sheet.AvailableTreeNodes.Count - 1);
-            if (keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.W))
-                _skillCursor = (_skillCursor - 1 + sheet.AvailableTreeNodes.Count) % sheet.AvailableTreeNodes.Count;
-            else if (keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.S))
-                _skillCursor = (_skillCursor + 1) % sheet.AvailableTreeNodes.Count;
-            else if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.E))
-            {
-                var node = sheet.AvailableTreeNodes[_skillCursor];
-                _network.EnqueueSend(new UnlockSkillNodeIntent(node.NodeId));
-            }
+            return HandleHeroSiegeTreeKeyboard(keyboard, sheet);
         }
 
         return true;
@@ -630,14 +620,16 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _combatStageSurface.IsVisible = inBattle;
         _combatPopupSurface.IsVisible = inBattle;
 
+        var fullWidthOverlay = !inBattle && _overlay == ActiveOverlay.SkillTree && state.Sheet is not null;
+
         if (inBattle)
             RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome);
         else if (_overlay == ActiveOverlay.Inventory && state.Sheet is not null)
             RenderInventoryOverlay(state.Sheet);
         else if (_overlay == ActiveOverlay.Character && state.Sheet is not null)
             RenderCharacterOverlay(state.Sheet);
-        else if (_overlay == ActiveOverlay.SkillTree && state.Sheet is not null)
-            RenderSkillTreeOverlay(state.Sheet);
+        else if (fullWidthOverlay)
+            RenderHeroSiegeSkillTreeOverlay(state.Sheet!);
         else if (_overlay == ActiveOverlay.NpcDialog && state.ActiveNpcDialog is not null)
             RenderNpcDialogOverlay(state.ActiveNpcDialog, state.Sheet);
         else if (_overlay == ActiveOverlay.SocialParty)
@@ -649,7 +641,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         else
             RenderWorldMap(state.Welcome, state.World, state.InstanceState);
 
-        RenderHudPanel(state);
+        if (!fullWidthOverlay)
+            RenderHudPanel(state);
         RenderLogPanel();
     }
 
@@ -1146,51 +1139,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         AddButton(2, 33, "[I] Inventario", QudTheme.AccentGold, () => _overlay = ActiveOverlay.Inventory);
         AddButton(20, 33, "[K] Skills", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree);
-        AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
-    }
-
-    private void RenderSkillTreeOverlay(CharacterSheetMessage sheet)
-    {
-        AsciiUiHelpers.DrawBox(this, 0, 0, 66, 36, "ARVORES DE HABILIDADES (2 CLASSES)", QudTheme.BorderViolet);
-
-        this.Print(2, 2, $"Pontos de Skill: {sheet.UnspentSkillPoints} | Nivel: {sheet.Level}", sheet.UnspentSkillPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(2, 3, $"Classes: {AsciiUiHelpers.ToSafeAscii(sheet.BirthClassName)} + {AsciiUiHelpers.ToSafeAscii(sheet.SpecializedClassName)}", QudTheme.AccentCyan, QudTheme.PanelBg);
-
-        var nodes = sheet.AvailableTreeNodes;
-        if (nodes.Count > 0)
-        {
-            _skillCursor = Math.Clamp(_skillCursor, 0, nodes.Count - 1);
-            var start = Math.Max(0, _skillCursor - 5);
-            var visible = Math.Min(11, nodes.Count - start);
-            var row = 5;
-            for (var i = 0; i < visible && row < 27; i++)
-            {
-                var idx = start + i;
-                var node = nodes[idx];
-                var hovered = AddRowHotspot(2, row, 62, () => _skillCursor = idx, node.Skill.Description);
-                var unlocked = sheet.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase);
-                var parentOk = string.IsNullOrWhiteSpace(node.ParentNodeId) || sheet.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase);
-                var canUnlock = !unlocked && parentOk && sheet.Level >= node.RequiredLevel && sheet.UnspentSkillPoints > 0;
-
-                var statusTag = unlocked ? "[OK]" : (canUnlock ? "[LIBERAR]" : $"[Lv.{node.RequiredLevel}]");
-                var kindTag = node.Skill.Kind == SkillKind.Passive ? "Passiva" : $"MP:{node.Skill.MpCost}";
-                var color = idx == _skillCursor ? QudTheme.AccentGold : (unlocked ? QudTheme.AccentEmerald : (canUnlock ? QudTheme.AccentCyan : QudTheme.TextDim));
-                var marker = idx == _skillCursor ? ">" : " ";
-                var bg = hovered ? QudTheme.HoverBg : (idx == _skillCursor ? QudTheme.SelectedBg : QudTheme.PanelBg);
-
-                this.Print(2, row, AsciiUiHelpers.Truncate($"{marker} T{node.Tier} {statusTag,-9} [{node.ClassId[..3].ToUpperInvariant()}] {node.Skill.Name} ({kindTag})", 62).PadRight(62), color, bg);
-                row += 2;
-            }
-
-            var sel = nodes[_skillCursor];
-            AsciiUiHelpers.DrawDivider(this, 2, 28, 62);
-            this.Print(2, 29, AsciiUiHelpers.Truncate($"Tier {sel.Tier} | {sel.Skill.Name} ({sel.Skill.Kind} | Alvo: {sel.Skill.Target})", 62), QudTheme.AccentGold, QudTheme.PanelBg);
-            this.Print(2, 30, AsciiUiHelpers.Truncate(sel.Skill.Description, 62), QudTheme.TextPrimary, QudTheme.PanelBg);
-
-            AddButton(2, 33, "[ENTER] Desbloquear (1 Pt)", QudTheme.AccentEmerald, () =>
-                _network.EnqueueSend(new UnlockSkillNodeIntent(sel.NodeId)));
-        }
-
         AddButton(52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 

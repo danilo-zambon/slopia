@@ -659,9 +659,13 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+        var currentRank = player.Record.SkillNodeRanks.TryGetValue(node.NodeId, out var r)
+            ? r
+            : (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
+
+        if (currentRank >= node.MaxRank)
         {
-            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Esta habilidade já foi desbloqueada.")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"[{node.Skill.Name}] já está no nível máximo ({node.MaxRank}/{node.MaxRank})!")));
             return;
         }
 
@@ -671,18 +675,29 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(node.ParentNodeId) &&
-            !player.Record.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(node.ParentNodeId))
         {
-            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro a habilidade anterior na árvore.")));
-            return;
+            var parentRank = player.Record.SkillNodeRanks.TryGetValue(node.ParentNodeId, out var pr)
+                ? pr
+                : (player.Record.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
+            if (parentRank <= 0)
+            {
+                outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro a habilidade anterior neste caminho.")));
+                return;
+            }
         }
 
+        var nextRank = currentRank + 1;
         player.Record.UnspentSkillPoints--;
-        player.Record.UnlockedNodeIds.Add(node.NodeId);
+        player.Record.SkillNodeRanks[node.NodeId] = nextRank;
+        if (!player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+        {
+            player.Record.UnlockedNodeIds.Add(node.NodeId);
+        }
         _database.SavePlayer(player.Record);
 
-        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Nova habilidade desbloqueada: [{node.Skill.Name}]!")));
+        var verb = nextRank == 1 ? "desbloqueada" : "evoluída";
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade {verb}: [{node.Skill.Name}] (Nível {nextRank}/{node.MaxRank})!")));
         outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
     }
 
@@ -1362,12 +1377,10 @@ public sealed partial class WorldSimulation
         var birth = _classes.GetRequired(player.Record.BirthClassId);
         var spec = _classes.GetRequired(player.Record.SpecializedClassId);
 
-        var nodes = new List<SkillTreeNode>(birth.StarterTree);
-        if (!birth.Id.Equals(spec.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            nodes.AddRange(spec.StarterTree);
-        }
+        // Árvore Massiva de 200 nós (100 Nascença + 100 Especializada/Maestria — 5 caminhos × 20 linhas)
+        var nodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec);
 
+        // Sobrescreve/anexa nós personalizados gerados por IA local (Ollama) se presentes
         foreach (var custom in player.CustomTreeNodes)
         {
             if (!nodes.Any(n => n.NodeId.Equals(custom.NodeId, StringComparison.OrdinalIgnoreCase)))
@@ -1376,7 +1389,7 @@ public sealed partial class WorldSimulation
             }
         }
 
-        return nodes.OrderBy(n => n.Tier).ThenBy(n => n.RequiredLevel).ToList();
+        return nodes;
     }
 
     private List<SkillDefinition> ResolveActiveAndPassiveSkills(ConnectedPlayer player)
@@ -1386,9 +1399,13 @@ public sealed partial class WorldSimulation
 
         foreach (var node in nodes)
         {
-            if (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+            var rank = player.Record.SkillNodeRanks.TryGetValue(node.NodeId, out var r)
+                ? r
+                : (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase) ? 1 : 0);
+
+            if (rank > 0)
             {
-                list.Add(node.Skill);
+                list.Add(SkillRankScaler.ScaleForRank(node.Skill, rank));
             }
         }
 
@@ -1633,7 +1650,8 @@ public sealed partial class WorldSimulation
             new List<ItemInstance>(player.Record.Inventory),
             GetPlayerClassTreeNodes(player),
             new List<string>(player.Record.UnlockedNodeIds),
-            player.Record.Gold);
+            player.Record.Gold,
+            new Dictionary<string, int>(player.Record.SkillNodeRanks, StringComparer.OrdinalIgnoreCase));
     }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)

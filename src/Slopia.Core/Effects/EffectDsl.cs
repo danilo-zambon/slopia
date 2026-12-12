@@ -89,7 +89,8 @@ public enum EffectOp : byte
     Shield,
     StatMod,
     ThreatMod,
-    PassiveTrigger
+    PassiveTrigger,
+    StealSkill
 }
 
 /// <summary>
@@ -153,4 +154,76 @@ public sealed class ActiveStatusEffect
     public double Potency { get; init; }
     public StatKind? ModStat { get; init; }
     public double StatPercent { get; init; }
+}
+
+/// <summary>
+/// Escala determinística de habilidades por nível de upgrade (Rank 1..MaxRank) da Skill Tree estilo Hero Siege.
+/// </summary>
+public static class SkillRankScaler
+{
+    public static double RankPowerMultiplier(int rank) =>
+        1.0 + (Math.Clamp(rank - 1, 0, 9) * 0.12);
+
+    public static SkillDefinition ScaleForRank(SkillDefinition baseSkill, int rank)
+    {
+        var clampedRank = Math.Clamp(rank, 1, 10);
+        if (clampedRank <= 1)
+            return baseSkill;
+
+        var mult = RankPowerMultiplier(clampedRank);
+        var bonusSteps = clampedRank - 1;
+
+        return new SkillDefinition
+        {
+            Id = baseSkill.Id,
+            Name = baseSkill.Name,
+            Description = baseSkill.Description,
+            Kind = baseSkill.Kind,
+            Target = baseSkill.Target,
+            Element = baseSkill.Element,
+            MpCost = baseSkill.Kind == SkillKind.Passive ? 0 : Math.Max(0, baseSkill.MpCost + bonusSteps),
+            AtbCost = baseSkill.AtbCost,
+            Effects = baseSkill.Effects.Select(e => ScaleOp(e, mult, bonusSteps)).ToList(),
+            Tags = [.. baseSkill.Tags]
+        };
+    }
+
+    private static EffectOperation ScaleOp(EffectOperation op, double mult, int bonusSteps)
+    {
+        if (op.Op == EffectOp.PassiveTrigger && op.TriggeredEffects is not null)
+        {
+            return new EffectOperation
+            {
+                Op = EffectOp.PassiveTrigger,
+                TriggerEvent = op.TriggerEvent,
+                Chance = Math.Clamp(Math.Round(op.Chance + (bonusSteps * 0.05), 2), 0.10, 0.90),
+                TriggeredEffects = op.TriggeredEffects.Select(sub => ScaleOp(sub, mult, bonusSteps)).ToList()
+            };
+        }
+
+        var scaledDelta = op.Delta == 0
+            ? 0
+            : Math.Clamp(op.Delta + (Math.Sign(op.Delta) * bonusSteps * 25), -500, 500);
+
+        return new EffectOperation
+        {
+            Op = op.Op,
+            ScalingStat = op.ScalingStat,
+            Multiplier = Math.Clamp(Math.Round(op.Multiplier * mult, 2), 0.35, 3.40),
+            DamageType = op.DamageType,
+            Element = op.Element,
+            Amount = op.Amount > 0 ? op.Amount + (bonusSteps * 3) : 0,
+            Percent = op.Op == EffectOp.StatMod
+                ? Math.Clamp(Math.Round(op.Percent + (Math.Sign(op.Percent) * bonusSteps * 0.04), 2), -0.50, 0.60)
+                : Math.Clamp(Math.Round(op.Percent + (bonusSteps * 0.04), 2), 0.0, 0.65),
+            Flat = op.Flat > 0 ? op.Flat + (bonusSteps * 15) : 0,
+            Status = op.Status,
+            Chance = Math.Clamp(Math.Round(op.Chance + (bonusSteps * 0.06), 2), 0.10, 1.0),
+            DurationTurns = Math.Clamp(op.DurationTurns + (bonusSteps >= 3 ? 1 : 0), 1, 5),
+            Potency = Math.Clamp(Math.Round(op.Potency * mult, 2), 0.05, 0.60),
+            DispelKind = op.DispelKind,
+            Count = op.Count,
+            Delta = scaledDelta
+        };
+    }
 }

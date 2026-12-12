@@ -320,6 +320,7 @@ public static class PowerBudgetValidator
         EffectOp.Shield => 12.0 * op.Multiplier,
         EffectOp.StatMod => Math.Abs(op.Percent) * 35.0 * (0.6 + op.DurationTurns * 0.2),
         EffectOp.ThreatMod => 4.0,
+        EffectOp.StealSkill => 18.0 * Math.Clamp(op.Chance, 0.25, 1.0),
         EffectOp.PassiveTrigger => op.Chance * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 1.35,
         _ => 5.0
     };

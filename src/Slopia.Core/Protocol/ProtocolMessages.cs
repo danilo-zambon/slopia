@@ -119,7 +119,8 @@ public sealed record CharacterSheetMessage(
     List<ItemInstance> Inventory,
     List<SkillTreeNode> AvailableTreeNodes,
     List<string> UnlockedNodeIds,
-    int Gold = 0) : ServerMessage;
+    int Gold = 0,
+    Dictionary<string, int>? SkillNodeRanks = null) : ServerMessage;
 
 public sealed record BattleStateMessage(BattleSnapshotDto Battle) : ServerMessage;
 

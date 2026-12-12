@@ -49,6 +49,7 @@ dotnet run --project src/Slopia.Client -- --name Aliado --class cronomante --sca
 - **Escala 4K & Tela Cheia:** Abre em escala `2×` (`1600×1408` px) redimensionável (`Fit`); pressione **`[F11]`** (ou botão `[F11] Tela`) para Tela Cheia nítida em 4K, ou passe `--scale 1|2|3`.
 - **Mouse Completo:** Clique/segure no mapa para caminhar ou clique direto em NPCs, Monstros, Baús (`$`), Portais (`O`), Corpos (`%`) e Batalhas para interagir; clique direito interage; passe o mouse para inspecionar; no combate, clique nos inimigos no **Palco Loop Hero** para mirar; todos os menus, abas de chat e listas suportam clique e scroll.
 - **Visual Caves of Qud & Animações:** Tileset pixel-art `16×16` vivo com ondas de água, partículas por bioma e combate animado estilo *Loop Hero* (`[V]` alterna **Qud 16px** / **ASCII**).
+- **Skill Tree Massiva de 200 Nós (UI Estilo Hero Siege):** 200 nós únicos (`100` por classe × `2` árvores = `5 caminhos × 20 linhas`), níveis de upgrade (`0/5`, `0/3`, `0/1` Keystones) salvos no SQLite, habilidades únicas inspiradas em *Jujutsu Kaisen*, *Overlord*, *Naruto*, *Tensei Slime* (incluindo **`StealSkill`** para roubar habilidades reais dos monstros!), *Path of Exile 1 & 2*, *Tibia* e *Pokémon*, com grade visual colorida e Inspetor Rank Atual → Próximo Rank no menu `[K]`.
 - **Combate BTA (Fila de 3 Ações + Auto-Battle):** `[1]` Atacar | `[2]` Defender | `[3]` Fugir | **`[0]` Interromper Telegraph** | `[4]..[9]` Skills da Effect DSL | **`[A]` Auto-Battle (desligado por padrão)** | `[Backspace]` ou `[Limpar]` limpa os 3 slots da fila | `[TAB]` ou clique no inimigo troca o alvo.
 
 ---
@@ -82,4 +83,4 @@ chmod +x scripts/publish.sh
 ```bash
 dotnet test tests/Slopia.Tests/Slopia.Tests.csproj
 ```
-Suíte completa `xUnit` (**35/35 testes** cobrindo BTA + fila de 3 ações + Auto-Battle + eventos visuais Loop Hero, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).
+Suíte completa `xUnit` (**39/39 testes** cobrindo Skill Tree de 200 nós + upgrades multi-rank + `StealSkill` do Predador Slime, BTA + fila de 3 ações + Auto-Battle + eventos visuais Loop Hero, Effect DSL, Classe Dupla, 9 slots, IA local + Power Budget Gate, Social/Party/Trade ACID, PvP estilo Tibia + Combat Lock + Amuleto de Proteção, NPCs reativos + Economia determinística, World Director, Masmorras Lv 1–100, Raids multi-fase com Telegraphs/Interrupt/Loot Mítico, auditoria de balanceamento Lv 1–100 e teste de carga 20 Hz).

@@ -681,6 +681,51 @@ public static class BtaEngine
                 return 0;
             }
 
+            case EffectOp.StealSkill:
+            {
+                // Mecânica Rimuru / Tensei Slime: rouba e copia uma skill ativa do monstro/boss alvo para esta batalha!
+                if (rng.NextDouble() <= Math.Clamp(op.Chance, 0.15, 1.0))
+                {
+                    var stealable = target.Skills
+                        .Where(s => s.Kind == SkillKind.Active &&
+                                    !actor.Skills.Any(existing => existing.Id.Equals(s.Id, StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
+
+                    if (stealable.Count > 0)
+                    {
+                        var stolen = stealable[rng.Next(stealable.Count)];
+                        var copied = new SkillDefinition
+                        {
+                            Id = $"stolen_{stolen.Id}",
+                            Name = $"[Roubada] {stolen.Name}",
+                            Description = $"Skill absorvida de {target.Name}: {stolen.Description}",
+                            Kind = SkillKind.Active,
+                            Target = stolen.Target,
+                            Element = stolen.Element,
+                            MpCost = Math.Max(6, stolen.MpCost),
+                            AtbCost = 1000,
+                            Effects = [.. stolen.Effects],
+                            Tags = [.. stolen.Tags, "predador_slime"]
+                        };
+                        if (!actor.Skills.Any(s => s.Id.Equals(copied.Id, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            actor.Skills.Add(copied);
+                            battle.AddVisualEvent(actor.Id, target.Id, "interrupt", 0, true, $"ROUBOU: {stolen.Name}!", ElementType.Arcane);
+                            RecordLog(battle, tickEvents, $"[PREDADOR SLIME!] {actor.Name} devorou a essência de {target.Name} e aprendeu [{copied.Name}]!");
+                        }
+                    }
+                    else
+                    {
+                        // Se o alvo não tem skill nova, absorve essência (MP + Shield leve)
+                        var mpGain = Math.Max(8, (int)Math.Round(actor.MaxMp * 0.15));
+                        actor.Mp = Math.Min(actor.MaxMp, actor.Mp + mpGain);
+                        battle.AddVisualEvent(actor.Id, actor.Id, "heal", mpGain, false, $"+{mpGain} MP", ElementType.Arcane);
+                        RecordLog(battle, tickEvents, $"[PREDADOR SLIME!] {actor.Name} absorveu essência de {target.Name} (+{mpGain} MP)!");
+                    }
+                }
+                return 0;
+            }
+
             default:
                 return 0;
         }
