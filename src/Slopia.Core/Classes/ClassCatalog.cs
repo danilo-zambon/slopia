@@ -1,0 +1,71 @@
+using System.Text.Json;
+using Slopia.Core.Models;
+
+namespace Slopia.Core.Classes;
+
+/// <summary>
+/// Catálogo data-driven das 8 classes base predefinidas (carregado de data/classes/classes.json).
+/// </summary>
+public sealed class ClassCatalog
+{
+    private readonly Dictionary<string, BaseClassDefinition> _byId;
+    public IReadOnlyList<BaseClassDefinition> All { get; }
+
+    public ClassCatalog(IEnumerable<BaseClassDefinition> classes)
+    {
+        var list = classes.ToList();
+        if (list.Count == 0)
+            throw new InvalidOperationException("Catálogo de classes não pode ser vazio.");
+
+        All = list;
+        _byId = list.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public BaseClassDefinition GetRequired(string id) =>
+        _byId.TryGetValue(id, out var def) ? def : All[0];
+
+    public bool TryGet(string id, out BaseClassDefinition? def) =>
+        _byId.TryGetValue(id, out def);
+
+    public BaseClassDefinition RollRandomBirthClass(Random rng) =>
+        All[rng.Next(All.Count)];
+
+    public List<ClassSummaryDto> ToSummaries() =>
+        All.Select(c => new ClassSummaryDto(
+            c.Id,
+            c.Name,
+            c.Archetype,
+            c.Lore,
+            string.Join("/", c.PrimaryStats.Select(s => s.ToString().ToUpperInvariant())))).ToList();
+
+    public static ClassCatalog LoadFromFile(string jsonPath)
+    {
+        var json = File.ReadAllText(jsonPath);
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+        var items = JsonSerializer.Deserialize<List<BaseClassDefinition>>(json, options)
+            ?? throw new InvalidOperationException($"Falha ao ler catálogo de classes em '{jsonPath}'.");
+
+        return new ClassCatalog(items);
+    }
+
+    public static ClassCatalog LoadDefault()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "data", "classes", "classes.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "data", "classes", "classes.json"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data", "classes", "classes.json"))
+        };
+
+        foreach (var path in candidates)
+        {
+            if (File.Exists(path))
+                return LoadFromFile(path);
+        }
+
+        throw new FileNotFoundException("Não foi possível localizar data/classes/classes.json.");
+    }
+}

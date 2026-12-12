@@ -1,0 +1,675 @@
+[
+  {
+    "id": "guerreiro",
+    "name": "Guerreiro",
+    "archetype": "Vanguarda Marcial",
+    "lore": "Veteranos de aço e disciplina que dominam armas pesadas, golpes esmagadores e resistência em linha de frente.",
+    "primaryStats": ["Str", "Vit"],
+    "preferredElements": ["Physical", "Fire"],
+    "preferredWeapons": ["Espada Longa", "Machado de Guerra", "Montante 2H"],
+    "thematicKeywords": ["aco", "golpe", "furia", "vanguarda", "impacto"],
+    "forbiddenThemes": ["magia arcana pura", "invocacao de mortos-vivos"],
+    "starterTree": [
+      {
+        "nodeId": "gue_t1_golpe_pesado",
+        "classId": "guerreiro",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "gue_golpe_pesado",
+          "name": "Golpe Esmagador",
+          "description": "Ataque físico concentrado que parte a guarda do inimigo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.55, "damageType": "Physical", "element": "Physical" }
+          ],
+          "tags": ["melee", "burst"]
+        }
+      },
+      {
+        "nodeId": "gue_t1_corte_incandescente",
+        "classId": "guerreiro",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "gue_t1_golpe_pesado",
+        "skill": {
+          "id": "gue_corte_brasas",
+          "name": "Corte de Brasas",
+          "description": "Golpeia todos os inimigos à frente com lâmina aquecida e pode causar Queimadura.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Fire",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Str", "multiplier": 1.15, "damageType": "Physical", "element": "Fire" },
+            { "op": "ApplyStatus", "status": "Burn", "chance": 0.45, "durationTurns": 3, "potency": 0.12 }
+          ],
+          "tags": ["aoe", "fire"]
+        }
+      },
+      {
+        "nodeId": "gue_t1_sede_batalha",
+        "classId": "guerreiro",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "gue_t1_golpe_pesado",
+        "skill": {
+          "id": "gue_sede_batalha",
+          "name": "Sede de Batalha",
+          "description": "Passiva: Ao acertar um ataque crítico, recupera parte do HP e adianta o BTA.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Physical",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnCrit",
+              "chance": 1.0,
+              "triggeredEffects": [
+                { "op": "Heal", "scalingStat": "Vit", "multiplier": 0.6 },
+                { "op": "AtbShift", "delta": 180 }
+              ]
+            }
+          ],
+          "tags": ["passive", "crit"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "ladino",
+    "name": "Ladino",
+    "archetype": "Sombra Veloz",
+    "lore": "Especialistas em emboscadas, venenos, golpes críticos precisos e manipulação rápida de tempo de reação.",
+    "primaryStats": ["Dex", "Lck"],
+    "preferredElements": ["Physical", "Poison", "Shadow"],
+    "preferredWeapons": ["Adaga", "Lâminas Duplas", "Sabre Leve"],
+    "thematicKeywords": ["sombra", "veneno", "critico", "agilidade", "esquiva"],
+    "forbiddenThemes": ["armaduras pesadas", "magia sagrada"],
+    "starterTree": [
+      {
+        "nodeId": "lad_t1_estocada_venenosa",
+        "classId": "ladino",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "lad_estocada_venenosa",
+          "name": "Estocada Venenosa",
+          "description": "Corte rápido escalado em DEX com alta chance de envenenar o alvo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Poison",
+          "mpCost": 8,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.35, "damageType": "Physical", "element": "Poison" },
+            { "op": "ApplyStatus", "status": "Poison", "chance": 0.70, "durationTurns": 3, "potency": 0.14 }
+          ],
+          "tags": ["poison", "fast"]
+        }
+      },
+      {
+        "nodeId": "lad_t1_passo_relampago",
+        "classId": "ladino",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "lad_t1_estocada_venenosa",
+        "skill": {
+          "id": "lad_passo_relampago",
+          "name": "Passo das Sombras",
+          "description": "Aplica Velocidade (Haste) em si mesmo e aumenta DEX temporariamente.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "ApplyStatus", "status": "Haste", "chance": 1.0, "durationTurns": 3, "potency": 0.50 },
+            { "op": "AtbShift", "delta": 250 }
+          ],
+          "tags": ["buff", "haste"]
+        }
+      },
+      {
+        "nodeId": "lad_t1_oportunista",
+        "classId": "ladino",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "lad_t1_estocada_venenosa",
+        "skill": {
+          "id": "lad_oportunista",
+          "name": "Instinto Oportunista",
+          "description": "Passiva: Ao acertar um inimigo, 30% de chance de atrasar o BTA do alvo.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnHit",
+              "chance": 0.30,
+              "triggeredEffects": [
+                { "op": "AtbShift", "delta": -180 }
+              ]
+            }
+          ],
+          "tags": ["passive", "control"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "mago",
+    "name": "Mago Arcano",
+    "archetype": "Conjurador Elemental",
+    "lore": "Estudiosos das linhas etéreas capazes de canalizar fogo, gelo e raio devastadores sobre grupos inteiros.",
+    "primaryStats": ["Mag", "Spr"],
+    "preferredElements": ["Fire", "Ice", "Lightning", "Arcane"],
+    "preferredWeapons": ["Cajado", "Varinha", "Grimório"],
+    "thematicKeywords": ["elemental", "arcano", "fogo", "gelo", "raio"],
+    "forbiddenThemes": ["forca bruta", "provocacao tanque"],
+    "starterTree": [
+      {
+        "nodeId": "mag_t1_seta_ignea",
+        "classId": "mago",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "mag_seta_ignea",
+          "name": "Seta Ígnea",
+          "description": "Projétil mágico de fogo com chance de incendiar o alvo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Fire",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.65, "damageType": "Magical", "element": "Fire" },
+            { "op": "ApplyStatus", "status": "Burn", "chance": 0.45, "durationTurns": 3, "potency": 0.14 }
+          ],
+          "tags": ["magic", "fire"]
+        }
+      },
+      {
+        "nodeId": "mag_t1_tempestade_arcana",
+        "classId": "mago",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "mag_t1_seta_ignea",
+        "skill": {
+          "id": "mag_tempestade_arcana",
+          "name": "Descarga Voltaica",
+          "description": "Relâmpagos atingem todos os inimigos com chance de Atordoar.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Lightning",
+          "mpCost": 18,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.25, "damageType": "Magical", "element": "Lightning" },
+            { "op": "ApplyStatus", "status": "Stun", "chance": 0.25, "durationTurns": 1, "potency": 1.0 }
+          ],
+          "tags": ["aoe", "lightning"]
+        }
+      },
+      {
+        "nodeId": "mag_t1_fluxo_eter",
+        "classId": "mago",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "mag_t1_seta_ignea",
+        "skill": {
+          "id": "mag_fluxo_eter",
+          "name": "Fluxo de Éter",
+          "description": "Passiva: No início do turno, restaura MP automaticamente.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Arcane",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnTurnStart",
+              "chance": 1.0,
+              "triggeredEffects": [
+                { "op": "RestoreMp", "amount": 5 }
+              ]
+            }
+          ],
+          "tags": ["passive", "mp"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "clerigo",
+    "name": "Clérigo",
+    "archetype": "Luz e Restauração",
+    "lore": "Guardiões da chama restauradora que curam aliados, erguem barreiras sagradas e purificam maldições.",
+    "primaryStats": ["Spr", "Mag"],
+    "preferredElements": ["Holy"],
+    "preferredWeapons": ["Maça Sagrada", "Cajado", "Escudo"],
+    "thematicKeywords": ["luz", "cura", "barreira", "purificacao", "bencao"],
+    "forbiddenThemes": ["necromancia", "veneno"],
+    "starterTree": [
+      {
+        "nodeId": "cle_t1_luz_restauradora",
+        "classId": "clerigo",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "cle_luz_restauradora",
+          "name": "Luz Restauradora",
+          "description": "Cura todos os aliados vivos e aplica Regeneração suave.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 12,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Heal", "scalingStat": "Spr", "multiplier": 1.60 },
+            { "op": "ApplyStatus", "status": "Regen", "chance": 0.80, "durationTurns": 3, "potency": 0.08 }
+          ],
+          "tags": ["heal", "aoe"]
+        }
+      },
+      {
+        "nodeId": "cle_t1_manto_sagrado",
+        "classId": "clerigo",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "cle_t1_luz_restauradora",
+        "skill": {
+          "id": "cle_manto_sagrado",
+          "name": "Manto Sagrado",
+          "description": "Concede Barreira Mágica e purifica um efeito negativo dos aliados.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Holy",
+          "mpCost": 14,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "ApplyStatus", "status": "MBarrier", "chance": 1.0, "durationTurns": 3, "potency": 0.35 },
+            { "op": "Dispel", "dispelKind": "debuff", "count": 1 }
+          ],
+          "tags": ["barrier", "dispel"]
+        }
+      },
+      {
+        "nodeId": "cle_t1_julgamento",
+        "classId": "clerigo",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "cle_t1_luz_restauradora",
+        "skill": {
+          "id": "cle_julgamento",
+          "name": "Raio do Julgamento",
+          "description": "Dano radiante escalado em SPR que cega o inimigo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Holy",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Spr", "multiplier": 1.45, "damageType": "Magical", "element": "Holy" },
+            { "op": "ApplyStatus", "status": "Blind", "chance": 0.50, "durationTurns": 2, "potency": 0.35 }
+          ],
+          "tags": ["holy", "debuff"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "guardiao",
+    "name": "Guardião",
+    "archetype": "Bastião Protetor",
+    "lore": "Muralhas vivas que atraem a fúria dos chefes, absorvem golpes letais e mantêm o grupo vivo em Raids.",
+    "primaryStats": ["Vit", "Spr"],
+    "preferredElements": ["Physical", "Holy"],
+    "preferredWeapons": ["Escudo Torre", "Espada Curta", "Martelo"],
+    "thematicKeywords": ["escudo", "provocacao", "bastião", "barreira", "protecao"],
+    "forbiddenThemes": ["furtividade", "veneno"],
+    "starterTree": [
+      {
+        "nodeId": "gua_t1_baluarte",
+        "classId": "guardiao",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "gua_baluarte",
+          "name": "Égide de Ferro",
+          "description": "Cria um escudo absorvedor em si mesmo, concede Barreira e aumenta Aggro.",
+          "kind": "Active",
+          "target": "Self",
+          "element": "Physical",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Shield", "scalingStat": "Vit", "multiplier": 2.4, "durationTurns": 3 },
+            { "op": "ApplyStatus", "status": "Barrier", "chance": 1.0, "durationTurns": 3, "potency": 0.35 },
+            { "op": "ThreatMod", "flat": 120, "multiplier": 1.5 }
+          ],
+          "tags": ["tank", "shield", "threat"]
+        }
+      },
+      {
+        "nodeId": "gua_t1_impacto_escudo",
+        "classId": "guardiao",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "gua_t1_baluarte",
+        "skill": {
+          "id": "gua_impacto_escudo",
+          "name": "Impacto de Escudo",
+          "description": "Golpe baseado em VIT que gera alto Aggro e pode Atordoar.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Vit", "multiplier": 1.35, "damageType": "Physical", "element": "Physical" },
+            { "op": "ApplyStatus", "status": "Stun", "chance": 0.35, "durationTurns": 1, "potency": 1.0 },
+            { "op": "ThreatMod", "flat": 80 }
+          ],
+          "tags": ["tank", "stun"]
+        }
+      },
+      {
+        "nodeId": "gua_t1_pele_granito",
+        "classId": "guardiao",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "gua_t1_baluarte",
+        "skill": {
+          "id": "gua_pele_granito",
+          "name": "Pele de Granito",
+          "description": "Passiva: Ao sofrer dano, 35% de chance de gerar um pequeno escudo protetor.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Physical",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnDamaged",
+              "chance": 0.35,
+              "triggeredEffects": [
+                { "op": "Shield", "scalingStat": "Vit", "multiplier": 1.1, "durationTurns": 2 }
+              ]
+            }
+          ],
+          "tags": ["passive", "shield"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "cacador",
+    "name": "Caçador",
+    "archetype": "Patrulheiro Preciso",
+    "lore": "Rastreadores das terras selvagens que combinam disparos cirúrgicos, armadilhas e leitura de fraquezas.",
+    "primaryStats": ["Dex", "Str"],
+    "preferredElements": ["Physical", "Ice", "Poison"],
+    "preferredWeapons": ["Arco Longo", "Besta", "Lança"],
+    "thematicKeywords": ["flecha", "armadilha", "precisao", "caça", "alvo"],
+    "forbiddenThemes": ["magia sombria", "escudos pesados"],
+    "starterTree": [
+      {
+        "nodeId": "cac_t1_disparo_preciso",
+        "classId": "cacador",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "cac_disparo_preciso",
+          "name": "Disparo Preciso",
+          "description": "Tiro certeiro de longo alcance que reduz a defesa temporária do alvo.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Physical",
+          "mpCost": 9,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.50, "damageType": "Physical", "element": "Physical" },
+            { "op": "StatMod", "scalingStat": "Vit", "percent": -0.20, "durationTurns": 2 }
+          ],
+          "tags": ["ranged", "debuff"]
+        }
+      },
+      {
+        "nodeId": "cac_t1_chuva_flechas",
+        "classId": "cacador",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "cac_t1_disparo_preciso",
+        "skill": {
+          "id": "cac_chuva_flechas",
+          "name": "Saraivada Gélida",
+          "description": "Dispara flechas congelantes em todos os inimigos, podendo aplicar Lentidão.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Ice",
+          "mpCost": 15,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Dex", "multiplier": 1.15, "damageType": "Physical", "element": "Ice" },
+            { "op": "ApplyStatus", "status": "Slow", "chance": 0.45, "durationTurns": 2, "potency": 0.40 }
+          ],
+          "tags": ["aoe", "ice"]
+        }
+      },
+      {
+        "nodeId": "cac_t1_olho_aguia",
+        "classId": "cacador",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "cac_t1_disparo_preciso",
+        "skill": {
+          "id": "cac_olho_aguia",
+          "name": "Olho de Águia",
+          "description": "Passiva: Ao abater um inimigo, adianta instantaneamente o BTA em +350.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Physical",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnKill",
+              "chance": 1.0,
+              "triggeredEffects": [
+                { "op": "AtbShift", "delta": 350 }
+              ]
+            }
+          ],
+          "tags": ["passive", "kill"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "necromante",
+    "name": "Necromante",
+    "archetype": "Ocultista Sombrio",
+    "lore": "Mestres dos ecos além do véu que drenam a força vital dos inimigos e enfraquecem alvos com maldições.",
+    "primaryStats": ["Mag", "Spr"],
+    "preferredElements": ["Shadow", "Poison"],
+    "preferredWeapons": ["Foice", "Cajado Ósseo", "Orbe Sombrio"],
+    "thematicKeywords": ["sombra", "dreno", "maldicao", "ceifa", "veu"],
+    "forbiddenThemes": ["magia sagrada", "cura radiante pura"],
+    "starterTree": [
+      {
+        "nodeId": "nec_t1_dreno_vital",
+        "classId": "necromante",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "nec_dreno_vital",
+          "name": "Dreno de Essência",
+          "description": "Causa dano sombrio e absorve 40% do dano causado como cura própria.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Shadow",
+          "mpCost": 10,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.40, "damageType": "Magical", "element": "Shadow" },
+            { "op": "Lifesteal", "percent": 0.40 }
+          ],
+          "tags": ["shadow", "lifesteal"]
+        }
+      },
+      {
+        "nodeId": "nec_t1_praga_sombria",
+        "classId": "necromante",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "nec_t1_dreno_vital",
+        "skill": {
+          "id": "nec_praga_sombria",
+          "name": "Maldição da Peste",
+          "description": "Amaldiçoa todos os inimigos com Veneno e Silêncio.",
+          "kind": "Active",
+          "target": "AllEnemies",
+          "element": "Shadow",
+          "mpCost": 16,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 0.95, "damageType": "Magical", "element": "Shadow" },
+            { "op": "ApplyStatus", "status": "Poison", "chance": 0.65, "durationTurns": 3, "potency": 0.14 },
+            { "op": "ApplyStatus", "status": "Silence", "chance": 0.35, "durationTurns": 2, "potency": 1.0 }
+          ],
+          "tags": ["aoe", "curse"]
+        }
+      },
+      {
+        "nodeId": "nec_t1_colheita_almas",
+        "classId": "necromante",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "nec_t1_dreno_vital",
+        "skill": {
+          "id": "nec_colheita_almas",
+          "name": "Colheita de Almas",
+          "description": "Passiva: Ao abater um inimigo, recupera HP e MP.",
+          "kind": "Passive",
+          "target": "Self",
+          "element": "Shadow",
+          "mpCost": 0,
+          "atbCost": 0,
+          "effects": [
+            {
+              "op": "PassiveTrigger",
+              "triggerEvent": "OnKill",
+              "chance": 1.0,
+              "triggeredEffects": [
+                { "op": "Heal", "scalingStat": "Mag", "multiplier": 1.0 },
+                { "op": "RestoreMp", "amount": 10 }
+              ]
+            }
+          ],
+          "tags": ["passive", "sustain"]
+        }
+      }
+    ]
+  },
+  {
+    "id": "cronomante",
+    "name": "Cronomante",
+    "archetype": "Manipulador do Tempo",
+    "lore": "Tecelões do fluxo temporal capazes de acelerar aliados, retardar chefes e congelar o próprio BTA.",
+    "primaryStats": ["Dex", "Mag"],
+    "preferredElements": ["Arcane", "Lightning"],
+    "preferredWeapons": ["Ampulheta Arcana", "Cajado", "Espada Rúnica"],
+    "thematicKeywords": ["tempo", "bta", "haste", "slow", "distorcao"],
+    "forbiddenThemes": ["forca bruta barbara"],
+    "starterTree": [
+      {
+        "nodeId": "cro_t1_fratura_temporal",
+        "classId": "cronomante",
+        "tier": 1,
+        "requiredLevel": 1,
+        "parentNodeId": null,
+        "skill": {
+          "id": "cro_fratura_temporal",
+          "name": "Fratura Temporal",
+          "description": "Dano arcano que atrasa drasticamente o BTA do alvo e pode causar Lentidão.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Arcane",
+          "mpCost": 11,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.35, "damageType": "Magical", "element": "Arcane" },
+            { "op": "AtbShift", "delta": -260 },
+            { "op": "ApplyStatus", "status": "Slow", "chance": 0.55, "durationTurns": 2, "potency": 0.40 }
+          ],
+          "tags": ["tempo", "atb"]
+        }
+      },
+      {
+        "nodeId": "cro_t1_acelerar_grupo",
+        "classId": "cronomante",
+        "tier": 1,
+        "requiredLevel": 2,
+        "parentNodeId": "cro_t1_fratura_temporal",
+        "skill": {
+          "id": "cro_acelerar_grupo",
+          "name": "Maré de Aceleração",
+          "description": "Aplica Haste em todos os aliados e adianta suas barras BTA.",
+          "kind": "Active",
+          "target": "AllAllies",
+          "element": "Arcane",
+          "mpCost": 16,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "ApplyStatus", "status": "Haste", "chance": 1.0, "durationTurns": 3, "potency": 0.50 },
+            { "op": "AtbShift", "delta": 200 }
+          ],
+          "tags": ["buff", "haste", "party"]
+        }
+      },
+      {
+        "nodeId": "cro_t1_estase",
+        "classId": "cronomante",
+        "tier": 1,
+        "requiredLevel": 3,
+        "parentNodeId": "cro_t1_fratura_temporal",
+        "skill": {
+          "id": "cro_estase",
+          "name": "Prisão de Estase",
+          "description": "Tenta congelar o tempo do alvo com Stop por 2 turnos.",
+          "kind": "Active",
+          "target": "SingleEnemy",
+          "element": "Arcane",
+          "mpCost": 18,
+          "atbCost": 1000,
+          "effects": [
+            { "op": "Damage", "scalingStat": "Mag", "multiplier": 1.05, "damageType": "Magical", "element": "Arcane" },
+            { "op": "ApplyStatus", "status": "Stop", "chance": 0.55, "durationTurns": 2, "potency": 1.0 }
+          ],
+          "tags": ["stop", "control"]
+        }
+      }
+    ]
+  }
+]

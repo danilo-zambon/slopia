@@ -1,44 +1,35 @@
 # 07 — Contexto Ativo (Estado Atual do Projeto)
 
-> **Fase Atual:** Fase 1 Concluída → Pronto para Iniciar **Fase 2 (Núcleo RPG: FF7, Classes Duplas, 9 Slots e Effect DSL v1)**  
+> **Fase Atual:** Fase 2 Concluída → Pronto para Iniciar **Fase 3 (Camada de IA Local: Ollama/Qwen2.5-14B, Prompts, Power Budget Gate, Skill Trees, Itens e Bestiário)**  
 > **Última atualização:** 2026-12-12
 
 ## 1. O Que Foi Concluído Recentemente
-- **Fase 0 (commit `6993d1a`):** Memory Bank completo (`00`–`07`), `AGENTS.md`, `.gitignore` e fechamento das 5 decisões estruturais.
-- **Fase 1 (Vertical Slice Jogável):**
-  - Solução `Slopia.sln` criada em `.NET 10` (`Slopia.Core`, `Slopia.AI`, `Slopia.Server`, `Slopia.Client`, `Slopia.Tests`).
-  - `Slopia.Core`: Stats FF7 (com rolagem inicial de 15 pontos aleatórios sobre piso 5), modelos de mundo/batalha, protocolo polimórfico JSON e motor determinístico `BtaEngine` (BTA `0..1000`, pré-seleção de ações, entrada de aliados mid-battle e proteção anti-AFK).
-  - `Slopia.Server`: Servidor ASP.NET Core WebSocket (`/ws` + `/health`), tick loop autoritativo fixo de **20 Hz**, persistência **SQLite em modo WAL**, gerador procedural de mapa ASCII (Vila Segura + Terras PvE + Fronteira PvP) e simulação multiplayer completa.
-  - `Slopia.Client`: Janela gráfica ASCII dedicada em **SadConsole 10.10.1 + MonoGame DesktopGL** (Windows & Linux) com tela de conexão, mapa ASCII colorido, marcadores de batalha pulsantes (`X`), arena BTA interativa (`[1]` Atacar, `[2]` Defender, `[3]` Fugir, `[Tab]` Alvo), HUD FF7 e chat global.
-  - `Slopia.Tests`: **7/7 testes xUnit aprovados** (incluindo integração de 2 jogadores cooperando em batalha BTA + persistência SQLite) e smoke test real do servidor + WebSocket validado.
+- **Fase 0 (`6993d1a`):** Memory Bank (`00`–`07`), `AGENTS.md`, `.gitignore` e fechamento das 5 decisões estruturais.
+- **Fase 1 (`2470bd9`):** Vertical Slice jogável (Servidor 20 Hz + WebSockets + SQLite WAL + Cliente SadConsole + BTA cooperativo).
+- **Fase 2 (Núcleo RPG Completo):**
+  - **Catálogo Data-Driven (`data/classes/classes.json`):** 8 classes base em PT-BR (*Guerreiro, Ladino, Mago Arcano, Clérigo, Guardião, Caçador, Necromante, Cronomante*) com lore, afinidades, restrições temáticas (para contexto da IA na Fase 3) e árvores iniciais na Effect DSL v1.
+  - **Classe Dupla & Progressão Lv 1–100:** Criação sorteando 15 pontos aleatórios + Classe de Nascença aleatória + Classe Especializada escolhida (com suporte a *Sangue Puro* ou *Híbrida*); cada nível concede `+1` ponto de Stat (`[C]`) e `+1` ponto de Skill (`[K]`).
+  - **9 Slots de Equipamento & Raridades:** `MainHand`, `OffHand` (regras 1H/2H/Escudo/Dual-Wield `+2 DEX`), `Helmet`, `Armor`, `Pants`, `Boots`, `Ring1`, `Ring2`, `Amulet`; drops procedurais com raridades (`Comum`..`Mítico`) e efeitos DSL em itens Raros+.
+  - **Effect DSL v1 + Status FF7 no `BtaEngine`:** Execução determinística de `Damage`, `Heal`, `RestoreMp`, `ApplyStatus`, `Dispel`, `Lifesteal`, `AtbShift`, `Shield`, `StatMod`, `ThreatMod` e `PassiveTrigger` (`OnHit`, `OnCrit`, `OnDamaged`, `OnKill`, `OnTurnStart`) + todos os status clássicos FF7 (`Haste`, `Slow`, `Stop`, `Poison`, `Burn`, `Regen`, `Barrier`, `MBarrier`, `Silence`, `Blind`, `Stun`).
+  - **Overworld Procedural Multi-Bioma (`96×54`):** Vila Segura, Planícies, Floresta, Pântano, Deserto, Fronteira PvP e 3 Portais de Masmorra, com monstros escalados por bioma usando skills DSL.
+  - **Cliente SadConsole:** Seletor de Classe Especializada no login, câmera centrada no jogador, painéis `[I]` Equipamentos/Inventário, `[C]` Ficha/Stats, `[K]` Árvores de Skills e atalhos `[4]..[9]` para conjurar skills DSL no combate BTA.
+  - **Qualidade:** **11/11 testes xUnit aprovados** em `0,58s` (**0 avisos, 0 erros**).
 
 ## 2. Decisões Estruturais Fechadas
 
 | # | Decisão | Escolha Definitiva |
 | :--- | :--- | :--- |
 | 1 | **Stack / Linguagem** | **C# / .NET 10** (`Slopia.sln`) |
-| 2 | **Renderização ASCII** | **SadConsole 10.10.1 + MonoGame.Framework.DesktopGL** (janela gráfica ASCII 60 FPS Windows/Linux) |
+| 2 | **Renderização ASCII** | **SadConsole 10.10.1 + MonoGame.Framework.DesktopGL** (60 FPS Windows/Linux) |
 | 3 | **Hardware-alvo da IA Local** | **RTX 5060 Ti 16 GB VRAM** (`Ollama` + `Qwen2.5-14B-Instruct` `Q4_K_M`) |
 | 4 | **Regras de PvP** | **Duelos consensuais** + **Zonas de PvP aberto** com drop parcial de itens + Combat Lock (estilo Tibia) |
 | 5 | **Idioma** | **Apenas Português (PT-BR)** |
 
-## 3. Como Executar o Vertical Slice (Fase 1)
-1. Subir o servidor dedicado:
-   ```powershell
-   dotnet run --project src/Slopia.Server
-   ```
-2. Abrir 1 ou 2 clientes ASCII (em terminais separados):
-   ```powershell
-   dotnet run --project src/Slopia.Client -- --name Danilo --autoconnect
-   dotnet run --project src/Slopia.Client -- --name Aliado --autoconnect
-   ```
-3. Rodar testes:
-   ```powershell
-   dotnet test Slopia.sln
-   ```
-
-## 4. Próximos Passos Imediatos (Fase 2 — Núcleo RPG)
-1. Criar catálogo data-driven das **8 classes base** em `data/classes/` (PT-BR) e fluxo de **criação de personagem** com Classe de Nascença (aleatória) + Classe Especializada (escolhida) + alocação manual de pontos de stat/skill do nível 1 ao 100.
-2. Implementar o sistema de **9 slots de equipamento** (`2 mãos` com suporte 1H/2H/Escudo/Dual-Wield + capacete, armadura, calça, bota, 2 anéis, amuleto), inventário e raridades.
-3. Implementar o executor determinístico da **Effect DSL v1** no `Slopia.Core` (suportando skills ativas/passivas, status FF7 como Haste/Slow/Burn/Poison/Barrier e consumo de MP) antes de conectar o LLM local na Fase 3.
-4. Evoluir o gerador procedural de Overworld (biomas, múltiplas zonas/chunks e cidades).
+## 3. Próximos Passos Imediatos (Fase 3 — Camada de IA Local)
+1. Implementar o cliente HTTP local em `Slopia.AI` compatível com OpenAI (`/v1/chat/completions` + JSON Schema) para `Ollama` / `llama.cpp` (com fallback limpo se Ollama estiver offline).
+2. Criar o sistema de prompts em camadas em `data/ai-prompts/` (`system-core`, `skill-tree`, `item-effect`, `monster-skill`, `npc-dialogue`) + `PromptContextBuilder`.
+3. Implementar o **`PowerBudgetValidator`** (validação estrutural, cálculo de `PowerScore`, clamping automático e fallback procedural) com suíte completa de testes unitários.
+4. Implementar a **fila assíncrona priorizada** no `Slopia.Server`:
+   - Geração de Skill Trees por Tier (`T1`..`T5`) considerando Classe de Nascença + Classe Especializada;
+   - Pool assíncrono pré-gerado de itens Raros/Épicos + mecânica **"Identificar Item"** para itens Lendários/Míticos;
+   - Bestiário persistente em SQLite com monstros procedurais e skills de IA cacheadas.

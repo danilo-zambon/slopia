@@ -1,3 +1,5 @@
+using Slopia.Core.Effects;
+
 namespace Slopia.Core.Models;
 
 public enum BattleActionType : byte
@@ -5,7 +7,8 @@ public enum BattleActionType : byte
     None = 0,
     Attack = 1,
     Defend = 2,
-    Flee = 3
+    Flee = 3,
+    UseSkill = 4
 }
 
 public enum CombatantSide : byte
@@ -37,6 +40,8 @@ public sealed class CombatantState
     public int MaxHp { get; set; }
     public int Mp { get; set; }
     public int MaxMp { get; set; }
+    public int ShieldHp { get; set; }
+    public double Threat { get; set; } = 10.0;
 
     /// <summary>
     /// Barra BTA de 0 a 1000.
@@ -47,8 +52,13 @@ public sealed class CombatantState
 
     public BattleActionType QueuedAction { get; set; } = BattleActionType.None;
     public string? QueuedTargetId { get; set; }
+    public string? QueuedSkillId { get; set; }
+
+    public List<ActiveStatusEffect> Statuses { get; } = [];
+    public List<SkillDefinition> Skills { get; } = [];
 
     public bool IsAlive => Hp > 0;
+    public bool HasStatus(StatusEffectKind kind) => Statuses.Any(s => s.Kind == kind && s.RemainingTurns > 0);
 }
 
 public sealed class BattleState
@@ -65,7 +75,7 @@ public sealed class BattleState
     public void AddLog(string line)
     {
         RecentLog.Enqueue(line);
-        while (RecentLog.Count > 12)
+        while (RecentLog.Count > 14)
         {
             RecentLog.Dequeue();
         }
@@ -84,12 +94,18 @@ public sealed class BattleState
             c.MaxHp,
             c.Mp,
             c.MaxMp,
+            c.ShieldHp,
             (int)Math.Round(c.Atb),
             StatsCalculator.AtbMax,
             c.IsDefending,
             c.QueuedAction,
             c.QueuedTargetId,
-            c.IsAlive)).ToList();
+            c.QueuedSkillId,
+            c.IsAlive,
+            c.Statuses.Where(s => s.RemainingTurns > 0).Select(s => s.Kind).Distinct().ToList(),
+            c.Skills.Where(s => s.Kind == SkillKind.Active)
+                .Select(s => new CombatSkillSummaryDto(s.Id, s.Name, s.MpCost, s.Target, s.Description))
+                .ToList())).ToList();
 
         return new BattleSnapshotDto(
             BattleId,
@@ -103,6 +119,13 @@ public sealed class BattleState
     }
 }
 
+public sealed record CombatSkillSummaryDto(
+    string Id,
+    string Name,
+    int MpCost,
+    SkillTarget Target,
+    string Description);
+
 public sealed record CombatantSnapshotDto(
     string Id,
     string Name,
@@ -114,12 +137,16 @@ public sealed record CombatantSnapshotDto(
     int MaxHp,
     int Mp,
     int MaxMp,
+    int ShieldHp,
     int Atb,
     int AtbMax,
     bool IsDefending,
     BattleActionType QueuedAction,
     string? QueuedTargetId,
-    bool IsAlive);
+    string? QueuedSkillId,
+    bool IsAlive,
+    List<StatusEffectKind> ActiveStatuses,
+    List<CombatSkillSummaryDto> ActiveSkills);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

@@ -37,8 +37,9 @@ public sealed class WebSocketSessionManager
 
             var initialMsg = ProtocolSerializer.DeserializeClient(initialJson);
             var requestedName = initialMsg is LoginIntent login ? login.PlayerName : "Viajante";
+            var requestedClassId = initialMsg is LoginIntent loginWithClass ? loginWithClass.SpecializedClassId : null;
 
-            var (player, initialOutbox) = _world.ConnectPlayer(requestedName);
+            var (player, initialOutbox) = _world.ConnectPlayer(requestedName, requestedClassId);
             playerId = player.Record.Id;
 
             var session = new WebSocketSession(playerId, socket);

@@ -27,9 +27,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
     public WelcomeMessage? Welcome { get; private set; }
     public WorldSnapshotMessage? LatestWorld { get; private set; }
+    public CharacterSheetMessage? CharacterSheet { get; private set; }
     public BattleStateMessage? ActiveBattle { get; private set; }
 
-    public void Connect(string serverUrl, string playerName)
+    public void Connect(string serverUrl, string playerName, string? specializedClassId = null)
     {
         if (IsConnecting || IsConnected)
             return;
@@ -37,7 +38,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
         IsConnecting = true;
         StatusText = $"Conectando a {serverUrl}...";
         _cts = new CancellationTokenSource();
-        _networkTask = Task.Run(() => RunNetworkLoopAsync(serverUrl, playerName, _cts.Token));
+        _networkTask = Task.Run(() => RunNetworkLoopAsync(serverUrl, playerName, specializedClassId, _cts.Token));
     }
 
     public void EnqueueSend(ClientMessage message)
@@ -58,15 +59,15 @@ public sealed class GameNetworkClient : IAsyncDisposable
         return list;
     }
 
-    public (WelcomeMessage? Welcome, WorldSnapshotMessage? World, BattleStateMessage? Battle) GetStateSnapshot()
+    public (WelcomeMessage? Welcome, WorldSnapshotMessage? World, CharacterSheetMessage? Sheet, BattleStateMessage? Battle) GetStateSnapshot()
     {
         lock (_stateLock)
         {
-            return (Welcome, LatestWorld, ActiveBattle);
+            return (Welcome, LatestWorld, CharacterSheet, ActiveBattle);
         }
     }
 
-    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, CancellationToken ct)
+    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, string? specializedClassId, CancellationToken ct)
     {
         try
         {
@@ -77,8 +78,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
             IsConnected = true;
             StatusText = "Conectado";
 
-            // Envia LoginIntent imediatamente
-            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName)), ct);
+            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName, specializedClassId)), ct);
 
             var sendLoop = Task.Run(() => SendLoopAsync(_socket, ct), ct);
             var receiveLoop = Task.Run(() => ReceiveLoopAsync(_socket, ct), ct);
@@ -131,7 +131,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
     private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken ct)
     {
-        var buffer = new byte[8192];
+        var buffer = new byte[16384];
         while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
         {
             using var ms = new MemoryStream();
@@ -173,6 +173,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
                     {
                         ActiveBattle = null;
                     }
+                    break;
+
+                case CharacterSheetMessage sheet:
+                    CharacterSheet = sheet;
                     break;
 
                 case BattleStateMessage battle:

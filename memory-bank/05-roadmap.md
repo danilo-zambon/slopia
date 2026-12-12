@@ -27,13 +27,13 @@ flowchart LR
 - [x] Cliente ASCII funcional em `SadConsole` (MonoGame DesktopGL) com telas de conexão, mapa/exploração, HUD FF7, chat e combate BTA com atalhos rápidos.
 - [x] Motor BTA base (`0..1000`, `DEX`, `Atacar`, `Defender`, `Fugir`, anti-AFK, pré-seleção de ação e entrada em batalha em andamento) + testes `xUnit`.
 
-## Fase 2 — Núcleo RPG (FF7 + Classes Duplas + Equipamentos + Mapa Procedural)
+## Fase 2 — Núcleo RPG (FF7 + Classes Duplas + Equipamentos + Mapa Procedural) *(Concluída)*
 **Critério de Pronto:** Criar personagem com 15 pontos aleatórios + Classe de Nascença (aleatória) + Classe Especializada (escolhida), evoluir de nível ganhando pontos de stat/skill, equipar itens nos 9 slots e explorar overworld procedural com biomas.
-- [ ] Fórmulas completas de stats primários e derivados FF7 + testes unitários (Lv 1–100).
-- [ ] Catálogo inicial de 8 classes base em `data/classes/` com lore e regras temáticas.
-- [ ] Sistema de 9 slots de equipamento (incluindo lógica de 1H/2H/Escudo/Dual-Wield) e raridades.
-- [ ] Gerador procedural de Overworld (Seed, biomas, cidades, entradas de masmorra).
-- [ ] Executor determinístico da **Effect DSL v1** (ainda testado com skills manuais/fixtures antes de plugar o LLM).
+- [x] Fórmulas completas de stats primários e derivados FF7 + testes unitários (Lv 1–100) + alocação manual de pontos (`[C]`).
+- [x] Catálogo data-driven de 8 classes base em `data/classes/classes.json` (PT-BR) com lore, afinidades, restrições temáticas e árvores iniciais.
+- [x] Sistema de 9 slots de equipamento (incluindo lógica 1H/2H/Escudo/Dual-Wield + 2 anéis), raridades (`Comum` a `Mítico`) e drops procedurais em combate (`[I]`).
+- [x] Gerador procedural de Overworld multi-bioma (`96×54`: Vila Segura, Planícies, Floresta, Pântano, Deserto, Fronteira PvP, 3 Portais de Masmorra) com câmera no cliente SadConsole.
+- [x] Executor determinístico da **Effect DSL v1** no `BtaEngine` (todas as 11 operações atômicas, status FF7 e passivas reativas) + casting direto em combate (`[4]..[9]`).
 
 ## Fase 3 — Camada de IA Local (Prompts + Power Budget + Geração Controlada)
 **Critério de Pronto:** Servidor conectado ao `Ollama` / `llama.cpp` local gerando Skill Trees por Tier, monstros no Bestiário e efeitos de itens raros+ sem travar o tick loop de 20 Hz e sempre passando pelo Power Budget Gate.

@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
+using Slopia.Core.Classes;
 using Slopia.Core.Combat;
+using Slopia.Core.Effects;
+using Slopia.Core.Items;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
 using Slopia.Server.Persistence;
@@ -10,12 +13,14 @@ public sealed class ConnectedPlayer
 {
     public required PlayerRecord Record { get; init; }
     public DerivedStats Derived { get; set; } = StatsCalculator.CalculateDerived(1, PrimaryStats.CreateDefaultLevel1());
+    public PrimaryStats TotalStats { get; set; } = PrimaryStats.CreateDefaultLevel1();
     public string? InBattleId { get; set; }
     public ZoneType LastZoneType { get; set; } = ZoneType.SafeTown;
+    public BiomeType LastBiome { get; set; } = BiomeType.Town;
     public long LastMoveTick { get; set; }
     public bool IsDirty { get; set; } = true;
 
-    public PlayerSummaryDto ToSummary() => new(
+    public PlayerSummaryDto ToSummary(ClassCatalog classes) => new(
         Record.Id,
         Record.Name,
         Record.X,
@@ -26,7 +31,9 @@ public sealed class ConnectedPlayer
         Record.Mp,
         Derived.MaxMp,
         InBattleId,
-        Record.Hp > 0);
+        Record.Hp > 0,
+        classes.GetRequired(Record.BirthClassId).Name,
+        classes.GetRequired(Record.SpecializedClassId).Name);
 }
 
 public sealed class WorldMonster
@@ -38,6 +45,7 @@ public sealed class WorldMonster
     public int Level { get; init; }
     public required PrimaryStats Stats { get; init; }
     public required DerivedStats Derived { get; init; }
+    public List<SkillDefinition> Skills { get; init; } = [];
     public int Hp { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
@@ -59,18 +67,18 @@ public sealed class WorldMonster
 public readonly record struct OutboundMessage(string PlayerId, ServerMessage Message);
 
 /// <summary>
-/// Simulação autoritativa do mundo (20 ticks/s).
-/// Totalmente desacoplada da camada WebSocket para ser determinística e testável.
+/// Simulação autoritativa do mundo (20 ticks/s) — Fase 2 (Núcleo RPG completo).
 /// </summary>
 public sealed class WorldSimulation
 {
-    private const int TargetMonsterCount = 8;
-    private const int MonsterRespawnIntervalTicks = 100; // 5 segundos
-    private const int MonsterWanderIntervalTicks = 45;   // ~2.25 segundos
-    private const int TownRegenIntervalTicks = 40;       // 2 segundos
-    private const int SnapshotBroadcastIntervalTicks = 2; // 10 Hz de snapshots suaves
+    private const int TargetMonsterCount = 18;
+    private const int MonsterRespawnIntervalTicks = 100; // 5s
+    private const int MonsterWanderIntervalTicks = 45;
+    private const int TownRegenIntervalTicks = 40;
+    private const int SnapshotBroadcastIntervalTicks = 2; // 10 Hz
 
     private readonly WorldDatabase _database;
+    private readonly ClassCatalog _classes;
     private readonly Random _rng;
     private readonly ConcurrentQueue<(string PlayerId, ClientMessage Message)> _incomingCommands = new();
     private readonly Dictionary<string, ConnectedPlayer> _players = new(StringComparer.Ordinal);
@@ -82,11 +90,13 @@ public sealed class WorldSimulation
     private int _battleSeq;
 
     public ProceduralMapGenerator Map { get; }
+    public ClassCatalog Classes => _classes;
     public long CurrentTick { get; private set; }
 
-    public WorldSimulation(WorldDatabase database, int mapSeed = 1337, int? rngSeed = null)
+    public WorldSimulation(WorldDatabase database, ClassCatalog classes, int mapSeed = 1337, int? rngSeed = null)
     {
         _database = database;
+        _classes = classes;
         Map = new ProceduralMapGenerator(mapSeed);
         _rng = rngSeed.HasValue ? new Random(rngSeed.Value) : new Random();
 
@@ -103,40 +113,45 @@ public sealed class WorldSimulation
         get { lock (_simLock) return _battles.Count; }
     }
 
-    public (ConnectedPlayer Player, List<OutboundMessage> InitialMessages) ConnectPlayer(string rawName)
+    public (ConnectedPlayer Player, List<OutboundMessage> InitialMessages) ConnectPlayer(
+        string rawName,
+        string? specializedClassId = null)
     {
         var safeName = SanitizeName(rawName);
         var outbox = new List<OutboundMessage>();
 
         lock (_simLock)
         {
-            // Se já houver sessão com mesmo nome, gera sufixo para testes rápidos com 2 clientes
             if (_players.Values.Any(p => p.Record.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase)))
             {
                 safeName = $"{safeName}_{_rng.Next(10, 99)}";
             }
 
-            var record = _database.LoadOrCreatePlayer(safeName, Map.TownSpawn, _rng);
+            var record = _database.LoadOrCreatePlayer(safeName, Map.TownSpawn, _classes, specializedClassId, _rng);
             if (!Map.IsWalkable(record.X, record.Y))
             {
                 record.X = Map.TownSpawn.X;
                 record.Y = Map.TownSpawn.Y;
             }
 
-            var derived = StatsCalculator.CalculateDerived(record.Level, record.Stats);
-            if (record.Hp <= 0 || record.Hp > derived.MaxHp)
-                record.Hp = derived.MaxHp;
-            if (record.Mp < 0 || record.Mp > derived.MaxMp)
-                record.Mp = derived.MaxMp;
-
             var player = new ConnectedPlayer
             {
                 Record = record,
-                Derived = derived,
-                LastZoneType = Map.GetZoneType(record.X, record.Y)
+                LastZoneType = Map.GetZoneType(record.X, record.Y),
+                LastBiome = Map.GetBiome(record.X, record.Y)
             };
 
+            RecalculatePlayerStats(player, clampVitals: true);
+            if (player.Record.Hp <= 0)
+                player.Record.Hp = player.Derived.MaxHp;
+
             _players[record.Id] = player;
+
+            var birthName = _classes.GetRequired(record.BirthClassId).Name;
+            var specName = _classes.GetRequired(record.SpecializedClassId).Name;
+            var synergyLabel = record.BirthClassId.Equals(record.SpecializedClassId, StringComparison.OrdinalIgnoreCase)
+                ? $"Sangue Puro ({birthName})"
+                : $"{birthName} (Nascenca) + {specName} (Especializada)";
 
             outbox.Add(new OutboundMessage(
                 record.Id,
@@ -151,9 +166,10 @@ public sealed class WorldSimulation
 
             outbox.Add(new OutboundMessage(
                 record.Id,
-                new LogMessage("system", $"Bem-vindo a Slopia, {record.Name}! Use WASD/Setas para andar e [E] para batalhar ou ajudar aliados (⚔).")));
+                new LogMessage("system", $"Bem-vindo, {record.Name}! Classes: {synergyLabel}. Use [I] Equipamentos, [C] Stats, [K] Skills, [E] Lutar/Ajudar.")));
 
-            BroadcastLogLocked(outbox, "system", $"{record.Name} conectou-se às {Map.ZoneName}.", excludePlayerId: record.Id);
+            BroadcastLogLocked(outbox, "system", $"{record.Name} ({specName}) entrou em {Map.ZoneName}.", excludePlayerId: record.Id);
+            outbox.Add(new OutboundMessage(record.Id, BuildCharacterSheetLocked(player)));
             outbox.Add(new OutboundMessage(record.Id, BuildWorldSnapshotLocked(player)));
 
             return (player, outbox);
@@ -168,7 +184,6 @@ public sealed class WorldSimulation
             if (!_players.Remove(playerId, out var player))
                 return outbox;
 
-            // Remove de batalha em andamento se desconectar durante Fase 1 (Combat Lock PvP será na Fase 4)
             if (player.InBattleId is not null && _battles.TryGetValue(player.InBattleId, out var battle))
             {
                 var combatant = battle.Combatants.FirstOrDefault(c => c.Id == playerId);
@@ -191,9 +206,6 @@ public sealed class WorldSimulation
         _incomingCommands.Enqueue((playerId, message));
     }
 
-    /// <summary>
-    /// Executa exatamente 1 tick autoritativo (50ms a 20 Hz) e retorna todas as mensagens a enviar aos clientes.
-    /// </summary>
     public List<OutboundMessage> StepTick()
     {
         var outbox = new List<OutboundMessage>();
@@ -202,13 +214,11 @@ public sealed class WorldSimulation
         {
             CurrentTick++;
 
-            // 1. Drenar comandos recebidos dos clientes
             while (_incomingCommands.TryDequeue(out var item))
             {
                 ProcessClientCommandLocked(item.PlayerId, item.Message, outbox);
             }
 
-            // 2. Regeneração na Vila Segura
             if (CurrentTick % TownRegenIntervalTicks == 0)
             {
                 foreach (var player in _players.Values)
@@ -217,15 +227,14 @@ public sealed class WorldSimulation
                     {
                         if (player.Record.Hp < player.Derived.MaxHp || player.Record.Mp < player.Derived.MaxMp)
                         {
-                            player.Record.Hp = Math.Min(player.Derived.MaxHp, player.Record.Hp + 8);
-                            player.Record.Mp = Math.Min(player.Derived.MaxMp, player.Record.Mp + 4);
+                            player.Record.Hp = Math.Min(player.Derived.MaxHp, player.Record.Hp + 10);
+                            player.Record.Mp = Math.Min(player.Derived.MaxMp, player.Record.Mp + 6);
                             player.IsDirty = true;
                         }
                     }
                 }
             }
 
-            // 3. Movimento simples de monstros livres + respawn periódico
             if (CurrentTick % MonsterWanderIntervalTicks == 0)
             {
                 WanderMonstersLocked();
@@ -236,10 +245,8 @@ public sealed class WorldSimulation
                 SpawnMonsterLocked();
             }
 
-            // 4. Avançar todas as batalhas BTA ativas
             AdvanceBattlesLocked(outbox);
 
-            // 5. Broadcast periódico de snapshots (10 Hz) e estados de batalha
             if (CurrentTick % SnapshotBroadcastIntervalTicks == 0)
             {
                 foreach (var player in _players.Values)
@@ -283,7 +290,133 @@ public sealed class WorldSimulation
             case ChatSendIntent chat:
                 HandleChatLocked(player, chat.Text, outbox);
                 break;
+
+            case AllocateStatIntent alloc:
+                HandleAllocateStatLocked(player, alloc.Stat, outbox);
+                break;
+
+            case UnlockSkillNodeIntent unlock:
+                HandleUnlockSkillNodeLocked(player, unlock.NodeId, outbox);
+                break;
+
+            case EquipItemIntent equip:
+                HandleEquipItemLocked(player, equip.ItemId, equip.TargetSlot, outbox);
+                break;
+
+            case UnequipSlotIntent unequip:
+                HandleUnequipSlotLocked(player, unequip.Slot, outbox);
+                break;
         }
+    }
+
+    private void HandleAllocateStatLocked(ConnectedPlayer player, StatKind stat, List<OutboundMessage> outbox)
+    {
+        if (player.Record.UnspentStatPoints <= 0)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Você não possui pontos de atributo disponíveis.")));
+            return;
+        }
+
+        player.Record.UnspentStatPoints--;
+        player.Record.Stats = player.Record.Stats.WithIncrement(stat, 1);
+        RecalculatePlayerStats(player, clampVitals: true);
+        _database.SavePlayer(player.Record);
+
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"+1 ponto alocado em {stat.ToString().ToUpperInvariant()}! Restantes: {player.Record.UnspentStatPoints}.")));
+        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+    }
+
+    private void HandleUnlockSkillNodeLocked(ConnectedPlayer player, string nodeId, List<OutboundMessage> outbox)
+    {
+        if (player.Record.UnspentSkillPoints <= 0)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Você não possui pontos de habilidade disponíveis.")));
+            return;
+        }
+
+        var available = GetPlayerClassTreeNodes(player);
+        var node = available.FirstOrDefault(n => n.NodeId.Equals(nodeId, StringComparison.OrdinalIgnoreCase));
+        if (node is null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Nó de habilidade não pertence às suas classes.")));
+            return;
+        }
+
+        if (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Esta habilidade já foi desbloqueada.")));
+            return;
+        }
+
+        if (player.Record.Level < node.RequiredLevel)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"Requer nível {node.RequiredLevel} para desbloquear {node.Skill.Name}.")));
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(node.ParentNodeId) &&
+            !player.Record.UnlockedNodeIds.Contains(node.ParentNodeId, StringComparer.OrdinalIgnoreCase))
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Desbloqueie primeiro a habilidade anterior na árvore.")));
+            return;
+        }
+
+        player.Record.UnspentSkillPoints--;
+        player.Record.UnlockedNodeIds.Add(node.NodeId);
+        _database.SavePlayer(player.Record);
+
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Nova habilidade desbloqueada: [{node.Skill.Name}]!")));
+        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+    }
+
+    private void HandleEquipItemLocked(ConnectedPlayer player, string itemId, EquipmentSlot? targetSlot, List<OutboundMessage> outbox)
+    {
+        if (player.InBattleId is not null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Não é possível trocar equipamentos durante uma batalha.")));
+            return;
+        }
+
+        var item = player.Record.Inventory.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+        if (item is null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Item não encontrado no inventário.")));
+            return;
+        }
+
+        var (success, error, unequipped) = player.Record.Equipment.TryEquip(item, player.Record.Level, targetSlot);
+        if (!success)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage(error ?? "Falha ao equipar item.")));
+            return;
+        }
+
+        player.Record.Inventory.Remove(item);
+        player.Record.Inventory.AddRange(unequipped);
+        RecalculatePlayerStats(player, clampVitals: true);
+        _database.SavePlayer(player.Record);
+
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Equipado: [{item.Rarity}] {item.Name}.")));
+        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
+    }
+
+    private void HandleUnequipSlotLocked(ConnectedPlayer player, EquipmentSlot slot, List<OutboundMessage> outbox)
+    {
+        if (player.InBattleId is not null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Não é possível trocar equipamentos durante uma batalha.")));
+            return;
+        }
+
+        if (!player.Record.Equipment.Equipped.Remove(slot, out var removed))
+            return;
+
+        player.Record.Inventory.Add(removed);
+        RecalculatePlayerStats(player, clampVitals: true);
+        _database.SavePlayer(player.Record);
+
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Desequipado: {removed.Name}.")));
+        outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
     }
 
     private void HandleMoveLocked(ConnectedPlayer player, int dx, int dy, List<OutboundMessage> outbox)
@@ -291,7 +424,6 @@ public sealed class WorldSimulation
         if (player.InBattleId is not null)
             return;
 
-        // Rate limit simples: no máximo 1 passo a cada 2 ticks (10 passos/s)
         if (CurrentTick - player.LastMoveTick < 2)
             return;
 
@@ -311,21 +443,16 @@ public sealed class WorldSimulation
         player.LastMoveTick = CurrentTick;
         player.IsDirty = true;
 
+        var newBiome = Map.GetBiome(targetX, targetY);
         var newZone = Map.GetZoneType(targetX, targetY);
-        if (newZone != player.LastZoneType)
+        if (newBiome != player.LastBiome || newZone != player.LastZoneType)
         {
+            player.LastBiome = newBiome;
             player.LastZoneType = newZone;
-            var zoneMsg = newZone switch
-            {
-                ZoneType.SafeTown => "Você entrou na Vila Segura de Slopia (regeneração ativa).",
-                ZoneType.WildPve => "Você entrou nas Terras Selvagens (PvE). Aproxime-se de monstros ou batalhas (⚔) e pressione [E].",
-                ZoneType.OpenPvp => "ATENÇÃO: Você entrou na Fronteira PvP Aberta! (Drop parcial ao morrer será ativado na Fase 4).",
-                _ => string.Empty
-            };
-            if (!string.IsNullOrEmpty(zoneMsg))
-            {
-                outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(newZone == ZoneType.OpenPvp ? "pvp" : "system", zoneMsg)));
-            }
+            var label = ProceduralMapGenerator.GetBiomeLabelPtBr(newBiome);
+            var category = newZone == ZoneType.OpenPvp ? "pvp" : "system";
+            var extra = newZone == ZoneType.OpenPvp ? " (ATENCAO: PvP aberto com drop parcial na Fase 4!)" : "";
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Região: {label}{extra}")));
         }
     }
 
@@ -336,7 +463,6 @@ public sealed class WorldSimulation
 
         var playerPos = new GridPos(player.Record.X, player.Record.Y);
 
-        // 1. Prioridade: entrar em batalha aliada visível próxima (distância <= 5)
         var nearbyBattle = _battles.Values
             .Where(b => b.Outcome == BattleOutcome.Ongoing)
             .OrderBy(b => playerPos.ManhattanDistance(new GridPos(b.OriginX, b.OriginY)))
@@ -348,7 +474,6 @@ public sealed class WorldSimulation
             return;
         }
 
-        // 2. Iniciar batalha contra monstro próximo (distância <= 2)
         var nearbyMonster = _monsters.Values
             .Where(m => m.InBattleId is null && m.Hp > 0)
             .OrderBy(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)))
@@ -360,7 +485,6 @@ public sealed class WorldSimulation
             return;
         }
 
-        // 3. Descansar na Vila Segura
         if (Map.GetZoneType(player.Record.X, player.Record.Y) == ZoneType.SafeTown)
         {
             player.Record.Hp = player.Derived.MaxHp;
@@ -384,11 +508,9 @@ public sealed class WorldSimulation
             IsPvp = false
         };
 
-        var playerCombatant = CreatePlayerCombatant(starter, initialAtb: 350);
-        battle.Combatants.Add(playerCombatant);
+        battle.Combatants.Add(CreatePlayerCombatant(starter, initialAtb: 350));
         starter.InBattleId = battleId;
 
-        // Inclui o monstro principal e opcionalmente 1 monstro adjacente livre para batalhas mais ricas
         var enemies = new List<WorldMonster> { primaryMonster };
         var extra = _monsters.Values.FirstOrDefault(m =>
             m.Id != primaryMonster.Id &&
@@ -404,7 +526,7 @@ public sealed class WorldSimulation
         foreach (var monster in enemies)
         {
             monster.InBattleId = battleId;
-            battle.Combatants.Add(new CombatantState
+            var enemyCombatant = new CombatantState
             {
                 Id = monster.Id,
                 Name = monster.Name,
@@ -419,10 +541,12 @@ public sealed class WorldSimulation
                 Mp = monster.Derived.MaxMp,
                 MaxMp = monster.Derived.MaxMp,
                 Atb = _rng.Next(50, 250)
-            });
+            };
+            enemyCombatant.Skills.AddRange(monster.Skills);
+            battle.Combatants.Add(enemyCombatant);
         }
 
-        var enemyNames = string.Join(", ", enemies.Select(e => e.Name));
+        var enemyNames = string.Join(", ", enemies.Select(e => $"{e.Name} (Lv.{e.Level})"));
         battle.AddLog($"Combate BTA iniciado contra {enemyNames}!");
         _battles[battleId] = battle;
 
@@ -430,7 +554,7 @@ public sealed class WorldSimulation
         BroadcastLogLocked(
             outbox,
             "combat",
-            $"[⚔] {starter.Record.Name} iniciou batalha contra {enemyNames} em ({battle.OriginX},{battle.OriginY})! Jogadores próximos podem ajudar com [E].");
+            $"[⚔] {starter.Record.Name} iniciou batalha contra {enemyNames} em ({battle.OriginX},{battle.OriginY})!");
     }
 
     private void HandleJoinBattleLocked(ConnectedPlayer player, string battleId, List<OutboundMessage> outbox)
@@ -460,13 +584,12 @@ public sealed class WorldSimulation
             player.InBattleId = battle.BattleId;
             var snapshot = battle.ToSnapshot();
 
-            // Notifica imediatamente todos os jogadores na batalha
             foreach (var pId in battle.Combatants.Where(c => c.IsPlayer).Select(c => c.Id))
             {
                 outbox.Add(new OutboundMessage(pId, new BattleStateMessage(snapshot)));
             }
 
-            BroadcastLogLocked(outbox, "combat", $"[⚔] {player.Record.Name} entrou na batalha {battle.BattleId} para auxiliar os aliados!");
+            BroadcastLogLocked(outbox, "combat", $"[⚔] {player.Record.Name} entrou na batalha {battle.BattleId} para auxiliar!");
         }
     }
 
@@ -478,7 +601,7 @@ public sealed class WorldSimulation
         if (!_battles.TryGetValue(intent.BattleId, out var battle))
             return;
 
-        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId))
+        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, intent.SkillId))
         {
             outbox.Add(new OutboundMessage(player.Record.Id, new BattleStateMessage(battle.ToSnapshot())));
         }
@@ -504,7 +627,6 @@ public sealed class WorldSimulation
         {
             var tickEvents = BtaEngine.AdvanceTick(battle, _rng);
 
-            // Sincroniza HP/MP dos combatentes vivos de volta para jogadores e monstros
             foreach (var c in battle.Combatants)
             {
                 if (c.IsPlayer && _players.TryGetValue(c.Id, out var player))
@@ -551,7 +673,8 @@ public sealed class WorldSimulation
             .Select(c => _players[c.Id])
             .ToList();
 
-        var totalXp = enemyCombatants.Sum(e => 25 + (e.Level * 15));
+        var totalXp = enemyCombatants.Sum(e => 30 + (e.Level * 20));
+        var maxEnemyLevel = enemyCombatants.Count > 0 ? enemyCombatants.Max(e => e.Level) : 1;
 
         foreach (var enemy in enemyCombatants)
         {
@@ -572,11 +695,22 @@ public sealed class WorldSimulation
             string summary;
             if (battle.Outcome == BattleOutcome.AlliesWon)
             {
-                var xpGain = Math.Max(10, totalXp / Math.Max(1, allyPlayers.Count));
-                var leveledUp = GrantXpLocked(player, xpGain);
-                summary = leveledUp
-                    ? $"Vitória! +{xpGain} XP — SUBIU PARA O NÍVEL {player.Record.Level}!"
-                    : $"Vitória! Você recebeu +{xpGain} XP.";
+                var xpGain = Math.Max(15, totalXp / Math.Max(1, allyPlayers.Count));
+                var levelsGained = GrantXpLocked(player, xpGain);
+
+                // Chance de drop de item procedural (65% base + bônus de LCK)
+                string dropNote = string.Empty;
+                var dropChance = Math.Min(0.95, 0.65 + (player.TotalStats.Lck * 0.004));
+                if (_rng.NextDouble() <= dropChance && player.Record.Inventory.Count < 40)
+                {
+                    var loot = ProceduralItemGenerator.RollLootDrop(maxEnemyLevel, _rng);
+                    player.Record.Inventory.Add(loot);
+                    dropNote = $" | Drop: [{loot.Rarity}] {loot.Name}!";
+                }
+
+                summary = levelsGained > 0
+                    ? $"Vitória! +{xpGain} XP — SUBIU PARA LV.{player.Record.Level} (+{levelsGained} Stat / +{levelsGained} Skill)!{dropNote}"
+                    : $"Vitória! +{xpGain} XP.{dropNote}";
 
                 if (player.Record.Hp <= 0)
                 {
@@ -592,6 +726,7 @@ public sealed class WorldSimulation
                 player.Record.X = Map.TownSpawn.X;
                 player.Record.Y = Map.TownSpawn.Y;
                 player.LastZoneType = ZoneType.SafeTown;
+                player.LastBiome = BiomeType.Town;
                 player.Record.Hp = Math.Max(1, player.Derived.MaxHp / 2);
                 summary = "Derrota! Você acordou na Vila Segura de Slopia com 50% de HP.";
             }
@@ -599,31 +734,101 @@ public sealed class WorldSimulation
             _database.SavePlayer(player.Record);
             outbox.Add(new OutboundMessage(player.Record.Id, new BattleEndedMessage(battle.BattleId, battle.Outcome, summary)));
             outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("combat", summary)));
+            outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
         }
     }
 
-    private static bool GrantXpLocked(ConnectedPlayer player, int xpGain)
+    private int GrantXpLocked(ConnectedPlayer player, int xpGain)
     {
         player.Record.Xp += xpGain;
-        var leveledUp = false;
+        var levelsGained = 0;
 
         while (player.Record.Level < 100 && player.Record.Xp >= StatsCalculator.XpRequiredForNextLevel(player.Record.Level))
         {
             player.Record.Xp -= StatsCalculator.XpRequiredForNextLevel(player.Record.Level);
             player.Record.Level++;
-            // Fase 1: aplica +1 ponto de forma simples até a UI de alocação da Fase 2
-            player.Record.Stats = player.Record.Stats with
-            {
-                Str = player.Record.Stats.Str + 1,
-                Vit = player.Record.Stats.Vit + 1
-            };
-            player.Derived = StatsCalculator.CalculateDerived(player.Record.Level, player.Record.Stats);
-            player.Record.Hp = player.Derived.MaxHp;
-            player.Record.Mp = player.Derived.MaxMp;
-            leveledUp = true;
+            player.Record.UnspentStatPoints++;
+            player.Record.UnspentSkillPoints++;
+            levelsGained++;
         }
 
-        return leveledUp;
+        if (levelsGained > 0)
+        {
+            RecalculatePlayerStats(player, clampVitals: false);
+            player.Record.Hp = player.Derived.MaxHp;
+            player.Record.Mp = player.Derived.MaxMp;
+        }
+
+        return levelsGained;
+    }
+
+    private static void RecalculatePlayerStats(ConnectedPlayer player, bool clampVitals)
+    {
+        var bonus = player.Record.Equipment.AggregateBonuses();
+        player.TotalStats = player.Record.Stats.Add(bonus.Stats);
+        player.Derived = StatsCalculator.CalculateDerived(player.Record.Level, player.Record.Stats, player.Record.Equipment);
+
+        if (clampVitals)
+        {
+            player.Record.Hp = Math.Clamp(player.Record.Hp, 0, player.Derived.MaxHp);
+            player.Record.Mp = Math.Clamp(player.Record.Mp, 0, player.Derived.MaxMp);
+        }
+    }
+
+    private List<SkillTreeNode> GetPlayerClassTreeNodes(ConnectedPlayer player)
+    {
+        var birth = _classes.GetRequired(player.Record.BirthClassId);
+        var spec = _classes.GetRequired(player.Record.SpecializedClassId);
+
+        var nodes = new List<SkillTreeNode>(birth.StarterTree);
+        if (!birth.Id.Equals(spec.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            nodes.AddRange(spec.StarterTree);
+        }
+
+        return nodes;
+    }
+
+    private List<SkillDefinition> ResolveActiveAndPassiveSkills(ConnectedPlayer player)
+    {
+        var list = new List<SkillDefinition>();
+        var nodes = GetPlayerClassTreeNodes(player);
+
+        foreach (var node in nodes)
+        {
+            if (player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
+            {
+                list.Add(node.Skill);
+            }
+        }
+
+        // Adiciona skills concedidas por itens equipados (Raro+)
+        var equipBonus = player.Record.Equipment.AggregateBonuses();
+        list.AddRange(equipBonus.Skills);
+
+        return list;
+    }
+
+    private CombatantState CreatePlayerCombatant(ConnectedPlayer player, double initialAtb)
+    {
+        var combatant = new CombatantState
+        {
+            Id = player.Record.Id,
+            Name = player.Record.Name,
+            Glyph = '@',
+            IsPlayer = true,
+            Side = CombatantSide.Allies,
+            Level = player.Record.Level,
+            Stats = player.TotalStats,
+            Derived = player.Derived,
+            Hp = player.Record.Hp,
+            MaxHp = player.Derived.MaxHp,
+            Mp = player.Record.Mp,
+            MaxMp = player.Derived.MaxMp,
+            Atb = initialAtb
+        };
+        combatant.Skills.AddRange(ResolveActiveAndPassiveSkills(player));
+        return combatant;
     }
 
     private void SpawnInitialMonsters()
@@ -636,33 +841,144 @@ public sealed class WorldSimulation
 
     private void SpawnMonsterLocked()
     {
-        var templates = new[]
-        {
-            ("Goblin Errante", 'g', "#FF6655", 1, new PrimaryStats(6, 5, 3, 3, 7, 4)),
-            ("Slime Ácido", 's', "#66FF88", 1, new PrimaryStats(5, 7, 4, 4, 5, 3)),
-            ("Lobo Cinzento", 'w', "#CCCCCC", 2, new PrimaryStats(8, 6, 3, 4, 9, 6)),
-            ("Esqueleto Vigia", 'e', "#FFEE88", 3, new PrimaryStats(9, 7, 5, 5, 7, 5))
-        };
-
-        var pick = templates[_rng.Next(templates.Length)];
         var pos = Map.FindRandomWalkableInWildPve(_rng);
-        var derived = StatsCalculator.CalculateDerived(pick.Item4, pick.Item5, weaponAtk: 3, armorDef: 1);
+        var biome = Map.GetBiome(pos.X, pos.Y);
+
+        var (name, glyph, color, level, stats, skills) = RollMonsterForBiome(biome);
+        var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: 3 + level, armorDef: 1 + (level / 2));
 
         var monster = new WorldMonster
         {
             Id = $"mon_{++_monsterSeq}",
-            Name = pick.Item1,
-            Glyph = pick.Item2,
-            ColorHex = pick.Item3,
-            Level = pick.Item4,
-            Stats = pick.Item5,
+            Name = name,
+            Glyph = glyph,
+            ColorHex = color,
+            Level = level,
+            Stats = stats,
             Derived = derived,
+            Skills = skills,
             Hp = derived.MaxHp,
             X = pos.X,
             Y = pos.Y
         };
 
         _monsters[monster.Id] = monster;
+    }
+
+    private (string Name, char Glyph, string Color, int Level, PrimaryStats Stats, List<SkillDefinition> Skills)
+        RollMonsterForBiome(BiomeType biome)
+    {
+        return biome switch
+        {
+            BiomeType.Forest => _rng.Next(2) == 0
+                ? ("Lobo da Floresta", 'w', "#CCCCCC", _rng.Next(3, 6), new PrimaryStats(10, 8, 4, 5, 12, 7),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_mordida_veloz",
+                        Name = "Mordida Veloz",
+                        Description = "Ataque rápido que adianta o BTA do lobo.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.SingleEnemy,
+                        MpCost = 8,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Dex, Multiplier = 1.25 },
+                            new EffectOperation { Op = EffectOp.AtbShift, Delta = -140 }
+                        ]
+                    }])
+                : ("Ent Jovem", 'E', "#55CC55", _rng.Next(4, 7), new PrimaryStats(11, 13, 6, 7, 5, 4),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_casca_dura",
+                        Name = "Casca Reforcada",
+                        Description = "Cria escudo natural e aplica Barreira.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.Self,
+                        MpCost = 10,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Shield, ScalingStat = StatKind.Vit, Multiplier = 1.8, DurationTurns = 2 },
+                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Barrier, Chance = 1.0, DurationTurns = 2, Potency = 0.35 }
+                        ]
+                    }]),
+
+            BiomeType.Swamp => _rng.Next(2) == 0
+                ? ("Espectro do Pantano", 'S', "#AA77FF", _rng.Next(5, 9), new PrimaryStats(8, 9, 13, 10, 10, 6),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_toque_pantano",
+                        Name = "Névoa Tóxica",
+                        Description = "Envenena e retarda o alvo.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.SingleEnemy,
+                        Element = ElementType.Poison,
+                        MpCost = 10,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.20, DamageType = DamageType.Magical, Element = ElementType.Poison },
+                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.70, DurationTurns = 3, Potency = 0.12 }
+                        ]
+                    }])
+                : ("Hidra do Lodo", 'H', "#66DD77", _rng.Next(6, 10), new PrimaryStats(13, 14, 9, 8, 8, 5),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_cuspe_acido",
+                        Name = "Cuspe Ácido",
+                        Description = "Ácido corrosivo em área.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.AllEnemies,
+                        Element = ElementType.Poison,
+                        MpCost = 12,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 0.95, DamageType = DamageType.Magical, Element = ElementType.Poison },
+                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.50, DurationTurns = 2, Potency = 0.10 }
+                        ]
+                    }]),
+
+            BiomeType.Desert => ("Golem de Areia", 'G', "#EEBB66", _rng.Next(8, 12), new PrimaryStats(16, 17, 7, 9, 7, 5),
+                [new SkillDefinition
+                {
+                    Id = "mon_tempestade_areia",
+                    Name = "Tempestade de Areia",
+                    Description = "Cega os inimigos com areia escaldante.",
+                    Kind = SkillKind.Active,
+                    Target = SkillTarget.AllEnemies,
+                    Element = ElementType.Fire,
+                    MpCost = 14,
+                    Effects = [
+                        new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.15, Element = ElementType.Fire },
+                        new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Blind, Chance = 0.55, DurationTurns = 2, Potency = 0.35 }
+                    ]
+                }]),
+
+            _ => _rng.Next(2) == 0
+                ? ("Goblin Errante", 'g', "#FF6655", _rng.Next(1, 3), new PrimaryStats(6, 5, 3, 3, 7, 4),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_golpe_sujo",
+                        Name = "Golpe Sujo",
+                        Description = "Corte oportunista que atrasa o BTA.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.SingleEnemy,
+                        MpCost = 6,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Str, Multiplier = 1.20 },
+                            new EffectOperation { Op = EffectOp.AtbShift, Delta = -100 }
+                        ]
+                    }])
+                : ("Slime Ácido", 's', "#66FF88", _rng.Next(1, 3), new PrimaryStats(5, 7, 5, 4, 5, 3),
+                    [new SkillDefinition
+                    {
+                        Id = "mon_gosma_toxica",
+                        Name = "Gosma Tóxica",
+                        Description = "Dispara gosma ácida que pode envenenar.",
+                        Kind = SkillKind.Active,
+                        Target = SkillTarget.SingleEnemy,
+                        Element = ElementType.Poison,
+                        MpCost = 6,
+                        Effects = [
+                            new EffectOperation { Op = EffectOp.Damage, ScalingStat = StatKind.Mag, Multiplier = 1.15, DamageType = DamageType.Magical, Element = ElementType.Poison },
+                            new EffectOperation { Op = EffectOp.ApplyStatus, Status = StatusEffectKind.Poison, Chance = 0.55, DurationTurns = 2, Potency = 0.10 }
+                        ]
+                    }])
+        };
     }
 
     private void WanderMonstersLocked()
@@ -688,26 +1004,36 @@ public sealed class WorldSimulation
         }
     }
 
-    private static CombatantState CreatePlayerCombatant(ConnectedPlayer player, double initialAtb) => new()
+    private CharacterSheetMessage BuildCharacterSheetLocked(ConnectedPlayer player)
     {
-        Id = player.Record.Id,
-        Name = player.Record.Name,
-        Glyph = '@',
-        IsPlayer = true,
-        Side = CombatantSide.Allies,
-        Level = player.Record.Level,
-        Stats = player.Record.Stats,
-        Derived = player.Derived,
-        Hp = player.Record.Hp,
-        MaxHp = player.Derived.MaxHp,
-        Mp = player.Record.Mp,
-        MaxMp = player.Derived.MaxMp,
-        Atb = initialAtb
-    };
+        var birth = _classes.GetRequired(player.Record.BirthClassId);
+        var spec = _classes.GetRequired(player.Record.SpecializedClassId);
+
+        return new CharacterSheetMessage(
+            player.Record.Id,
+            player.Record.Name,
+            player.Record.Level,
+            player.Record.Xp,
+            StatsCalculator.XpRequiredForNextLevel(player.Record.Level),
+            player.Record.UnspentStatPoints,
+            player.Record.UnspentSkillPoints,
+            birth.Id,
+            birth.Name,
+            spec.Id,
+            spec.Name,
+            birth.Id.Equals(spec.Id, StringComparison.OrdinalIgnoreCase),
+            player.Record.Stats,
+            player.TotalStats,
+            player.Derived,
+            new Dictionary<EquipmentSlot, ItemInstance>(player.Record.Equipment.Equipped),
+            new List<ItemInstance>(player.Record.Inventory),
+            GetPlayerClassTreeNodes(player),
+            new List<string>(player.Record.UnlockedNodeIds));
+    }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)
     {
-        var players = _players.Values.Select(p => p.ToSummary()).ToList();
+        var players = _players.Values.Select(p => p.ToSummary(_classes)).ToList();
         var monsters = _monsters.Values.Where(m => m.Hp > 0).Select(m => m.ToSummary()).ToList();
         var battles = _battles.Values
             .Where(b => b.Outcome == BattleOutcome.Ongoing)
@@ -724,10 +1050,13 @@ public sealed class WorldSimulation
             CurrentTick,
             Map.ZoneName,
             Map.GetZoneType(viewer.Record.X, viewer.Record.Y),
-            viewer.ToSummary(),
-            viewer.Record.Stats,
+            Map.GetBiome(viewer.Record.X, viewer.Record.Y),
+            viewer.ToSummary(_classes),
+            viewer.TotalStats,
             viewer.Record.Xp,
             StatsCalculator.XpRequiredForNextLevel(viewer.Record.Level),
+            viewer.Record.UnspentStatPoints,
+            viewer.Record.UnspentSkillPoints,
             players,
             monsters,
             battles);

@@ -1,4 +1,5 @@
 using Slopia.AI;
+using Slopia.Core.Classes;
 using Slopia.Server;
 using Slopia.Server.Networking;
 using Slopia.Server.Persistence;
@@ -13,6 +14,7 @@ var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH")
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 builder.Services.AddSingleton<IAiContentService, NullAiContentService>();
+builder.Services.AddSingleton(_ => ClassCatalog.LoadDefault());
 builder.Services.AddSingleton(_ => new WorldDatabase(dbPath));
 builder.Services.AddSingleton<WorldSimulation>();
 builder.Services.AddSingleton<WebSocketSessionManager>();

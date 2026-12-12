@@ -9,7 +9,20 @@ public enum TileType : byte
     Road = 4,
     TownFloor = 5,
     PvpGround = 6,
-    DungeonPortal = 7
+    DungeonPortal = 7,
+    Swamp = 8,
+    Sand = 9,
+    Mountain = 10
+}
+
+public enum BiomeType : byte
+{
+    Town = 0,
+    Plains = 1,
+    Forest = 2,
+    Swamp = 3,
+    Desert = 4,
+    PvpFrontier = 5
 }
 
 public enum ZoneType : byte
@@ -35,7 +48,9 @@ public sealed record PlayerSummaryDto(
     int Mp,
     int MaxMp,
     string? InBattleId,
-    bool IsAlive);
+    bool IsAlive,
+    string BirthClassName = "",
+    string SpecializedClassName = "");
 
 public sealed record MonsterSummaryDto(
     string Id,
@@ -69,6 +84,9 @@ public static class TileGlyphs
         TileType.TownFloor => '_',
         TileType.PvpGround => ',',
         TileType.DungeonPortal => 'O',
+        TileType.Swamp => ';',
+        TileType.Sand => '"',
+        TileType.Mountain => '^',
         _ => '.'
     };
 
@@ -82,8 +100,11 @@ public static class TileGlyphs
         '_' => TileType.TownFloor,
         ',' => TileType.PvpGround,
         'O' => TileType.DungeonPortal,
+        ';' => TileType.Swamp,
+        '"' => TileType.Sand,
+        '^' => TileType.Mountain,
         _ => TileType.Grass
     };
 
-    public static bool IsWalkable(TileType tile) => tile is not (TileType.Tree or TileType.Water or TileType.StoneWall);
+    public static bool IsWalkable(TileType tile) => tile is not (TileType.Tree or TileType.Water or TileType.StoneWall or TileType.Mountain);
 }

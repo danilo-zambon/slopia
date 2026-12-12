@@ -1,3 +1,5 @@
+using Slopia.Core.Effects;
+
 namespace Slopia.Core.Models;
 
 /// <summary>
@@ -11,6 +13,8 @@ public sealed record PrimaryStats(
     int Dex,
     int Lck)
 {
+    public static PrimaryStats Zero => new(0, 0, 0, 0, 0, 0);
+
     public static PrimaryStats CreateDefaultLevel1() => new(Str: 8, Vit: 8, Mag: 7, Spr: 7, Dex: 8, Lck: 7);
 
     /// <summary>
@@ -26,6 +30,36 @@ public sealed record PrimaryStats(
 
         return new PrimaryStats(values[0], values[1], values[2], values[3], values[4], values[5]);
     }
+
+    public int Get(StatKind stat) => stat switch
+    {
+        StatKind.Str => Str,
+        StatKind.Vit => Vit,
+        StatKind.Mag => Mag,
+        StatKind.Spr => Spr,
+        StatKind.Dex => Dex,
+        StatKind.Lck => Lck,
+        _ => Str
+    };
+
+    public PrimaryStats WithIncrement(StatKind stat, int delta = 1) => stat switch
+    {
+        StatKind.Str => this with { Str = Str + delta },
+        StatKind.Vit => this with { Vit = Vit + delta },
+        StatKind.Mag => this with { Mag = Mag + delta },
+        StatKind.Spr => this with { Spr = Spr + delta },
+        StatKind.Dex => this with { Dex = Dex + delta },
+        StatKind.Lck => this with { Lck = Lck + delta },
+        _ => this
+    };
+
+    public PrimaryStats Add(PrimaryStats other) => new(
+        Str + other.Str,
+        Vit + other.Vit,
+        Mag + other.Mag,
+        Spr + other.Spr,
+        Dex + other.Dex,
+        Lck + other.Lck);
 }
 
 /// <summary>
@@ -46,18 +80,36 @@ public static class StatsCalculator
 {
     public const int BaseTickRateHz = 20;
     public const int AtbMax = 1000;
-
-    /// <summary>
-    /// Taxa base de preenchimento da barra BTA por tick (20 Hz).
-    /// Com DEX = 8, enche ~1000 em ~3.6 segundos (~13.8/tick).
-    /// </summary>
     public const double BaseAtbPerTick = 12.0;
 
     public static DerivedStats CalculateDerived(
         int level,
+        PrimaryStats baseStats,
+        EquipmentLoadout? equipment = null)
+    {
+        if (equipment is not null)
+        {
+            var bonus = equipment.AggregateBonuses();
+            var totalStats = baseStats.Add(bonus.Stats);
+            return CalculateDerived(
+                level,
+                totalStats,
+                weaponAtk: Math.Max(4, bonus.Atk),
+                armorDef: Math.Max(2, bonus.Def),
+                weaponMatk: Math.Max(4, bonus.Matk),
+                armorMdef: Math.Max(2, bonus.Mdef),
+                bonusHp: bonus.Hp,
+                bonusMp: bonus.Mp);
+        }
+
+        return CalculateDerived(level, baseStats, 6, 3, 4, 3, 0, 0);
+    }
+
+    public static DerivedStats CalculateDerived(
+        int level,
         PrimaryStats stats,
-        int weaponAtk = 6,
-        int armorDef = 3,
+        int weaponAtk,
+        int armorDef,
         int weaponMatk = 4,
         int armorMdef = 3,
         int bonusHp = 0,

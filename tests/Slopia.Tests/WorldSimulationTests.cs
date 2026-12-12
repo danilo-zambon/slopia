@@ -1,3 +1,4 @@
+using Slopia.Core.Classes;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
 using Slopia.Server.Persistence;
@@ -16,15 +17,16 @@ public sealed class WorldSimulationTests
 
         try
         {
+            var classes = ClassCatalog.LoadDefault();
             var db = new WorldDatabase(dbPath);
-            var sim = new WorldSimulation(db, mapSeed: 1337, rngSeed: 123);
+            var sim = new WorldSimulation(db, classes, mapSeed: 1337, rngSeed: 123);
 
-            var (p1, p1Init) = sim.ConnectPlayer("Danilo");
-            var (p2, _) = sim.ConnectPlayer("Aliado");
+            var (p1, p1Init) = sim.ConnectPlayer("Danilo", "guerreiro");
+            var (p2, _) = sim.ConnectPlayer("Aliado", "clerigo");
 
             var initialSnapshot = p1Init.Select(o => o.Message).OfType<WorldSnapshotMessage>().First();
             Assert.NotEmpty(initialSnapshot.Monsters);
-            var targetMonster = initialSnapshot.Monsters[0];
+            var targetMonster = initialSnapshot.Monsters.OrderBy(m => m.Level).First();
 
             // Posiciona os dois jogadores próximos ao monstro para simular encontro no mapa
             p1.Record.X = targetMonster.X;
@@ -83,7 +85,7 @@ public sealed class WorldSimulationTests
 
             // Confirma persistência no SQLite WAL ao reconectar
             sim.DisconnectPlayer(p1.Record.Id);
-            var reloaded = db.LoadOrCreatePlayer("Danilo", sim.Map.TownSpawn, new Random(1));
+            var reloaded = db.LoadOrCreatePlayer("Danilo", sim.Map.TownSpawn, classes, null, new Random(1));
             Assert.Equal(p1.Record.Id, reloaded.Id);
             Assert.Equal(p1.Record.Xp, reloaded.Xp);
             Assert.Equal(p1.Record.Level, reloaded.Level);
