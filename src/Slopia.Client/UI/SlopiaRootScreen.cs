@@ -57,6 +57,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly ScreenSurface _mapSurfaceWide;
     private readonly ScreenSurface _combatStageSurface;
     private readonly ScreenSurface _combatPopupSurface;
+    private readonly ScreenSurface _tooltipSurface;
     private readonly BattleStageAnimator _combatAnimator = new();
 
     // Estado do chat lateral vertical minimizável
@@ -206,6 +207,20 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         _combatPopupSurface.Surface.DefaultBackground = Color.Transparent;
         Children.Add(_combatPopupSurface);
+
+        // Camada de tooltip sempre acima de mapa, sprites e combate (evita recorte de Z-order!)
+        _tooltipSurface = new ScreenSurface(ScreenWidth, ScreenHeight)
+        {
+            Font = Font,
+            FontSize = FontSize,
+            UsePixelPositioning = true,
+            Position = new Point(0, 0),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        _tooltipSurface.Surface.DefaultBackground = Color.Transparent;
+        Children.Add(_tooltipSurface);
 
         Surface.DefaultBackground = QudTheme.VoidBg;
         Surface.DefaultForeground = QudTheme.TextPrimary;
@@ -817,6 +832,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _combatStageSurface.IsVisible = false;
             _combatPopupSurface.IsVisible = false;
             RenderLoginScreen();
+            RenderFullTooltipOverlay();
             return;
         }
 
@@ -889,34 +905,69 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     }
 
     /// <summary>
-    /// Caixa flutuante de leitura completa (word-wrap) exibida quando o mouse passa sobre qualquer
-    /// texto comprido ou item/skill detalhado — elimina cortes com "..."!
+    /// Tooltip discreto renderizado em camada superior logo abaixo do ponteiro do mouse,
+    /// exibindo o texto completo (word-wrap) sem cortar em "..." e sem conflito de Z-order com sprites.
     /// </summary>
     private void RenderFullTooltipOverlay()
     {
-        if (string.IsNullOrWhiteSpace(_hoverInfoText))
+        if (!_mouseOnScreen || string.IsNullOrWhiteSpace(_hoverInfoText) || _hoverInfoText.Length <= 26)
+        {
+            _tooltipSurface.IsVisible = false;
             return;
+        }
 
-        // Só abre a caixa flutuante quando o texto for mais longo que a dica curta de rodapé
-        if (_hoverInfoText.Length <= 30)
-            return;
-
-        var lines = AsciiUiHelpers.WrapText(_hoverInfoText, 56, maxLines: 7);
+        var lines = AsciiUiHelpers.WrapText(_hoverInfoText, 48, maxLines: 6);
         if (lines.Count == 0)
+        {
+            _tooltipSurface.IsVisible = false;
             return;
+        }
 
-        var boxW = Math.Clamp(lines.Max(l => l.Length) + 4, 34, 60);
+        var contentW = lines.Max(l => l.Length);
+        var boxW = Math.Clamp(contentW + 4, 14, 52);
         var boxH = lines.Count + 2;
 
-        // Posiciona longe do cursor do mouse para nunca atrapalhar o clique
-        var x = _mouseCell.X > 64 ? 2 : Math.Max(2, 64 - boxW);
-        var y = _mouseCell.Y > 18 ? 1 : Math.Max(1, ScreenHeight - boxH - 1);
+        // Posiciona logo abaixo do ponteiro do mouse; se faltar espaço embaixo, abre logo acima
+        var x = Math.Clamp(_mouseCell.X, 1, Math.Max(1, ScreenWidth - boxW - 1));
+        var y = _mouseCell.Y + 1;
+        if (y + boxH > ScreenHeight)
+        {
+            y = Math.Max(0, _mouseCell.Y - boxH);
+        }
 
-        AsciiUiHelpers.DrawBox(this, x, y, boxW, boxH, "LEITURA COMPLETA", QudTheme.BorderGold, QudTheme.HeaderBg);
+        var surf = _tooltipSurface.Surface;
+        surf.Clear();
+
+        var bg = new Color(13, 17, 24);
+        var border = new Color(76, 94, 110);
+        var textFg = new Color(224, 232, 240);
+
+        for (var r = 0; r < boxH; r++)
+        {
+            for (var c = 0; c < boxW; c++)
+            {
+                var isTop = r == 0;
+                var isBot = r == boxH - 1;
+                var isLeft = c == 0;
+                var isRight = c == boxW - 1;
+
+                if (isTop && isLeft) surf.SetGlyph(x + c, y + r, 218, border, bg);       // ┌
+                else if (isTop && isRight) surf.SetGlyph(x + c, y + r, 191, border, bg); // ┐
+                else if (isBot && isLeft) surf.SetGlyph(x + c, y + r, 192, border, bg);  // └
+                else if (isBot && isRight) surf.SetGlyph(x + c, y + r, 217, border, bg); // ┘
+                else if (isTop || isBot) surf.SetGlyph(x + c, y + r, 196, border, bg);   // ─
+                else if (isLeft || isRight) surf.SetGlyph(x + c, y + r, 179, border, bg);// │
+                else surf.SetGlyph(x + c, y + r, ' ', textFg, bg);
+            }
+        }
+
         for (var i = 0; i < lines.Count; i++)
         {
-            this.Print(x + 2, y + 1 + i, lines[i].PadRight(boxW - 4), QudTheme.TextPrimary, QudTheme.HeaderBg);
+            surf.Print(x + 2, y + 1 + i, lines[i], textFg, bg);
         }
+
+        surf.IsDirty = true;
+        _tooltipSurface.IsVisible = true;
     }
 
     private void ToggleChatMinimized()
