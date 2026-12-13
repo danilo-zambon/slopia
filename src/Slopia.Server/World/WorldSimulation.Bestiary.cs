@@ -323,9 +323,9 @@ public sealed partial class WorldSimulation
         };
     }
 
-    private void SpawnMonsterAtPosLocked(GridPos pos)
+    private void SpawnMonsterAtPosLocked(GridPos pos, int z = 0)
     {
-        var biome = Map.GetBiome(pos.X, pos.Y);
+        var biome = Map.GetBiome(pos.X, pos.Y, z);
         if (biome == BiomeType.Town)
             return;
 
@@ -360,6 +360,7 @@ public sealed partial class WorldSimulation
             Mp = derived.MaxMp,
             X = pos.X,
             Y = pos.Y,
+            Z = z,
             HomeX = pos.X,
             HomeY = pos.Y,
             IsAggressive = isAggressive,
@@ -383,10 +384,11 @@ public sealed partial class WorldSimulation
 
             var px = player.Record.X;
             var py = player.Record.Y;
+            var pz = player.Record.Z;
             var nearbyCount = 0;
             foreach (var m in _monsters.Values)
             {
-                if (m.InstanceId is null && m.Hp > 0 &&
+                if (m.InstanceId is null && m.Z == pz && m.Hp > 0 &&
                     Math.Abs(m.X - px) <= 34 && Math.Abs(m.Y - py) <= 34)
                 {
                     nearbyCount++;
@@ -397,22 +399,23 @@ public sealed partial class WorldSimulation
             var toSpawn = Math.Min(4, targetLocalMonsters - nearbyCount);
             for (var i = 0; i < toSpawn; i++)
             {
-                var pos = Map.FindRandomWalkableNear(px, py, minDist: 7, maxDist: 32, _rng);
+                var pos = Map.FindRandomWalkableNear(px, py, minDist: 7, maxDist: 32, _rng, pz);
                 if (pos.HasValue)
                 {
-                    SpawnMonsterAtPosLocked(pos.Value);
+                    SpawnMonsterAtPosLocked(pos.Value, pz);
                 }
             }
         }
 
         // Mantém a memória sob controle limpando monstros ociosos muito distantes de todos os jogadores e fora do continente central
         var overworldCount = _monsters.Values.Count(m => m.InstanceId is null);
-        if (overworldCount > 240 && _players.Count > 0)
+        if (overworldCount > 280 && _players.Count > 0)
         {
             var toRemove = new List<string>();
             foreach (var m in _monsters.Values)
             {
-                if (m.InstanceId is not null || m.InBattleId is not null || m.WorldEventId is not null)
+                if (m.InstanceId is not null || m.InBattleId is not null || m.WorldEventId is not null ||
+                    m.WorldBossKey is not null || m.EnemyVillageId is not null || m.GuardedChestPos.HasValue)
                     continue;
                 if (m.X >= 0 && m.X < Map.Width && m.Y >= 0 && m.Y < Map.Height)
                     continue;

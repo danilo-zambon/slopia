@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Slopia.Core.Models;
 
 public enum TileType : byte
@@ -27,7 +29,27 @@ public enum TileType : byte
     SavannaGrass = 22,
     GraveyardSoil = 23,
     JungleFloor = 24,
-    AshGround = 25
+    AshGround = 25,
+    StairsUp = 26,
+    StairsDown = 27,
+    Waystone = 28,
+    DeepWater = 29,
+    WoodWall = 30,
+    HouseFloor = 31,
+    Fountain = 32,
+    Campfire = 33,
+    Monument = 34,
+    Palisade = 35,
+    EnemyBanner = 36,
+    CaveFloor = 37,
+    CaveWall = 38,
+    Cliff = 39,
+    Altar = 40,
+    FlowerBed = 41,
+    Door = 42,
+    MineRail = 43,
+    Dock = 44,
+    VoidAir = 45
 }
 
 public enum BiomeType : byte
@@ -59,10 +81,61 @@ public enum ZoneType : byte
     OpenPvp = 2
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WaystoneKind : byte
+{
+    City = 0,
+    Dungeon = 1,
+    Raid = 2,
+    Landmark = 3
+}
+
 public readonly record struct GridPos(int X, int Y)
 {
     public int ManhattanDistance(GridPos other) => Math.Abs(X - other.X) + Math.Abs(Y - other.Y);
 }
+
+public readonly record struct GridPos3D(int X, int Y, int Z)
+{
+    public int ManhattanDistance2D(GridPos3D other) => Math.Abs(X - other.X) + Math.Abs(Y - other.Y);
+    public GridPos To2D() => new(X, Y);
+}
+
+public sealed record WaystoneDto(
+    string Id,
+    string Name,
+    WaystoneKind Kind,
+    int X,
+    int Y,
+    int Z,
+    string RegionLabel,
+    int RecommendedLevel,
+    bool IsDiscovered);
+
+public sealed record DeathStateDto(
+    string CauseOfDeath,
+    string KillerName,
+    bool IsPvpDeath,
+    int DeathX,
+    int DeathY,
+    int DeathZ,
+    string DeathRegionName,
+    int XpLost,
+    int GoldLost,
+    int ItemsDroppedCount,
+    bool AmuletSavedEquipment,
+    string RespawnDestinationName,
+    List<WaystoneDto> RespawnOptions);
+
+public sealed record EnemyVillageSummaryDto(
+    string Id,
+    string Name,
+    int CenterX,
+    int CenterY,
+    int Stage,
+    int MaxStage,
+    int ActiveDefenders,
+    bool ChieftainAlive);
 
 public sealed record PlayerSummaryDto(
     string Id,
@@ -81,7 +154,8 @@ public sealed record PlayerSummaryDto(
     int Gold = 0,
     int CombatLockSeconds = 0,
     string? PartyId = null,
-    bool IsDisconnectedCombatLocked = false);
+    bool IsDisconnectedCombatLocked = false,
+    int Z = 0);
 
 public sealed record MonsterSummaryDto(
     string Id,
@@ -95,7 +169,8 @@ public sealed record MonsterSummaryDto(
     int MaxHp,
     string? InBattleId,
     bool IsAggressive = true,
-    bool IsChestGuard = false);
+    bool IsChestGuard = false,
+    int Z = 0);
 
 public sealed record BattleMarkerDto(
     string BattleId,
@@ -103,7 +178,8 @@ public sealed record BattleMarkerDto(
     int Y,
     int AllyCount,
     int EnemyCount,
-    bool IsPvp);
+    bool IsPvp,
+    int Z = 0);
 
 public static class TileGlyphs
 {
@@ -135,6 +211,26 @@ public static class TileGlyphs
         TileType.GraveyardSoil => 'g',
         TileType.JungleFloor => 'j',
         TileType.AshGround => 'a',
+        TileType.StairsUp => '<',
+        TileType.StairsDown => '>',
+        TileType.Waystone => 'W',
+        TileType.DeepWater => 'w',
+        TileType.WoodWall => 'H',
+        TileType.HouseFloor => 'h',
+        TileType.Fountain => 'F',
+        TileType.Campfire => 'f',
+        TileType.Monument => 'K',
+        TileType.Palisade => 'P',
+        TileType.EnemyBanner => 'b',
+        TileType.CaveFloor => 'c',
+        TileType.CaveWall => 'X',
+        TileType.Cliff => 'M',
+        TileType.Altar => 'A',
+        TileType.FlowerBed => 'y',
+        TileType.Door => 'D',
+        TileType.MineRail => 'r',
+        TileType.Dock => 'd',
+        TileType.VoidAir => ' ',
         _ => '.'
     };
 
@@ -166,9 +262,53 @@ public static class TileGlyphs
         'g' => TileType.GraveyardSoil,
         'j' => TileType.JungleFloor,
         'a' => TileType.AshGround,
+        '<' => TileType.StairsUp,
+        '>' => TileType.StairsDown,
+        'W' => TileType.Waystone,
+        'w' => TileType.DeepWater,
+        'H' => TileType.WoodWall,
+        'h' => TileType.HouseFloor,
+        'F' => TileType.Fountain,
+        'f' => TileType.Campfire,
+        'K' => TileType.Monument,
+        'P' => TileType.Palisade,
+        'b' => TileType.EnemyBanner,
+        'c' => TileType.CaveFloor,
+        'X' => TileType.CaveWall,
+        'M' => TileType.Cliff,
+        'A' => TileType.Altar,
+        'y' => TileType.FlowerBed,
+        'D' => TileType.Door,
+        'r' => TileType.MineRail,
+        'd' => TileType.Dock,
+        ' ' => TileType.VoidAir,
         _ => TileType.Grass
     };
 
     public static bool IsWalkable(TileType tile) =>
-        tile is not (TileType.Tree or TileType.Water or TileType.StoneWall or TileType.Mountain or TileType.Lava or TileType.Crystal);
+        tile is not (
+            TileType.Tree or
+            TileType.Water or
+            TileType.DeepWater or
+            TileType.StoneWall or
+            TileType.WoodWall or
+            TileType.Palisade or
+            TileType.CaveWall or
+            TileType.Cliff or
+            TileType.Mountain or
+            TileType.Lava or
+            TileType.Crystal or
+            TileType.Waystone or
+            TileType.Fountain or
+            TileType.Campfire or
+            TileType.Monument or
+            TileType.Altar or
+            TileType.VoidAir);
+
+    public static string FormatFloorLabel(int z) => z switch
+    {
+        0 => "Superficie (Z:0)",
+        > 0 => $"+{z} Andar (Z:+{z})",
+        < 0 => $"{Math.Abs(z)}o Subsolo (Z:{z})"
+    };
 }

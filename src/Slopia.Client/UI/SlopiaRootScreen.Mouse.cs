@@ -188,11 +188,11 @@ public sealed partial class SlopiaRootScreen
             case ActiveOverlay.Trade when snap.Sheet is { Inventory.Count: > 0 }:
                 _tradeInvCursor = (_tradeInvCursor + delta + snap.Sheet.Inventory.Count) % snap.Sheet.Inventory.Count;
                 break;
-            case ActiveOverlay.DungeonsAndRaids:
-                if (_endgameFocusRaids)
-                    _raidCursor = (_raidCursor + delta + EndgameCatalog.Raids.Count) % EndgameCatalog.Raids.Count;
-                else
-                    _dungeonCursor = (_dungeonCursor + delta + EndgameCatalog.DungeonTiers.Count) % EndgameCatalog.DungeonTiers.Count;
+            case ActiveOverlay.Waystones when snap.DiscoveredWaystones.Count > 0:
+                _waystoneCursor = (_waystoneCursor + delta + snap.DiscoveredWaystones.Count) % snap.DiscoveredWaystones.Count;
+                break;
+            case ActiveOverlay.DeathScreen when snap.PendingDeath is { RespawnOptions.Count: > 0 } death:
+                _deathRespawnCursor = (_deathRespawnCursor + delta + death.RespawnOptions.Count) % death.RespawnOptions.Count;
                 break;
         }
     }
@@ -281,7 +281,7 @@ public sealed partial class SlopiaRootScreen
             if (tileRows is not null && localY >= 0 && localY < tileRows.Length && localX >= 0 && localX < tileRows[localY].Length)
             {
                 var ch = tileRows[localY][localX];
-                if (ch is '$' or 'O' || dist == 0)
+                if (ch is '$' or 'O' or 'W' or '<' or '>' or 'K' or 'f' or 'F' or 'A' || dist == 0)
                 {
                     _network.EnqueueSend(new InteractIntent());
                     return;
@@ -355,9 +355,29 @@ public sealed partial class SlopiaRootScreen
                 TileType.GraveyardSoil => "Cemiterio Amaldicoado",
                 TileType.JungleFloor => "Selva Tropical",
                 TileType.AshGround => "Terras de Cinzas",
+                TileType.StairsUp => "Escada Subindo (<) - Pise ou clique para subir de andar (Z+1)",
+                TileType.StairsDown => "Escada Descendo (>) - Pise ou clique para descer ao subsolo (Z-1)",
+                TileType.Waystone => "Pedra de Teleporte / Waystone (W) - Clique ou [E] para sintonizar e viajar!",
+                TileType.DeepWater => "Mar Profundo (Intransponivel)",
+                TileType.WoodWall => "Parede de Madeira",
+                TileType.HouseFloor => "Piso Interior de Madeira",
+                TileType.Fountain => "Fonte / Chafariz Sagrado - [E] Descansar e inspecionar",
+                TileType.Campfire => "Fogueira Acesa - [E] Descansar / Inspecionar",
+                TileType.Monument => "Monumento / Estatua Antiga - [E] Ler inscricao e lore!",
+                TileType.Palisade => "Palicada de Aldeia Inimiga",
+                TileType.EnemyBanner => "Estandarte de Aldeia Inimiga em Expansao!",
+                TileType.CaveFloor => "Chao de Caverna / Trilha de Montanha",
+                TileType.CaveWall => "Rocha Subterranea Macica",
+                TileType.Cliff => "Penhasco de Cadeia Montanhosa",
+                TileType.Altar => "Altar Arcano / Ritual - [E] Inspecionar",
+                TileType.FlowerBed => "Jardim de Flores / Glicinias",
+                TileType.Door => "Porta / Entrada de Estrutura",
+                TileType.MineRail => "Trilhos de Mina Abandonada",
+                TileType.Dock => "Cais de Madeira Costeiro",
+                TileType.VoidAir => "Ceu Aberto (Andar Elevado)",
                 _ => "Planicies de Slopia"
             };
-            return $"({worldX},{worldY}) {label}";
+            return $"({worldX},{worldY},Z:{world.CurrentZ}) {label}";
         }
 
         return null;

@@ -170,6 +170,7 @@ public sealed partial class WorldSimulation
             BattleId = battleId,
             OriginX = sideB.Record.X,
             OriginY = sideB.Record.Y,
+            OriginZ = sideB.Record.Z,
             IsPvp = true,
             PvpMode = mode,
             InitiatorId = sideA.Record.Id
@@ -340,14 +341,41 @@ public sealed partial class WorldSimulation
         victim.Record.Gold = Math.Max(0, victim.Record.Gold - droppedGold);
 
         // 4. Respawn seguro na Vila de Slopia + recalcula stats pós-drop
+        var deathZ = victim.Record.Z;
         victim.Record.X = Map.TownSpawn.X;
         victim.Record.Y = Map.TownSpawn.Y;
+        victim.Record.Z = 0;
         victim.LastZoneType = ZoneType.SafeTown;
         victim.LastBiome = BiomeType.Town;
         victim.CombatLockUntilTick = 0;
         RecalculatePlayerStats(victim, clampVitals: false);
-        victim.Record.Hp = Math.Max(1, victim.Derived.MaxHp / 2);
-        victim.Record.Mp = Math.Max(1, victim.Derived.MaxMp / 2);
+
+        var killerName = killer?.Record.Name ?? "um rival";
+        var deathState = BuildDeathStateLocked(
+            victim,
+            causeOfDeath: $"Abatido em Zona PvP Aberta por {killerName}",
+            killerName: killerName,
+            isPvpDeath: true,
+            deathX: deathX,
+            deathY: deathY,
+            deathZ: deathZ,
+            xpLost: 0,
+            goldLost: droppedGold,
+            itemsDroppedCount: droppedItems.Count,
+            amuletSavedEquipment: amuletSavedEquipment);
+
+        if (victim.IsDisconnected)
+        {
+            victim.Record.Hp = Math.Max(1, victim.Derived.MaxHp / 2);
+            victim.Record.Mp = Math.Max(1, victim.Derived.MaxMp / 2);
+        }
+        else
+        {
+            victim.PendingDeath = deathState;
+            victim.Record.Hp = 0;
+            victim.Record.Mp = Math.Max(1, victim.Derived.MaxMp / 2);
+            outbox.Add(new OutboundMessage(victim.Record.Id, new PlayerDiedMessage(deathState)));
+        }
 
         // 5. Cria Corpse Container saqueável em transação atômica SQLite
         var nowUtc = DateTimeOffset.UtcNow;
@@ -358,6 +386,7 @@ public sealed partial class WorldSimulation
             OwnerName = victim.Record.Name,
             X = deathX,
             Y = deathY,
+            Z = deathZ,
             Gold = droppedGold,
             Items = droppedItems,
             PriorityKillerId = killer?.Record.Id,
@@ -369,16 +398,15 @@ public sealed partial class WorldSimulation
         _corpses[corpse.CorpseId] = corpse;
 
         var amuletNote = amuletSavedEquipment
-            ? " Seu Amuleto de Proteção se estilhaçou e salvou TODOS os seus equipamentos!"
+            ? " Seu Amuleto de Protecao se estilhacou e salvou TODOS os seus equipamentos!"
             : string.Empty;
-        var killerName = killer?.Record.Name ?? "um rival";
 
         BroadcastLogLocked(
             outbox,
             "pvp",
-            $"[☠ PVP] {victim.Record.Name} tombou para {killerName} em ({deathX},{deathY})! Espólio (%) deixado: {droppedItems.Count} item(ns) e {droppedGold}g.");
+            $"[☠ PVP] {victim.Record.Name} tombou para {killerName} em ({deathX},{deathY})! Espolio (%) deixado: {droppedItems.Count} item(ns) e {droppedGold}g.");
 
-        return $"Você morreu em Zona PvP para {killerName}! Perdeu {droppedItems.Count} item(ns) e {droppedGold}g no Corpse Container.{amuletNote}";
+        return $"Voce morreu em Zona PvP para {killerName}! Perdeu {droppedItems.Count} item(ns) e {droppedGold}g no Corpse Container.{amuletNote}";
     }
 
     private void HandleLootCorpseLocked(ConnectedPlayer looter, string corpseId, List<OutboundMessage> outbox)

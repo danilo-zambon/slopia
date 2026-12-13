@@ -25,7 +25,11 @@ public sealed record ClientStateSnapshot(
     int NpcDialogVersion,
     WorldEventSummaryDto? ActiveWorldEvent,
     InstanceStateMessage? InstanceState,
-    List<RaidProgressDto> RaidProgress);
+    List<RaidProgressDto> RaidProgress,
+    DeathStateDto? PendingDeath,
+    List<WaystoneDto> DiscoveredWaystones,
+    bool NearWaystone,
+    int WaystoneOpenVersion);
 
 /// <summary>
 /// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
@@ -63,6 +67,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public WorldEventSummaryDto? ActiveWorldEvent { get; private set; }
     public InstanceStateMessage? InstanceState { get; private set; }
     public List<RaidProgressDto> RaidProgress { get; private set; } = [];
+    public DeathStateDto? PendingDeath { get; private set; }
+    public List<WaystoneDto> DiscoveredWaystones { get; private set; } = [];
+    public bool NearWaystone { get; private set; }
+    public int WaystoneOpenVersion { get; private set; }
 
     public void Connect(string serverUrl, string playerName, string password, string? specializedClassId = null)
     {
@@ -118,6 +126,9 @@ public sealed class GameNetworkClient : IAsyncDisposable
             ActiveWorldEvent = null;
             InstanceState = null;
             RaidProgress = [];
+            PendingDeath = null;
+            DiscoveredWaystones = [];
+            NearWaystone = false;
         }
 
         while (_logs.TryDequeue(out _)) { }
@@ -168,7 +179,11 @@ public sealed class GameNetworkClient : IAsyncDisposable
                 NpcDialogVersion,
                 ActiveWorldEvent,
                 InstanceState,
-                RaidProgress);
+                RaidProgress,
+                PendingDeath,
+                DiscoveredWaystones,
+                NearWaystone,
+                WaystoneOpenVersion);
         }
     }
 
@@ -310,6 +325,19 @@ public sealed class GameNetworkClient : IAsyncDisposable
                     {
                         ActiveBattle = null;
                     }
+                    if (world.DiscoveredWaystones is not null)
+                    {
+                        DiscoveredWaystones = world.DiscoveredWaystones;
+                    }
+                    NearWaystone = world.NearWaystone;
+                    if (world.PendingDeath is not null)
+                    {
+                        PendingDeath = world.PendingDeath;
+                    }
+                    else if (world.Self.IsAlive)
+                    {
+                        PendingDeath = null;
+                    }
                     break;
 
                 case CharacterSheetMessage sheet:
@@ -358,6 +386,18 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case CharacterDeletedMessage deleted:
                     Disconnect(deleted.Message);
+                    break;
+
+                case PlayerDiedMessage died:
+                    ActiveBattle = null;
+                    PendingDeath = died.Death;
+                    break;
+
+                case WaystonesStateMessage wsMsg:
+                    DiscoveredWaystones = wsMsg.DiscoveredWaystones;
+                    NearWaystone = wsMsg.NearWaystone;
+                    if (wsMsg.OpenOverlay)
+                        WaystoneOpenVersion++;
                     break;
 
                 case LogMessage log:

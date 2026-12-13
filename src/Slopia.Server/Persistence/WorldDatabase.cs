@@ -23,6 +23,7 @@ public sealed class PlayerRecord
     public int Mp { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int Z { get; set; }
     public int Gold { get; set; } = 100;
 
     public EquipmentLoadout Equipment { get; set; } = new();
@@ -31,6 +32,7 @@ public sealed class PlayerRecord
     public Dictionary<string, int> SkillNodeRanks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> EquippedActiveSkillIds { get; set; } = [];
     public List<CapturedCompanion> CapturedCompanions { get; set; } = [];
+    public List<string> DiscoveredWaystoneIds { get; set; } = [];
     public string PasswordHash { get; set; } = string.Empty;
     public string PasswordSalt { get; set; } = string.Empty;
 }
@@ -63,6 +65,7 @@ public sealed class CorpseRecord
     public required string OwnerName { get; init; }
     public int X { get; init; }
     public int Y { get; init; }
+    public int Z { get; init; }
     public int Gold { get; init; }
     public List<ItemInstance> Items { get; init; } = [];
     public string? PriorityKillerId { get; init; }
@@ -260,7 +263,9 @@ public sealed class WorldDatabase
             ("equipped_skills_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("captured_companions_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("password_hash", "TEXT NOT NULL DEFAULT ''"),
-            ("password_salt", "TEXT NOT NULL DEFAULT ''")
+            ("password_salt", "TEXT NOT NULL DEFAULT ''"),
+            ("z", "INTEGER NOT NULL DEFAULT 0"),
+            ("discovered_waystones_json", "TEXT NOT NULL DEFAULT '[]'")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -329,7 +334,7 @@ public sealed class WorldDatabase
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
                            equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json,
-                           password_hash, password_salt, captured_companions_json
+                           password_hash, password_salt, captured_companions_json, z, discovered_waystones_json
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -369,6 +374,15 @@ public sealed class WorldDatabase
                     var capturedCompanions = reader.IsDBNull(26)
                         ? new List<CapturedCompanion>()
                         : DeserializeOrDefault(reader.GetString(26), new List<CapturedCompanion>());
+                    var zVal = reader.IsDBNull(27) ? 0 : reader.GetInt32(27);
+                    var discoveredWaystones = reader.IsDBNull(28)
+                        ? new List<string>()
+                        : DeserializeOrDefault(reader.GetString(28), new List<string>());
+                    if (!discoveredWaystones.Contains("ws_vila_slopia", StringComparer.OrdinalIgnoreCase))
+                    {
+                        discoveredWaystones.Insert(0, "ws_vila_slopia");
+                        mustSave = true;
+                    }
                     var ranks = new Dictionary<string, int>(rawRanks, StringComparer.OrdinalIgnoreCase);
                     foreach (var uid in unlocked)
                     {
@@ -397,6 +411,7 @@ public sealed class WorldDatabase
                         Mp = reader.GetInt32(15),
                         X = reader.GetInt32(16),
                         Y = reader.GetInt32(17),
+                        Z = zVal,
                         Gold = reader.IsDBNull(21) ? 100 : reader.GetInt32(21),
                         Equipment = new EquipmentLoadout { Equipped = equipDict },
                         Inventory = invList,
@@ -404,6 +419,7 @@ public sealed class WorldDatabase
                         SkillNodeRanks = ranks,
                         EquippedActiveSkillIds = equippedSkills,
                         CapturedCompanions = capturedCompanions,
+                        DiscoveredWaystoneIds = discoveredWaystones,
                         PasswordHash = storedHash,
                         PasswordSalt = storedSalt
                     };
@@ -466,10 +482,12 @@ public sealed class WorldDatabase
                 Mp = derived.MaxMp,
                 X = spawnPos.X,
                 Y = spawnPos.Y,
+                Z = 0,
                 Gold = 100,
                 Equipment = equipment,
                 Inventory = [],
                 UnlockedNodeIds = [],
+                DiscoveredWaystoneIds = ["ws_vila_slopia"],
                 PasswordHash = newHash,
                 PasswordSalt = newSalt
             };
@@ -842,6 +860,19 @@ public sealed class WorldDatabase
         }
     }
 
+    public string? LoadWorldState(string key)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT value_json FROM world_state WHERE key = $key LIMIT 1;";
+            cmd.Parameters.AddWithValue("$key", key);
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
     /// <summary>
     /// Persiste vitória em Raid (loot Mítico + XP + ouro do jogador + registro raid_progress)
     /// em uma única transação atômica SQLite.
@@ -1199,16 +1230,16 @@ public sealed class WorldDatabase
             INSERT INTO players (
                 id, name, level, xp, unspent_stat_points, unspent_skill_points,
                 birth_class_id, specialized_class_id,
-                str, vit, mag, spr, dex, lck, hp, mp, x, y, gold,
+                str, vit, mag, spr, dex, lck, hp, mp, x, y, z, gold,
                 equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json,
-                captured_companions_json, password_hash, password_salt, updated_at
+                captured_companions_json, discovered_waystones_json, password_hash, password_salt, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
-                $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $gold,
+                $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $z, $gold,
                 $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson,
-                $capturedJson, $passwordHash, $passwordSalt, $updatedAt
+                $capturedJson, $waystonesJson, $passwordHash, $passwordSalt, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1227,6 +1258,7 @@ public sealed class WorldDatabase
                 mp = excluded.mp,
                 x = excluded.x,
                 y = excluded.y,
+                z = excluded.z,
                 gold = excluded.gold,
                 equipment_json = excluded.equipment_json,
                 inventory_json = excluded.inventory_json,
@@ -1234,6 +1266,7 @@ public sealed class WorldDatabase
                 skill_ranks_json = excluded.skill_ranks_json,
                 equipped_skills_json = excluded.equipped_skills_json,
                 captured_companions_json = excluded.captured_companions_json,
+                discovered_waystones_json = excluded.discovered_waystones_json,
                 password_hash = CASE WHEN excluded.password_hash <> '' THEN excluded.password_hash ELSE players.password_hash END,
                 password_salt = CASE WHEN excluded.password_salt <> '' THEN excluded.password_salt ELSE players.password_salt END,
                 updated_at = excluded.updated_at;
@@ -1256,6 +1289,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$mp", record.Mp);
         cmd.Parameters.AddWithValue("$x", record.X);
         cmd.Parameters.AddWithValue("$y", record.Y);
+        cmd.Parameters.AddWithValue("$z", record.Z);
         cmd.Parameters.AddWithValue("$gold", Math.Max(0, record.Gold));
         cmd.Parameters.AddWithValue("$equipJson", JsonSerializer.Serialize(record.Equipment.Equipped, JsonOptions));
         cmd.Parameters.AddWithValue("$invJson", JsonSerializer.Serialize(record.Inventory, JsonOptions));
@@ -1263,6 +1297,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$ranksJson", JsonSerializer.Serialize(record.SkillNodeRanks, JsonOptions));
         cmd.Parameters.AddWithValue("$eqSkillsJson", JsonSerializer.Serialize(record.EquippedActiveSkillIds, JsonOptions));
         cmd.Parameters.AddWithValue("$capturedJson", JsonSerializer.Serialize(record.CapturedCompanions, JsonOptions));
+        cmd.Parameters.AddWithValue("$waystonesJson", JsonSerializer.Serialize(record.DiscoveredWaystoneIds, JsonOptions));
         cmd.Parameters.AddWithValue("$passwordHash", record.PasswordHash ?? string.Empty);
         cmd.Parameters.AddWithValue("$passwordSalt", record.PasswordSalt ?? string.Empty);
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));

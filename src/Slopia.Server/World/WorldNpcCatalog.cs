@@ -64,6 +64,7 @@ public sealed class WorldNpc
     public string ColorHex { get; init; } = "#66EEFF";
     public int X { get; set; }
     public int Y { get; set; }
+    public int Z { get; set; }
     public bool IsHostile { get; set; }
     public string? InBattleId { get; set; }
     public List<string> AllowedActions { get; init; } = [];
@@ -80,7 +81,8 @@ public sealed class WorldNpc
         Y,
         IsHostile,
         InBattleId,
-        hasQuestAvailable);
+        hasQuestAvailable,
+        Z);
 }
 
 public static class WorldNpcCatalog

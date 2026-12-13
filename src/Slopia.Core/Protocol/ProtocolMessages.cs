@@ -30,6 +30,8 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(EnterRaidIntent), "enter_raid")]
 [JsonDerivedType(typeof(ToggleEquipSkillIntent), "toggle_equip_skill")]
 [JsonDerivedType(typeof(DeleteCharacterIntent), "delete_character")]
+[JsonDerivedType(typeof(TeleportWaystoneIntent), "teleport_waystone")]
+[JsonDerivedType(typeof(RespawnIntent), "respawn")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null, string? Password = null) : ClientMessage;
@@ -56,6 +58,8 @@ public sealed record LeaveInstanceIntent() : ClientMessage;
 public sealed record EnterRaidIntent(string RaidId) : ClientMessage;
 public sealed record ToggleEquipSkillIntent(string SkillId) : ClientMessage;
 public sealed record DeleteCharacterIntent(string ConfirmationText) : ClientMessage;
+public sealed record TeleportWaystoneIntent(string WaystoneId) : ClientMessage;
+public sealed record RespawnIntent(string? WaystoneId = null) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -72,6 +76,8 @@ public sealed record DeleteCharacterIntent(string ConfirmationText) : ClientMess
 [JsonDerivedType(typeof(WorldEventBannerMessage), "world_event_banner")]
 [JsonDerivedType(typeof(InstanceStateMessage), "instance_state")]
 [JsonDerivedType(typeof(CharacterDeletedMessage), "character_deleted")]
+[JsonDerivedType(typeof(PlayerDiedMessage), "player_died")]
+[JsonDerivedType(typeof(WaystonesStateMessage), "waystones_state")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -105,7 +111,12 @@ public sealed record WorldSnapshotMessage(
     InstanceSummaryDto? CurrentInstance = null,
     int ViewportOriginX = 0,
     int ViewportOriginY = 0,
-    string[]? ViewportTileRows = null) : ServerMessage;
+    string[]? ViewportTileRows = null,
+    int CurrentZ = 0,
+    List<WaystoneDto>? DiscoveredWaystones = null,
+    bool NearWaystone = false,
+    string? NearbyStructureName = null,
+    DeathStateDto? PendingDeath = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -172,6 +183,14 @@ public sealed record InstanceStateMessage(
 public sealed record CharacterDeletedMessage(
     string PlayerName,
     string Message) : ServerMessage;
+
+public sealed record PlayerDiedMessage(
+    DeathStateDto Death) : ServerMessage;
+
+public sealed record WaystonesStateMessage(
+    List<WaystoneDto> DiscoveredWaystones,
+    bool NearWaystone,
+    bool OpenOverlay = false) : ServerMessage;
 
 public static class ProtocolSerializer
 {

@@ -197,6 +197,7 @@ public sealed class BattleState
     public required string BattleId { get; init; }
     public int OriginX { get; init; }
     public int OriginY { get; init; }
+    public int OriginZ { get; init; }
     public bool IsPvp { get; init; }
     public PvpMode PvpMode { get; init; } = PvpMode.None;
     public string? InitiatorId { get; init; }

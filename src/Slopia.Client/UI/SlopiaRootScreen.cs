@@ -23,9 +23,10 @@ internal enum ActiveOverlay : byte
     NpcDialog = 4,
     SocialParty = 5,
     Trade = 6,
-    DungeonsAndRaids = 7,
+    Waystones = 7,
     PauseMenu = 8,
-    DeleteCharacterConfirm = 9
+    DeleteCharacterConfirm = 9,
+    DeathScreen = 10
 }
 
 /// <summary>
@@ -107,10 +108,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private int _shopCursor;
     private int _socialCursor;
     private int _tradeInvCursor;
-    private int _dungeonCursor;
-    private int _raidCursor;
-    private bool _endgameFocusRaids;
     private int _lastSeenNpcDialogVersion;
+    private int _lastSeenWaystoneOpenVersion;
 
     private int _selectedEnemyIndex;
     private double _elapsedSeconds;
@@ -285,6 +284,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _lastPlayerY = int.MinValue;
         }
 
+        if (state.PendingDeath is not null && !inBattle)
+        {
+            if (_overlay != ActiveOverlay.DeathScreen)
+            {
+                _overlay = ActiveOverlay.DeathScreen;
+                _deathRespawnCursor = 0;
+                _audio.PlaySfx(RetroSfx.Defeat);
+            }
+        }
+        else if (state.PendingDeath is null && _overlay == ActiveOverlay.DeathScreen)
+        {
+            _overlay = ActiveOverlay.None;
+        }
+
+        if (state.WaystoneOpenVersion != _lastSeenWaystoneOpenVersion && !inBattle && state.PendingDeath is null)
+        {
+            _lastSeenWaystoneOpenVersion = state.WaystoneOpenVersion;
+            _overlay = ActiveOverlay.Waystones;
+        }
+
         if (_wasInBattle && !inBattle && state.World is not null)
         {
             _audio.PlaySfx(state.World.Self.IsAlive ? RetroSfx.Victory : RetroSfx.Defeat);
@@ -366,6 +385,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             _overlay = ActiveOverlay.None;
             return HandleBattleKeyboard(keyboard, state.Welcome.PlayerId, state.Battle.Battle);
+        }
+
+        if (state.PendingDeath is not null)
+        {
+            _overlay = ActiveOverlay.DeathScreen;
+            return HandleDeathScreenKeyboard(keyboard, state);
         }
 
         if (_overlay != ActiveOverlay.None)
@@ -612,7 +637,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (keyboard.IsKeyPressed(Keys.C)) { _overlay = ActiveOverlay.Character; return true; }
         if (keyboard.IsKeyPressed(Keys.K)) { _overlay = ActiveOverlay.SkillTree; return true; }
         if (keyboard.IsKeyPressed(Keys.P)) { _overlay = ActiveOverlay.SocialParty; return true; }
-        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = ActiveOverlay.DungeonsAndRaids; return true; }
+        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = ActiveOverlay.Waystones; return true; }
 
         if (keyboard.IsKeyPressed(Keys.T))
         {
@@ -650,6 +675,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         // Menus modais ou com entrada de texto têm prioridade absoluta (zero conflito de atalhos!)
+        if (_overlay == ActiveOverlay.DeathScreen) return HandleDeathScreenKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.DeleteCharacterConfirm) return HandleDeleteConfirmKeyboard(keyboard);
         if (_overlay == ActiveOverlay.PauseMenu) return HandlePauseMenuKeyboard(keyboard);
         if (_overlay == ActiveOverlay.NpcDialog) return HandleNpcDialogKeyboard(keyboard, state);
@@ -661,7 +687,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         if (_overlay == ActiveOverlay.SocialParty && HandleSocialOverlayKeyboard(keyboard, state))
             return true;
-        if (_overlay == ActiveOverlay.DungeonsAndRaids && HandleDungeonsAndRaidsKeyboard(keyboard, state))
+        if (_overlay == ActiveOverlay.Waystones && HandleWaystonesKeyboard(keyboard, state))
             return true;
 
         if (sheet is not null && _overlay == ActiveOverlay.Character)
@@ -761,7 +787,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (keyboard.IsKeyPressed(Keys.C)) { _overlay = _overlay == ActiveOverlay.Character ? ActiveOverlay.None : ActiveOverlay.Character; return true; }
         if (keyboard.IsKeyPressed(Keys.K)) { _overlay = _overlay == ActiveOverlay.SkillTree ? ActiveOverlay.None : ActiveOverlay.SkillTree; return true; }
         if (keyboard.IsKeyPressed(Keys.P)) { _overlay = _overlay == ActiveOverlay.SocialParty ? ActiveOverlay.None : ActiveOverlay.SocialParty; return true; }
-        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids; return true; }
+        if (keyboard.IsKeyPressed(Keys.M)) { _overlay = _overlay == ActiveOverlay.Waystones ? ActiveOverlay.None : ActiveOverlay.Waystones; return true; }
         if (keyboard.IsKeyPressed(Keys.H)) { ToggleChatMinimized(); return true; }
 
         return true;
@@ -914,6 +940,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (inBattle)
             RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome);
+        else if (_overlay == ActiveOverlay.DeathScreen && state.PendingDeath is not null)
+            RenderDeathScreenOverlay(state);
         else if (_overlay == ActiveOverlay.PauseMenu)
             RenderPauseMenuOverlay(state);
         else if (_overlay == ActiveOverlay.DeleteCharacterConfirm)
@@ -930,8 +958,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             RenderSocialOverlay(state);
         else if (_overlay == ActiveOverlay.Trade && state.ActiveTrade is not null)
             RenderTradeOverlay(state.ActiveTrade, state.Sheet);
-        else if (_overlay == ActiveOverlay.DungeonsAndRaids)
-            RenderDungeonsAndRaidsOverlay(state);
+        else if (_overlay == ActiveOverlay.Waystones)
+            RenderWaystonesOverlay(state);
         else
             RenderWorldMap(state.Welcome, state.World, state.InstanceState, wideExplore);
 
@@ -951,7 +979,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AddButton(startX + 11, y, "[C]Ficha", QudTheme.AccentCyan, () => _overlay = ActiveOverlay.Character, isActive: active == ActiveOverlay.Character, fixedWidth: 10);
         AddButton(startX + 22, y, "[K]Skills", QudTheme.AccentMagenta, () => _overlay = ActiveOverlay.SkillTree, isActive: active == ActiveOverlay.SkillTree, fixedWidth: 11);
         AddButton(startX + 34, y, "[P]Social", QudTheme.AccentCyan, () => _overlay = ActiveOverlay.SocialParty, isActive: active == ActiveOverlay.SocialParty, fixedWidth: 11);
-        AddButton(startX + 46, y, "[M]Masm", QudTheme.BorderViolet, () => _overlay = ActiveOverlay.DungeonsAndRaids, isActive: active == ActiveOverlay.DungeonsAndRaids, fixedWidth: 9);
+        AddButton(startX + 46, y, "[M]Wayst", QudTheme.AccentCyan, () => _overlay = ActiveOverlay.Waystones, isActive: active == ActiveOverlay.Waystones, fixedWidth: 9, tooltip: "Waystones - Pedras de Teleporte Descobertas");
         AddButton(startX + 56, y, "[ESC]", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 7, tooltip: "Fechar menu e voltar ao mapa [ESC]");
     }
 
@@ -1365,12 +1393,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _lastMapWidth = mapW;
         _lastMapHeight = mapH;
 
+        var floorTag = world.CurrentZ == 0 ? "" : $" [{TileGlyphs.FormatFloorLabel(world.CurrentZ)}]";
         var title = usingInstance
             ? $"{world.ZoneName} [O=Sair | $=Bau]"
-            : $"{world.ZoneName} - {FormatBiomeLabel(world.CurrentBiome)}";
+            : $"{world.ZoneName}{floorTag} - {FormatBiomeLabel(world.CurrentBiome)}";
         var borderColor = usingInstance
             ? (instanceState!.Instance!.Kind == InstanceKind.Raid ? QudTheme.BorderCrimson : QudTheme.BorderViolet)
-            : QudTheme.BorderTeal;
+            : (world.CurrentZ < 0 ? QudTheme.BorderViolet : (world.CurrentZ > 0 ? QudTheme.BorderGold : QudTheme.BorderTeal));
 
         AsciiUiHelpers.DrawBox(this, boxX, 0, boxW, 36, title, borderColor, QudTheme.VoidBg);
 
@@ -1432,15 +1461,17 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var lx = mx - originX;
                 if (lx < 0 || lx >= row.Length) continue;
                 var tile = TileGlyphs.FromChar(row[lx]);
-                var tileAnim = tile is TileType.Water or TileType.Lava ? (((mx + my + wavePhase) & 1) == 0) : animFrame;
+                var tileAnim = tile is TileType.Water or TileType.DeepWater or TileType.Lava ? (((mx + my + wavePhase) & 1) == 0) : animFrame;
                 var glyph = QudTilesetFactory.PickTerrainGlyph(tile, mx, my, tileAnim);
                 var objAnimB = ((mx + my + wavePhase) & 1) == 1;
                 var glyphIndex = QudTilesetFactory.GetAnimatedGlyph(glyph, objAnimB);
                 var (fg, bg) = GetQudTerrainColors(tile, mx, my);
                 if (tile == TileType.TreasureChest && pulseOn)
                     fg = Color.White;
-                else if (tile == TileType.Crystal && animFrame)
+                else if (tile is TileType.Crystal or TileType.Waystone && animFrame)
                     fg = Color.White;
+                else if (tile == TileType.Campfire && pulseOn)
+                    fg = QudTheme.AccentGold;
                 surf.SetGlyph(vx, vy, glyphIndex, fg, bg);
             }
         }
@@ -2266,13 +2297,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             else _overlay = ActiveOverlay.SocialParty;
         }, isActive: _overlay == ActiveOverlay.Trade, fixedWidth: 14);
 
-        AddButton(cx, 31, "[M] Masmorras", QudTheme.AccentMagenta, () => _overlay = _overlay == ActiveOverlay.DungeonsAndRaids ? ActiveOverlay.None : ActiveOverlay.DungeonsAndRaids, isActive: _overlay == ActiveOverlay.DungeonsAndRaids, fixedWidth: 15, tooltip: "Masmorras Tematicas & Raides");
+        AddButton(cx, 31, "[M] Waystones", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.Waystones ? ActiveOverlay.None : ActiveOverlay.Waystones, isActive: _overlay == ActiveOverlay.Waystones, fixedWidth: 15, tooltip: "Pedras de Teleporte (Waystones) descobertas pelo mapa");
         AddButton(cx + 16, 31, _audio.IsMuted ? "[F9] Som:OFF" : "[F9] Som:ON", _audio.IsMuted ? QudTheme.TextMuted : QudTheme.AccentEmerald, () => _audio.ToggleMute(), isActive: !_audio.IsMuted, fixedWidth: 14, tooltip: "Ligar/Desligar musica e efeitos sonoros [F9]");
 
         AddButton(cx, 33, "ESC:Menu", QudTheme.AccentAmber, () => _overlay = ActiveOverlay.PauseMenu, fixedWidth: 10, tooltip: "Menu / Trocar Personagem / Sair [ESC]");
         AddButton(cx + 11, 33, _chatMinimized ? "H:+Chat" : "H:-Chat", _chatMinimized ? QudTheme.AccentGold : QudTheme.AccentCyan, ToggleChatMinimized, isActive: !_chatMinimized, fixedWidth: 9, tooltip: "Minimizar ou expandir o chat lateral [H/F8]");
         AddButton(cx + 21, 33, "F11:Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 9, tooltip: "Alternar Tela Cheia / Janela [F11]");
-        this.Print(cx, 34, $"AutoBTA:{(_autoBattleEnabled ? "LIG" : "DES")}  Pos:({self.X},{self.Y})", _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
+        this.Print(cx, 34, AsciiUiHelpers.Truncate($"Pos:({self.X},{self.Y},Z:{world.CurrentZ}) WS:{state.DiscoveredWaystones.Count}", 30), QudTheme.TextDim, QudTheme.PanelBg);
     }
 
     private void RenderVerticalChatPanel(bool wideExplore, bool inBattle)
@@ -2482,6 +2513,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TileType.GraveyardSoil => QudTheme.GraveyardSoil,
         TileType.JungleFloor => QudTheme.JungleFloor,
         TileType.AshGround => QudTheme.AshGround,
+        TileType.StairsUp => QudTheme.StairsUp,
+        TileType.StairsDown => QudTheme.StairsDown,
+        TileType.Waystone => QudTheme.Waystone,
+        TileType.DeepWater => QudTheme.DeepWater,
+        TileType.WoodWall => QudTheme.WoodWall,
+        TileType.HouseFloor => QudTheme.HouseFloor,
+        TileType.Fountain => QudTheme.Fountain,
+        TileType.Campfire => QudTheme.Campfire,
+        TileType.Monument => QudTheme.Monument,
+        TileType.Palisade => QudTheme.Palisade,
+        TileType.EnemyBanner => QudTheme.EnemyBanner,
+        TileType.CaveFloor => QudTheme.CaveFloor,
+        TileType.CaveWall => QudTheme.CaveWall,
+        TileType.Cliff => QudTheme.Cliff,
+        TileType.Altar => QudTheme.Altar,
+        TileType.FlowerBed => QudTheme.FlowerBed,
+        TileType.Door => QudTheme.Door,
+        TileType.MineRail => QudTheme.MineRail,
+        TileType.Dock => QudTheme.Dock,
+        TileType.VoidAir => QudTheme.VoidAir,
         _ => QudTheme.Grass
     };
 

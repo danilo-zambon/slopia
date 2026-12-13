@@ -61,6 +61,26 @@ public static class QudTheme
     public static readonly (Color Fg, Color Bg) GraveyardSoil = (new(132, 152, 156), new(18, 20, 26));
     public static readonly (Color Fg, Color Bg) JungleFloor = (new(74, 202, 118), new(10, 30, 18));
     public static readonly (Color Fg, Color Bg) AshGround = (new(168, 154, 150), new(28, 20, 20));
+    public static readonly (Color Fg, Color Bg) StairsUp = (new(244, 212, 108), new(32, 38, 46));
+    public static readonly (Color Fg, Color Bg) StairsDown = (new(152, 212, 232), new(16, 20, 30));
+    public static readonly (Color Fg, Color Bg) Waystone = (new(126, 238, 255), new(20, 32, 54));
+    public static readonly (Color Fg, Color Bg) DeepWater = (new(52, 134, 206), new(8, 22, 46));
+    public static readonly (Color Fg, Color Bg) WoodWall = (new(168, 118, 72), new(36, 22, 14));
+    public static readonly (Color Fg, Color Bg) HouseFloor = (new(164, 128, 86), new(30, 22, 15));
+    public static readonly (Color Fg, Color Bg) Fountain = (new(124, 226, 255), new(20, 42, 62));
+    public static readonly (Color Fg, Color Bg) Campfire = (new(255, 166, 62), new(44, 22, 12));
+    public static readonly (Color Fg, Color Bg) Monument = (new(212, 218, 232), new(26, 30, 42));
+    public static readonly (Color Fg, Color Bg) Palisade = (new(152, 98, 56), new(32, 18, 12));
+    public static readonly (Color Fg, Color Bg) EnemyBanner = (new(236, 68, 74), new(36, 16, 18));
+    public static readonly (Color Fg, Color Bg) CaveFloor = (new(124, 132, 142), new(18, 20, 26));
+    public static readonly (Color Fg, Color Bg) CaveWall = (new(84, 92, 104), new(12, 14, 18));
+    public static readonly (Color Fg, Color Bg) Cliff = (new(146, 154, 164), new(22, 26, 34));
+    public static readonly (Color Fg, Color Bg) Altar = (new(222, 138, 255), new(32, 16, 46));
+    public static readonly (Color Fg, Color Bg) FlowerBed = (new(244, 142, 206), new(16, 36, 24));
+    public static readonly (Color Fg, Color Bg) Door = (new(202, 154, 92), new(34, 24, 15));
+    public static readonly (Color Fg, Color Bg) MineRail = (new(178, 188, 202), new(22, 24, 30));
+    public static readonly (Color Fg, Color Bg) Dock = (new(186, 138, 86), new(14, 38, 62));
+    public static readonly (Color Fg, Color Bg) VoidAir = (new(28, 44, 62), new(8, 14, 24));
 
     public static Color FromHex(string? hex, Color fallback)
     {

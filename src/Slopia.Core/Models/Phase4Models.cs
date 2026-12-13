@@ -92,7 +92,8 @@ public sealed record CorpseSummaryDto(
     int ItemCount,
     string? PriorityKillerId,
     int PriorityRemainingSeconds,
-    int RemainingSeconds);
+    int RemainingSeconds,
+    int Z = 0);
 
 public sealed record NpcSummaryDto(
     string Id,
@@ -105,7 +106,8 @@ public sealed record NpcSummaryDto(
     int Y,
     bool IsHostile,
     string? InBattleId,
-    bool HasQuestAvailable);
+    bool HasQuestAvailable,
+    int Z = 0);
 
 public sealed record ShopOfferDto(
     string TemplateId,

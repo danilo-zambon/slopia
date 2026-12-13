@@ -58,3 +58,10 @@ flowchart LR
 - [x] Sistema de Raids (4 Raids: Lv 40, 60, 80 e 100): Threat/Aggro priorizado, 3 fases de Boss com transições narradas em ASCII, Telegraphs `[CONJURANDO: ...]` no BTA, mecânica de interrupção (`[0]` `BattleActionType.Interrupt` + Stun/Silence/AtbShift), loot **Mítico** (`CreateMythicRaidDrop`) e persistência ACID em `raid_progress`.
 - [x] Balanceamento geral da curva Lv 1–100 (`data/balance/progression.json` + auditoria automatizada Lv 1–100) e teste de carga (20 jogadores simultâneos + fila assíncrona de IA muito abaixo do orçamento de `50ms` / 20 Hz).
 - [x] Empacotamento e guia de execução para Windows (`scripts/publish.ps1`) e Linux (`scripts/publish.sh`) + `README.md` atualizado + 31/31 testes `xUnit` em Release.
+
+---
+
+## Backlog (Melhorias Futuras)
+- [ ] **Melhoria das Sprites e das Animações (`QudTilesetFactory.cs`, `CombatAnimator.cs`, `SlopiaRootScreen.cs`):**
+  - Refinar a qualidade artística, silhuetas, sombreamento e variedade visual das sprites de personagens (por classe/equipamento), NPCs, monstros, chefes, biomas e objetos do cenário.
+  - Expandir e suavizar as animações no mapa e na arena de combate BTA (mais quadros de animação, efeitos visuais distintos por elemento/escola, animações de conjuração, transformações, invocações, domínios e habilidades lendárias/míticas).

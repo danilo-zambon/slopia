@@ -27,6 +27,7 @@ public sealed class ConnectedPlayer
     public BiomeType LastBiome { get; set; } = BiomeType.Town;
     public long LastMoveTick { get; set; }
     public bool IsDirty { get; set; } = true;
+    public DeathStateDto? PendingDeath { get; set; }
 
     public PlayerSummaryDto ToSummary(ClassCatalog classes, int combatLockSeconds = 0) => new(
         Record.Id,
@@ -39,13 +40,14 @@ public sealed class ConnectedPlayer
         Record.Mp,
         Derived.MaxMp,
         InBattleId,
-        Record.Hp > 0,
+        Record.Hp > 0 && PendingDeath is null,
         classes.GetRequired(Record.BirthClassId).Name,
         classes.GetRequired(Record.SpecializedClassId).Name,
         Record.Gold,
         combatLockSeconds,
         PartyId,
-        IsDisconnected);
+        IsDisconnected,
+        Record.Z);
 }
 
 public sealed class WorldMonster
@@ -62,6 +64,7 @@ public sealed class WorldMonster
     public int Mp { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int Z { get; set; }
     public int HomeX { get; set; }
     public int HomeY { get; set; }
     public bool IsAggressive { get; init; } = true;
@@ -73,6 +76,9 @@ public sealed class WorldMonster
     public bool IsDungeonBoss { get; init; }
     public bool IsRaidBoss { get; init; }
     public string? RaidId { get; init; }
+    public string? WorldBossKey { get; init; }
+    public string? EnemyVillageId { get; init; }
+    public bool IsVillageChieftain { get; init; }
     public List<BossPhaseScript> BossPhaseScripts { get; init; } = [];
     public string? WorldEventId { get; init; }
     public WorldEventType EventType { get; init; } = WorldEventType.None;
@@ -90,7 +96,8 @@ public sealed class WorldMonster
         Derived.MaxHp,
         InBattleId,
         IsAggressive,
-        GuardedChestPos.HasValue);
+        GuardedChestPos.HasValue,
+        Z);
 }
 
 public readonly record struct OutboundMessage(string PlayerId, ServerMessage Message);
@@ -136,13 +143,15 @@ public sealed partial class WorldSimulation
         int mapSeed = 1337,
         int? rngSeed = null,
         PvpBalanceConfig? pvpConfig = null,
-        int worldEventIntervalTicks = 18000) // ~15 minutos (eventos esporádicos!)
+        int worldEventIntervalTicks = 18000, // ~15 minutos (eventos esporádicos!)
+        int enemyVillageExpansionIntervalTicks = 4800) // ~4 minutos entre estágios de expansão de aldeias inimigas
     {
         _database = database;
         _classes = classes;
         _aiDispatcher = aiDispatcher;
         _pvpConfig = pvpConfig ?? PvpBalanceConfig.LoadDefault();
         _worldEventIntervalTicks = worldEventIntervalTicks;
+        _enemyVillageExpansionIntervalTicks = enemyVillageExpansionIntervalTicks;
         Map = new ProceduralMapGenerator(mapSeed);
         _rng = rngSeed.HasValue ? new Random(rngSeed.Value) : new Random();
         _nextWorldEventTick = ComputeSporadicNextEventDelay(worldEventIntervalTicks);
@@ -152,6 +161,7 @@ public sealed partial class WorldSimulation
         {
             _corpses[corpse.CorpseId] = corpse;
         }
+        InitializeOpenWorldStructuresLocked();
         SpawnInitialMonsters();
     }
 
@@ -283,10 +293,11 @@ public sealed partial class WorldSimulation
 
             outbox.Add(new OutboundMessage(
                 record.Id,
-                new LogMessage("system", $"{accountHint} {record.Name} | Classes: {synergyLabel}. [E] Interagir, [I] Itens, [C] Ficha, [K] Skills, [P] Social, [M] Masmorras, [H] Chat, [F9] Som.")));
+                new LogMessage("system", $"{accountHint} {record.Name} | Classes: {synergyLabel}. [E] Interagir, [I] Itens, [C] Ficha, [K] Skills, [P] Social, [M] Waystones, [H] Chat, [F9] Som.")));
 
             var raidProgress = _database.LoadPlayerRaidProgress(record.Id);
             outbox.Add(new OutboundMessage(record.Id, new InstanceStateMessage(null, Map.Width, Map.Height, null, raidProgress)));
+            outbox.Add(new OutboundMessage(record.Id, new WaystonesStateMessage(BuildDiscoveredWaystoneDtosLocked(player), NearWaystone: IsNearAnyWaystoneLocked(player), OpenOverlay: false)));
 
             if (_activeWorldEvent is not null)
             {
@@ -308,17 +319,21 @@ public sealed partial class WorldSimulation
 
     private ConnectedPlayer CreateConnectedPlayerLocked(PlayerRecord record)
     {
-        if (!Map.IsWalkable(record.X, record.Y))
+        if (!record.DiscoveredWaystoneIds.Contains("ws_vila_slopia", StringComparer.OrdinalIgnoreCase))
+            record.DiscoveredWaystoneIds.Insert(0, "ws_vila_slopia");
+
+        if (!Map.IsWalkable(record.X, record.Y, record.Z))
         {
             record.X = Map.TownSpawn.X;
             record.Y = Map.TownSpawn.Y;
+            record.Z = 0;
         }
 
         var player = new ConnectedPlayer
         {
             Record = record,
-            LastZoneType = Map.GetZoneType(record.X, record.Y),
-            LastBiome = Map.GetBiome(record.X, record.Y)
+            LastZoneType = Map.GetZoneType(record.X, record.Y, record.Z),
+            LastBiome = Map.GetBiome(record.X, record.Y, record.Z)
         };
         player.CustomTreeNodes.AddRange(_database.LoadPlayerCustomTreeNodes(record.Id));
 
@@ -459,6 +474,7 @@ public sealed partial class WorldSimulation
             }
 
             StepWorldDirectorLocked(outbox);
+            StepEnemyVillagesAndRespawnsLocked(outbox);
             AdvanceBattlesLocked(outbox);
             ProcessDisconnectedCombatLockedPlayersLocked(outbox);
 
@@ -578,6 +594,14 @@ public sealed partial class WorldSimulation
 
             case DeleteCharacterIntent deleteChar:
                 HandleDeleteCharacterLocked(player, deleteChar.ConfirmationText, outbox);
+                break;
+
+            case TeleportWaystoneIntent tpWs:
+                HandleTeleportWaystoneLocked(player, tpWs.WaystoneId, outbox);
+                break;
+
+            case RespawnIntent respawn:
+                HandleRespawnLocked(player, respawn.WaystoneId, outbox);
                 break;
         }
     }
@@ -947,7 +971,7 @@ public sealed partial class WorldSimulation
 
     private void HandleMoveLocked(ConnectedPlayer player, int dx, int dy, List<OutboundMessage> outbox)
     {
-        if (player.InBattleId is not null)
+        if (player.InBattleId is not null || player.PendingDeath is not null)
             return;
 
         if (CurrentTick - player.LastMoveTick < 2)
@@ -974,7 +998,7 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (!Map.IsWalkable(targetX, targetY))
+        if (!Map.IsWalkable(targetX, targetY, player.Record.Z))
             return;
 
         player.Record.X = targetX;
@@ -982,39 +1006,43 @@ public sealed partial class WorldSimulation
         player.LastMoveTick = CurrentTick;
         player.IsDirty = true;
 
-        var newBiome = Map.GetBiome(targetX, targetY);
-        var newZone = Map.GetZoneType(targetX, targetY);
+        HandleOpenWorldTileEffectsAfterMoveLocked(player, outbox);
+
+        var newBiome = Map.GetBiome(player.Record.X, player.Record.Y, player.Record.Z);
+        var newZone = Map.GetZoneType(player.Record.X, player.Record.Y, player.Record.Z);
         if (newBiome != player.LastBiome || newZone != player.LastZoneType)
         {
             player.LastBiome = newBiome;
             player.LastZoneType = newZone;
-            var label = Map.GetRegionNameAt(targetX, targetY);
+            var label = Map.GetRegionNameAt(player.Record.X, player.Record.Y, player.Record.Z);
             var category = newZone == ZoneType.OpenPvp ? "pvp" : "system";
             var extra = newZone == ZoneType.OpenPvp
                 ? $" (ATENCAO: PvP Aberto! Trava de Combate {_pvpConfig.CombatLockSeconds}s + risco de perda parcial de itens/ouro!)"
                 : "";
-            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Região: {label}{extra}")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Regiao: {label}{extra}")));
         }
     }
 
     private void HandleInteractLocked(ConnectedPlayer player, List<OutboundMessage> outbox)
     {
-        if (player.InBattleId is not null)
+        if (player.InBattleId is not null || player.PendingDeath is not null)
             return;
 
         var playerPos = new GridPos(player.Record.X, player.Record.Y);
+        var pz = player.Record.Z;
 
-        // 0. Se estiver dentro de uma Masmorra ou Raid: trata Portal de Saída [O] e Baú [$]
+        // 0. Se estiver dentro de uma Instância legada: trata Portal de Saída [O] e Baú [$]
         if (player.InstanceId is not null && _instances.TryGetValue(player.InstanceId, out var activeInst))
         {
             if (TryHandleInstanceInteractLocked(player, activeInst, outbox))
                 return;
         }
 
-        // 1. Saquear Corpse Container (%) próximo (apenas Overworld)
+        // 1. Saquear Corpse Container (%) próximo no mesmo andar Z (apenas Overworld)
         if (player.InstanceId is null)
         {
             var nearbyCorpse = _corpses.Values
+                .Where(c => c.Z == pz)
                 .OrderBy(c => playerPos.ManhattanDistance(new GridPos(c.X, c.Y)))
                 .FirstOrDefault(c => playerPos.ManhattanDistance(new GridPos(c.X, c.Y)) <= 2);
 
@@ -1025,11 +1053,11 @@ public sealed partial class WorldSimulation
             }
         }
 
-        // 2. Monstro colado (dist <= 1) na mesma instância/overworld tem prioridade sobre NPCs de evento
-        if (player.InstanceId is not null || Map.GetZoneType(player.Record.X, player.Record.Y) != ZoneType.SafeTown)
+        // 2. Monstro colado (dist <= 1) no mesmo andar Z tem prioridade sobre NPCs de evento
+        if (player.InstanceId is not null || Map.GetZoneType(player.Record.X, player.Record.Y, pz) != ZoneType.SafeTown)
         {
             var immediateMonster = _monsters.Values
-                .Where(m => m.InstanceId == player.InstanceId && m.InBattleId is null && m.Hp > 0)
+                .Where(m => m.InstanceId == player.InstanceId && (player.InstanceId is not null || m.Z == pz) && m.InBattleId is null && m.Hp > 0)
                 .OrderBy(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)))
                 .FirstOrDefault(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)) <= 1);
 
@@ -1040,10 +1068,11 @@ public sealed partial class WorldSimulation
             }
         }
 
-        // 3. Conversar/abrir loja de NPC próximo (apenas Overworld)
+        // 3. Conversar/abrir loja de NPC próximo no mesmo andar Z
         if (player.InstanceId is null)
         {
             var nearbyNpc = _npcs.Values
+                .Where(n => n.Z == pz)
                 .OrderBy(n => playerPos.ManhattanDistance(new GridPos(n.X, n.Y)))
                 .FirstOrDefault(n => playerPos.ManhattanDistance(new GridPos(n.X, n.Y)) <= 2);
 
@@ -1054,9 +1083,9 @@ public sealed partial class WorldSimulation
             }
         }
 
-        // 4. Entrar em batalha PvE/Raid visível próxima na MESMA instância para auxiliar!
+        // 4. Entrar em batalha PvE/Raid visível próxima no mesmo andar Z para auxiliar!
         var nearbyBattle = _battles.Values
-            .Where(b => b.Outcome == BattleOutcome.Ongoing && !b.IsPvp && b.InstanceId == player.InstanceId)
+            .Where(b => b.Outcome == BattleOutcome.Ongoing && !b.IsPvp && b.InstanceId == player.InstanceId && (player.InstanceId is not null || b.OriginZ == pz))
             .OrderBy(b => playerPos.ManhattanDistance(new GridPos(b.OriginX, b.OriginY)))
             .FirstOrDefault(b => playerPos.ManhattanDistance(new GridPos(b.OriginX, b.OriginY)) <= 12);
 
@@ -1066,9 +1095,9 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        // 5. Iniciar combate PvE/Boss contra monstro próximo na mesma instância
+        // 5. Iniciar combate PvE/Boss contra monstro próximo no mesmo andar Z
         var nearbyMonster = _monsters.Values
-            .Where(m => m.InstanceId == player.InstanceId && m.InBattleId is null && m.Hp > 0)
+            .Where(m => m.InstanceId == player.InstanceId && (player.InstanceId is not null || m.Z == pz) && m.InBattleId is null && m.Hp > 0)
             .OrderBy(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)))
             .FirstOrDefault(m => playerPos.ManhattanDistance(new GridPos(m.X, m.Y)) <= 2);
 
@@ -1078,17 +1107,17 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        // 6. Portal de Masmorra [O] no Overworld
-        if (player.InstanceId is null && TryEnterOverworldPortalLocked(player, outbox))
+        // 6. Objetos físicos do Mundo Aberto: Waystones (W), Escadas (< / >), Baús ($), Monumentos/Fogueiras/Santuários!
+        if (player.InstanceId is null && TryHandleOpenWorldObjectInteractLocked(player, outbox))
         {
             return;
         }
 
         // 7. Em Zona PvP Aberta (Overworld), interagir ao lado de outro jogador inicia combate PvP!
-        if (player.InstanceId is null && Map.GetZoneType(player.Record.X, player.Record.Y) == ZoneType.OpenPvp)
+        if (player.InstanceId is null && Map.GetZoneType(player.Record.X, player.Record.Y, pz) == ZoneType.OpenPvp)
         {
             var nearbyRival = _players.Values
-                .Where(p => p.InstanceId is null && p.Record.Id != player.Record.Id && !AreInSamePartyLocked(player.Record.Id, p.Record.Id))
+                .Where(p => p.InstanceId is null && p.Record.Z == pz && p.PendingDeath is null && p.Record.Id != player.Record.Id && !AreInSamePartyLocked(player.Record.Id, p.Record.Id))
                 .OrderBy(p => playerPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)))
                 .FirstOrDefault(p => playerPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)) <= 2);
 
@@ -1099,16 +1128,16 @@ public sealed partial class WorldSimulation
             }
         }
 
-        if (player.InstanceId is null && Map.GetZoneType(player.Record.X, player.Record.Y) == ZoneType.SafeTown)
+        if (player.InstanceId is null && Map.GetZoneType(player.Record.X, player.Record.Y, pz) == ZoneType.SafeTown)
         {
             player.Record.Hp = player.Derived.MaxHp;
             player.Record.Mp = player.Derived.MaxMp;
             _database.SavePlayer(player.Record);
-            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Você descansou em {Map.GetRegionNameAt(player.Record.X, player.Record.Y)}. Vida e Mana totalmente restauradas!")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Voce descansou em {Map.GetRegionNameAt(player.Record.X, player.Record.Y, pz)}. Vida e Mana totalmente restauradas!")));
             return;
         }
 
-        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "Nenhum NPC, baú, portal, monstro ou batalha próxima para interagir.")));
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "Nenhum NPC, Waystone, escada, bau, monumento, monstro ou batalha proxima para interagir.")));
     }
 
     private void StartMonsterBattleLocked(ConnectedPlayer starter, WorldMonster primaryMonster, List<OutboundMessage> outbox)
@@ -1119,6 +1148,7 @@ public sealed partial class WorldSimulation
             BattleId = battleId,
             OriginX = primaryMonster.X,
             OriginY = primaryMonster.Y,
+            OriginZ = primaryMonster.Z,
             IsPvp = false,
             InstanceId = primaryMonster.InstanceId,
             RaidId = primaryMonster.RaidId
@@ -1142,6 +1172,7 @@ public sealed partial class WorldSimulation
             var extra = _monsters.Values.FirstOrDefault(m =>
                 m.Id != primaryMonster.Id &&
                 m.InstanceId == primaryMonster.InstanceId &&
+                (primaryMonster.InstanceId is not null || m.Z == primaryMonster.Z) &&
                 !m.IsRaidBoss &&
                 m.InBattleId is null &&
                 m.Hp > 0 &&
@@ -1409,17 +1440,48 @@ public sealed partial class WorldSimulation
                 }
 
                 // Penalidade de morte PvE: perde 20% do XP atual e 15% do Ouro carregado (nunca abaixo de 0)
+                var deathX = player.Record.X;
+                var deathY = player.Record.Y;
+                var deathZ = player.Record.Z;
+                var killerName = enemyCombatants.FirstOrDefault()?.Name ?? "Criatura Selvagem";
+
                 var lostXp = player.Record.Xp > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Xp * 0.20)) : 0;
                 var lostGold = player.Record.Gold > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Gold * 0.15)) : 0;
                 player.Record.Xp = Math.Max(0, player.Record.Xp - lostXp);
                 player.Record.Gold = Math.Max(0, player.Record.Gold - lostGold);
 
+                // Salva coordenadas seguras na Vila (caso o cliente feche durante a Tela de Morte)
                 player.Record.X = Map.TownSpawn.X;
                 player.Record.Y = Map.TownSpawn.Y;
+                player.Record.Z = 0;
                 player.LastZoneType = ZoneType.SafeTown;
                 player.LastBiome = BiomeType.Town;
-                player.Record.Hp = Math.Max(1, player.Derived.MaxHp / 2);
-                summary = $"Derrota! Você perdeu {lostXp} XP e {lostGold}g de ouro, acordando na Vila Segura de Slopia com 50% de HP.";
+
+                var deathState = BuildDeathStateLocked(
+                    player,
+                    causeOfDeath: $"Derrotado em combate contra {killerName}",
+                    killerName: killerName,
+                    isPvpDeath: false,
+                    deathX: deathX,
+                    deathY: deathY,
+                    deathZ: deathZ,
+                    xpLost: lostXp,
+                    goldLost: lostGold,
+                    itemsDroppedCount: 0,
+                    amuletSavedEquipment: false);
+
+                if (player.IsDisconnected)
+                {
+                    player.Record.Hp = Math.Max(1, player.Derived.MaxHp / 2);
+                }
+                else
+                {
+                    player.PendingDeath = deathState;
+                    player.Record.Hp = 0;
+                    outbox.Add(new OutboundMessage(player.Record.Id, new PlayerDiedMessage(deathState)));
+                }
+
+                summary = $"Derrota! Voce perdeu {lostXp} XP e {lostGold}g de ouro. Escolha onde reviver na Tela de Morte!";
             }
 
             _database.SavePlayer(player.Record);
@@ -1431,7 +1493,9 @@ public sealed partial class WorldSimulation
         if (battle.Outcome == BattleOutcome.AlliesWon && defeatedMonsters.Count > 0)
         {
             NotifyWorldEventMonsterDefeatedLocked(defeatedMonsters, allyPlayers, outbox);
+            NotifyEnemyVillageMonstersDefeatedLocked(defeatedMonsters, allyPlayers, outbox);
             HandleBossOrRaidVictoryLocked(battle, defeatedMonsters, allyPlayers, outbox);
+            HandleOpenWorldBossVictoryLocked(defeatedMonsters, allyPlayers, outbox);
         }
     }
 
@@ -1830,10 +1894,13 @@ public sealed partial class WorldSimulation
 
                 foreach (var p in _players.Values)
                 {
-                    if (p.IsDisconnected || p.InBattleId is not null || p.InstanceId != monster.InstanceId || p.Record.Hp <= 0 || CurrentTick < p.PostBattleSafeUntilTick)
+                    if (p.IsDisconnected || p.InBattleId is not null || p.PendingDeath is not null || p.InstanceId != monster.InstanceId || p.Record.Hp <= 0 || CurrentTick < p.PostBattleSafeUntilTick)
                         continue;
 
-                    if (inst is null && Map.GetZoneType(p.Record.X, p.Record.Y) == ZoneType.SafeTown)
+                    if (inst is null && p.Record.Z != monster.Z)
+                        continue;
+
+                    if (inst is null && Map.GetZoneType(p.Record.X, p.Record.Y, p.Record.Z) == ZoneType.SafeTown)
                         continue;
 
                     var dist = mPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y));
@@ -1923,9 +1990,10 @@ public sealed partial class WorldSimulation
             return inst.IsWalkable(x, y) && tile != TileType.DungeonPortal && tile != TileType.TreasureChest;
         }
 
-        return Map.IsWalkable(x, y) &&
-               Map.GetZoneType(x, y) != ZoneType.SafeTown &&
-               Map.GetTile(x, y) != TileType.DungeonPortal;
+        var worldTile = Map.GetTile(x, y, monster.Z);
+        return Map.IsWalkable(x, y, monster.Z) &&
+               Map.GetZoneType(x, y, monster.Z) != ZoneType.SafeTown &&
+               worldTile is not (TileType.DungeonPortal or TileType.StairsUp or TileType.StairsDown or TileType.TreasureChest);
     }
 
     private CharacterSheetMessage BuildCharacterSheetLocked(ConnectedPlayer player)
@@ -1964,36 +2032,38 @@ public sealed partial class WorldSimulation
         var viewerInstId = viewer.InstanceId;
         WorldInstance? inst = viewerInstId is not null && _instances.TryGetValue(viewerInstId, out var foundInst) ? foundInst : null;
 
-        // Replicação por Área de Interesse (AOI): isola entidades por instância (Overworld vs Masmorra vs Raid)
+        var viewerZ = viewer.Record.Z;
+        // Replicação por Área de Interesse (AOI): isola entidades por instância e por andar de elevação Z (tipo Tibia!)
         var players = _players.Values
-            .Where(p => p.InstanceId == viewerInstId)
+            .Where(p => p.InstanceId == viewerInstId && (viewerInstId is not null || p.Record.Z == viewerZ))
             .Select(p => p.ToSummary(_classes, GetRemainingCombatLockSecondsLocked(p)))
             .ToList();
         var monsters = _monsters.Values
             .Where(m => m.InstanceId == viewerInstId && m.Hp > 0 &&
                         (viewerInstId is not null ||
-                         (Math.Abs(m.X - viewer.Record.X) <= 220 && Math.Abs(m.Y - viewer.Record.Y) <= 220)))
+                         (m.Z == viewerZ && Math.Abs(m.X - viewer.Record.X) <= 220 && Math.Abs(m.Y - viewer.Record.Y) <= 220)))
             .Select(m => m.ToSummary())
             .ToList();
         var battles = _battles.Values
-            .Where(b => b.Outcome == BattleOutcome.Ongoing && b.InstanceId == viewerInstId)
+            .Where(b => b.Outcome == BattleOutcome.Ongoing && b.InstanceId == viewerInstId && (viewerInstId is not null || b.OriginZ == viewerZ))
             .Select(b => new BattleMarkerDto(
                 b.BattleId,
                 b.OriginX,
                 b.OriginY,
                 b.Combatants.Count(c => c.Side == CombatantSide.Allies && c.IsAlive),
                 b.Combatants.Count(c => c.Side == CombatantSide.Enemies && c.IsAlive),
-                b.IsPvp))
+                b.IsPvp,
+                b.OriginZ))
             .ToList();
 
         var npcs = viewerInstId is null
-            ? _npcs.Values.Select(n => n.ToSummary(hasQuestAvailable: n.AllowedActions.Contains("offer_quest"))).ToList()
+            ? _npcs.Values.Where(n => n.Z == viewerZ).Select(n => n.ToSummary(hasQuestAvailable: n.AllowedActions.Contains("offer_quest"))).ToList()
             : [];
 
         var nowUtc = DateTimeOffset.UtcNow;
         var corpses = viewerInstId is null
             ? _corpses.Values
-                .Where(c => c.ExpiresAtUtc > nowUtc)
+                .Where(c => c.ExpiresAtUtc > nowUtc && c.Z == viewerZ)
                 .Select(c => new CorpseSummaryDto(
                     c.CorpseId,
                     c.OwnerName,
@@ -2005,22 +2075,25 @@ public sealed partial class WorldSimulation
                     c.PriorityUntilUtc.HasValue && c.PriorityUntilUtc.Value > nowUtc
                         ? (int)Math.Ceiling((c.PriorityUntilUtc.Value - nowUtc).TotalSeconds)
                         : 0,
-                    (int)Math.Ceiling((c.ExpiresAtUtc - nowUtc).TotalSeconds)))
+                    (int)Math.Ceiling((c.ExpiresAtUtc - nowUtc).TotalSeconds),
+                    c.Z))
                 .ToList()
             : [];
 
         var selfCombatLock = GetRemainingCombatLockSecondsLocked(viewer);
-        var zoneName = inst?.Name ?? Map.GetRegionNameAt(viewer.Record.X, viewer.Record.Y);
-        var zoneType = inst is not null ? ZoneType.WildPve : Map.GetZoneType(viewer.Record.X, viewer.Record.Y);
-        var biome = inst?.ThemeBiome ?? Map.GetBiome(viewer.Record.X, viewer.Record.Y);
+        var zoneName = inst?.Name ?? Map.GetRegionNameAt(viewer.Record.X, viewer.Record.Y, viewerZ);
+        var zoneType = inst is not null ? ZoneType.WildPve : Map.GetZoneType(viewer.Record.X, viewer.Record.Y, viewerZ);
+        var biome = inst?.ThemeBiome ?? Map.GetBiome(viewer.Record.X, viewer.Record.Y, viewerZ);
 
         int vpOriginX = 0;
         int vpOriginY = 0;
         string[]? vpTileRows = null;
         if (inst is null)
         {
-            (vpOriginX, vpOriginY, vpTileRows) = Map.GetViewportTiles(viewer.Record.X, viewer.Record.Y, viewWidth: 52, viewHeight: 40);
+            (vpOriginX, vpOriginY, vpTileRows) = Map.GetViewportTiles(viewer.Record.X, viewer.Record.Y, viewWidth: 52, viewHeight: 40, z: viewerZ);
         }
+
+        var nearbyStructure = inst is null ? Map.Structures.FindStructureAt(viewer.Record.X, viewer.Record.Y, viewerZ)?.Name : null;
 
         return new WorldSnapshotMessage(
             CurrentTick,
@@ -2044,7 +2117,12 @@ public sealed partial class WorldSimulation
             inst is not null ? BuildInstanceSummaryLocked(inst) : null,
             vpOriginX,
             vpOriginY,
-            vpTileRows);
+            vpTileRows,
+            viewerZ,
+            BuildDiscoveredWaystoneDtosLocked(viewer),
+            IsNearAnyWaystoneLocked(viewer),
+            nearbyStructure,
+            viewer.PendingDeath);
     }
 
     private void BroadcastLogLocked(List<OutboundMessage> outbox, string category, string text, string? excludePlayerId = null)
