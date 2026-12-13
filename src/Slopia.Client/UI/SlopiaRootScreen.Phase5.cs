@@ -184,11 +184,10 @@ public sealed partial class SlopiaRootScreen
         var bg = new Color(18, 8, 12);
         AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "VOCE MORREU - TELA DE MORTE", QudTheme.BorderCrimson, bg);
 
-        this.Print(ox + 10, 2, " __     ______   ______ ______   __    __  ", QudTheme.AccentCrimson, bg);
-        this.Print(ox + 10, 3, " \\ \\   / / __ \\ / ____/|  ____| |  \\  /  | ", QudTheme.AccentCrimson, bg);
-        this.Print(ox + 10, 4, "  \\ \\_/ / |  | | |     | |__    | \\ \\/ / | ", QudTheme.BorderCrimson, bg);
-        this.Print(ox + 10, 5, "   \\   /| |  | | |     |  __|   | |\\  /| | ", QudTheme.AccentAmber, bg);
-        this.Print(ox + 10, 6, "    |_|  \\____/ \\_____||______| |_| \\/ |_| ", QudTheme.AccentCrimson, bg);
+        this.Print(ox + 4, 2, " __   __ ___   ___ ___   __  __  ___  ___  ___  ___ _   _ ", QudTheme.AccentCrimson, bg);
+        this.Print(ox + 4, 3, " \\ \\ / // _ \\ / __| __| |  \\/  |/ _ \\| _ \\| _ \\| __| | | |", QudTheme.AccentCrimson, bg);
+        this.Print(ox + 4, 4, "  \\ V /| (_) | (__| _|  | |\\/| | (_) |   /|   /| _|| |_| |", QudTheme.BorderCrimson, bg);
+        this.Print(ox + 4, 5, "   \\_/  \\___/ \\___|___| |_|  |_|\\___/|_|_\\|_|_\\|___|\\___/ ", QudTheme.AccentAmber, bg);
         this.Print(ox + 16, 7, "===  SUA JORNADA FOI INTERROMPIDA  ===", QudTheme.AccentGold, bg);
 
         AsciiUiHelpers.DrawDivider(this, ox + 2, 9, 62);

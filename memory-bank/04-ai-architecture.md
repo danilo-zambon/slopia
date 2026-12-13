@@ -1,7 +1,7 @@
 # 04 — Arquitetura de IA Local, Prompts e Guardrails
 
-> **Status:** Implementado e Validado nas Fases 3–4 (`Slopia.AI`, `data/ai-prompts/00..05`, `AiJobDispatcher`, `AiWorkerHostedService`, `NpcDialogueJob`)  
-> **Última atualização:** 2026-12-12
+> **Status:** Implementado e Validado nas Fases 3–5 + v5.2 (`Slopia.AI`, `data/ai-prompts/00..06`, `AiJobDispatcher`, `AiWorkerHostedService`, `NpcDialogueJob`, `AuditSpriteCoherenceJob`, `AuditSkillSpriteJob`)  
+> **Última atualização:** 2026-12-13
 
 ## 1. Princípios Invioláveis da IA no Slopia
 1. **Exclusiva do Servidor:** Apenas `slopia-server` acessa o runtime de IA local (`Ollama` / `llama.cpp`). Clientes nunca possuem credenciais nem acesso direto ao LLM.
@@ -90,6 +90,7 @@ Antes de qualquer JSON gerado pela IA entrar no jogo, o `PowerBudgetValidator` e
 | **Monstros & Bosses** | Ao descobrir nova variante de espécie+bioma+faixa de nível. | Salvo no **Bestiário do Mundo** (`bestiary_templates`); encontros futuros são instantâneos. |
 | **Diálogo de NPC** | Ao jogador interagir/conversar com NPC. | Streaming de texto progressivo na janela ASCII + JSON final com `action` permitida e atualização de memória. |
 | **Masmorras & Eventos** | Ao abrir instância ou disparar evento no World Director. | Layout procedural é instantâneo; nome/lore/modificadores vêm de pool temático pré-aquecido. |
+| **Coerência de Sprites (Todos os Domínios)** | **Sempre que uma nova sprite é gerada** (Habilidades, Itens, NPCs, Inimigos e Elementos do Mundo). | Análise semântica instantânea + enfileiramento assíncrono (`AuditSpriteCoherenceJob` / `AuditSkillSpriteJob`) para o LLM local (`06-sprite-coherence-contract.md`); se incoerente, regenera a sprite, reanalisa com a IA, salva em `sprite_audit_registry` (SQLite) e atualiza a entidade ao vivo sem bloquear o tick loop de 20 Hz. |
 
 ---
 

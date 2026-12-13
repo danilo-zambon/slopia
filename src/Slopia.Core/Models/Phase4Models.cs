@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Core.Models;
 
@@ -107,7 +108,8 @@ public sealed record NpcSummaryDto(
     bool IsHostile,
     string? InBattleId,
     bool HasQuestAvailable,
-    int Z = 0);
+    int Z = 0,
+    GameSpriteBlueprint? Sprite = null);
 
 public sealed record ShopOfferDto(
     string TemplateId,
@@ -181,7 +183,9 @@ public sealed class PvpBalanceConfig
     {
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, "arquivos", "data", "balance", "pvp.json"),
             Path.Combine(AppContext.BaseDirectory, "data", "balance", "pvp.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "arquivos", "data", "balance", "pvp.json"),
             Path.Combine(Directory.GetCurrentDirectory(), "data", "balance", "pvp.json"),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data", "balance", "pvp.json"))
         };

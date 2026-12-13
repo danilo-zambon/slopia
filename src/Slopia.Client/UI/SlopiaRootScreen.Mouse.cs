@@ -13,6 +13,7 @@ public sealed partial class SlopiaRootScreen
 {
     private readonly List<UiHotspot> _hotspots = [];
     private Point _mouseCell = new(-1, -1);
+    private Point _mouseScreenPos = new(-1, -1);
     private bool _mouseOnScreen;
     private string? _hoverInfoText;
     private double _lastHoldMoveTime;
@@ -66,6 +67,7 @@ public sealed partial class SlopiaRootScreen
     {
         _mouseOnScreen = state.IsOnScreenObject;
         _mouseCell = state.SurfaceCellPosition;
+        _mouseScreenPos = state.Mouse.ScreenPosition;
 
         var snap = _network.GetFullStateSnapshot();
 
@@ -86,6 +88,7 @@ public sealed partial class SlopiaRootScreen
 
         if (state.Mouse.LeftClicked)
         {
+            _hoverTrackStartSeconds = _elapsedSeconds;
             // Verifica botões/linhas clicáveis registrados na última renderização (do topo para baixo)
             for (var i = _hotspots.Count - 1; i >= 0; i--)
             {
@@ -204,15 +207,23 @@ public sealed partial class SlopiaRootScreen
         if (!_mouseOnScreen)
             return false;
 
-        var mapStartX = _mapSurfaceWide.IsVisible ? 5 : (MainPanelX + 1);
-        var activeViewportWidth = _mapSurfaceWide.IsVisible ? WideViewportWidth : ViewportWidth;
-        if (_mouseCell.X < mapStartX || _mouseCell.X >= mapStartX + activeViewportWidth || _mouseCell.Y < 1 || _mouseCell.Y > ViewportHeight)
+        var wide = _mapSurfaceWide.IsVisible;
+        var activeSurface = wide ? _mapSurfaceWide : _mapSurface;
+        var viewCols = wide ? TibiaWideCols : TibiaNormalCols;
+        var surfW = viewCols * _tibiaTilePx;
+        var surfH = TibiaViewportRows * _tibiaTilePx;
+        if (surfW <= 0 || surfH <= 0 || _tibiaTilePx <= 0)
             return false;
 
-        var vx = (_mouseCell.X - mapStartX) / 2;
-        var vy = _mouseCell.Y - 1;
-        worldX = _lastMapCamX + vx;
-        worldY = _lastMapCamY + vy;
+        var relX = _mouseScreenPos.X - activeSurface.Position.X;
+        var relY = _mouseScreenPos.Y - activeSurface.Position.Y;
+        if (relX < 0 || relX >= surfW || relY < 0 || relY >= surfH)
+            return false;
+
+        var wxFloat = _tibiaWorldRenderer.CameraCenterX + ((relX - (surfW * 0.5f)) / _tibiaTilePx) + 0.5f;
+        var wyFloat = _tibiaWorldRenderer.CameraCenterY + ((relY - (surfH * 0.5f)) / _tibiaTilePx) + 0.5f;
+        worldX = (int)MathF.Floor(wxFloat);
+        worldY = (int)MathF.Floor(wyFloat);
         if (_lastMapIsInfinite)
             return true;
         return worldX >= 0 && worldY >= 0 && worldX < _lastMapWidth && worldY < _lastMapHeight;
@@ -249,9 +260,11 @@ public sealed partial class SlopiaRootScreen
             return;
         }
 
-        // 4. Clicou em Monstro próximo (inicia combate!)
-        var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
-        if (monster is not null && dist <= 2)
+        // 4. Clicou em Monstro ou Chefe Multi-Tile próximo (qualquer tile do footprint inicia combate!)
+        var monster = world.Monsters.FirstOrDefault(m =>
+            m.InBattleId is null && m.Hp > 0 &&
+            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, worldX, worldY));
+        if (monster is not null && WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.TileFootprint, selfPos.X, selfPos.Y) <= 2)
         {
             _network.EnqueueSend(new InteractIntent());
             return;
@@ -312,10 +325,14 @@ public sealed partial class SlopiaRootScreen
         if (battle is not null)
             return $"[BATALHA {(battle.IsPvp ? "PVP" : "CO-OP")}] {battle.AllyCount}v{battle.EnemyCount} - Clique p/ entrar";
 
-        var monster = world.Monsters.FirstOrDefault(m => m.InBattleId is null && m.X == worldX && m.Y == worldY);
+        var monster = world.Monsters.FirstOrDefault(m =>
+            m.InBattleId is null && m.Hp > 0 &&
+            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, worldX, worldY));
         if (monster is not null)
         {
-            var tag = monster.IsChestGuard ? "GUARDIAO DE BAU" : (monster.IsAggressive ? "AGRESSIVO" : "PACIFICO");
+            var tag = monster.TileFootprint >= 3 ? "CHEFE DE RAIDE 3x3"
+                : (monster.TileFootprint == 2 ? "COLOSSO 2x2"
+                    : (monster.IsChestGuard ? "GUARDIAO DE BAU" : (monster.IsAggressive ? "AGRESSIVO" : "PACIFICO")));
             return $"[{tag}] {monster.Name} Nv.{monster.Level} (Vida {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
         }
 

@@ -20,6 +20,19 @@ public sealed class ClassCatalog
 
         All = list;
         _byId = list.ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var cls in All)
+        {
+            for (var i = 0; i < cls.StarterTree.Count; i++)
+            {
+                var node = cls.StarterTree[i];
+                node.Skill.Visual ??= SkillVisualBlueprintGenerator.GenerateForSkillOrNull(
+                    node.Skill,
+                    extraSeed: unchecked(cls.Id.GetHashCode(StringComparison.OrdinalIgnoreCase) ^ (i * 397)),
+                    rarity: node.Rarity,
+                    isSignature: true);
+            }
+        }
     }
 
     public BaseClassDefinition GetRequired(string id) =>
@@ -70,7 +83,9 @@ public sealed class ClassCatalog
     {
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, "arquivos", "data", "classes", "classes.json"),
             Path.Combine(AppContext.BaseDirectory, "data", "classes", "classes.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "arquivos", "data", "classes", "classes.json"),
             Path.Combine(Directory.GetCurrentDirectory(), "data", "classes", "classes.json"),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data", "classes", "classes.json"))
         };

@@ -272,6 +272,7 @@ public sealed class SkillDefinition
     public int MpCost { get; init; }
     public int AtbCost { get; init; } = 1000;
     public string VisualFx { get; init; } = string.Empty;
+    public SkillVisualBlueprint? Visual { get; set; }
     public List<EffectOperation> Effects { get; init; } = [];
     public List<string> Tags { get; init; } = [];
 }
@@ -316,6 +317,7 @@ public static class SkillRankScaler
             MpCost = baseSkill.Kind == SkillKind.Passive ? 0 : Math.Max(0, baseSkill.MpCost + bonusSteps),
             AtbCost = baseSkill.AtbCost,
             VisualFx = baseSkill.VisualFx,
+            Visual = baseSkill.Visual,
             Effects = baseSkill.Effects.Select(e => ScaleOp(e, mult, bonusSteps)).ToList(),
             Tags = [.. baseSkill.Tags]
         };

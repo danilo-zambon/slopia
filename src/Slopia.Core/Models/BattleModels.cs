@@ -41,13 +41,17 @@ public sealed record BattleVisualEventDto(
     int Amount,
     bool IsCrit,
     string Label,
-    ElementType Element);
+    ElementType Element,
+    string? SkillId = null,
+    string? SkillName = null,
+    SkillVisualBlueprint? SkillVisual = null);
 
 public sealed class CombatantState
 {
     public required string Id { get; init; }
     public required string Name { get; init; }
     public char Glyph { get; init; } = '@';
+    public string? ClassId { get; init; }
     public bool IsPlayer { get; init; }
     public bool IsNpcAlly { get; init; }
     public bool IsSummon { get; init; }
@@ -213,11 +217,28 @@ public sealed class BattleState
     public List<CombatantState> Combatants { get; } = [];
     public Queue<string> RecentLog { get; } = new();
     public Queue<BattleVisualEventDto> RecentVisualEvents { get; } = new();
+    public SkillDefinition? CurrentCastingSkill { get; set; }
     private long _visualEventSeq;
 
     public void AddVisualEvent(string actorId, string targetId, string kind, int amount, bool isCrit, string label, ElementType element = ElementType.Physical)
     {
-        RecentVisualEvents.Enqueue(new BattleVisualEventDto(++_visualEventSeq, Tick, actorId, targetId, kind, amount, isCrit, label, element));
+        var castSkill = CurrentCastingSkill;
+        var visual = castSkill is not null
+            ? (castSkill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(castSkill))
+            : null;
+        RecentVisualEvents.Enqueue(new BattleVisualEventDto(
+            ++_visualEventSeq,
+            Tick,
+            actorId,
+            targetId,
+            kind,
+            amount,
+            isCrit,
+            label,
+            element,
+            castSkill?.Id,
+            castSkill?.Name,
+            visual));
         while (RecentVisualEvents.Count > 24)
         {
             RecentVisualEvents.Dequeue();
@@ -265,7 +286,8 @@ public sealed class BattleState
                     s.Effects.Select(e => e.Op).Distinct().ToList(),
                     s.Element,
                     SkillPowerEvaluator.CalculatePower(s),
-                    [.. s.Tags]))
+                    [.. s.Tags],
+                    s.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(s)))
                 .ToList(),
             c.Threat,
             new List<QueuedBattleAction>(c.ActionQueue),
@@ -282,7 +304,8 @@ public sealed class BattleState
             c.DelayedSeal is { RemainingTurns: > 0 },
             c.BindingVowTurns > 0,
             c.AdaptiveWheelTurns > 0,
-            c.EchoLoopTurns > 0)).ToList();
+            c.EchoLoopTurns > 0,
+            c.ClassId)).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -346,7 +369,8 @@ public sealed record CombatSkillSummaryDto(
     List<EffectOp>? Ops = null,
     ElementType Element = ElementType.Physical,
     int EstimatedPower = 0,
-    List<string>? Tags = null);
+    List<string>? Tags = null,
+    SkillVisualBlueprint? Visual = null);
 
 public sealed record CombatantSnapshotDto(
     string Id,
@@ -384,7 +408,8 @@ public sealed record CombatantSnapshotDto(
     bool HasDelayedSeal = false,
     bool HasBindingVow = false,
     bool HasAdaptiveWheel = false,
-    bool HasEchoLoop = false);
+    bool HasEchoLoop = false,
+    string? ClassId = null);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

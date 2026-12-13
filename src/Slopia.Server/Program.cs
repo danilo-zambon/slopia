@@ -1,5 +1,6 @@
 using Slopia.AI;
 using Slopia.Core.Classes;
+using Slopia.Core.Sprites;
 using Slopia.Server;
 using Slopia.Server.AI;
 using Slopia.Server.Networking;
@@ -9,8 +10,10 @@ using Slopia.Server.World;
 var builder = WebApplication.CreateBuilder(args);
 
 var port = Environment.GetEnvironmentVariable("SLOPIA_PORT") ?? "5050";
+var legacyDbPath = Path.Combine(AppContext.BaseDirectory, "worlds", "default", "slopia.db");
+var organizedDbPath = Path.Combine(AppContext.BaseDirectory, "arquivos", "worlds", "default", "slopia.db");
 var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH")
-    ?? Path.Combine(AppContext.BaseDirectory, "worlds", "default", "slopia.db");
+    ?? (File.Exists(legacyDbPath) ? legacyDbPath : organizedDbPath);
 
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
@@ -58,7 +61,15 @@ app.MapGet("/health", async (
         ai = aiStatus,
         aiPendingJobs = aiQueue.PendingCount,
         bestiaryTemplates = db.GetBestiaryCount(),
-        aiItemPoolCount = db.GetPooledItemCount()
+        aiItemPoolCount = db.GetPooledItemCount(),
+        spriteCoherenceAi = new
+        {
+            totalAudited = SpriteCoherencePipeline.TotalSpritesAudited,
+            totalAnalyses = SpriteCoherencePipeline.TotalAnalysesPerformed,
+            totalRegenerations = SpriteCoherencePipeline.TotalRegenerations,
+            persistedRegistry = db.GetSpriteAuditStats().PersistedCount,
+            llmAuditedRegistry = db.GetSpriteAuditStats().LlmAuditedCount
+        }
     });
 });
 

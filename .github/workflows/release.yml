@@ -364,7 +364,9 @@ jobs:
             --configuration Release \
             --runtime "${RID}" \
             --self-contained true \
-            -p:PublishSingleFile=false \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
             -p:DebugType=None \
             -p:DebugSymbols=false \
             -p:Version="${REL_VERSION}" \
@@ -385,14 +387,24 @@ jobs:
           $ErrorActionPreference = "Stop"
           $packageName = "slopia-$($env:COMPONENT)-$($env:REL_TAG)-$($env:RID)"
           $publishDir = Join-Path "staging" $packageName
+          $exeName = "$($env:BINARY_NAME).exe"
+          $arquivosDir = Join-Path $publishDir "arquivos"
+          New-Item -ItemType Directory -Force -Path $arquivosDir | Out-Null
+
+          Get-ChildItem -Path $publishDir -Force | ForEach-Object {
+            if ($_.Name -eq $exeName -or $_.Name -eq "arquivos") { return }
+            $dest = Join-Path $arquivosDir $_.Name
+            if (Test-Path $dest) { Remove-Item -Path $dest -Recurse -Force }
+            Move-Item -Path $_.FullName -Destination $dest -Force
+          }
 
           $requiredFiles = @(
-            (Join-Path $publishDir "$($env:BINARY_NAME).exe"),
-            (Join-Path $publishDir "data\classes\classes.json")
+            (Join-Path $publishDir $exeName),
+            (Join-Path $arquivosDir "data\classes\classes.json")
           )
           if ($env:COMPONENT -eq "server") {
-            $requiredFiles += (Join-Path $publishDir "data\balance\progression.json")
-            $requiredFiles += (Join-Path $publishDir "data\ai-prompts\00-system-core.md")
+            $requiredFiles += (Join-Path $arquivosDir "data\balance\progression.json")
+            $requiredFiles += (Join-Path $arquivosDir "data\ai-prompts\00-system-core.md")
           }
 
           foreach ($file in $requiredFiles) {
@@ -419,11 +431,23 @@ jobs:
           PACKAGE_NAME="slopia-${COMPONENT}-${REL_TAG}-${RID}"
           PUBLISH_DIR="staging/${PACKAGE_NAME}"
 
+          mkdir -p "${PUBLISH_DIR}/arquivos"
+          shopt -s dotglob nullglob
+          for item in "${PUBLISH_DIR}"/*; do
+            base="$(basename "${item}")"
+            if [[ "${base}" == "${BINARY_NAME}" || "${base}" == "arquivos" ]]; then
+              continue
+            fi
+            rm -rf "${PUBLISH_DIR}/arquivos/${base}"
+            mv "${item}" "${PUBLISH_DIR}/arquivos/${base}"
+          done
+          shopt -u dotglob nullglob
+
           test -f "${PUBLISH_DIR}/${BINARY_NAME}"
-          test -f "${PUBLISH_DIR}/data/classes/classes.json"
+          test -f "${PUBLISH_DIR}/arquivos/data/classes/classes.json"
           if [[ "${COMPONENT}" == "server" ]]; then
-            test -f "${PUBLISH_DIR}/data/balance/progression.json"
-            test -f "${PUBLISH_DIR}/data/ai-prompts/00-system-core.md"
+            test -f "${PUBLISH_DIR}/arquivos/data/balance/progression.json"
+            test -f "${PUBLISH_DIR}/arquivos/data/ai-prompts/00-system-core.md"
           fi
 
           chmod +x "${PUBLISH_DIR}/${BINARY_NAME}"

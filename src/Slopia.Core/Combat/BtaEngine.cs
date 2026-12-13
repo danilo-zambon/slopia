@@ -538,7 +538,16 @@ public static class BtaEngine
         RecordLog(battle, tickEvents, $"{actor.Name} usou [{skill.Name}]!");
         var skillFx = ResolveSkillVisualFx(skill);
 
-        ExecuteSkillEffectsPass(battle, actor, skill, targets, rng, tickEvents, skillFx, isEcho: false);
+        var prevCasting = battle.CurrentCastingSkill;
+        battle.CurrentCastingSkill = skill;
+        try
+        {
+            ExecuteSkillEffectsPass(battle, actor, skill, targets, rng, tickEvents, skillFx, isEcho: false);
+        }
+        finally
+        {
+            battle.CurrentCastingSkill = prevCasting;
+        }
 
         // Mecânica Complexa: Eco Recursivo (EchoLoop) repete automaticamente a próxima habilidade ativa com custo 0 de Mana!
         if (actor.IsAlive && actor.EchoLoopTurns > 0 && !skill.Effects.Any(e => e.Op == EffectOp.EchoLoop))

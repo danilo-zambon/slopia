@@ -1,5 +1,6 @@
 using Slopia.Core.Effects;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Core.Items;
 
@@ -40,7 +41,7 @@ public static class ProceduralItemGenerator
             _ => ("Lamina do Viajante", HandRule.OneHanded, 6, 3)
         };
 
-        return new ItemInstance
+        var weapon = new ItemInstance
         {
             Id = $"itm_{Guid.NewGuid():N}"[..14],
             Name = name,
@@ -53,11 +54,13 @@ public static class ProceduralItemGenerator
             BonusMatk = matk,
             BonusStats = PrimaryStats.Zero
         };
+        weapon.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(weapon);
+        return weapon;
     }
 
     public static ItemInstance? CreateStarterOffHand(string classId)
     {
-        return classId switch
+        ItemInstance? offHand = classId switch
         {
             "guardiao" or "guerreiro" or "clerigo" or "paladino" => new ItemInstance
             {
@@ -87,6 +90,9 @@ public static class ProceduralItemGenerator
             },
             _ => null
         };
+        if (offHand is not null)
+            offHand.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(offHand);
+        return offHand;
     }
 
     public static ItemInstance RollLootDrop(int level, Random rng)
@@ -112,8 +118,10 @@ public static class ProceduralItemGenerator
         };
 
         SkillDefinition? grantedSkill = rarity >= ItemRarity.Raro ? RollItemSkill(rarity, rng) : null;
+        if (grantedSkill is not null && grantedSkill.Kind == SkillKind.Active && grantedSkill.Visual is null)
+            grantedSkill.Visual = SkillVisualBlueprintGenerator.GenerateForSkill(grantedSkill, clampedLvl);
 
-        return new ItemInstance
+        var dropped = new ItemInstance
         {
             Id = $"itm_{Guid.NewGuid():N}"[..14],
             Name = $"{prefix}{baseName}".Trim(),
@@ -133,6 +141,8 @@ public static class ProceduralItemGenerator
             BonusStats = bonusStats,
             GrantedSkill = grantedSkill
         };
+        dropped.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(dropped);
+        return dropped;
     }
 
     /// <summary>
@@ -206,7 +216,10 @@ public static class ProceduralItemGenerator
             }
         };
 
-        return new ItemInstance
+        if (mythicSkill.Kind == SkillKind.Active && mythicSkill.Visual is null)
+            mythicSkill.Visual = SkillVisualBlueprintGenerator.GenerateForSkill(mythicSkill, lvl, SkillRarity.Mitica, isSignature: true);
+
+        var mythicItem = new ItemInstance
         {
             Id = $"myth_{Guid.NewGuid():N}"[..14],
             Name = $"Mitico {baseName} {mythicTheme}".Trim(),
@@ -226,6 +239,8 @@ public static class ProceduralItemGenerator
             IsIdentified = true,
             BasePrice = 1200 + (lvl * 25)
         };
+        mythicItem.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(mythicItem);
+        return mythicItem;
     }
 
     private static ItemRarity RollRarity(Random rng)

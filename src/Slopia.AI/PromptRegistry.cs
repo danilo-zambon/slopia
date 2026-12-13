@@ -1,6 +1,8 @@
 using System.Text;
 using Slopia.Core.Classes;
+using Slopia.Core.Effects;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.AI;
 
@@ -15,6 +17,7 @@ public sealed class PromptRegistry
     public string ItemEffectContract { get; }
     public string MonsterSkillContract { get; }
     public string NpcDialogueContract { get; }
+    public string SpriteCoherenceContract { get; }
 
     public PromptRegistry(string promptsDirectory)
     {
@@ -24,13 +27,16 @@ public sealed class PromptRegistry
         ItemEffectContract = ReadRequired(promptsDirectory, "03-item-effect-contract.md");
         MonsterSkillContract = ReadRequired(promptsDirectory, "04-monster-skill-contract.md");
         NpcDialogueContract = ReadRequired(promptsDirectory, "05-npc-dialogue-contract.md");
+        SpriteCoherenceContract = ReadOptionalOrFallback(promptsDirectory, "06-sprite-coherence-contract.md");
     }
 
     public static PromptRegistry LoadDefault()
     {
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, "arquivos", "data", "ai-prompts"),
             Path.Combine(AppContext.BaseDirectory, "data", "ai-prompts"),
+            Path.Combine(Directory.GetCurrentDirectory(), "arquivos", "data", "ai-prompts"),
             Path.Combine(Directory.GetCurrentDirectory(), "data", "ai-prompts"),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data", "ai-prompts"))
         };
@@ -164,11 +170,50 @@ public sealed class PromptRegistry
         return (sys, user);
     }
 
+    public (string SystemPrompt, string UserPrompt) BuildSpriteCoherencePrompt(
+        SpriteAuditSubject subject,
+        string spriteJson,
+        IReadOnlyList<string> validArchetypes,
+        IReadOnlyList<string>? validMotions = null,
+        IReadOnlyList<string>? validParticles = null)
+    {
+        var sys = $"{SystemCore}\n\n{SpriteCoherenceContract}";
+        var user = new StringBuilder();
+        user.AppendLine($"Analise a coerência da sprite recém-gerada para o domínio **{subject.Domain}**:");
+        user.AppendLine($"- Chave: {subject.SubjectKey}");
+        user.AppendLine($"- Nome: {subject.Name}");
+        user.AppendLine($"- Descrição: {subject.Description}");
+        if (subject.Metadata.Count > 0)
+        {
+            user.AppendLine("- Metadados do Elemento:");
+            foreach (var kv in subject.Metadata)
+                user.AppendLine($"  * {kv.Key}: {kv.Value}");
+        }
+        user.AppendLine($"- Arquétipos válidos para {subject.Domain}: [{string.Join(", ", validArchetypes)}]");
+        if (validMotions is { Count: > 0 })
+            user.AppendLine($"- Movimentos válidos: [{string.Join(", ", validMotions)}]");
+        if (validParticles is { Count: > 0 })
+            user.AppendLine($"- Partículas válidas: [{string.Join(", ", validParticles)}]");
+        user.AppendLine("- Sprite Gerada (JSON):");
+        user.AppendLine(spriteJson);
+        user.AppendLine("Responda APENAS com o JSON { \"isCoherent\", \"score\", \"issues\", \"suggestedArchetype\", \"suggestedMotion\", \"suggestedParticleStyle\", \"suggestedPrimaryColorHex\", \"suggestedSecondaryColorHex\", \"suggestedAccentColorHex\", \"suggestedStyleTag\", \"reasoning\" }.");
+
+        return (sys, user.ToString());
+    }
+
     private static string ReadRequired(string dir, string fileName)
     {
         var path = Path.Combine(dir, fileName);
         if (!File.Exists(path))
             throw new FileNotFoundException($"Arquivo de prompt ausente: {path}");
         return File.ReadAllText(path);
+    }
+
+    private static string ReadOptionalOrFallback(string dir, string fileName)
+    {
+        var path = Path.Combine(dir, fileName);
+        return File.Exists(path)
+            ? File.ReadAllText(path)
+            : "Audite a coerência visual da sprite com o elemento do jogo e responda apenas com JSON contendo isCoherent, score, issues, suggestedArchetype, suggestedPrimaryColorHex e reasoning.";
     }
 }

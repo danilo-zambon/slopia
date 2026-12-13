@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Slopia.AI;
 using Slopia.Core.Classes;
 using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 using Slopia.Server.Persistence;
 
 namespace Slopia.Server.AI;
@@ -56,6 +58,42 @@ public sealed record NpcDialogueJob(
     IReadOnlyList<string> AllowedActions,
     string RawPlayerUtterance) : AiJob(AiJobPriority.High);
 
+/// <summary>
+/// Job assíncrono disparado SEMPRE que uma nova sprite (Item, NPC, Inimigo ou Elemento do Mundo) é gerada,
+/// para que a IA verifique coerência e regenere + reanalise automaticamente quando necessário.
+/// </summary>
+public sealed record AuditSpriteCoherenceJob(
+    SpriteAuditSubject Subject,
+    GameSpriteBlueprint InitialBlueprint,
+    string? OwnerPlayerId = null,
+    string? TargetEntityId = null,
+    BiomeType Biome = BiomeType.Plains,
+    ItemInstance? SourceItem = null,
+    NpcRole? SourceNpcRole = null,
+    string? SourceNpcRoleLabel = null,
+    bool SourceNpcHostile = false,
+    char SourceEnemyGlyph = 'g',
+    int SourceEnemyLevel = 1,
+    int SourceEnemyFootprint = 1,
+    bool SourceEnemyDungeonBoss = false,
+    bool SourceEnemyRaidBoss = false,
+    ElementType? SourceEnemyElement = null,
+    TileType? SourceWorldTile = null,
+    string? SourceHeroClassId = null) : AiJob(AiJobPriority.Low);
+
+/// <summary>
+/// Job assíncrono disparado SEMPRE que uma nova sprite de habilidade (SkillVisualBlueprint) é gerada.
+/// </summary>
+public sealed record AuditSkillSpriteJob(
+    string? OwnerPlayerId,
+    string? NodeId,
+    SkillDefinition Skill,
+    SkillVisualBlueprint InitialVisual,
+    SkillRarity Rarity = SkillRarity.Comum,
+    bool IsSignature = false,
+    bool IsAnomaly = false,
+    int ExtraSeed = 0) : AiJob(AiJobPriority.Low);
+
 public abstract record AiJobCompletedEvent;
 
 public sealed record ItemIdentifiedEvent(
@@ -64,7 +102,8 @@ public sealed record ItemIdentifiedEvent(
     string NewName,
     string NewDescription,
     SkillDefinition GrantedSkill,
-    bool GeneratedByLlm) : AiJobCompletedEvent;
+    bool GeneratedByLlm,
+    GameSpriteBlueprint? VerifiedSprite = null) : AiJobCompletedEvent;
 
 public sealed record SkillTreeTierGeneratedEvent(
     string PlayerId,
@@ -87,6 +126,27 @@ public sealed record NpcDialogueGeneratedEvent(
     int ReputationDelta,
     string MemorySummary,
     bool GeneratedByLlm) : AiJobCompletedEvent;
+
+public sealed record SpriteCoherenceAuditedEvent(
+    SpriteAuditSubject Subject,
+    GameSpriteBlueprint VerifiedBlueprint,
+    bool WasRegenerated,
+    int RegenerationCount,
+    int TotalAnalysesPerformed,
+    bool EvaluatedByLlm,
+    string? OwnerPlayerId,
+    string? TargetEntityId) : AiJobCompletedEvent;
+
+public sealed record SkillSpriteAuditedEvent(
+    string? OwnerPlayerId,
+    string? NodeId,
+    string SkillId,
+    string SkillName,
+    SkillVisualBlueprint VerifiedVisual,
+    bool WasRegenerated,
+    int RegenerationCount,
+    int TotalAnalysesPerformed,
+    bool EvaluatedByLlm) : AiJobCompletedEvent;
 
 /// <summary>
 /// Fila priorizada assíncrona entre o tick loop de 20 Hz e os workers da IA local.
@@ -159,6 +219,8 @@ public sealed class AiJobDispatcher
         string? dedupeKey = null;
         try
         {
+            var spriteEvaluator = new AiSpriteCoherenceEvaluator(ai);
+
             switch (job)
             {
                 case IdentifyItemJob identify:
@@ -168,13 +230,50 @@ public sealed class AiJobDispatcher
                     var ident = await ai.GenerateItemIdentityAsync(
                         identify.Slot, identify.Rarity, identify.ItemLevel, birth, spec, ct);
 
+                    // Toda habilidade ativa ou sprite de item recém-identificado passa imediatamente pela IA de coerência!
+                    if (ident.GrantedSkill.Kind == SkillKind.Active)
+                    {
+                        var skillVis = ident.GrantedSkill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(ident.GrantedSkill, identify.ItemLevel);
+                        var skAudit = await SpriteCoherencePipeline.EnsureCoherentSkillVisualAsync(
+                            ident.GrantedSkill, skillVis, spriteEvaluator, SkillRarity.Rara, ct: ct);
+                        ident.GrantedSkill.Visual = skAudit.FinalBlueprint;
+                        database.SaveSpriteAudit($"skill:{ident.GrantedSkill.Id}", SpriteDomain.Skill, ident.GrantedSkill.Name,
+                            JsonSerializer.Serialize(skAudit.FinalBlueprint), true, skAudit.FinalVerdict.EvaluatedByLlm,
+                            skAudit.RegenerationCount, skAudit.TotalAnalysesPerformed, skAudit.FinalVerdict.Score, skAudit.FinalVerdict.Reasoning);
+                    }
+
+                    var identifiedProbe = new ItemInstance
+                    {
+                        Id = identify.ItemId,
+                        Name = ident.Name,
+                        Description = ident.Description,
+                        Slot = identify.Slot,
+                        Rarity = identify.Rarity,
+                        RequiredLevel = identify.ItemLevel,
+                        GrantedSkill = ident.GrantedSkill,
+                        IsIdentified = true
+                    };
+                    var identSubject = GameSpriteGenerator.BuildItemSubject(identifiedProbe);
+                    var identInitialBp = GameSpriteGenerator.BuildItemBlueprint(identifiedProbe);
+                    var identSpriteAudit = await SpriteCoherencePipeline.EnsureCoherentSpriteAsync(
+                        identSubject,
+                        identInitialBp,
+                        (attempt, verdict) => GameSpriteGenerator.BuildItemBlueprint(identifiedProbe, attempt, verdict),
+                        spriteEvaluator,
+                        ct: ct);
+                    database.SaveSpriteAudit(identSubject.SubjectKey, SpriteDomain.Item, ident.Name,
+                        JsonSerializer.Serialize(identSpriteAudit.FinalBlueprint), identSpriteAudit.FinalBlueprint.VerifiedByAi,
+                        identSpriteAudit.FinalVerdict.EvaluatedByLlm, identSpriteAudit.RegenerationCount,
+                        identSpriteAudit.TotalAnalysesPerformed, identSpriteAudit.FinalVerdict.Score, identSpriteAudit.FinalVerdict.Reasoning);
+
                     PublishCompleted(new ItemIdentifiedEvent(
                         identify.PlayerId,
                         identify.ItemId,
                         ident.Name,
                         ident.Description,
                         ident.GrantedSkill,
-                        ident.GeneratedByLlm));
+                        ident.GeneratedByLlm,
+                        identSpriteAudit.FinalBlueprint));
                     break;
 
                 case GenerateSkillTreeTierJob treeJob:
@@ -184,6 +283,21 @@ public sealed class AiJobDispatcher
                     var sCls = classes.GetRequired(treeJob.SpecializedClassId);
                     var generatedTier = await ai.GenerateSkillTreeTierAsync(
                         tCls, bCls, sCls, treeJob.Tier, treeJob.ParentNodeId, ct);
+
+                    // Toda nova skill ativa de Tier gerada passa pela IA de coerência de sprites!
+                    foreach (var node in generatedTier.Nodes)
+                    {
+                        if (node.Skill.Kind == SkillKind.Active)
+                        {
+                            var rawVis = node.Skill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(node.Skill, treeJob.Tier, node.Rarity, node.IsSignatureSkill, node.IsRareAnomaly);
+                            var visAudit = await SpriteCoherencePipeline.EnsureCoherentSkillVisualAsync(
+                                node.Skill, rawVis, spriteEvaluator, node.Rarity, node.IsSignatureSkill, node.IsRareAnomaly, treeJob.Tier, ct: ct);
+                            node.Skill.Visual = visAudit.FinalBlueprint;
+                            database.SaveSpriteAudit($"skill:{node.Skill.Id}", SpriteDomain.Skill, node.Skill.Name,
+                                JsonSerializer.Serialize(visAudit.FinalBlueprint), true, visAudit.FinalVerdict.EvaluatedByLlm,
+                                visAudit.RegenerationCount, visAudit.TotalAnalysesPerformed, visAudit.FinalVerdict.Score, visAudit.FinalVerdict.Reasoning);
+                        }
+                    }
 
                     database.SavePlayerCustomTreeNodes(treeJob.PlayerId, generatedTier.Nodes);
                     PublishCompleted(new SkillTreeTierGeneratedEvent(
@@ -198,6 +312,17 @@ public sealed class AiJobDispatcher
                     dedupeKey = $"bestiary:{bestiary.TemplateKey}";
                     var monsterSkill = await ai.GenerateMonsterSkillAsync(
                         bestiary.MonsterName, bestiary.Biome, bestiary.LevelBracket, ct);
+
+                    if (monsterSkill.Skill.Kind == SkillKind.Active)
+                    {
+                        var monVis = monsterSkill.Skill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(monsterSkill.Skill, bestiary.LevelBracket);
+                        var monVisAudit = await SpriteCoherencePipeline.EnsureCoherentSkillVisualAsync(
+                            monsterSkill.Skill, monVis, spriteEvaluator, extraSeed: bestiary.LevelBracket, ct: ct);
+                        monsterSkill.Skill.Visual = monVisAudit.FinalBlueprint;
+                        database.SaveSpriteAudit($"skill:{monsterSkill.Skill.Id}", SpriteDomain.Skill, monsterSkill.Skill.Name,
+                            JsonSerializer.Serialize(monVisAudit.FinalBlueprint), true, monVisAudit.FinalVerdict.EvaluatedByLlm,
+                            monVisAudit.RegenerationCount, monVisAudit.TotalAnalysesPerformed, monVisAudit.FinalVerdict.Score, monVisAudit.FinalVerdict.Reasoning);
+                    }
 
                     database.SaveBestiarySkills(
                         bestiary.TemplateKey,
@@ -220,6 +345,14 @@ public sealed class AiJobDispatcher
                     var aiIdentity = await ai.GenerateItemIdentityAsync(
                         baseLoot.Slot, refill.Rarity, refill.LevelBracket, null, null, ct);
 
+                    if (aiIdentity.GrantedSkill.Kind == SkillKind.Active)
+                    {
+                        var poolSkillVis = aiIdentity.GrantedSkill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(aiIdentity.GrantedSkill, refill.LevelBracket);
+                        var poolSkillAudit = await SpriteCoherencePipeline.EnsureCoherentSkillVisualAsync(
+                            aiIdentity.GrantedSkill, poolSkillVis, spriteEvaluator, extraSeed: refill.LevelBracket, ct: ct);
+                        aiIdentity.GrantedSkill.Visual = poolSkillAudit.FinalBlueprint;
+                    }
+
                     var enriched = new ItemInstance
                     {
                         Id = $"itm_{Guid.NewGuid():N}"[..14],
@@ -239,6 +372,18 @@ public sealed class AiJobDispatcher
                         GrantedSkill = aiIdentity.GrantedSkill,
                         IsIdentified = true
                     };
+                    var poolSubject = GameSpriteGenerator.BuildItemSubject(enriched);
+                    var poolSpriteAudit = await SpriteCoherencePipeline.EnsureCoherentSpriteAsync(
+                        poolSubject,
+                        GameSpriteGenerator.BuildItemBlueprint(enriched),
+                        (attempt, verdict) => GameSpriteGenerator.BuildItemBlueprint(enriched, attempt, verdict),
+                        spriteEvaluator,
+                        ct: ct);
+                    enriched.Sprite = poolSpriteAudit.FinalBlueprint;
+                    database.SaveSpriteAudit(poolSubject.SubjectKey, SpriteDomain.Item, enriched.Name,
+                        JsonSerializer.Serialize(poolSpriteAudit.FinalBlueprint), poolSpriteAudit.FinalBlueprint.VerifiedByAi,
+                        poolSpriteAudit.FinalVerdict.EvaluatedByLlm, poolSpriteAudit.RegenerationCount,
+                        poolSpriteAudit.TotalAnalysesPerformed, poolSpriteAudit.FinalVerdict.Score, poolSpriteAudit.FinalVerdict.Reasoning);
                     database.PushPooledItem(refill.LevelBracket, enriched);
                     break;
 
@@ -264,6 +409,74 @@ public sealed class AiJobDispatcher
                         reply.MemorySummary,
                         reply.GeneratedByLlm));
                     break;
+
+                case AuditSpriteCoherenceJob spriteJob:
+                    dedupeKey = $"sprite:{spriteJob.Subject.SubjectKey}";
+                    var spriteAuditResult = await SpriteCoherencePipeline.EnsureCoherentSpriteAsync(
+                        spriteJob.Subject,
+                        spriteJob.InitialBlueprint,
+                        (attempt, verdict) => RegenerateForAuditJob(spriteJob, attempt, verdict),
+                        spriteEvaluator,
+                        ct: ct);
+
+                    database.SaveSpriteAudit(
+                        spriteJob.Subject.SubjectKey,
+                        spriteJob.Subject.Domain,
+                        spriteJob.Subject.Name,
+                        JsonSerializer.Serialize(spriteAuditResult.FinalBlueprint),
+                        spriteAuditResult.FinalBlueprint.VerifiedByAi,
+                        spriteAuditResult.FinalVerdict.EvaluatedByLlm,
+                        spriteAuditResult.RegenerationCount,
+                        spriteAuditResult.TotalAnalysesPerformed,
+                        spriteAuditResult.FinalVerdict.Score,
+                        spriteAuditResult.FinalVerdict.Reasoning);
+
+                    PublishCompleted(new SpriteCoherenceAuditedEvent(
+                        spriteJob.Subject,
+                        spriteAuditResult.FinalBlueprint,
+                        spriteAuditResult.WasRegenerated,
+                        spriteAuditResult.RegenerationCount,
+                        spriteAuditResult.TotalAnalysesPerformed,
+                        spriteAuditResult.FinalVerdict.EvaluatedByLlm,
+                        spriteJob.OwnerPlayerId,
+                        spriteJob.TargetEntityId));
+                    break;
+
+                case AuditSkillSpriteJob skillSpriteJob:
+                    dedupeKey = $"skill_sprite:{skillSpriteJob.OwnerPlayerId}:{skillSpriteJob.Skill.Id}";
+                    var skillAuditResult = await SpriteCoherencePipeline.EnsureCoherentSkillVisualAsync(
+                        skillSpriteJob.Skill,
+                        skillSpriteJob.InitialVisual,
+                        spriteEvaluator,
+                        skillSpriteJob.Rarity,
+                        skillSpriteJob.IsSignature,
+                        skillSpriteJob.IsAnomaly,
+                        skillSpriteJob.ExtraSeed,
+                        ct: ct);
+
+                    database.SaveSpriteAudit(
+                        $"skill:{skillSpriteJob.Skill.Id}",
+                        SpriteDomain.Skill,
+                        skillSpriteJob.Skill.Name,
+                        JsonSerializer.Serialize(skillAuditResult.FinalBlueprint),
+                        verifiedByAi: true,
+                        evaluatedByLlm: skillAuditResult.FinalVerdict.EvaluatedByLlm,
+                        regenerationCount: skillAuditResult.RegenerationCount,
+                        totalAnalyses: skillAuditResult.TotalAnalysesPerformed,
+                        coherenceScore: skillAuditResult.FinalVerdict.Score,
+                        auditSummary: skillAuditResult.FinalVerdict.Reasoning);
+
+                    PublishCompleted(new SkillSpriteAuditedEvent(
+                        skillSpriteJob.OwnerPlayerId,
+                        skillSpriteJob.NodeId,
+                        skillSpriteJob.Skill.Id,
+                        skillSpriteJob.Skill.Name,
+                        skillAuditResult.FinalBlueprint,
+                        skillAuditResult.WasRegenerated,
+                        skillAuditResult.RegenerationCount,
+                        skillAuditResult.TotalAnalysesPerformed,
+                        skillAuditResult.FinalVerdict.EvaluatedByLlm));
+                    break;
             }
         }
         finally
@@ -271,4 +484,51 @@ public sealed class AiJobDispatcher
             MarkKeyFinished(dedupeKey);
         }
     }
+
+    private static GameSpriteBlueprint RegenerateForAuditJob(
+        AuditSpriteCoherenceJob job,
+        int attempt,
+        SpriteCoherenceVerdict verdict) => job.Subject.Domain switch
+    {
+        SpriteDomain.Item when job.SourceItem is not null =>
+            GameSpriteGenerator.BuildItemBlueprint(job.SourceItem, attempt, verdict),
+        SpriteDomain.Npc =>
+            GameSpriteGenerator.BuildNpcBlueprint(
+                job.TargetEntityId ?? job.Subject.SubjectKey,
+                job.Subject.Name,
+                job.SourceNpcRole ?? NpcRole.Merchant,
+                job.SourceNpcRoleLabel ?? string.Empty,
+                job.SourceNpcHostile,
+                attempt,
+                verdict),
+        SpriteDomain.Enemy =>
+            GameSpriteGenerator.BuildEnemyBlueprint(
+                job.Subject.Name,
+                job.SourceEnemyGlyph,
+                job.Biome,
+                job.SourceEnemyLevel,
+                job.SourceEnemyFootprint,
+                job.SourceEnemyDungeonBoss,
+                job.SourceEnemyRaidBoss,
+                job.SourceEnemyElement,
+                attempt,
+                verdict),
+        SpriteDomain.WorldElement =>
+            GameSpriteGenerator.BuildWorldElementBlueprint(
+                job.Subject.SubjectKey,
+                job.SourceWorldTile,
+                job.Biome,
+                job.SourceHeroClassId,
+                attempt,
+                verdict),
+        _ => job.InitialBlueprint with
+        {
+            VisualSeed = GameSpriteGenerator.ComputeSeed(job.Subject.Domain, job.Subject.SubjectKey, attempt),
+            Archetype = !string.IsNullOrWhiteSpace(verdict.SuggestedArchetype) ? verdict.SuggestedArchetype : job.InitialBlueprint.Archetype,
+            PrimaryColorHex = verdict.SuggestedPrimaryColorHex ?? job.InitialBlueprint.PrimaryColorHex,
+            SecondaryColorHex = verdict.SuggestedSecondaryColorHex ?? job.InitialBlueprint.SecondaryColorHex,
+            AccentColorHex = verdict.SuggestedAccentColorHex ?? job.InitialBlueprint.AccentColorHex,
+            GenerationAttempt = attempt
+        }
+    };
 }

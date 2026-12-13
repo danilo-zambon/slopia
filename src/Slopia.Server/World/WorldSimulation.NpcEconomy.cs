@@ -15,8 +15,23 @@ public sealed partial class WorldSimulation
     private void InitializeNpcsAndEconomyLocked()
     {
         var townNpcs = WorldNpcCatalog.CreateTownNpcs(Map.TownSpawn, Map.CentralCitySpawn, Map.EasternCitySpawn);
+        var npcRng = new Random(Map.Seed ^ 0x4E5043);
         foreach (var npc in townNpcs)
         {
+            // Para NPCs selvagens fora das cidades, garante que nasçam em tile caminhável próximo!
+            if (npc.IsWildernessNpc && !Map.IsWalkable(npc.X, npc.Y, npc.Z))
+            {
+                var safe = Map.FindRandomWalkableNear(npc.X, npc.Y, npc.Z, 8, npcRng);
+                if (safe.HasValue)
+                {
+                    npc.X = safe.Value.X;
+                    npc.Y = safe.Value.Y;
+                    npc.HomeX = safe.Value.X;
+                    npc.HomeY = safe.Value.Y;
+                }
+            }
+
+            npc.NextWanderTick = 60 + npcRng.Next(30, 90);
             _npcs[npc.Id] = npc;
         }
 
@@ -50,8 +65,62 @@ public sealed partial class WorldSimulation
 
     private static string EconomyKey(string npcId, string templateId) => $"{npcId}:{templateId}";
 
+    /// <summary>
+    /// Movimentação natural de NPCs (dentro das cidades e pelos arredores/estradas fora delas):
+    /// NPCs passeiam organicamente dentro do seu WanderRadius sem bloquear portas, escadas ou combates!
+    /// </summary>
+    private void StepNpcWanderingLocked()
+    {
+        (int Dx, int Dy)[] dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+        foreach (var npc in _npcs.Values)
+        {
+            if (npc.InBattleId is not null || npc.WanderRadius <= 0 || CurrentTick < npc.NextWanderTick)
+                continue;
+
+            npc.NextWanderTick = CurrentTick + _rng.Next(35, 95); // 1.75s .. 4.75s entre passos!
+
+            // Pequena chance de apenas fazer uma pausa natural observando o movimento
+            if (_rng.NextDouble() < 0.25)
+                continue;
+
+            var startIdx = _rng.Next(dirs.Length);
+            for (var i = 0; i < dirs.Length; i++)
+            {
+                var (dx, dy) = dirs[(startIdx + i) % dirs.Length];
+                var nx = npc.X + dx;
+                var ny = npc.Y + dy;
+
+                if (Math.Abs(nx - npc.HomeX) + Math.Abs(ny - npc.HomeY) > npc.WanderRadius)
+                    continue;
+
+                var tile = Map.GetTile(nx, ny, npc.Z);
+                if (!TileGlyphs.IsWalkable(tile) || tile is TileType.StairsUp or TileType.StairsDown or TileType.Door or TileType.TrapTile)
+                    continue;
+
+                // NPCs da cidade permanecem em zona segura da cidade
+                if (!npc.IsWildernessNpc && Map.GetBiome(nx, ny, npc.Z) != BiomeType.Town)
+                    continue;
+
+                // Evita pisar sobre outro NPC, jogador ou monstro
+                var occupied =
+                    _npcs.Values.Any(o => o.Id != npc.Id && o.Z == npc.Z && o.X == nx && o.Y == ny) ||
+                    _players.Values.Any(p => p.InstanceId is null && p.Record.Z == npc.Z && p.Record.X == nx && p.Record.Y == ny) ||
+                    _monsters.Values.Any(m => m.InstanceId is null && m.Hp > 0 && m.Z == npc.Z && WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, nx, ny));
+
+                if (occupied)
+                    continue;
+
+                npc.X = nx;
+                npc.Y = ny;
+                break;
+            }
+        }
+    }
+
     private void OpenNpcDialogLocked(ConnectedPlayer player, WorldNpc npc, List<OutboundMessage> outbox, string? customReply = null, string lastAction = "none", bool generatedByLlm = false)
     {
+        npc.NextWanderTick = CurrentTick + 140; // Pausa o passeio enquanto conversa com o jogador!
         var memory = _database.LoadOrCreateNpcMemory(npc.Id, player.Record.Id);
         var dialog = BuildNpcDialogStateLocked(player, npc, memory, customReply, lastAction, generatedByLlm);
         outbox.Add(new OutboundMessage(player.Record.Id, new NpcDialogMessage(dialog)));
@@ -84,6 +153,9 @@ public sealed partial class WorldSimulation
             OpenNpcDialogLocked(player, npc, outbox);
             return;
         }
+
+        // Exibe a fala do jogador em cima do personagem (estilo Tibia!)
+        BroadcastSpeechBubbleLocked(player.Record.Id, player.Record.Name, rawUtterance, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Local, isNpc: false, outbox);
 
         var memory = _database.LoadOrCreateNpcMemory(npc.Id, player.Record.Id);
         var pricesSummary = BuildCalculatedPricesSummaryLocked(player, npc, memory);
@@ -191,6 +263,7 @@ public sealed partial class WorldSimulation
 
         var tag = generatedByLlm ? "IA" : "NPC";
         outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("npc", $"[{tag} - {npc.Name}]: \"{reply}\"{actionNote}")));
+        BroadcastSpeechBubbleLocked(npc.Id, npc.Name, reply, npc.X, npc.Y, npc.Z, ChatChannel.Local, isNpc: true, outbox);
 
         var dialog = BuildNpcDialogStateLocked(player, npc, memory, reply, safeAction, generatedByLlm);
         outbox.Add(new OutboundMessage(player.Record.Id, new NpcDialogMessage(dialog)));
@@ -375,6 +448,7 @@ public sealed partial class WorldSimulation
             }
 
             var purchased = template.Instantiate();
+            EnsureItemSpriteAndAuditLocked(purchased, player.Record.Id);
             player.Record.Gold -= pricing.FinalBuyPrice;
             player.Record.Inventory.Add(purchased);
             stock.Stock = Math.Max(0, stock.Stock - 1);

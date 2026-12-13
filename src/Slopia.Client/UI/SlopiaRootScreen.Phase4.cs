@@ -1,3 +1,4 @@
+using System.Text;
 using SadConsole;
 using SadConsole.Input;
 using SadRogue.Primitives;
@@ -9,12 +10,89 @@ namespace Slopia.Client.UI;
 
 public sealed partial class SlopiaRootScreen
 {
+    private readonly StringBuilder _npcInputBuffer = new();
+    private readonly List<(string Speaker, string Text, bool IsPlayer)> _npcDialogHistory = [];
+    private string? _npcHistoryOwnerId;
+    private int _npcHistorySyncedVersion = -1;
+
+    private void SyncNpcDialogHistory(NpcDialogStateDto dialog, int version)
+    {
+        if (!string.Equals(_npcHistoryOwnerId, dialog.NpcId, StringComparison.OrdinalIgnoreCase))
+        {
+            _npcDialogHistory.Clear();
+            _npcHistoryOwnerId = dialog.NpcId;
+            _npcHistorySyncedVersion = -1;
+        }
+
+        if (version != _npcHistorySyncedVersion && !string.IsNullOrWhiteSpace(dialog.LastReply))
+        {
+            _npcHistorySyncedVersion = version;
+            _npcDialogHistory.Add((dialog.NpcName, dialog.LastReply, false));
+            if (_npcDialogHistory.Count > 24)
+                _npcDialogHistory.RemoveAt(0);
+        }
+    }
+
+    private void SendNpcDialogMessage(string npcId, string rawText)
+    {
+        var text = rawText.Trim();
+        if (string.IsNullOrEmpty(text))
+            return;
+
+        _npcDialogHistory.Add(("Voce", text, true));
+        if (_npcDialogHistory.Count > 24)
+            _npcDialogHistory.RemoveAt(0);
+
+        _network.EnqueueSend(new NpcChatIntent(npcId, text));
+    }
+
     private bool HandleNpcDialogKeyboard(Keyboard keyboard, ClientStateSnapshot state)
     {
         var dialog = state.ActiveNpcDialog;
         if (dialog is null)
         {
+            _npcTalkInputActive = false;
             _overlay = ActiveOverlay.None;
+            return true;
+        }
+
+        // Entrada de texto dedicada DENTRO da janela de diálogo do NPC (totalmente separada do chat!)
+        if (_npcTalkInputActive)
+        {
+            if (keyboard.IsKeyPressed(Keys.Escape))
+            {
+                _npcTalkInputActive = false;
+                _npcInputBuffer.Clear();
+                return true;
+            }
+
+            if (TryHandleClipboard(keyboard, _npcInputBuffer, 90))
+                return true;
+
+            if (keyboard.IsKeyPressed(Keys.Enter))
+            {
+                var msg = _npcInputBuffer.ToString().Trim();
+                if (!string.IsNullOrEmpty(msg))
+                {
+                    SendNpcDialogMessage(dialog.NpcId, msg);
+                }
+                _npcInputBuffer.Clear();
+                _npcTalkInputActive = false;
+                return true;
+            }
+
+            if (keyboard.IsKeyPressed(Keys.Back) && _npcInputBuffer.Length > 0)
+            {
+                _npcInputBuffer.Length--;
+                return true;
+            }
+
+            foreach (var key in keyboard.KeysPressed)
+            {
+                if (key.Character >= 32 && key.Character <= 126 && _npcInputBuffer.Length < 90)
+                    _npcInputBuffer.Append(key.Character);
+            }
+
             return true;
         }
 
@@ -22,7 +100,7 @@ public sealed partial class SlopiaRootScreen
         {
             _npcTalkInputActive = true;
             _chatInputActive = false;
-            _chatBuffer.Clear();
+            _npcInputBuffer.Clear();
             return true;
         }
 
@@ -173,20 +251,65 @@ public sealed partial class SlopiaRootScreen
         return true;
     }
 
-    private void RenderNpcDialogOverlay(NpcDialogStateDto dialog, CharacterSheetMessage? sheet)
+    private void RenderNpcDialogOverlay(NpcDialogStateDto dialog, CharacterSheetMessage? sheet, int dialogVersion)
     {
+        SyncNpcDialogHistory(dialog, dialogVersion);
+
         const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
+        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"DIALOGO COM NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
 
         var repColor = dialog.Reputation >= 20 ? QudTheme.AccentEmerald : (dialog.Reputation <= -20 ? QudTheme.AccentCrimson : QudTheme.AccentGold);
         var originTag = dialog.GeneratedByLlm ? "[IA Local]" : "[NPC]";
         this.Print(ox + 2, 2, $"Reputacao: {dialog.Reputation} ({dialog.ReputationLabel}) | Ouro: {sheet?.Gold ?? 0}g {originTag}", repColor, QudTheme.PanelBg);
 
-        AsciiUiHelpers.PrintWrapped(this, ox + 2, 4, 62, 3, dialog.LastReply, QudTheme.TextPrimary, QudTheme.PanelBg);
+        // ===== CAIXA DE CONVERSA DEDICADA DO NPC (FORA DO CHAT!) =====
+        var convBg = new Color(16, 22, 34);
+        AsciiUiHelpers.DrawBox(this, ox + 2, 3, 62, 11, "CONVERSA DIRETA", _npcTalkInputActive ? QudTheme.BorderGold : QudTheme.BorderTeal, convBg);
 
-        this.Print(ox + 2, 8, AsciiUiHelpers.Truncate($"Economia: {dialog.PriceModifierSummary}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
+        var wrappedConv = new List<(string Text, Color Color)>();
+        foreach (var entry in _npcDialogHistory.TakeLast(6))
+        {
+            var prefix = entry.IsPlayer ? "Voce: " : $"{AsciiUiHelpers.Truncate(entry.Speaker, 14)}: ";
+            var col = entry.IsPlayer ? QudTheme.AccentCyan : QudTheme.AccentGold;
+            var lines = AsciiUiHelpers.WrapText(prefix + entry.Text, 58, maxLines: 3);
+            foreach (var ln in lines)
+                wrappedConv.Add((ln, col));
+        }
+
+        var visibleConv = wrappedConv.TakeLast(6).ToList();
+        for (var i = 0; i < visibleConv.Count; i++)
+        {
+            this.Print(ox + 4, 4 + i, visibleConv[i].Text.PadRight(58), visibleConv[i].Color, convBg);
+        }
+
+        // Campo de digitação embutido dentro da janela do NPC!
+        if (_npcTalkInputActive)
+        {
+            var typed = $"Voce> {AsciiUiHelpers.ToSafeAscii(_npcInputBuffer.ToString())}_";
+            if (typed.Length > 58) typed = typed[^58..];
+            this.Print(ox + 4, 11, typed.PadRight(58), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(ox + 4, 12, "[ENTER] Enviar mensagem ao NPC | [ESC] Cancelar digitacao", QudTheme.TextDim, convBg);
+        }
+        else
+        {
+            var inputHover = AddRowHotspot(ox + 4, 11, 58, () =>
+            {
+                _npcTalkInputActive = true;
+                _chatInputActive = false;
+                _npcInputBuffer.Clear();
+            }, "Clique ou aperte [F] para conversar diretamente com este NPC (fora do chat!)");
+            this.Print(ox + 4, 11, "Clique aqui ou aperte [F] para responder ao NPC...".PadRight(58), inputHover ? QudTheme.AccentGold : QudTheme.TextMuted, inputHover ? QudTheme.HoverBg : QudTheme.HeaderBg);
+
+            // Atalhos rápidos de diálogo
+            AddButton(ox + 4, 12, "\"Ola!\"", QudTheme.AccentCyan, () => SendNpcDialogMessage(dialog.NpcId, "Ola! Quais sao as novidades?"), fixedWidth: 9);
+            AddButton(ox + 14, 12, "\"Desconto?\"", QudTheme.AccentGold, () => SendNpcDialogMessage(dialog.NpcId, "Pode me fazer um desconto especial?"), fixedWidth: 13);
+            AddButton(ox + 28, 12, "\"Alguma missao?\"", QudTheme.AccentMagenta, () => SendNpcDialogMessage(dialog.NpcId, "Voce tem alguma missao para mim?"), fixedWidth: 18);
+            AddButton(ox + 47, 12, "\"Precos?\"", QudTheme.AccentEmerald, () => SendNpcDialogMessage(dialog.NpcId, "Como estao os precos hoje?"), fixedWidth: 12);
+        }
+
+        this.Print(ox + 2, 14, AsciiUiHelpers.Truncate($"Economia: {dialog.PriceModifierSummary}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
         if (dialog.ServiceRefused)
-            this.Print(ox + 2, 9, "[ATENDIMENTO RECUSADO POR REPUTACAO HOSTIL]", QudTheme.AccentCrimson, QudTheme.PanelBg);
+            this.Print(ox + 2, 15, "[ATENDIMENTO RECUSADO POR REPUTACAO HOSTIL]", QudTheme.AccentCrimson, QudTheme.PanelBg);
 
         if (dialog.Quest is not null)
         {
@@ -197,77 +320,76 @@ public sealed partial class SlopiaRootScreen
                     ? (q.Progress >= q.Goal ? "[PRONTA!]" : $"[{q.Progress}/{q.Goal}]")
                     : "[DISPONIVEL]");
             var fullQuestTip = $"MISSAO: {q.Title} {qStatus} - {q.Description} (+{q.RewardGold}g, +{q.RewardXp} XP)";
-            AddRowHotspot(ox + 2, 10, 62, () => { }, fullQuestTip);
-            AddRowHotspot(ox + 2, 11, 62, () => { }, fullQuestTip);
-            this.Print(ox + 2, 10, AsciiUiHelpers.Truncate($"MISSAO: {q.Title} {qStatus}", 62), QudTheme.AccentMagenta, QudTheme.PanelBg);
-            AsciiUiHelpers.PrintWrapped(this, ox + 2, 11, 62, 2, $"{q.Description} (+{q.RewardGold}g, +{q.RewardXp} XP)", QudTheme.TextMuted, QudTheme.PanelBg);
+            AddRowHotspot(ox + 2, 16, 62, () => { }, fullQuestTip);
+            this.Print(ox + 2, 16, AsciiUiHelpers.Truncate($"MISSAO: {q.Title} {qStatus} (+{q.RewardGold}g +{q.RewardXp}XP)", 62), QudTheme.AccentMagenta, QudTheme.PanelBg);
         }
 
-        AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 17, 62);
 
         if (dialog.ShopOffers.Count > 0)
         {
-            this.Print(ox + 2, 14, "LOJA DETERMINISTICA (clique no item para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(ox + 2, 18, "LOJA DETERMINISTICA (clique no item para selecionar):", QudTheme.AccentGold, QudTheme.PanelBg);
             _shopCursor = Math.Clamp(_shopCursor, 0, dialog.ShopOffers.Count - 1);
-            for (var i = 0; i < Math.Min(8, dialog.ShopOffers.Count); i++)
+            for (var i = 0; i < Math.Min(6, dialog.ShopOffers.Count); i++)
             {
                 var idx = i;
                 var o = dialog.ShopOffers[idx];
-                var hovered = AddRowHotspot(ox + 2, 16 + idx, 62, () => _shopCursor = idx, $"[{o.Rarity}] {o.Name} ({o.BuyPrice}g | Estoque {o.Stock}/{o.TargetStock}): {o.Description}");
+                var hovered = AddRowHotspot(ox + 2, 19 + idx, 62, () => _shopCursor = idx, $"[{o.Rarity}] {o.Name} ({o.BuyPrice}g | Estoque {o.Stock}/{o.TargetStock}): {o.Description}");
                 var sel = idx == _shopCursor;
                 var marker = sel ? ">" : " ";
                 var tag = o.IsProtectionAmulet ? " [PROT]" : (o.IsConsumable ? " [CONS]" : "");
                 var line = $"{marker} {o.Name}{tag} - {o.BuyPrice}g (Est:{o.Stock}/{o.TargetStock})";
                 var bg = hovered ? QudTheme.HoverBg : (sel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-                this.Print(ox + 2, 16 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : GetRarityColor(o.Rarity), bg);
+                this.Print(ox + 2, 19 + idx, AsciiUiHelpers.Truncate(line, 62).PadRight(62), sel ? QudTheme.AccentGold : GetRarityColor(o.Rarity), bg);
             }
 
             var selOffer = dialog.ShopOffers[_shopCursor];
-            AsciiUiHelpers.DrawDivider(this, ox + 2, 25, 62);
-            AsciiUiHelpers.PrintWrapped(this, ox + 2, 26, 62, 2, $"{selOffer.Name}: {selOffer.Description}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 26, 62);
+            AsciiUiHelpers.PrintWrapped(this, ox + 2, 27, 62, 2, $"{selOffer.Name}: {selOffer.Description}", QudTheme.TextPrimary, QudTheme.PanelBg);
 
-            AddButton(ox + 2, 29, "[B] Comprar", QudTheme.AccentEmerald, () =>
+            AddButton(ox + 2, 30, "[B] Comprar", QudTheme.AccentEmerald, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "buy", selOffer.TemplateId)),
                 tooltip: $"Comprar {selOffer.Name} por {selOffer.BuyPrice}g");
 
             if (sheet is { Inventory.Count: > 0 })
             {
                 var firstItem = sheet.Inventory[0];
-                AddButton(ox + 17, 29, "[V] Vender 1o Item", QudTheme.AccentGold, () =>
+                AddButton(ox + 17, 30, "[V] Vender 1o Item", QudTheme.AccentGold, () =>
                     _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "sell", firstItem.Id)),
                     tooltip: $"Vender {firstItem.Name} para {dialog.NpcName}");
             }
         }
         else
         {
-            this.Print(ox + 2, 16, "Este NPC oferece missoes dinamicas e auxilio tatico!", QudTheme.AccentCyan, QudTheme.PanelBg);
+            this.Print(ox + 2, 20, "Este NPC oferece conversa, missoes dinamicas e auxilio tatico!", QudTheme.AccentCyan, QudTheme.PanelBg);
         }
 
         // Botões interativos de ação com NPC
-        AddButton(ox + 2, 32, "[F] Falar (IA)", QudTheme.AccentCyan, () =>
+        AddButton(ox + 2, 33, "[F] Falar", QudTheme.AccentCyan, () =>
         {
             _npcTalkInputActive = true;
             _chatInputActive = false;
-            _chatBuffer.Clear();
-        }, tooltip: "Enviar mensagem livre para a IA local do NPC");
+            _npcInputBuffer.Clear();
+        }, isActive: _npcTalkInputActive, tooltip: "Digitar mensagem diretamente nesta janela de dialogo");
 
         if (dialog.Quest is not null && !dialog.Quest.IsCompleted)
         {
             var ready = dialog.Quest.IsAccepted && dialog.Quest.Progress >= dialog.Quest.Goal;
-            AddButton(ox + 19, 32, ready ? "[Q] Entregar" : "[Q] Missao", QudTheme.AccentMagenta, () =>
+            AddButton(ox + 15, 33, ready ? "[Q] Entregar" : "[Q] Missao", QudTheme.AccentMagenta, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, ready ? "complete_quest" : "accept_quest")),
                 tooltip: "Aceitar ou concluir a missao do NPC");
         }
 
         if (dialog.AllowedActions.Contains("join_party_assist"))
         {
-            AddButton(ox + 35, 32, "[H] Auxilio", QudTheme.AccentEmerald, () =>
+            AddButton(ox + 32, 33, "[H] Auxilio", QudTheme.AccentEmerald, () =>
                 _network.EnqueueSend(new ShopTransactionIntent(dialog.NpcId, "request_assist")),
-                tooltip: "Pedir para a Capita Valeria lutar ao seu lado");
+                tooltip: "Pedir para a Guarda lutar ao seu lado");
         }
 
-        AddButton(ox + 52, 32, "[ESC] Sair", QudTheme.TextMuted, () =>
+        AddButton(ox + 51, 33, "[ESC] Fechar", QudTheme.TextMuted, () =>
         {
+            _npcTalkInputActive = false;
             _network.ClearNpcDialog();
             _overlay = ActiveOverlay.None;
         });

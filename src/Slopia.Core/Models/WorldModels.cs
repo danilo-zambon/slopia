@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Core.Models;
 
@@ -170,7 +171,37 @@ public sealed record MonsterSummaryDto(
     string? InBattleId,
     bool IsAggressive = true,
     bool IsChestGuard = false,
-    int Z = 0);
+    int Z = 0,
+    int TileFootprint = 1,
+    GameSpriteBlueprint? Sprite = null);
+
+/// <summary>
+/// Geometria determinística de criaturas multi-tile (1×1 padrão, 2×2 chefes/gigantes estilo Tibia 64×64, 3×3 Raides).
+/// Compartilhada entre servidor (colisão/interação/IA) e cliente (renderização/mouse/labels).
+/// </summary>
+public static class WorldMonsterFootprint
+{
+    public static (int MinX, int MinY, int MaxX, int MaxY) GetBounds(int x, int y, int footprint) => footprint switch
+    {
+        <= 1 => (x, y, x, y),
+        2 => (x - 1, y - 1, x, y),       // Convenção clássica do Tibia 64×64: âncora no canto inferior direito (X,Y)
+        _ => (x - 1, y - 1, x + 1, y + 1) // 3×3 centralizado em (X,Y) para Chefes Colossais de Raide!
+    };
+
+    public static bool ContainsTile(int monsterX, int monsterY, int footprint, int tileX, int tileY)
+    {
+        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprint);
+        return tileX >= minX && tileX <= maxX && tileY >= minY && tileY <= maxY;
+    }
+
+    public static int DistanceToTile(int monsterX, int monsterY, int footprint, int tileX, int tileY)
+    {
+        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprint);
+        var dx = tileX < minX ? minX - tileX : (tileX > maxX ? tileX - maxX : 0);
+        var dy = tileY < minY ? minY - tileY : (tileY > maxY ? tileY - maxY : 0);
+        return dx + dy;
+    }
+}
 
 public sealed record BattleMarkerDto(
     string BattleId,

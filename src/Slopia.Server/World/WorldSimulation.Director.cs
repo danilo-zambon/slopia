@@ -205,6 +205,7 @@ public sealed partial class WorldSimulation
                     Y = cy,
                     AllowedActions = ["none"]
                 };
+                EnsureNpcSpriteLocked(distressed);
                 _npcs[npcId] = distressed;
                 ev.DistressedNpcId = npcId;
 
@@ -295,6 +296,7 @@ public sealed partial class WorldSimulation
             GuaranteedRarePlusDrop = guaranteedRarePlusDrop
         };
 
+        EnsureMonsterSpriteLocked(monster, Map.GetBiome(x, y, 0));
         _monsters[monster.Id] = monster;
     }
 

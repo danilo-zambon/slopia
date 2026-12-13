@@ -416,8 +416,10 @@ public sealed partial class WorldSimulation
             AggroRadius = isChieftain ? 5 : 4,
             EnemyVillageId = tpl.Id,
             IsVillageChieftain = isChieftain,
-            GuaranteedRarePlusDrop = isChieftain
+            GuaranteedRarePlusDrop = isChieftain,
+            TileFootprint = isChieftain ? 2 : 1
         };
+        EnsureMonsterSpriteLocked(m, Map.GetBiome(x, y, z));
         _monsters[m.Id] = m;
     }
 
@@ -504,8 +506,10 @@ public sealed partial class WorldSimulation
                 RaidId = raid.Id,
                 WorldBossKey = spawn.BossKey,
                 BossPhaseScripts = [.. raid.Phases],
-                GuaranteedRarePlusDrop = true
+                GuaranteedRarePlusDrop = true,
+                TileFootprint = 3 // Chefes de Raide Colossais ocupam 3×3 tiles na Arena!
             };
+            EnsureMonsterSpriteLocked(boss, spawn.ThemeBiome);
             _monsters[boss.Id] = boss;
         }
         else
@@ -568,8 +572,10 @@ public sealed partial class WorldSimulation
                     new(1, 1.00, "Guardiao da Camara", $"{spawn.Name} protege {tier.Name}!", "Onda Sismica", elem, 1.9, true, sigSkill),
                     new(2, 0.50, "Desespero do Chefe", $"FASE 2! {spawn.Name} libera poder total!", "Explosao da Masmorra", elem, 2.2, true, sigSkill)
                 ],
-                GuaranteedRarePlusDrop = true
+                GuaranteedRarePlusDrop = true,
+                TileFootprint = 2 // Chefes de Masmorra ocupam 2×2 tiles estilo Tibia 64×64!
             };
+            EnsureMonsterSpriteLocked(boss, spawn.ThemeBiome);
             _monsters[boss.Id] = boss;
         }
     }
@@ -616,6 +622,7 @@ public sealed partial class WorldSimulation
                 GuardedChestPos = chestPos,
                 GuaranteedRarePlusDrop = true
             };
+            EnsureMonsterSpriteLocked(guard, chest.ThemeBiome);
             _monsters[guard.Id] = guard;
         }
     }
@@ -643,8 +650,10 @@ public sealed partial class WorldSimulation
             HomeX = x,
             HomeY = y,
             IsAggressive = isAgg,
-            AggroRadius = aggRad
+            AggroRadius = aggRad,
+            TileFootprint = DetermineMonsterTileFootprint(name, glyph, lvl, false, false, false)
         };
+        EnsureMonsterSpriteLocked(m, biome);
         _monsters[m.Id] = m;
     }
 
@@ -786,6 +795,7 @@ public sealed partial class WorldSimulation
                         var loot = AcquireDropItemLocked(rewardLv, forceMinRare: true);
                         if (player.Record.Inventory.Count < 40)
                         {
+                            EnsureItemSpriteAndAuditLocked(loot, player.Record.Id);
                             player.Record.Inventory.Add(loot);
                             itemsWon.Add(loot);
                         }
@@ -795,7 +805,7 @@ public sealed partial class WorldSimulation
                     {
                         var heal = 70 + (rewardLv * 6);
                         var mp = 35 + (rewardLv * 3);
-                        player.Record.Inventory.Add(new ItemInstance
+                        var elixir = new ItemInstance
                         {
                             Id = $"itm_{Guid.NewGuid():N}"[..14],
                             Name = $"Elixir do Explorador Nv.{rewardLv}",
@@ -808,7 +818,9 @@ public sealed partial class WorldSimulation
                             RestoreHp = heal,
                             RestoreMp = mp,
                             BasePrice = 40 + (rewardLv * 3)
-                        });
+                        };
+                        EnsureItemSpriteAndAuditLocked(elixir, player.Record.Id);
+                        player.Record.Inventory.Add(elixir);
                     }
 
                     _database.SavePlayer(player.Record);

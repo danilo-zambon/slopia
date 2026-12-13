@@ -5,6 +5,7 @@ using Slopia.Core.Classes;
 using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Server.Persistence;
 
@@ -227,6 +228,20 @@ public sealed class WorldDatabase
                         best_clear_seconds INTEGER NOT NULL DEFAULT 0,
                         last_cleared_utc TEXT NOT NULL,
                         PRIMARY KEY (player_id, raid_id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS sprite_audit_registry (
+                        subject_key TEXT PRIMARY KEY,
+                        domain TEXT NOT NULL,
+                        entity_name TEXT NOT NULL,
+                        blueprint_json TEXT NOT NULL,
+                        verified_by_ai INTEGER NOT NULL DEFAULT 1,
+                        evaluated_by_llm INTEGER NOT NULL DEFAULT 0,
+                        regeneration_count INTEGER NOT NULL DEFAULT 0,
+                        total_analyses INTEGER NOT NULL DEFAULT 1,
+                        coherence_score REAL NOT NULL DEFAULT 1.0,
+                        audit_summary TEXT NOT NULL DEFAULT '',
+                        updated_at TEXT NOT NULL
                     );
                     """;
                 cmd.ExecuteNonQuery();
@@ -1353,6 +1368,95 @@ public sealed class WorldDatabase
 
             tx.Commit();
             return rows > 0;
+        }
+    }
+
+    public void SaveSpriteAudit(
+        string subjectKey,
+        SpriteDomain domain,
+        string entityName,
+        string blueprintJson,
+        bool verifiedByAi,
+        bool evaluatedByLlm,
+        int regenerationCount,
+        int totalAnalyses,
+        double coherenceScore,
+        string auditSummary)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO sprite_audit_registry (
+                    subject_key, domain, entity_name, blueprint_json,
+                    verified_by_ai, evaluated_by_llm, regeneration_count,
+                    total_analyses, coherence_score, audit_summary, updated_at
+                ) VALUES (
+                    $key, $domain, $name, $json,
+                    $verified, $llm, $regens,
+                    $analyses, $score, $summary, $updatedAt
+                )
+                ON CONFLICT(subject_key) DO UPDATE SET
+                    entity_name = excluded.entity_name,
+                    blueprint_json = excluded.blueprint_json,
+                    verified_by_ai = excluded.verified_by_ai,
+                    evaluated_by_llm = excluded.evaluated_by_llm,
+                    regeneration_count = excluded.regeneration_count,
+                    total_analyses = excluded.total_analyses,
+                    coherence_score = excluded.coherence_score,
+                    audit_summary = excluded.audit_summary,
+                    updated_at = excluded.updated_at;
+                """;
+            cmd.Parameters.AddWithValue("$key", subjectKey);
+            cmd.Parameters.AddWithValue("$domain", domain.ToString());
+            cmd.Parameters.AddWithValue("$name", entityName);
+            cmd.Parameters.AddWithValue("$json", blueprintJson);
+            cmd.Parameters.AddWithValue("$verified", verifiedByAi ? 1 : 0);
+            cmd.Parameters.AddWithValue("$llm", evaluatedByLlm ? 1 : 0);
+            cmd.Parameters.AddWithValue("$regens", regenerationCount);
+            cmd.Parameters.AddWithValue("$analyses", Math.Max(1, totalAnalyses));
+            cmd.Parameters.AddWithValue("$score", coherenceScore);
+            cmd.Parameters.AddWithValue("$summary", auditSummary ?? string.Empty);
+            cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public GameSpriteBlueprint? LoadAuditedSpriteBlueprint(string subjectKey)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT blueprint_json FROM sprite_audit_registry WHERE subject_key = $key LIMIT 1;";
+            cmd.Parameters.AddWithValue("$key", subjectKey);
+            var raw = cmd.ExecuteScalar() as string;
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+            return DeserializeOrDefault<GameSpriteBlueprint?>(raw, null);
+        }
+    }
+
+    public (int PersistedCount, int LlmAuditedCount, int RegeneratedCount) GetSpriteAuditStats()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT COUNT(*),
+                       COALESCE(SUM(CASE WHEN evaluated_by_llm = 1 THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(regeneration_count), 0)
+                FROM sprite_audit_registry;
+                """;
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read())
+                return (0, 0, 0);
+            return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
         }
     }
 

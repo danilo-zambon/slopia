@@ -85,6 +85,7 @@ public sealed partial class WorldSimulation
 
             default:
                 BroadcastLogLocked(outbox, "global", $"[Global] {player.Record.Name}: {raw}");
+                BroadcastSpeechBubbleLocked(player.Record.Id, player.Record.Name, raw, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
                 break;
         }
     }
@@ -101,6 +102,7 @@ public sealed partial class WorldSimulation
                 {
                     var text = raw[(parts[0].Length)..].Trim();
                     BroadcastLogLocked(outbox, "global", $"[Global] {player.Record.Name}: {text}");
+                    BroadcastSpeechBubbleLocked(player.Record.Id, player.Record.Name, text, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
                 }
                 return true;
 
@@ -222,11 +224,12 @@ public sealed partial class WorldSimulation
         foreach (var p in _players.Values)
         {
             if (p.IsDisconnected) continue;
-            if (senderPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)) <= LocalChatManhattanRadius)
+            if (p.Record.Z == sender.Record.Z && senderPos.ManhattanDistance(new GridPos(p.Record.X, p.Record.Y)) <= LocalChatManhattanRadius)
             {
                 outbox.Add(new OutboundMessage(p.Record.Id, msg));
             }
         }
+        BroadcastSpeechBubbleLocked(sender.Record.Id, sender.Record.Name, text, sender.Record.X, sender.Record.Y, sender.Record.Z, ChatChannel.Local, isNpc: false, outbox);
     }
 
     private void SendPartyChatLocked(ConnectedPlayer sender, string text, List<OutboundMessage> outbox)
@@ -238,11 +241,47 @@ public sealed partial class WorldSimulation
         }
 
         var msg = new LogMessage("party", $"[Grupo] {sender.Record.Name}: {text}");
+        var bubble = new SpeechBubbleMessage(sender.Record.Id, sender.Record.Name, text, sender.Record.X, sender.Record.Y, sender.Record.Z, ChatChannel.Party, IsNpc: false);
         foreach (var memberId in party.MemberIds)
         {
             if (_players.TryGetValue(memberId, out var m) && !m.IsDisconnected)
             {
                 outbox.Add(new OutboundMessage(memberId, msg));
+                if (m.Record.Z == sender.Record.Z)
+                    outbox.Add(new OutboundMessage(memberId, bubble));
+            }
+        }
+    }
+
+    private void BroadcastSpeechBubbleLocked(
+        string speakerId,
+        string speakerName,
+        string text,
+        int x,
+        int y,
+        int z,
+        ChatChannel channel,
+        bool isNpc,
+        List<OutboundMessage> outbox)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var trimmed = text.Trim();
+        if (trimmed.Length > 120)
+            trimmed = trimmed[..120];
+
+        var bubble = new SpeechBubbleMessage(speakerId, speakerName, trimmed, x, y, z, channel, isNpc);
+        var origin = new GridPos(x, y);
+        foreach (var viewer in _players.Values)
+        {
+            if (viewer.IsDisconnected || viewer.InstanceId is not null)
+                continue;
+            if (viewer.Record.Z != z)
+                continue;
+            if (origin.ManhattanDistance(new GridPos(viewer.Record.X, viewer.Record.Y)) <= 36)
+            {
+                outbox.Add(new OutboundMessage(viewer.Record.Id, bubble));
             }
         }
     }

@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.AI;
 
@@ -46,6 +48,18 @@ public interface IAiContentService
         string calculatedPricesSummary,
         IReadOnlyList<string> allowedActions,
         string rawPlayerUtterance,
+        CancellationToken cancellationToken = default);
+
+    Task<SpriteCoherenceVerdict> AuditSpriteCoherenceAsync(
+        SpriteAuditSubject subject,
+        GameSpriteBlueprint blueprint,
+        CancellationToken cancellationToken = default);
+
+    Task<SpriteCoherenceVerdict> AuditSkillSpriteCoherenceAsync(
+        SkillDefinition skill,
+        SkillVisualBlueprint visual,
+        SkillRarity rarity = SkillRarity.Comum,
+        bool isAnomaly = false,
         CancellationToken cancellationToken = default);
 }
 
@@ -329,6 +343,165 @@ public sealed class LocalAiContentService : IAiContentService
         return new GeneratedNpcReply(fallbackReply, "none", 0, "Interação padrão.", GeneratedByLlm: false);
     }
 
+    public async Task<SpriteCoherenceVerdict> AuditSpriteCoherenceAsync(
+        SpriteAuditSubject subject,
+        GameSpriteBlueprint blueprint,
+        CancellationToken cancellationToken = default)
+    {
+        // Guardrail semântico determinístico garante que incoerências objetivas nunca passem despercebidas
+        var deterministic = SemanticSpriteCoherenceEvaluator.Default.EvaluateSync(subject, blueprint);
+        var validArchetypes = SpriteArchetypeCatalog.GetValidArchetypes(subject.Domain);
+        var spriteJson = JsonSerializer.Serialize(blueprint, JsonOptions);
+        var (sys, user) = _prompts.BuildSpriteCoherencePrompt(subject, spriteJson, validArchetypes);
+
+        for (var attempt = 0; attempt <= _options.MaxRetries; attempt++)
+        {
+            var json = await _llm.CompleteJsonAsync(sys, user, cancellationToken);
+            if (json is null)
+                break;
+
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<LlmSpriteCoherenceResponse>(json, JsonOptions);
+                if (parsed is not null)
+                {
+                    IsAvailable = true;
+                    return MergeLlmAndDeterministicVerdict(parsed, deterministic, subject.Domain, validArchetypes);
+                }
+            }
+            catch
+            {
+                // Retry
+            }
+        }
+
+        return deterministic;
+    }
+
+    public async Task<SpriteCoherenceVerdict> AuditSkillSpriteCoherenceAsync(
+        SkillDefinition skill,
+        SkillVisualBlueprint visual,
+        SkillRarity rarity = SkillRarity.Comum,
+        bool isAnomaly = false,
+        CancellationToken cancellationToken = default)
+    {
+        var deterministic = SemanticSpriteCoherenceEvaluator.Default.EvaluateSkillSync(skill, visual, rarity, isAnomaly);
+        var subject = new SpriteAuditSubject(
+            SubjectKey: $"skill:{skill.Id}",
+            Domain: SpriteDomain.Skill,
+            Name: skill.Name,
+            Description: skill.Description,
+            Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["kind"] = skill.Kind.ToString(),
+                ["target"] = skill.Target.ToString(),
+                ["element"] = skill.Element.ToString(),
+                ["rarity"] = rarity.ToString(),
+                ["isAnomaly"] = isAnomaly ? "true" : "false",
+                ["effects"] = string.Join(", ", skill.Effects.Select(e => e.Op.ToString()))
+            });
+
+        var validArchetypes = Enum.GetNames<SkillVisualArchetype>();
+        var validMotions = Enum.GetNames<SkillVisualMotion>();
+        var validParticles = Enum.GetNames<SkillVisualParticleStyle>();
+        var spriteJson = JsonSerializer.Serialize(visual, JsonOptions);
+        var (sys, user) = _prompts.BuildSpriteCoherencePrompt(subject, spriteJson, validArchetypes, validMotions, validParticles);
+
+        for (var attempt = 0; attempt <= _options.MaxRetries; attempt++)
+        {
+            var json = await _llm.CompleteJsonAsync(sys, user, cancellationToken);
+            if (json is null)
+                break;
+
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<LlmSpriteCoherenceResponse>(json, JsonOptions);
+                if (parsed is not null)
+                {
+                    IsAvailable = true;
+                    return MergeLlmAndDeterministicVerdict(parsed, deterministic, SpriteDomain.Skill, validArchetypes, validMotions, validParticles);
+                }
+            }
+            catch
+            {
+                // Retry
+            }
+        }
+
+        return deterministic;
+    }
+
+    private static SpriteCoherenceVerdict MergeLlmAndDeterministicVerdict(
+        LlmSpriteCoherenceResponse llm,
+        SpriteCoherenceVerdict deterministic,
+        SpriteDomain domain,
+        IReadOnlyList<string> validArchetypes,
+        IReadOnlyList<string>? validMotions = null,
+        IReadOnlyList<string>? validParticles = null)
+    {
+        var llmIssues = llm.Issues?
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim())
+            .Take(6)
+            .ToList() ?? [];
+
+        // A sprite só é considerada coerente se TANTO a IA LLM quanto os guardrails semânticos aprovarem!
+        var combinedIssues = new List<string>(deterministic.Issues);
+        foreach (var li in llmIssues)
+        {
+            if (!combinedIssues.Contains(li, StringComparer.OrdinalIgnoreCase))
+                combinedIssues.Add($"[IA] {li}");
+        }
+
+        var isCoherent = llm.IsCoherent && deterministic.IsCoherent && combinedIssues.Count == 0;
+        var llmScore = Math.Clamp(llm.Score, 0.0, 1.0);
+        var finalScore = isCoherent
+            ? Math.Round(Math.Max(0.80, (llmScore + deterministic.Score) * 0.5), 2)
+            : Math.Round(Math.Min(llmScore > 0 ? llmScore : 0.45, deterministic.Score), 2);
+
+        static string? MatchWhitelist(string? candidate, IReadOnlyList<string>? whitelist)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || whitelist is null)
+                return null;
+            return whitelist.FirstOrDefault(w => w.Equals(candidate.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        static string? CleanHex(string? hex) =>
+            !string.IsNullOrWhiteSpace(hex) && hex.Trim().Length == 7 && hex.Trim()[0] == '#' &&
+            int.TryParse(hex.Trim().AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _)
+                ? hex.Trim().ToUpperInvariant()
+                : null;
+
+        // Se o guardrail determinístico já determinou a correção exata, prioriza a correção determinística; senão usa a sugestão validada do LLM
+        var sugArch = deterministic.SuggestedArchetype ?? MatchWhitelist(llm.SuggestedArchetype, validArchetypes);
+        var sugMotion = deterministic.SuggestedMotion ?? MatchWhitelist(llm.SuggestedMotion, validMotions);
+        var sugParticle = deterministic.SuggestedParticleStyle ?? MatchWhitelist(llm.SuggestedParticleStyle, validParticles);
+        var sugPri = deterministic.SuggestedPrimaryColorHex ?? CleanHex(llm.SuggestedPrimaryColorHex);
+        var sugSec = deterministic.SuggestedSecondaryColorHex ?? CleanHex(llm.SuggestedSecondaryColorHex);
+        var sugAcc = deterministic.SuggestedAccentColorHex ?? CleanHex(llm.SuggestedAccentColorHex);
+        var sugStyle = deterministic.SuggestedStyleTag ?? (string.IsNullOrWhiteSpace(llm.SuggestedStyleTag) ? null : llm.SuggestedStyleTag.Trim());
+
+        var reasoning = !string.IsNullOrWhiteSpace(llm.Reasoning)
+            ? llm.Reasoning.Trim()
+            : deterministic.Reasoning;
+        if (reasoning.Length > 220)
+            reasoning = reasoning[..220];
+
+        return new SpriteCoherenceVerdict(
+            IsCoherent: isCoherent,
+            Score: finalScore,
+            Issues: combinedIssues,
+            SuggestedArchetype: sugArch,
+            SuggestedMotion: sugMotion,
+            SuggestedParticleStyle: sugParticle,
+            SuggestedPrimaryColorHex: sugPri,
+            SuggestedSecondaryColorHex: sugSec,
+            SuggestedAccentColorHex: sugAcc,
+            SuggestedStyleTag: sugStyle,
+            Reasoning: reasoning,
+            EvaluatedByLlm: true);
+    }
+
     private static List<SkillTreeNode> BuildFallbackSkillTreeTier(
         BaseClassDefinition targetClass,
         BaseClassDefinition birthClass,
@@ -433,5 +606,20 @@ public sealed class LocalAiContentService : IAiContentService
         public string Action { get; set; } = "none";
         public int ReputationDelta { get; set; }
         public string? MemorySummary { get; set; }
+    }
+
+    private sealed class LlmSpriteCoherenceResponse
+    {
+        public bool IsCoherent { get; set; } = true;
+        public double Score { get; set; } = 0.9;
+        public List<string>? Issues { get; set; }
+        public string? SuggestedArchetype { get; set; }
+        public string? SuggestedMotion { get; set; }
+        public string? SuggestedParticleStyle { get; set; }
+        public string? SuggestedPrimaryColorHex { get; set; }
+        public string? SuggestedSecondaryColorHex { get; set; }
+        public string? SuggestedAccentColorHex { get; set; }
+        public string? SuggestedStyleTag { get; set; }
+        public string? Reasoning { get; set; }
     }
 }

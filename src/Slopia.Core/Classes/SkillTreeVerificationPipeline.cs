@@ -18,7 +18,9 @@ public sealed record SkillTreeVerificationReport(
     int FinalActiveCount,
     double PassiveRatio,
     List<SkillVerificationIssue> DetectedAndFixedIssues,
-    List<SkillTreeNode> ReplacedNodes);
+    List<SkillTreeNode> ReplacedNodes,
+    int VisualsVerifiedCount = 0,
+    int VisualsRepairedCount = 0);
 
 /// <summary>
 /// Sistema de Verificação Pré-Criação de Personagem:
@@ -78,6 +80,8 @@ public static class SkillTreeVerificationPipeline
         var allIssues = new List<SkillVerificationIssue>();
         var replacedNodes = new List<SkillTreeNode>();
         var passedFirstTry = 0;
+        var visualsVerified = 0;
+        var visualsRepaired = 0;
 
         var rng = new Random(seed ^ 0x51A7F3);
 
@@ -92,6 +96,21 @@ public static class SkillTreeVerificationPipeline
             var issues = EvaluateSingleNode(node, cls, script, seenNames);
             if (issues.Count == 0)
             {
+                // Pilar 5: Verificação Semântica e Mecânica das Animações!
+                // Ativas SEMPRE precisam ter animação condizente com nome, efeito, alvo e elemento; Passivas não precisam ter efeito!
+                var visualSeed = unchecked(seed ^ (i * 7919) ^ node.NodeId.GetHashCode(StringComparison.Ordinal));
+                var (verifiedVisual, visualIssues) = SkillVisualVerifier.VerifyAndRepair(
+                    node.Skill, node.Skill.Visual, node.Rarity, node.IsSignatureSkill, node.IsRareAnomaly, visualSeed);
+                node.Skill.Visual = verifiedVisual;
+                if (node.Skill.Kind == SkillKind.Active || verifiedVisual is not null)
+                    visualsVerified++;
+                if (visualIssues.Count > 0)
+                {
+                    visualsRepaired++;
+                    foreach (var vi in visualIssues)
+                        allIssues.Add(new(node.NodeId, node.Skill.Name, "Animacao", $"[{vi.Rule}] {vi.Reason}"));
+                }
+
                 seenNames.Add(node.Skill.Name);
                 verified.Add(node);
                 passedFirstTry++;
@@ -116,6 +135,15 @@ public static class SkillTreeVerificationPipeline
             // Fallback garantido 100% funcional caso todas as tentativas aleatórias falhem
             replacement ??= BuildGuaranteedSafeReplacement(node, cls, script, seenNames, i);
 
+            var repVisualSeed = unchecked(seed ^ (i * 48611) ^ replacement.NodeId.GetHashCode(StringComparison.Ordinal));
+            var (repVisual, repVisualIssues) = SkillVisualVerifier.VerifyAndRepair(
+                replacement.Skill, replacement.Skill.Visual, replacement.Rarity, replacement.IsSignatureSkill, replacement.IsRareAnomaly, repVisualSeed);
+            replacement.Skill.Visual = repVisual;
+            if (replacement.Skill.Kind == SkillKind.Active || repVisual is not null)
+                visualsVerified++;
+            if (repVisualIssues.Count > 0)
+                visualsRepaired++;
+
             seenNames.Add(replacement.Skill.Name);
             verified.Add(replacement);
             replacedNodes.Add(replacement);
@@ -133,7 +161,9 @@ public static class SkillTreeVerificationPipeline
             FinalActiveCount: activeCount,
             PassiveRatio: ratio,
             DetectedAndFixedIssues: allIssues,
-            ReplacedNodes: replacedNodes);
+            ReplacedNodes: replacedNodes,
+            VisualsVerifiedCount: visualsVerified,
+            VisualsRepairedCount: visualsRepaired);
 
         return (verified, report);
     }
@@ -670,6 +700,13 @@ public static class SkillTreeVerificationPipeline
         var cmplx = SkillComplexityEvaluator.CalculateComplexity(newSkill);
         var rarity = SkillComplexityEvaluator.DetermineRarity(newSkill);
         var reqLvl = failed.RequiredLevel <= 3 ? failed.RequiredLevel : SkillPowerEvaluator.DetermineRequiredLevel(pwr);
+
+        newSkill.Visual = SkillVisualBlueprintGenerator.GenerateForSkillOrNull(
+            newSkill,
+            extraSeed: unchecked((attemptSeed * 48611) ^ failed.NodeId.GetHashCode(StringComparison.Ordinal)),
+            rarity: rarity,
+            isSignature: false,
+            isAnomaly: false);
 
         return new SkillTreeNode
         {

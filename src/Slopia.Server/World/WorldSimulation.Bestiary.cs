@@ -222,14 +222,16 @@ public sealed partial class WorldSimulation
             : Map.GetRecommendedLevelRange(Map.TownSpawn.X + 60, Map.TownSpawn.Y, biome);
 
         var lvl = _rng.Next(minLv, Math.Max(minLv + 1, maxLv + 1));
-        var b = 4 + (lvl * 0.72);
+        // Balanceamento suave para criaturas iniciantes (Nv. 1..8) para jogadores recém-criados conseguirem derrotá-las!
+        var earlyFactor = lvl <= 8 ? 0.56 + ((lvl - 1) * 0.06) : 1.0;
+        var b = (3.5 + (lvl * 0.72)) * earlyFactor;
         var stats = new PrimaryStats(
-            Math.Max(4, (int)Math.Round(b * entry.StrM)),
-            Math.Max(4, (int)Math.Round(b * entry.VitM)),
-            Math.Max(3, (int)Math.Round(b * entry.MagM)),
-            Math.Max(3, (int)Math.Round(b * entry.SprM)),
-            Math.Max(4, (int)Math.Round(b * entry.DexM)),
-            Math.Max(3, (int)Math.Round(b * entry.LckM)));
+            Math.Max(3, (int)Math.Round(b * entry.StrM)),
+            Math.Max(3, (int)Math.Round(b * entry.VitM)),
+            Math.Max(2, (int)Math.Round(b * entry.MagM)),
+            Math.Max(2, (int)Math.Round(b * entry.SprM)),
+            Math.Max(3, (int)Math.Round(b * entry.DexM)),
+            Math.Max(2, (int)Math.Round(b * entry.LckM)));
 
         var skill = BuildMonsterSkill(entry, lvl);
         return (entry.Name, entry.Glyph, entry.ColorHex, lvl, stats, [skill], entry.IsAggressive, entry.AggroRadius);
@@ -344,7 +346,16 @@ public sealed partial class WorldSimulation
                 $"bestiary:{templateKey}");
         }
 
-        var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: 3 + (int)(level * 0.95), armorDef: 1 + (int)(level * 0.55));
+        var baseWeapon = level <= 6 ? Math.Max(1, level) : 3 + (int)(level * 0.95);
+        var baseArmor = level <= 6 ? Math.Max(0, level / 2) : 1 + (int)(level * 0.55);
+        var derived = StatsCalculator.CalculateDerived(level, stats, weaponAtk: baseWeapon, armorDef: baseArmor);
+        if (level <= 8)
+        {
+            var hpScale = 0.52 + ((level - 1) * 0.065);
+            derived = derived with { MaxHp = Math.Max(36, (int)Math.Round(derived.MaxHp * hpScale)) };
+        }
+
+        var footprint = DetermineMonsterTileFootprint(name, glyph, level, isDungeonBoss: false, isRaidBoss: false, isVillageChieftain: false);
 
         var monster = new WorldMonster
         {
@@ -364,10 +375,44 @@ public sealed partial class WorldSimulation
             HomeX = pos.X,
             HomeY = pos.Y,
             IsAggressive = isAggressive,
-            AggroRadius = aggroRadius
+            AggroRadius = aggroRadius,
+            TileFootprint = footprint
         };
 
+        EnsureMonsterSpriteLocked(monster, biome);
         _monsters[monster.Id] = monster;
+    }
+
+    public static int DetermineMonsterTileFootprint(
+        string name,
+        char glyph,
+        int level,
+        bool isDungeonBoss,
+        bool isRaidBoss,
+        bool isVillageChieftain)
+    {
+        if (isRaidBoss && !isDungeonBoss)
+            return 3;
+        if (isRaidBoss && glyph == 'Ω')
+            return 3;
+        if (isDungeonBoss || isVillageChieftain)
+            return 2;
+
+        var n = name.ToLowerInvariant();
+        // Criaturas gigantes/fortes ocupam 2×2 tiles (estilo Tibia 64×64: Dragões, Hidras, Demônios, Golems, Colossos, Yetis, Ents, Fênix, Devoradores!)
+        if (glyph is 'Q' or 'H' or 'G' or 'O' or 'Y' or 'Z' ||
+            n.Contains("dragao") || n.Contains("dragão") || n.Contains("hidra") ||
+            n.Contains("golem") || n.Contains("colosso") || n.Contains("yeti") ||
+            n.Contains("demonio") || n.Contains("demônio") || n.Contains("lorde") ||
+            n.Contains("elefante") || n.Contains("mamute") || n.Contains("devorador") ||
+            n.Contains("fenix") || n.Contains("fênix") || n.Contains("ent ") ||
+            n.Contains("planta carnivora gigante") || n.Contains("urso polar alfa") ||
+            n.Contains("leao dourado alfa") || n.Contains("urso pardo alfa"))
+        {
+            return 2;
+        }
+
+        return 1;
     }
 
     /// <summary>

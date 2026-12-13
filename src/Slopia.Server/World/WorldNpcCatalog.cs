@@ -1,5 +1,6 @@
 using Slopia.Core.Effects;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Server.World;
 
@@ -28,29 +29,34 @@ public sealed class ShopItemTemplate
     public int BonusMp { get; init; }
     public PrimaryStats BonusStats { get; init; } = PrimaryStats.Zero;
 
-    public ItemInstance Instantiate() => new()
+    public ItemInstance Instantiate()
     {
-        Id = $"itm_{Guid.NewGuid():N}"[..14],
-        Name = Name,
-        Description = Description,
-        Slot = Slot,
-        HandRule = HandRule,
-        Rarity = Rarity,
-        RequiredLevel = RequiredLevel,
-        BonusAtk = BonusAtk,
-        BonusDef = BonusDef,
-        BonusMatk = BonusMatk,
-        BonusMdef = BonusMdef,
-        BonusHp = BonusHp,
-        BonusMp = BonusMp,
-        BonusStats = BonusStats,
-        IsIdentified = true,
-        IsConsumable = IsConsumable,
-        RestoreHp = RestoreHp,
-        RestoreMp = RestoreMp,
-        ProtectsEquipmentOnPvpDeath = ProtectsEquipmentOnPvpDeath,
-        BasePrice = BasePrice
-    };
+        var item = new ItemInstance
+        {
+            Id = $"itm_{Guid.NewGuid():N}"[..14],
+            Name = Name,
+            Description = Description,
+            Slot = Slot,
+            HandRule = HandRule,
+            Rarity = Rarity,
+            RequiredLevel = RequiredLevel,
+            BonusAtk = BonusAtk,
+            BonusDef = BonusDef,
+            BonusMatk = BonusMatk,
+            BonusMdef = BonusMdef,
+            BonusHp = BonusHp,
+            BonusMp = BonusMp,
+            BonusStats = BonusStats,
+            IsIdentified = true,
+            IsConsumable = IsConsumable,
+            RestoreHp = RestoreHp,
+            RestoreMp = RestoreMp,
+            ProtectsEquipmentOnPvpDeath = ProtectsEquipmentOnPvpDeath,
+            BasePrice = BasePrice
+        };
+        item.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(item);
+        return item;
+    }
 }
 
 public sealed class WorldNpc
@@ -65,10 +71,16 @@ public sealed class WorldNpc
     public int X { get; set; }
     public int Y { get; set; }
     public int Z { get; set; }
+    public int HomeX { get; set; }
+    public int HomeY { get; set; }
+    public int WanderRadius { get; init; } = 4;
+    public long NextWanderTick { get; set; } = 60;
+    public bool IsWildernessNpc { get; init; }
     public bool IsHostile { get; set; }
     public string? InBattleId { get; set; }
     public List<string> AllowedActions { get; init; } = [];
     public List<ShopItemTemplate> ShopCatalog { get; init; } = [];
+    public GameSpriteBlueprint? Sprite { get; set; }
 
     public NpcSummaryDto ToSummary(bool hasQuestAvailable) => new(
         Id,
@@ -82,7 +94,8 @@ public sealed class WorldNpc
         IsHostile,
         InBattleId,
         hasQuestAvailable,
-        Z);
+        Z,
+        Sprite);
 }
 
 public static class WorldNpcCatalog
@@ -500,7 +513,151 @@ public static class WorldNpcCatalog
             });
         }
 
+        // --- POUCOS NPCs MEMORÁVEIS FORA DAS CIDADES (ESTRADAS, BOSQUES, OÁSIS & SANTUÁRIOS!) ---
+        list.AddRange(CreateWildernessNpcs(townSpawn, centralCitySpawn));
+
+        foreach (var npc in list)
+        {
+            npc.HomeX = npc.X;
+            npc.HomeY = npc.Y;
+        }
+
         return list;
+    }
+
+    public static List<WorldNpc> CreateWildernessNpcs(GridPos townSpawn, GridPos? centralCitySpawn = null)
+    {
+        var midY = townSpawn.Y;
+        var oasisX = centralCitySpawn.HasValue ? centralCitySpawn.Value.X + 54 : townSpawn.X + 164;
+
+        return
+        [
+            new WorldNpc
+            {
+                Id = "npc_wild_gael",
+                Name = "Gael, o Bardo Errante",
+                Role = NpcRole.QuestGuide,
+                RoleLabel = "Viajante da Estrada Real",
+                Personality = "Trovador alegre que percorre a Estrada Real entre a Vila de Slopia e a Estalagem do Viajante contando lendas e oferecendo missoes.",
+                Glyph = 'N',
+                ColorHex = "#66FFEE",
+                X = townSpawn.X + 54,
+                Y = midY - 1,
+                WanderRadius = 6,
+                IsWildernessNpc = true,
+                AllowedActions = ["none", "offer_quest"],
+                ShopCatalog = []
+            },
+            new WorldNpc
+            {
+                Id = "npc_wild_hana",
+                Name = "Hana, Herbalista das Cerejeiras",
+                Role = NpcRole.Merchant,
+                RoleLabel = "Herbalista do Bosque",
+                Personality = "Alquimista serena que coleta petalas e ervas perto do Santuario das Glicinias para preparar pocoes aos aventureiros.",
+                Glyph = 'M',
+                ColorHex = "#FFAADD",
+                X = townSpawn.X + 16,
+                Y = midY - 36,
+                WanderRadius = 5,
+                IsWildernessNpc = true,
+                AllowedActions = ["none", "open_shop", "small_discount"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "pocao_vida_hana",
+                        Name = "Cha de Petalas Curativas",
+                        Description = "Restaura 95 HP com aroma suave das cerejeiras.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Incomum,
+                        BasePrice = 42,
+                        DefaultTargetStock = 12,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreHp = 95
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "pocao_mana_hana",
+                        Name = "Orvalho Arcano",
+                        Description = "Restaura 65 MP instantaneamente.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Incomum,
+                        BasePrice = 46,
+                        DefaultTargetStock = 12,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreMp = 65
+                    }
+                ]
+            },
+            new WorldNpc
+            {
+                Id = "npc_wild_tariq",
+                Name = "Tariq, Ferreiro Nomade",
+                Role = NpcRole.Blacksmith,
+                RoleLabel = "Forjador do Oasis",
+                Personality = "Artesao do deserto que monta sua tenda perto do Oasis das Aguas Claras vendendo laminas temperadas na areia.",
+                Glyph = 'F',
+                ColorHex = "#FFAA55",
+                X = oasisX - 6,
+                Y = midY - 2,
+                WanderRadius = 4,
+                IsWildernessNpc = true,
+                AllowedActions = ["none", "open_shop", "offer_quest", "small_discount"],
+                ShopCatalog =
+                [
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "cimitarra_oasis",
+                        Name = "Cimitarra do Oasis",
+                        Description = "Lamina curva leve forjada para cruzar o deserto.",
+                        Slot = EquipmentSlot.MainHand,
+                        HandRule = HandRule.OneHanded,
+                        Rarity = ItemRarity.Raro,
+                        RequiredLevel = 16,
+                        BasePrice = 240,
+                        DefaultTargetStock = 4,
+                        IsCombatSupplyOrWeapon = true,
+                        BonusAtk = 26,
+                        BonusStats = new PrimaryStats(3, 0, 0, 0, 5, 2)
+                    }
+                ]
+            },
+            new WorldNpc
+            {
+                Id = "npc_wild_orpheus",
+                Name = "Orpheus, Eremita das Ruinas",
+                Role = NpcRole.QuestGuide,
+                RoleLabel = "Estudioso dos Monolitos",
+                Personality = "Sabio solitario que vagueia pela floresta oeste investigando o Circulo Megalitico e antigas runas.",
+                Glyph = 'N',
+                ColorHex = "#CC99FF",
+                X = townSpawn.X - 28,
+                Y = midY - 4,
+                WanderRadius = 6,
+                IsWildernessNpc = true,
+                AllowedActions = ["none", "offer_quest"],
+                ShopCatalog = []
+            },
+            new WorldNpc
+            {
+                Id = "npc_wild_mirna",
+                Name = "Mirna, Batedora do Pantano",
+                Role = NpcRole.GuardCaptain,
+                RoleLabel = "Rastreadora Selvagem",
+                Personality = "Cacadora experiente que patrulha as estradas ao sul da Vila de Slopia vigiando monstros do pantano.",
+                Glyph = 'G',
+                ColorHex = "#77EE99",
+                X = townSpawn.X + 4,
+                Y = midY + 28,
+                WanderRadius = 6,
+                IsWildernessNpc = true,
+                AllowedActions = ["none", "offer_quest", "join_party_assist"],
+                ShopCatalog = []
+            }
+        ];
     }
 
     public static CombatantState CreateGuardAssistCombatant(int referenceLevel)

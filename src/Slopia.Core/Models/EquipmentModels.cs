@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Slopia.Core.Effects;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Core.Models;
 
@@ -77,6 +78,11 @@ public sealed class ItemInstance
     public bool ProtectsEquipmentOnPvpDeath { get; init; }
 
     public int BasePrice { get; init; }
+
+    /// <summary>
+    /// Planta de sprite do item, analisada automaticamente pela IA de Coerência de Sprites ao ser gerada.
+    /// </summary>
+    public GameSpriteBlueprint? Sprite { get; set; }
 }
 
 public sealed class EquipmentLoadout

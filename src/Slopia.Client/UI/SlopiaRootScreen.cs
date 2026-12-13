@@ -3,6 +3,7 @@ using SadConsole;
 using SadConsole.Input;
 using SadRogue.Primitives;
 using Slopia.Client.Audio;
+using Slopia.Client.Graphics;
 using Slopia.Client.Networking;
 using Slopia.Client.Services;
 using Slopia.Core.Classes;
@@ -10,9 +11,29 @@ using Slopia.Core.Combat;
 using Slopia.Core.Effects;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
+using Slopia.Core.Sprites;
 using SadConsoleCanvas = SadConsole.Console;
 
 namespace Slopia.Client.UI;
+
+internal enum ChatTab : byte
+{
+    Global = 0,
+    Local = 1,
+    Party = 2,
+    Logs = 3
+}
+
+internal sealed record ActiveSpeechBubble(
+    string SpeakerId,
+    string SpeakerName,
+    string Text,
+    int OriginX,
+    int OriginY,
+    int Z,
+    ChatChannel Channel,
+    bool IsNpc,
+    double ExpiresAtSeconds);
 
 internal enum ActiveOverlay : byte
 {
@@ -45,9 +66,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private const int ViewportWidth = 64;
     private const int WideViewportWidth = 88;
     private const int ViewportHeight = 34;
-    private const int QudViewportCols = 32;     // 32 * 32px (chat expandido)
-    private const int QudWideViewportCols = 44; // 44 * 32px (chat minimizado!)
+    private const int QudViewportCols = 32;     // legado
+    private const int QudWideViewportCols = 44; // legado
     private const int QudViewportRows = 34;
+    private const int TibiaNormalCols = 15;     // Câmera mais afastada do personagem (15×15 tiles quadrados com chat aberto)
+    private const int TibiaWideCols = 21;       // 21×15 tiles quadrados com chat minimizado (mesmo zoom, visão ampla!)
+    private const int TibiaViewportRows = 15;
+    private readonly int _tibiaTilePx;
+    private double _lastKeyMoveTime;
 
     private readonly GameNetworkClient _network;
     private readonly LoopHeroAudioEngine _audio;
@@ -56,15 +82,33 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly List<UiLogEntry> _logHistory = [];
     private readonly ScreenSurface _mapSurface;
     private readonly ScreenSurface _mapSurfaceWide;
+    private readonly ScreenSurface _mapOverlaySurface;
     private readonly ScreenSurface _combatStageSurface;
     private readonly ScreenSurface _combatPopupSurface;
+    private readonly ScreenSurface _itemPreviewSurface;
     private readonly ScreenSurface _tooltipSurface;
-    private readonly BattleStageAnimator _combatAnimator = new();
+    private readonly TibiaGraphicsEngine _tibiaGfx;
+    private readonly TibiaWorldRenderer _tibiaWorldRenderer;
+    private readonly TibiaBattleRenderer _tibiaBattleRenderer;
+    private GameSpriteBlueprint? _previewItemSprite;
+    private string? _warmedSkillSheetOwnerId;
 
-    // Estado do chat lateral vertical minimizável
+    // Estado do chat lateral vertical minimizável com filtro estrito por aba
     private bool _chatMinimized;
     private int _unreadChatCount;
     private int _chatScrollOffset;
+    private ChatTab _activeChatTab = ChatTab.Global;
+    private readonly int[] _unreadByTab = new int[4];
+
+    // Balões de fala estilo Tibia acima dos personagens + rastreamento de convites
+    private readonly List<ActiveSpeechBubble> _activeSpeechBubbles = [];
+    private string? _lastAlertedPartyInviteKey;
+    private string? _lastAlertedDuelInviteKey;
+
+    // Delay de 1,5s antes de abrir a caixa flutuante com a mensagem completa ao passar o mouse
+    private const double TooltipHoverDelaySeconds = 1.5;
+    private string? _hoverTrackText;
+    private double _hoverTrackStartSeconds;
 
     // Rastreamento de eventos para efeitos sonoros estilo Loop Hero
     private bool _wasInBattle;
@@ -130,7 +174,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _audio = audio;
         _serverHistory = serverHistory;
         _network.OnAuthenticated = (url, user) => _serverHistory.RecordSuccessfulConnection(url, user);
-        _combatAnimator.OnVisualEvent = ev => _audio.PlayBattleVisualEvent(ev);
+        _tibiaGfx = new TibiaGraphicsEngine(SadConsole.Host.Global.GraphicsDevice);
+        _tibiaWorldRenderer = new TibiaWorldRenderer(_tibiaGfx);
+        _tibiaBattleRenderer = new TibiaBattleRenderer(_tibiaGfx)
+        {
+            OnVisualEvent = ev => _audio.PlayBattleVisualEvent(ev)
+        };
         _classes =
         [
             new ClassSummaryDto(
@@ -155,34 +204,67 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             if (idx >= 0) _selectedClassIndex = idx;
         }
 
-        // Superfície dedicada de sprites pixel-art 32×32 encaixada na viewport do mapa
-        // Adapta-se automaticamente ao FontSize (1x, 2x ou 3x para monitores 4K!)
+        // Superfícies de mapa com câmera mais afastada do personagem (15×15 com chat aberto | 21×15 com chat minimizado!)
+        // Ambas compartilham exatamente o mesmo _tibiaTilePx quadrado (sem distorção nem mudança de zoom ao minimizar chat!)
         var qudFont = QudTilesetFactory.CreateQudFont();
         var qudTilePixelSize = new Point(FontSize.X * 2, FontSize.Y);
+        _tibiaTilePx = Math.Max(28, Math.Min(
+            (ViewportWidth * FontSize.X) / TibiaNormalCols,
+            Math.Min(
+                (WideViewportWidth * FontSize.X) / TibiaWideCols,
+                (ViewportHeight * FontSize.Y) / TibiaViewportRows)));
+        var tibiaTileSizePt = new Point(_tibiaTilePx, _tibiaTilePx);
 
-        _mapSurface = new ScreenSurface(QudViewportCols, QudViewportRows)
+        var normalBoxPxW = ViewportWidth * FontSize.X;
+        var wideBoxPxW = WideViewportWidth * FontSize.X;
+        var mapBoxPxH = ViewportHeight * FontSize.Y;
+        var normalMapPxW = TibiaNormalCols * _tibiaTilePx;
+        var wideMapPxW = TibiaWideCols * _tibiaTilePx;
+        var mapPxH = TibiaViewportRows * _tibiaTilePx;
+
+        _mapSurface = new ScreenSurface(TibiaNormalCols, TibiaViewportRows)
         {
             Font = qudFont,
-            FontSize = qudTilePixelSize,
+            FontSize = tibiaTileSizePt,
             UsePixelPositioning = true,
-            Position = new Point(FontSize.X * (MainPanelX + 1), FontSize.Y),
+            Position = new Point(
+                FontSize.X * (MainPanelX + 1) + ((normalBoxPxW - normalMapPxW) / 2),
+                FontSize.Y + ((mapBoxPxH - mapPxH) / 2)),
             UseMouse = false,
             UseKeyboard = false,
             IsVisible = false
         };
+        TibiaSpriteRenderStep.AttachToSurface(_mapSurface, _tibiaWorldRenderer.Draw);
         Children.Add(_mapSurface);
 
-        _mapSurfaceWide = new ScreenSurface(QudWideViewportCols, QudViewportRows)
+        _mapSurfaceWide = new ScreenSurface(TibiaWideCols, TibiaViewportRows)
         {
             Font = qudFont,
-            FontSize = qudTilePixelSize,
+            FontSize = tibiaTileSizePt,
             UsePixelPositioning = true,
-            Position = new Point(FontSize.X * 5, FontSize.Y),
+            Position = new Point(
+                FontSize.X * 5 + ((wideBoxPxW - wideMapPxW) / 2),
+                FontSize.Y + ((mapBoxPxH - mapPxH) / 2)),
             UseMouse = false,
             UseKeyboard = false,
             IsVisible = false
         };
+        TibiaSpriteRenderStep.AttachToSurface(_mapSurfaceWide, _tibiaWorldRenderer.Draw);
         Children.Add(_mapSurfaceWide);
+
+        // Camada transparente sobre o mapa para nomes/níveis de monstros, balões de fala estilo Tibia e alertas de convite!
+        _mapOverlaySurface = new ScreenSurface(ScreenWidth, ScreenHeight)
+        {
+            Font = Font,
+            FontSize = FontSize,
+            UsePixelPositioning = true,
+            Position = new Point(0, 0),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        _mapOverlaySurface.Surface.DefaultBackground = Color.Transparent;
+        Children.Add(_mapOverlaySurface);
 
         // Palco de animação de combate lateral (32×11 sprites 32×32!)
         _combatStageSurface = new ScreenSurface(BattleStageAnimator.StageCols, BattleStageAnimator.StageRows)
@@ -195,6 +277,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             UseKeyboard = false,
             IsVisible = false
         };
+        TibiaSpriteRenderStep.AttachToSurface(_combatStageSurface, _tibiaBattleRenderer.Draw);
         Children.Add(_combatStageSurface);
 
         // Camada transparente sobre o palco de combate para números flutuantes nítidos (-42, CRIT!, +35 Vida)
@@ -210,6 +293,20 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         _combatPopupSurface.Surface.DefaultBackground = Color.Transparent;
         Children.Add(_combatPopupSurface);
+
+        // Miniatura RGBA 32-bit do sprite auditado pela IA para o item selecionado no Inventário
+        _itemPreviewSurface = new ScreenSurface(2, 2)
+        {
+            Font = qudFont,
+            FontSize = new Point(FontSize.X * 2, FontSize.Y),
+            UsePixelPositioning = true,
+            Position = new Point(FontSize.X * (MainPanelX + 59), FontSize.Y * 27),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        TibiaSpriteRenderStep.AttachToSurface(_itemPreviewSurface, DrawSelectedItemSpritePreview);
+        Children.Add(_itemPreviewSurface);
 
         // Camada de tooltip sempre acima de mapa, sprites e combate (evita recorte de Z-order!)
         _tooltipSurface = new ScreenSurface(ScreenWidth, ScreenHeight)
@@ -246,8 +343,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         foreach (var entry in newLogs)
         {
             _logHistory.Add(entry);
-            if (_logHistory.Count > 120)
+            if (_logHistory.Count > 240)
                 _logHistory.RemoveAt(0);
+
+            var tab = ClassifyLogToTab(entry.Category);
+            if (tab != _activeChatTab)
+                _unreadByTab[(int)tab] = Math.Min(99, _unreadByTab[(int)tab] + 1);
 
             var isPlayerChat = entry.Category is "global" or "local" or "party" or "whisper" or "chat";
             if (_chatMinimized)
@@ -256,10 +357,45 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 _audio.PlaySfx(RetroSfx.ChatPing, 0.04f, 0.55f);
         }
 
+        // Drena novos balões de fala estilo Tibia (duração de 5s sobre a cabeça do personagem!)
+        var newBubbles = _network.DrainSpeechBubbles();
+        foreach (var b in newBubbles)
+        {
+            // Mantém no máximo 2 falas recentes por falante para não poluir a tela
+            var existingForSpeaker = _activeSpeechBubbles.Where(x => x.SpeakerId == b.SpeakerId).ToList();
+            if (existingForSpeaker.Count >= 2)
+                _activeSpeechBubbles.Remove(existingForSpeaker[0]);
+
+            _activeSpeechBubbles.Add(new ActiveSpeechBubble(
+                b.SpeakerId, b.SpeakerName, b.Text, b.X, b.Y, b.Z, b.Channel, b.IsNpc, _elapsedSeconds + 5.0));
+        }
+        _activeSpeechBubbles.RemoveAll(b => b.ExpiresAtSeconds <= _elapsedSeconds);
+
         // Atualiza animações da Arena de Combate, Trilha Loop Hero e Combate Automático
         var state = _network.GetFullStateSnapshot();
+
+        // Alerta sonoro imediato ao receber novo convite de Grupo ou Duelo!
+        var partyKey = state.PendingPartyInvite is { } pi ? $"{pi.PartyId}:{pi.FromPlayerId}" : null;
+        if (partyKey is not null && partyKey != _lastAlertedPartyInviteKey)
+            _audio.PlaySfx(RetroSfx.ChatPing, 0.02f, 0.90f);
+        _lastAlertedPartyInviteKey = partyKey;
+
+        var duelKey = state.PendingDuelInvite is { } di ? di.FromPlayerId : null;
+        if (duelKey is not null && duelKey != _lastAlertedDuelInviteKey)
+            _audio.PlaySfx(RetroSfx.TelegraphWarn, 0.02f, 0.85f);
+        _lastAlertedDuelInviteKey = duelKey;
         var inBattle = state.Welcome is not null && state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
         _audio.UpdateMusic(inBattle);
+        _tibiaWorldRenderer.Update(delta.TotalSeconds, state.World);
+
+        // Pré-sintetiza as sprites RGBA únicas das habilidades desbloqueadas assim que a ficha do personagem carrega!
+        if (state.Sheet is not null && !string.Equals(_warmedSkillSheetOwnerId, state.Sheet.PlayerId, StringComparison.Ordinal))
+        {
+            _warmedSkillSheetOwnerId = state.Sheet.PlayerId;
+            _tibiaBattleRenderer.WarmupSkillSprites(state.Sheet.AvailableTreeNodes
+                .Where(n => state.Sheet.UnlockedNodeIds.Contains(n.NodeId))
+                .Select(n => n.Skill.Visual));
+        }
 
         if (state.World is not null)
         {
@@ -326,7 +462,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 _optimisticQueue.Clear();
             }
 
-            _combatAnimator.Update(delta.TotalSeconds, battle, state.Welcome!.PlayerId);
+            _tibiaBattleRenderer.Update(delta.TotalSeconds, battle, state.Welcome!.PlayerId);
 
             if (_autoBattleEnabled && _elapsedSeconds - _lastAutoBattleAttempt >= 0.25)
             {
@@ -345,7 +481,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         else
         {
             _lastTelegraphKey = null;
-            _combatAnimator.Reset();
+            _tibiaBattleRenderer.Reset();
             _optimisticQueue.Clear();
             _lastSyncedBattleTick = -1;
         }
@@ -378,7 +514,42 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
-        if (_chatInputActive || _npcTalkInputActive)
+        // Atalhos rápidos [F5] Aceitar / [F6] Recusar para avisos de convite de Grupo ou Duelo na tela!
+        if (state.PendingDeath is null && !_chatInputActive && !_npcTalkInputActive &&
+            (state.Battle is null || state.Battle.Battle.Outcome != BattleOutcome.Ongoing))
+        {
+            if (state.PendingPartyInvite is not null)
+            {
+                if (keyboard.IsKeyPressed(Keys.F5))
+                {
+                    _network.EnqueueSend(new PartyIntent("accept"));
+                    return true;
+                }
+                if (keyboard.IsKeyPressed(Keys.F6))
+                {
+                    _network.EnqueueSend(new PartyIntent("decline"));
+                    return true;
+                }
+            }
+            else if (state.PendingDuelInvite is { } duelInv)
+            {
+                if (keyboard.IsKeyPressed(Keys.F5))
+                {
+                    _network.EnqueueSend(new DuelRequestIntent("accept", duelInv.FromPlayerId));
+                    _network.ClearPendingDuelInvite();
+                    _overlay = ActiveOverlay.None;
+                    return true;
+                }
+                if (keyboard.IsKeyPressed(Keys.F6))
+                {
+                    _network.EnqueueSend(new DuelRequestIntent("decline", duelInv.FromPlayerId));
+                    _network.ClearPendingDuelInvite();
+                    return true;
+                }
+            }
+        }
+
+        if (_chatInputActive)
             return HandleChatKeyboard(keyboard, state);
 
         if (state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing)
@@ -562,7 +733,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (keyboard.IsKeyPressed(Keys.Escape))
         {
             _chatInputActive = false;
-            _npcTalkInputActive = false;
             _chatBuffer.Clear();
             return true;
         }
@@ -570,7 +740,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (TryHandleClipboard(keyboard, _chatBuffer, 90))
             return true;
 
-        if (!_npcTalkInputActive && keyboard.IsKeyPressed(Keys.Tab))
+        if (keyboard.IsKeyPressed(Keys.Tab))
         {
             _chatChannel = _chatChannel switch
             {
@@ -578,6 +748,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 ChatChannel.Local => ChatChannel.Party,
                 _ => ChatChannel.Global
             };
+            SelectChatTab(_chatChannel switch
+            {
+                ChatChannel.Local => ChatTab.Local,
+                ChatChannel.Party => ChatTab.Party,
+                _ => ChatTab.Global
+            });
             return true;
         }
 
@@ -586,14 +762,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var text = _chatBuffer.ToString().Trim();
             if (!string.IsNullOrEmpty(text))
             {
-                if (_npcTalkInputActive && state.ActiveNpcDialog is not null)
-                    _network.EnqueueSend(new NpcChatIntent(state.ActiveNpcDialog.NpcId, text));
-                else
-                    _network.EnqueueSend(new ChatSendIntent(text, _chatChannel));
+                _network.EnqueueSend(new ChatSendIntent(text, _chatChannel));
             }
 
             _chatInputActive = false;
-            _npcTalkInputActive = false;
             _chatBuffer.Clear();
             return true;
         }
@@ -653,10 +825,65 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return true;
         }
 
-        if (keyboard.IsKeyPressed(Keys.W) || keyboard.IsKeyPressed(Keys.Up)) { _network.EnqueueSend(new MoveIntent(0, -1)); return true; }
-        if (keyboard.IsKeyPressed(Keys.S) || keyboard.IsKeyPressed(Keys.Down)) { _network.EnqueueSend(new MoveIntent(0, 1)); return true; }
-        if (keyboard.IsKeyPressed(Keys.A) || keyboard.IsKeyPressed(Keys.Left)) { _network.EnqueueSend(new MoveIntent(-1, 0)); return true; }
-        if (keyboard.IsKeyPressed(Keys.D) || keyboard.IsKeyPressed(Keys.Right)) { _network.EnqueueSend(new MoveIntent(1, 0)); return true; }
+        // Movimento 8 direções (cardinais + DIAGONAL!):
+        // - Combinação simultânea WASD / Setas (ex: W+D = Nordeste, W+A = Noroeste, S+D = Sudeste, S+A = Sudoeste)
+        // - Atalhos dedicados estilo Tibia: [Q]=NO, [Z]=SO, Teclado Numérico [7][9][1][3] (diagonais) e [8][2][4][6]
+        var moveDx = 0;
+        var moveDy = 0;
+        var pressedMove = false;
+
+        // 1. Atalhos dedicados de diagonal (Q, Z e Numpad 1/3/7/9 estilo Tibia!)
+        if (keyboard.IsKeyPressed(Keys.Q) || keyboard.IsKeyPressed(Keys.NumPad7)) { moveDx = -1; moveDy = -1; pressedMove = true; }
+        else if (keyboard.IsKeyPressed(Keys.NumPad9)) { moveDx = 1; moveDy = -1; pressedMove = true; }
+        else if (keyboard.IsKeyPressed(Keys.Z) || keyboard.IsKeyPressed(Keys.NumPad1)) { moveDx = -1; moveDy = 1; pressedMove = true; }
+        else if (keyboard.IsKeyPressed(Keys.NumPad3)) { moveDx = 1; moveDy = 1; pressedMove = true; }
+        else
+        {
+            // 2. Combinação de eixos X + Y (permite andar na diagonal segurando W+D, W+A, S+D, S+A ou duas setas!)
+            var pressUp = keyboard.IsKeyPressed(Keys.W) || keyboard.IsKeyPressed(Keys.Up) || keyboard.IsKeyPressed(Keys.NumPad8);
+            var pressDown = keyboard.IsKeyPressed(Keys.S) || keyboard.IsKeyPressed(Keys.Down) || keyboard.IsKeyPressed(Keys.NumPad2);
+            var pressLeft = keyboard.IsKeyPressed(Keys.A) || keyboard.IsKeyPressed(Keys.Left) || keyboard.IsKeyPressed(Keys.NumPad4);
+            var pressRight = keyboard.IsKeyPressed(Keys.D) || keyboard.IsKeyPressed(Keys.Right) || keyboard.IsKeyPressed(Keys.NumPad6);
+
+            var downUp = keyboard.IsKeyDown(Keys.W) || keyboard.IsKeyDown(Keys.Up) || keyboard.IsKeyDown(Keys.NumPad8);
+            var downDown = keyboard.IsKeyDown(Keys.S) || keyboard.IsKeyDown(Keys.Down) || keyboard.IsKeyDown(Keys.NumPad2);
+            var downLeft = keyboard.IsKeyDown(Keys.A) || keyboard.IsKeyDown(Keys.Left) || keyboard.IsKeyDown(Keys.NumPad4);
+            var downRight = keyboard.IsKeyDown(Keys.D) || keyboard.IsKeyDown(Keys.Right) || keyboard.IsKeyDown(Keys.NumPad6);
+
+            var anyPressed = pressUp || pressDown || pressLeft || pressRight;
+            if (anyPressed)
+            {
+                // Se já estiver segurando uma tecla perpendicular enquanto aperta outra, já sai direto na diagonal!
+                if (pressUp || downUp) moveDy -= 1;
+                if (pressDown || downDown) moveDy += 1;
+                if (pressLeft || downLeft) moveDx -= 1;
+                if (pressRight || downRight) moveDx += 1;
+                pressedMove = true;
+            }
+            else if (_elapsedSeconds - _lastKeyMoveTime >= 0.135)
+            {
+                if (keyboard.IsKeyDown(Keys.Q) || keyboard.IsKeyDown(Keys.NumPad7)) { moveDx = -1; moveDy = -1; }
+                else if (keyboard.IsKeyDown(Keys.NumPad9)) { moveDx = 1; moveDy = -1; }
+                else if (keyboard.IsKeyDown(Keys.Z) || keyboard.IsKeyDown(Keys.NumPad1)) { moveDx = -1; moveDy = 1; }
+                else if (keyboard.IsKeyDown(Keys.NumPad3)) { moveDx = 1; moveDy = 1; }
+                else
+                {
+                    if (downUp) moveDy -= 1;
+                    if (downDown) moveDy += 1;
+                    if (downLeft) moveDx -= 1;
+                    if (downRight) moveDx += 1;
+                }
+            }
+        }
+
+        if (moveDx != 0 || moveDy != 0)
+        {
+            _network.EnqueueSend(new MoveIntent(moveDx, moveDy));
+            _lastKeyMoveTime = _elapsedSeconds;
+            if (pressedMove) return true;
+            return true;
+        }
+
         if (keyboard.IsKeyPressed(Keys.E) || keyboard.IsKeyPressed(Keys.Space)) { _network.EnqueueSend(new InteractIntent()); return true; }
 
         return false;
@@ -664,12 +891,19 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private bool HandleOverlayKeyboard(Keyboard keyboard, ClientStateSnapshot state)
     {
+        if (_overlay == ActiveOverlay.NpcDialog && _npcTalkInputActive)
+            return HandleNpcDialogKeyboard(keyboard, state);
+
         if (keyboard.IsKeyPressed(Keys.Escape))
         {
             if (_overlay == ActiveOverlay.Trade && state.ActiveTrade is not null)
                 _network.EnqueueSend(new TradeIntent("cancel"));
             if (_overlay == ActiveOverlay.NpcDialog)
+            {
+                _npcTalkInputActive = false;
+                _npcInputBuffer.Clear();
                 _network.ClearNpcDialog();
+            }
             _overlay = ActiveOverlay.None;
             return true;
         }
@@ -906,8 +1140,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             _mapSurface.IsVisible = false;
             _mapSurfaceWide.IsVisible = false;
+            _mapOverlaySurface.IsVisible = false;
             _combatStageSurface.IsVisible = false;
             _combatPopupSurface.IsVisible = false;
+            _itemPreviewSurface.IsVisible = false;
             RenderLoginScreen();
             RenderFullTooltipOverlay();
             return;
@@ -933,8 +1169,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         _mapSurface.IsVisible = isExploring && !wideExplore;
         _mapSurfaceWide.IsVisible = wideExplore;
+        _mapOverlaySurface.IsVisible = false;
         _combatStageSurface.IsVisible = inBattle;
         _combatPopupSurface.IsVisible = inBattle;
+        _itemPreviewSurface.IsVisible = false;
+        _previewItemSprite = null;
 
         var fullWidthOverlay = !inBattle && _overlay == ActiveOverlay.SkillTree && state.Sheet is not null;
 
@@ -953,7 +1192,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         else if (fullWidthOverlay)
             RenderHeroSiegeSkillTreeOverlay(state.Sheet!);
         else if (_overlay == ActiveOverlay.NpcDialog && state.ActiveNpcDialog is not null)
-            RenderNpcDialogOverlay(state.ActiveNpcDialog, state.Sheet);
+            RenderNpcDialogOverlay(state.ActiveNpcDialog, state.Sheet, state.NpcDialogVersion);
         else if (_overlay == ActiveOverlay.SocialParty)
             RenderSocialOverlay(state);
         else if (_overlay == ActiveOverlay.Trade && state.ActiveTrade is not null)
@@ -967,6 +1206,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             RenderHudPanel(state, HudPanelX);
 
         RenderVerticalChatPanel(wideExplore, inBattle);
+        RenderMapOverlaysAndInviteAlerts(state, isExploring, wideExplore, inBattle);
         RenderFullTooltipOverlay();
     }
 
@@ -984,12 +1224,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     }
 
     /// <summary>
-    /// Tooltip discreto renderizado em camada superior logo abaixo do ponteiro do mouse,
-    /// exibindo o texto completo (word-wrap) sem cortar em "..." e sem conflito de Z-order com sprites.
+    /// Tooltip discreto renderizado em camada superior logo abaixo do ponteiro do mouse
+    /// apos 1,5s de permanencia sobre o elemento, exibindo o texto completo (word-wrap)
+    /// sem cortar em "..." e sem conflito de Z-order com sprites.
     /// </summary>
     private void RenderFullTooltipOverlay()
     {
         if (!_mouseOnScreen || string.IsNullOrWhiteSpace(_hoverInfoText) || _hoverInfoText.Length <= 26)
+        {
+            _hoverTrackText = null;
+            _tooltipSurface.IsVisible = false;
+            return;
+        }
+
+        if (!string.Equals(_hoverInfoText, _hoverTrackText, StringComparison.Ordinal))
+        {
+            _hoverTrackText = _hoverInfoText;
+            _hoverTrackStartSeconds = _elapsedSeconds;
+        }
+
+        if (_elapsedSeconds - _hoverTrackStartSeconds < TooltipHoverDelaySeconds)
         {
             _tooltipSurface.IsVisible = false;
             return;
@@ -1066,8 +1320,299 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _unreadChatCount = 0;
         _chatScrollOffset = 0;
         _chatInputActive = true;
-        _npcTalkInputActive = false;
         _chatBuffer.Clear();
+        if (_activeChatTab == ChatTab.Logs)
+            SelectChatTab(ChatTab.Global);
+    }
+
+    private void SelectChatTab(ChatTab tab)
+    {
+        _activeChatTab = tab;
+        _unreadByTab[(int)tab] = 0;
+        _chatScrollOffset = 0;
+        _chatChannel = tab switch
+        {
+            ChatTab.Local => ChatChannel.Local,
+            ChatTab.Party => ChatChannel.Party,
+            _ => ChatChannel.Global
+        };
+    }
+
+    private static ChatTab ClassifyLogToTab(string category) => category switch
+    {
+        "global" or "chat" or "whisper" => ChatTab.Global,
+        "local" => ChatTab.Local,
+        "party" => ChatTab.Party,
+        _ => ChatTab.Logs
+    };
+
+    /// <summary>
+    /// Camada sobreposta transparente sobre o mapa:
+    /// 1. Nome + Nível em cima de cada monstro (em VERMELHO vibrante quando muito mais forte que o jogador!)
+    /// 2. Balões de fala estilo Tibia acima dos personagens/NPCs que falam
+    /// 3. Aviso flutuante clicável na tela para aceitar/recusar convites de Grupo e Duelo!
+    /// </summary>
+    private void RenderMapOverlaysAndInviteAlerts(ClientStateSnapshot state, bool isExploring, bool wideExplore, bool inBattle)
+    {
+        var hasInvite = !inBattle && state.PendingDeath is null &&
+                        (state.PendingPartyInvite is not null || state.PendingDuelInvite is not null);
+
+        if (!isExploring && !hasInvite)
+        {
+            _mapOverlaySurface.IsVisible = false;
+            return;
+        }
+
+        var surf = _mapOverlaySurface.Surface;
+        surf.Clear();
+
+        if (isExploring && state.World is { } world)
+        {
+            var viewCols = wideExplore ? TibiaWideCols : TibiaNormalCols;
+            var activeSurf = wideExplore ? _mapSurfaceWide : _mapSurface;
+            var surfPxW = viewCols * _tibiaTilePx;
+            var surfPxH = TibiaViewportRows * _tibiaTilePx;
+            var mapStartX = wideExplore ? 5 : (MainPanelX + 1);
+            var mapEndX = mapStartX + (wideExplore ? WideViewportWidth : ViewportWidth) - 1;
+            const int mapStartY = 1;
+            const int mapEndY = ViewportHeight;
+
+            bool TryWorldToConsoleCell(float wx, float wy, out int cellX, out int cellY)
+            {
+                var px = activeSurf.Position.X + (surfPxW * 0.5f) + (wx - _tibiaWorldRenderer.CameraCenterX) * _tibiaTilePx;
+                var py = activeSurf.Position.Y + (surfPxH * 0.5f) + (wy - _tibiaWorldRenderer.CameraCenterY) * _tibiaTilePx;
+                cellX = (int)MathF.Round(px / Math.Max(1, FontSize.X));
+                cellY = (int)MathF.Round(py / Math.Max(1, FontSize.Y));
+                return cellX >= mapStartX && cellX <= mapEndX && cellY >= mapStartY && cellY <= mapEndY;
+            }
+
+            var occupied = new bool[ScreenWidth, ScreenHeight];
+            var selfLevel = Math.Max(1, world.Self.Level);
+
+            // 1. Nome e Nível em cima de cada monstro/chefe visível (sincronizado com a câmera contínua e footprint multi-tile!)
+            var visibleMonsters = world.Monsters
+                .Where(m => m.InBattleId is null && m.Hp > 0 &&
+                            Math.Abs(m.X - _tibiaWorldRenderer.CameraCenterX) <= (viewCols * 0.65f + m.TileFootprint) &&
+                            Math.Abs(m.Y - _tibiaWorldRenderer.CameraCenterY) <= (TibiaViewportRows * 0.65f + m.TileFootprint))
+                .OrderByDescending(m => m.TileFootprint)
+                .ThenBy(m => Math.Abs(m.X - world.Self.X) + Math.Abs(m.Y - world.Self.Y))
+                .ToList();
+
+            foreach (var monster in visibleMonsters)
+            {
+                var rx = _tibiaWorldRenderer.TryGetEntityRenderPosition($"mon:{monster.Id}", out var mrx, out var mry) ? mrx : monster.X;
+                var ry = mry;
+                if (rx == monster.X && !_tibiaWorldRenderer.TryGetEntityRenderPosition($"mon:{monster.Id}", out _, out _))
+                    ry = monster.Y;
+
+                var (bMinX, bMinY, bMaxX, _) = WorldMonsterFootprint.GetBounds(0, 0, Math.Max(1, monster.TileFootprint));
+                var anchorWx = rx + ((bMinX + bMaxX) * 0.5f);
+                var anchorWy = ry + bMinY - 0.72f;
+                if (!TryWorldToConsoleCell(anchorWx, anchorWy, out var centerCellX, out var labelY))
+                    continue;
+
+                var shortName = AsciiUiHelpers.Truncate(monster.Name, 16);
+                var sizeTag = monster.TileFootprint >= 3 ? " [RAIDE]" : (monster.TileFootprint == 2 ? " [2x2]" : "");
+                var label = $"{shortName} Nv.{monster.Level}{sizeTag}";
+                var startX = Math.Clamp(centerCellX - (label.Length / 2), mapStartX, Math.Max(mapStartX, mapEndX - label.Length + 1));
+
+                var blocked = false;
+                for (var c = 0; c < label.Length && startX + c < ScreenWidth; c++)
+                {
+                    if (occupied[startX + c, labelY])
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (blocked)
+                    continue;
+
+                var levelDiff = monster.Level - selfLevel;
+                var isMuchStronger = levelDiff >= 5;
+                var fg = isMuchStronger
+                    ? new Color(255, 76, 76)
+                    : (levelDiff >= 2
+                        ? QudTheme.AccentAmber
+                        : (!monster.IsAggressive ? new Color(110, 245, 138) : Color.White));
+
+                for (var c = 0; c < label.Length && startX + c < ScreenWidth; c++)
+                    occupied[startX + c, labelY] = true;
+                // Estilo Tibia clássico: texto limpo flutuando acima da criatura SEM fundo preto!
+                surf.Print(startX, labelY, label, fg, Color.Transparent);
+            }
+
+            // 1b. Nomes estilo Tibia acima dos Jogadores e NPCs (texto limpo SEM fundo preto!)
+            foreach (var pl in world.Players)
+            {
+                var rx = _tibiaWorldRenderer.TryGetEntityRenderPosition($"pl:{pl.Id}", out var prx, out var pry) ? prx : pl.X;
+                var ry = _tibiaWorldRenderer.TryGetEntityRenderPosition($"pl:{pl.Id}", out _, out _) ? pry : pl.Y;
+                if (!TryWorldToConsoleCell(rx, ry - 0.72f, out var centerCellX, out var labelY))
+                    continue;
+                var pLabel = AsciiUiHelpers.Truncate(pl.Name, 18);
+                var startX = Math.Clamp(centerCellX - (pLabel.Length / 2), mapStartX, Math.Max(mapStartX, mapEndX - pLabel.Length + 1));
+                var blocked = false;
+                for (var c = 0; c < pLabel.Length && startX + c < ScreenWidth; c++)
+                    if (occupied[startX + c, labelY]) { blocked = true; break; }
+                if (blocked) continue;
+                for (var c = 0; c < pLabel.Length && startX + c < ScreenWidth; c++)
+                    occupied[startX + c, labelY] = true;
+                var pColor = pl.Id == world.Self.Id ? new Color(96, 255, 118) : new Color(138, 226, 255);
+                surf.Print(startX, labelY, pLabel, pColor, Color.Transparent);
+            }
+
+            if (world.Npcs is not null)
+            {
+                foreach (var npc in world.Npcs)
+                {
+                    var rx = _tibiaWorldRenderer.TryGetEntityRenderPosition($"npc:{npc.Id}", out var nrx, out var nry) ? nrx : npc.X;
+                    var ry = _tibiaWorldRenderer.TryGetEntityRenderPosition($"npc:{npc.Id}", out _, out _) ? nry : npc.Y;
+                    if (!TryWorldToConsoleCell(rx, ry - 0.72f, out var centerCellX, out var labelY))
+                        continue;
+                    var nLabel = AsciiUiHelpers.Truncate(npc.Name.Split(',')[0], 18);
+                    var startX = Math.Clamp(centerCellX - (nLabel.Length / 2), mapStartX, Math.Max(mapStartX, mapEndX - nLabel.Length + 1));
+                    var blocked = false;
+                    for (var c = 0; c < nLabel.Length && startX + c < ScreenWidth; c++)
+                        if (occupied[startX + c, labelY]) { blocked = true; break; }
+                    if (blocked) continue;
+                    for (var c = 0; c < nLabel.Length && startX + c < ScreenWidth; c++)
+                        occupied[startX + c, labelY] = true;
+                    surf.Print(startX, labelY, nLabel, new Color(110, 236, 255), Color.Transparent);
+                }
+            }
+
+            // 2. Balões de fala estilo Tibia acompanhando suavemente jogadores e NPCs!
+            var groupedBySpeaker = _activeSpeechBubbles
+                .Where(b => b.Z == world.CurrentZ)
+                .GroupBy(b => b.SpeakerId)
+                .ToList();
+
+            foreach (var group in groupedBySpeaker)
+            {
+                var latest = group.Last();
+                float worldX = latest.OriginX;
+                float worldY = latest.OriginY;
+                if (latest.IsNpc)
+                {
+                    if (_tibiaWorldRenderer.TryGetEntityRenderPosition($"npc:{latest.SpeakerId}", out var nrx, out var nry))
+                    { worldX = nrx; worldY = nry; }
+                    else if (world.Npcs?.FirstOrDefault(n => n.Id == latest.SpeakerId) is { } liveNpc)
+                    { worldX = liveNpc.X; worldY = liveNpc.Y; }
+                }
+                else
+                {
+                    if (_tibiaWorldRenderer.TryGetEntityRenderPosition($"pl:{latest.SpeakerId}", out var prx, out var pry))
+                    { worldX = prx; worldY = pry; }
+                    else if (world.Players.FirstOrDefault(p => p.Id == latest.SpeakerId) is { } livePlayer)
+                    { worldX = livePlayer.X; worldY = livePlayer.Y; }
+                }
+
+                if (!TryWorldToConsoleCell(worldX, worldY - 0.78f, out var centerCellX, out var anchorCellY))
+                    continue;
+
+                var speechColor = latest.IsNpc
+                    ? new Color(255, 196, 84)
+                    : (latest.Channel == ChatChannel.Party
+                        ? new Color(112, 244, 176)
+                        : new Color(255, 244, 88));
+                var speechBg = Color.Transparent;
+
+                var lines = new List<string> { $"{AsciiUiHelpers.Truncate(latest.SpeakerName, 18)} diz:" };
+                foreach (var bubble in group)
+                    lines.AddRange(AsciiUiHelpers.WrapText(bubble.Text, 28, maxLines: 2));
+
+                var baseRow = Math.Max(mapStartY, anchorCellY - lines.Count + 1);
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    var rowY = baseRow + i;
+                    if (rowY > mapEndY) break;
+                    var ln = lines[i];
+                    var startX = Math.Clamp(centerCellX - (ln.Length / 2), mapStartX, Math.Max(mapStartX, mapEndX - ln.Length + 1));
+                    surf.Print(startX, rowY, ln, speechColor, speechBg);
+                }
+            }
+        }
+
+        // 3. Aviso flutuante proeminente na tela para aceitar/recusar Convite de Grupo ou Desafio de Duelo!
+        if (hasInvite)
+        {
+            var boxX = wideExplore ? 16 : MainPanelX + 2;
+            const int boxW = 62;
+            const int boxY = 1;
+            const int boxH = 4;
+
+            var isParty = state.PendingPartyInvite is not null;
+            var borderCol = isParty ? QudTheme.AccentEmerald : QudTheme.AccentMagenta;
+            var alertBg = isParty ? new Color(12, 34, 24, 245) : new Color(36, 14, 38, 245);
+
+            // Desenha moldura na camada superior (acima dos sprites do mapa!)
+            for (var r = 0; r < boxH; r++)
+            {
+                for (var c = 0; c < boxW; c++)
+                {
+                    var ch = (r, c) switch
+                    {
+                        (0, 0) => 201,
+                        (0, boxW - 1) => 187,
+                        (boxH - 1, 0) => 200,
+                        (boxH - 1, boxW - 1) => 188,
+                        _ when r == 0 || r == boxH - 1 => 205,
+                        _ when c == 0 || c == boxW - 1 => 186,
+                        _ => ' '
+                    };
+                    surf.SetGlyph(boxX + c, boxY + r, ch, borderCol, alertBg);
+                }
+            }
+
+            if (isParty && state.PendingPartyInvite is { } pinv)
+            {
+                var title = $" [CONVITE DE GRUPO] {AsciiUiHelpers.Truncate(pinv.FromPlayerName, 18)} convidou voce! ";
+                surf.Print(boxX + 2, boxY + 1, AsciiUiHelpers.Truncate(title, boxW - 4), QudTheme.AccentGold, alertBg);
+
+                DrawOverlayButton(surf, boxX + 4, boxY + 2, "[F5] Aceitar Grupo", QudTheme.AccentEmerald, () =>
+                {
+                    _network.EnqueueSend(new PartyIntent("accept"));
+                }, "Aceitar o convite para entrar no grupo [F5]");
+
+                DrawOverlayButton(surf, boxX + 28, boxY + 2, "[F6] Recusar", QudTheme.AccentCrimson, () =>
+                {
+                    _network.EnqueueSend(new PartyIntent("decline"));
+                }, "Recusar o convite de grupo [F6]");
+            }
+            else if (state.PendingDuelInvite is { } dinv)
+            {
+                var title = $" [DESAFIO DE DUELO] {AsciiUiHelpers.Truncate(dinv.FromPlayerName, 18)} desafiou voce! ";
+                surf.Print(boxX + 2, boxY + 1, AsciiUiHelpers.Truncate(title, boxW - 4), QudTheme.AccentGold, alertBg);
+
+                DrawOverlayButton(surf, boxX + 4, boxY + 2, "[F5] Aceitar Duelo", QudTheme.AccentMagenta, () =>
+                {
+                    _network.EnqueueSend(new DuelRequestIntent("accept", dinv.FromPlayerId));
+                    _network.ClearPendingDuelInvite();
+                    _overlay = ActiveOverlay.None;
+                }, "Aceitar duelo consensual sem perda de itens [F5]");
+
+                DrawOverlayButton(surf, boxX + 28, boxY + 2, "[F6] Recusar", QudTheme.AccentCrimson, () =>
+                {
+                    _network.EnqueueSend(new DuelRequestIntent("decline", dinv.FromPlayerId));
+                    _network.ClearPendingDuelInvite();
+                }, "Recusar o desafio de duelo [F6]");
+            }
+        }
+
+        surf.IsDirty = true;
+        _mapOverlaySurface.IsVisible = true;
+    }
+
+    private void DrawOverlayButton(ICellSurface surf, int x, int y, string label, Color fg, Action onClick, string? tooltip = null)
+    {
+        var safe = AsciiUiHelpers.ToSafeAscii(label);
+        var text = $" {safe} ";
+        var hovered = IsMouseInRect(x, y, text.Length, 1);
+        var bg = hovered ? QudTheme.HoverBg : QudTheme.HeaderBg;
+        surf.Print(x, y, text, hovered ? Color.White : fg, bg);
+        _hotspots.Add(new UiHotspot(x, y, text.Length, 1, onClick, tooltip));
+        if (hovered && !string.IsNullOrWhiteSpace(tooltip))
+            _hoverInfoText = tooltip;
     }
 
     private void RenderLoginScreen()
@@ -1278,8 +1823,15 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _chatInputActive = false;
         _npcTalkInputActive = false;
         _chatBuffer.Clear();
+        _npcInputBuffer.Clear();
+        _npcDialogHistory.Clear();
+        _npcHistoryOwnerId = null;
+        _activeSpeechBubbles.Clear();
+        _hoverTrackText = null;
+        Array.Clear(_unreadByTab);
         _optimisticQueue.Clear();
-        _combatAnimator.Reset();
+        _tibiaBattleRenderer.Reset();
+        _warmedSkillSheetOwnerId = null;
         _logHistory.Clear();
         _network.Disconnect();
     }
@@ -1373,8 +1925,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var mapW = usingInstance ? instanceState!.MapWidth : welcome.MapWidth;
         var mapH = usingInstance ? instanceState!.MapHeight : welcome.MapHeight;
 
-        var viewW = wideMode ? QudWideViewportCols : QudViewportCols;
-        var viewH = QudViewportRows;
+        var viewW = wideMode ? TibiaWideCols : TibiaNormalCols;
+        var viewH = TibiaViewportRows;
         var boxX = wideMode ? 4 : MainPanelX;
         var boxW = wideMode ? 90 : 66;
         var bannerMaxW = boxW - 4;
@@ -1403,17 +1955,25 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         AsciiUiHelpers.DrawBox(this, boxX, 0, boxW, 36, title, borderColor, QudTheme.VoidBg);
 
-        var animFrame = ((int)(_elapsedSeconds * 2)) % 2 == 0;
-        var pulseOn = ((int)(_elapsedSeconds * 4)) % 2 == 0;
-
         var hasHover = TryGetHoveredMapWorldCoord(out var hoverWx, out var hoverWy);
         if (hasHover)
         {
             _hoverInfoText = InspectMapTileTooltip(hoverWx, hoverWy, world, tileRows, originX, originY);
         }
 
-        var targetSurface = wideMode ? _mapSurfaceWide.Surface : _mapSurface.Surface;
-        RenderQudSpriteViewport(targetSurface, viewW, world, tileRows, originX, originY, camX, camY, animFrame, pulseOn, hasHover, hoverWx, hoverWy);
+        _tibiaWorldRenderer.SetViewportFrame(
+            world,
+            tileRows,
+            originX,
+            originY,
+            viewW,
+            viewH,
+            isFiniteMap: !usingInfiniteViewport,
+            finiteMapWidth: mapW,
+            finiteMapHeight: mapH,
+            hasHover,
+            hoverWx,
+            hoverWy);
 
         // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites Qud!)
         if (world.ActiveEvent is not null)
@@ -1771,23 +2331,31 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
 
             var sel = sheet.Inventory[_inventoryCursor];
+            _previewItemSprite = sel.Sprite ?? GameSpriteGenerator.GenerateAndVerifyItemSprite(sel);
+            _itemPreviewSurface.IsVisible = true;
             AsciiUiHelpers.DrawDivider(this, ox + 2, 26, 62);
-            var titleUsed = AsciiUiHelpers.PrintWrapped(this, ox + 2, 27, 62, 2, $"{sel.Name} (Nv.{sel.RequiredLevel}) | ATQ+{sel.BonusAtk} DEF+{sel.BonusDef} MATQ+{sel.BonusMatk} MDEF+{sel.BonusMdef}", GetRarityColor(sel.Rarity), QudTheme.PanelBg);
+            var titleUsed = AsciiUiHelpers.PrintWrapped(this, ox + 2, 27, 55, 2, $"{sel.Name} (Nv.{sel.RequiredLevel}) | ATQ+{sel.BonusAtk} DEF+{sel.BonusDef} MATQ+{sel.BonusMatk} MDEF+{sel.BonusMdef}", GetRarityColor(sel.Rarity), QudTheme.PanelBg);
             var st = sel.BonusStats;
             var detY = 27 + Math.Max(1, titleUsed);
             this.Print(ox + 2, detY, $"Atributos: FOR+{st.Str} VIT+{st.Vit} MAG+{st.Mag} ESP+{st.Spr} DES+{st.Dex} SOR+{st.Lck}", QudTheme.TextPrimary, QudTheme.PanelBg);
             detY++;
             var maxDetailLines = Math.Max(1, 33 - detY);
             if (!sel.IsIdentified)
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, "Item selado! Clique em [Identificar IA] para revelar poder!", QudTheme.AccentMagenta, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, "Item selado! Clique em [Identificar IA] para revelar poder!", QudTheme.AccentMagenta, QudTheme.PanelBg);
             else if (sel.ProtectsEquipmentOnPvpDeath)
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, "[AMULETO DE PROTECAO] Salva TODOS equipamentos ao morrer em PvP!", QudTheme.AccentGold, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, "[AMULETO DE PROTECAO] Salva TODOS equipamentos ao morrer em PvP!", QudTheme.AccentGold, QudTheme.PanelBg);
             else if (sel.IsConsumable)
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana. {sel.Description}", QudTheme.AccentEmerald, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana. {sel.Description}", QudTheme.AccentEmerald, QudTheme.PanelBg);
             else if (sel.GrantedSkill is not null)
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, $"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", QudTheme.AccentCyan, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, $"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", QudTheme.AccentCyan, QudTheme.PanelBg);
             else if (!string.IsNullOrWhiteSpace(sel.Description))
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 62, maxDetailLines, sel.Description, QudTheme.TextMuted, QudTheme.PanelBg);
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, sel.Description, QudTheme.TextMuted, QudTheme.PanelBg);
+        }
+
+        if (_inventoryFocusSlots && sheet.Equipped.TryGetValue((EquipmentSlot)_slotCursor, out var equippedPreview) && equippedPreview is not null)
+        {
+            _previewItemSprite = equippedPreview.Sprite ?? GameSpriteGenerator.GenerateAndVerifyItemSprite(equippedPreview);
+            _itemPreviewSurface.IsVisible = true;
         }
 
         // Botões clicáveis de inventário
@@ -2054,16 +2622,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             hoveredStageCell = new Point((_mouseCell.X - (ox + 1)) / 2, _mouseCell.Y - 2);
         }
 
-        _combatPopupSurface.Surface.Clear();
-        var (_, stageHoveredEnemy) = _combatAnimator.RenderStage(
-            _combatStageSurface.Surface,
+        var (_, stageHoveredEnemy) = _tibiaBattleRenderer.PrepareFrameAndPopups(
             _combatPopupSurface.Surface,
             battle,
             selfId,
             selectedId,
             biome,
             hoveredStageCell);
-        _combatPopupSurface.Surface.IsDirty = true;
         _hoveredStageEnemyId = stageHoveredEnemy;
 
         // Linha 13: Barra piscante de Telegraph ou divisória
@@ -2308,7 +2873,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private void RenderVerticalChatPanel(bool wideExplore, bool inBattle)
     {
-        if (_chatInputActive || _npcTalkInputActive)
+        if (_chatInputActive)
             _chatMinimized = false;
 
         if (_chatMinimized)
@@ -2367,35 +2932,52 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         // ===== CHAT LATERAL VERTICAL ESQUERDO EXPANDIDO (x=0..27, 28×36) =====
-        var chatTitle = _npcTalkInputActive
-            ? "FALAR NPC"
-            : (_chatInputActive ? $"CHAT:{PtBrLabels.FormatChatChannel(_chatChannel).ToUpperInvariant()}" : "CONVERSA");
-        var borderCol = (_chatInputActive || _npcTalkInputActive) ? QudTheme.BorderGold : QudTheme.BorderTeal;
+        var tabName = _activeChatTab switch
+        {
+            ChatTab.Local => "LOCAL",
+            ChatTab.Party => "GRUPO",
+            ChatTab.Logs => "EVENTOS",
+            _ => "GLOBAL"
+        };
+        var chatTitle = _chatInputActive ? $"FALAR:{tabName}" : $"CHAT:{tabName}";
+        var borderCol = _chatInputActive ? QudTheme.BorderGold : QudTheme.BorderTeal;
         AsciiUiHelpers.DrawBox(this, 0, 0, 28, 36, chatTitle, borderCol);
 
         // Botão de minimizar [-] no canto superior direito do painel de chat
         AddButton(23, 0, "-", QudTheme.AccentGold, ToggleChatMinimized, fixedWidth: 3, tooltip: "Minimizar chat lateral [H/F8] (expande o mapa!)");
 
-        // Abas de canal + botão Falar (y = 1)
-        AddButton(1, 1, "Glob", QudTheme.AccentCyan, () => _chatChannel = ChatChannel.Global, isActive: _chatChannel == ChatChannel.Global, fixedWidth: 6);
-        AddButton(8, 1, "Loc", QudTheme.TextPrimary, () => _chatChannel = ChatChannel.Local, isActive: _chatChannel == ChatChannel.Local, fixedWidth: 5);
-        AddButton(14, 1, "Grp", QudTheme.AccentEmerald, () => _chatChannel = ChatChannel.Party, isActive: _chatChannel == ChatChannel.Party, fixedWidth: 5);
-        AddButton(20, 1, "Falar", QudTheme.AccentGold, OpenChatInput, isActive: _chatInputActive, fixedWidth: 7);
+        // 4 Abas filtradas estritamente: Glob | Loc | Grp | Log (cada aba exibe APENAS as mensagens dela!)
+        var globLbl = _unreadByTab[(int)ChatTab.Global] > 0 && _activeChatTab != ChatTab.Global ? "Glo*" : "Glob";
+        var locLbl = _unreadByTab[(int)ChatTab.Local] > 0 && _activeChatTab != ChatTab.Local ? "Lo*" : "Loc";
+        var grpLbl = _unreadByTab[(int)ChatTab.Party] > 0 && _activeChatTab != ChatTab.Party ? "Gr*" : "Grp";
+        var logLbl = _unreadByTab[(int)ChatTab.Logs] > 0 && _activeChatTab != ChatTab.Logs ? "Ev*" : "Log";
+
+        AddButton(1, 1, globLbl, QudTheme.AccentCyan, () => SelectChatTab(ChatTab.Global), isActive: _activeChatTab == ChatTab.Global, fixedWidth: 6, tooltip: "Aba Global (exibe apenas mensagens do chat Global)");
+        AddButton(8, 1, locLbl, QudTheme.TextPrimary, () => SelectChatTab(ChatTab.Local), isActive: _activeChatTab == ChatTab.Local, fixedWidth: 5, tooltip: "Aba Local (exibe apenas falas locais proximas)");
+        AddButton(14, 1, grpLbl, QudTheme.AccentEmerald, () => SelectChatTab(ChatTab.Party), isActive: _activeChatTab == ChatTab.Party, fixedWidth: 5, tooltip: "Aba Grupo (exibe apenas mensagens do seu grupo)");
+        AddButton(20, 1, logLbl, QudTheme.AccentAmber, () => SelectChatTab(ChatTab.Logs), isActive: _activeChatTab == ChatTab.Logs, fixedWidth: 6, tooltip: "Aba Log (sistema, combate, eventos e NPCs)");
 
         AsciiUiHelpers.DrawDivider(this, 1, 2, 26);
 
-        // Área vertical de mensagens com quebra automática de linha (y = 3..31 => 29 linhas!)
+        // Área vertical de mensagens filtradas estritamente pela aba selecionada (y = 3..31 => 29 linhas!)
         const int visibleRows = 29;
-        var allWrapped = BuildWrappedChatLines(26, maxTotalLines: 220);
+        var allWrapped = BuildWrappedChatLines(26, maxTotalLines: 220, filterTab: _activeChatTab);
         var maxScroll = Math.Max(0, allWrapped.Count - visibleRows);
         _chatScrollOffset = Math.Clamp(_chatScrollOffset, 0, maxScroll);
 
         var endIndex = allWrapped.Count - _chatScrollOffset;
         var startIndex = Math.Max(0, endIndex - visibleRows);
         var rowY = 3;
-        for (var i = startIndex; i < endIndex && rowY < 32; i++)
+        if (allWrapped.Count == 0)
         {
-            this.Print(1, rowY++, allWrapped[i].Text, allWrapped[i].Color, QudTheme.PanelBg);
+            this.Print(2, 4, $"Sem mensagens em {tabName}.", QudTheme.TextDim, QudTheme.PanelBg);
+        }
+        else
+        {
+            for (var i = startIndex; i < endIndex && rowY < 32; i++)
+            {
+                this.Print(1, rowY++, allWrapped[i].Text, allWrapped[i].Color, QudTheme.PanelBg);
+            }
         }
 
         if (_chatScrollOffset > 0)
@@ -2407,9 +2989,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AsciiUiHelpers.DrawDivider(this, 1, 32, 26);
 
         // Rodapé do chat vertical: campo de digitação (2 linhas) ou dica clicável
-        if (_chatInputActive || _npcTalkInputActive)
+        if (_chatInputActive)
         {
-            var prefix = _npcTalkInputActive ? "NPC>" : $"{PtBrLabels.FormatChatChannel(_chatChannel)[..1]}>";
+            var prefix = $"{PtBrLabels.FormatChatChannel(_chatChannel)[..1]}>";
             var fullInput = $"{prefix} {AsciiUiHelpers.ToSafeAscii(_chatBuffer.ToString())}_";
             if (fullInput.Length > 52)
                 fullInput = fullInput[^52..];
@@ -2420,7 +3002,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         else
         {
-            var hovered = AddRowHotspot(1, 33, 26, OpenChatInput, "Clique ou aperte [ENTER] para enviar mensagem");
+            var hovered = AddRowHotspot(1, 33, 26, OpenChatInput, "Clique ou aperte [ENTER] para falar (aparece tambem em cima do personagem!)");
             this.Print(1, 33, "[ENTER] Falar no chat...".PadRight(26), hovered ? QudTheme.AccentGold : QudTheme.TextMuted, hovered ? QudTheme.HoverBg : QudTheme.HeaderBg);
 
             var subHint = !string.IsNullOrWhiteSpace(_hoverInfoText)
@@ -2430,11 +3012,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
     }
 
-    private List<(string Text, Color Color)> BuildWrappedChatLines(int maxWidth, int maxTotalLines)
+    private List<(string Text, Color Color)> BuildWrappedChatLines(int maxWidth, int maxTotalLines, ChatTab? filterTab = null)
     {
         var result = new List<(string Text, Color Color)>();
         foreach (var entry in _logHistory)
         {
+            if (filterTab.HasValue && ClassifyLogToTab(entry.Category) != filterTab.Value)
+                continue;
+
             var fg = GetLogCategoryColor(entry.Category);
             var safe = AsciiUiHelpers.ToSafeAscii(entry.Text).Trim();
             if (safe.Length == 0) continue;
@@ -2571,6 +3156,25 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     };
 
     private static string FormatStatusShort(StatusEffectKind status) => PtBrLabels.FormatStatusShort(status);
+
+    private void DrawSelectedItemSpritePreview(Microsoft.Xna.Framework.Graphics.SpriteBatch sb, int pixelWidth, int pixelHeight)
+    {
+        if (_previewItemSprite is null || pixelWidth <= 0 || pixelHeight <= 0)
+            return;
+
+        var bg = new Microsoft.Xna.Framework.Color(14, 20, 30, 240);
+        var border = TibiaPixelCanvas.FromHex(_previewItemSprite.PrimaryColorHex, new Microsoft.Xna.Framework.Color(110, 180, 220));
+        sb.Draw(_tibiaGfx.Terrain.WhitePixelTexture, new Microsoft.Xna.Framework.Rectangle(0, 0, pixelWidth, pixelHeight), bg);
+        sb.Draw(_tibiaGfx.Terrain.WhitePixelTexture, new Microsoft.Xna.Framework.Rectangle(0, 0, pixelWidth, 2), border);
+        sb.Draw(_tibiaGfx.Terrain.WhitePixelTexture, new Microsoft.Xna.Framework.Rectangle(0, pixelHeight - 2, pixelWidth, 2), border);
+        sb.Draw(_tibiaGfx.Terrain.WhitePixelTexture, new Microsoft.Xna.Framework.Rectangle(0, 0, 2, pixelHeight), border);
+        sb.Draw(_tibiaGfx.Terrain.WhitePixelTexture, new Microsoft.Xna.Framework.Rectangle(pixelWidth - 2, 0, 2, pixelHeight), border);
+
+        var tex = _tibiaGfx.ItemSprites.GetOrSynthesize(_previewItemSprite);
+        var pad = 4;
+        var dst = new Microsoft.Xna.Framework.Rectangle(pad, pad, Math.Max(8, pixelWidth - pad * 2), Math.Max(8, pixelHeight - pad * 2));
+        sb.Draw(tex, dst, Microsoft.Xna.Framework.Color.White);
+    }
 
     private static string FormatActionPtBr(BattleActionType action) => action switch
     {

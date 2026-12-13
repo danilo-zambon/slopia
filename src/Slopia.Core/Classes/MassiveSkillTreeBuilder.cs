@@ -305,6 +305,23 @@ public static class MassiveSkillTreeBuilder
             var pwr = SkillPowerEvaluator.CalculatePower(starterRoot.Skill);
             var cmplx = SkillComplexityEvaluator.CalculateComplexity(starterRoot.Skill);
             var rarity = SkillComplexityEvaluator.DetermineRarity(starterRoot.Skill);
+            var rootVisual = starterRoot.Skill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkillOrNull(
+                starterRoot.Skill, extraSeed: treeSeed ^ (treeSlot * 911), rarity: rarity, isSignature: true);
+            var rootSkillWithVisual = new SkillDefinition
+            {
+                Id = starterRoot.Skill.Id,
+                Name = starterRoot.Skill.Name,
+                Description = starterRoot.Skill.Description,
+                Kind = starterRoot.Skill.Kind,
+                Target = starterRoot.Skill.Target,
+                Element = starterRoot.Skill.Element,
+                MpCost = starterRoot.Skill.MpCost,
+                AtbCost = starterRoot.Skill.AtbCost,
+                VisualFx = starterRoot.Skill.VisualFx,
+                Visual = rootVisual,
+                Effects = starterRoot.Skill.Effects,
+                Tags = starterRoot.Skill.Tags
+            };
             result.Add(new SkillTreeNode
             {
                 NodeId = starterRoot.NodeId,
@@ -313,7 +330,7 @@ public static class MassiveSkillTreeBuilder
                 RequiredLevel = 1,
                 ParentNodeId = null,
                 ParentNodeIds = [],
-                Skill = starterRoot.Skill,
+                Skill = rootSkillWithVisual,
                 Rarity = rarity,
                 MaxRank = MaxRankForRarity(rarity),
                 TreeSlot = treeSlot,
@@ -350,8 +367,8 @@ public static class MassiveSkillTreeBuilder
             var parentIds = ResolveWebParents(gridIds, x, y);
             var primaryParent = parentIds.Count > 0 ? parentIds[0] : null;
 
-            // Garante Id único por nó na árvore
-            var finalSkill = new SkillDefinition
+            // Garante Id único e planta de sprite/efeito ÚNICA gerada no momento da criação da habilidade!
+            var baseFinalSkill = new SkillDefinition
             {
                 Id = $"sk_{nodeId}",
                 Name = cand.Skill.Name,
@@ -364,6 +381,27 @@ public static class MassiveSkillTreeBuilder
                 VisualFx = cand.Skill.VisualFx,
                 Effects = cand.Skill.Effects,
                 Tags = cand.Skill.Tags
+            };
+            var uniqueVisual = SkillVisualBlueprintGenerator.GenerateForSkillOrNull(
+                baseFinalSkill,
+                extraSeed: treeSeed ^ (idx * 7919) ^ (treeSlot * 104729),
+                rarity: cand.Rarity,
+                isSignature: cand.IsSignature,
+                isAnomaly: cand.IsAnomaly);
+            var finalSkill = new SkillDefinition
+            {
+                Id = baseFinalSkill.Id,
+                Name = baseFinalSkill.Name,
+                Description = baseFinalSkill.Description,
+                Kind = baseFinalSkill.Kind,
+                Target = baseFinalSkill.Target,
+                Element = baseFinalSkill.Element,
+                MpCost = baseFinalSkill.MpCost,
+                AtbCost = baseFinalSkill.AtbCost,
+                VisualFx = baseFinalSkill.VisualFx,
+                Visual = uniqueVisual,
+                Effects = baseFinalSkill.Effects,
+                Tags = baseFinalSkill.Tags
             };
 
             var tier = Math.Clamp((cand.RequiredLevel / 20) + 1, 1, 5);
@@ -1114,6 +1152,24 @@ public static class MassiveSkillTreeBuilder
         var cmplx = SkillComplexityEvaluator.CalculateComplexity(st.Skill);
         var rarity = SkillComplexityEvaluator.DetermineRarity(st.Skill);
 
+        var childVisual = st.Skill.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkillOrNull(
+            st.Skill, extraSeed: (treeSlot * 911) ^ (x * 31) ^ (y * 97), rarity: rarity, isSignature: true);
+        var childSkillWithVisual = new SkillDefinition
+        {
+            Id = st.Skill.Id,
+            Name = st.Skill.Name,
+            Description = st.Skill.Description,
+            Kind = st.Skill.Kind,
+            Target = st.Skill.Target,
+            Element = st.Skill.Element,
+            MpCost = st.Skill.MpCost,
+            AtbCost = st.Skill.AtbCost,
+            VisualFx = st.Skill.VisualFx,
+            Visual = childVisual,
+            Effects = st.Skill.Effects,
+            Tags = st.Skill.Tags
+        };
+
         return new SkillTreeNode
         {
             NodeId = st.NodeId,
@@ -1122,7 +1178,7 @@ public static class MassiveSkillTreeBuilder
             RequiredLevel = Math.Min(st.RequiredLevel, Math.Max(1, SkillPowerEvaluator.DetermineRequiredLevel(pwr))),
             ParentNodeId = parents.Count > 0 ? parents[0] : st.ParentNodeId,
             ParentNodeIds = parents,
-            Skill = st.Skill,
+            Skill = childSkillWithVisual,
             Rarity = rarity,
             MaxRank = MaxRankForRarity(rarity),
             TreeSlot = treeSlot,

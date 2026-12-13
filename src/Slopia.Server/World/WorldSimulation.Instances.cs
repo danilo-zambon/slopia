@@ -299,6 +299,7 @@ public sealed partial class WorldSimulation
                             var loot = AcquireDropItemLocked(instance.RecommendedLevelMax, forceMinRare: true);
                             if (player.Record.Inventory.Count < 40)
                             {
+                                EnsureItemSpriteAndAuditLocked(loot, player.Record.Id);
                                 player.Record.Inventory.Add(loot);
                                 itemsWon.Add(loot);
                             }
@@ -309,7 +310,7 @@ public sealed partial class WorldSimulation
                         {
                             var potionHeal = 70 + (instance.RecommendedLevelMax * 6);
                             var potionMp = 35 + (instance.RecommendedLevelMax * 3);
-                            player.Record.Inventory.Add(new ItemInstance
+                            var dungeonElixir = new ItemInstance
                             {
                                 Id = $"itm_{Guid.NewGuid():N}"[..14],
                                 Name = $"Elixir de Masmorra Nv.{instance.RecommendedLevelMax}",
@@ -322,7 +323,9 @@ public sealed partial class WorldSimulation
                                 RestoreHp = potionHeal,
                                 RestoreMp = potionMp,
                                 BasePrice = 40 + instance.RecommendedLevelMax * 3
-                            });
+                            };
+                            EnsureItemSpriteAndAuditLocked(dungeonElixir, player.Record.Id);
+                            player.Record.Inventory.Add(dungeonElixir);
                         }
 
                         _database.SavePlayer(player.Record);

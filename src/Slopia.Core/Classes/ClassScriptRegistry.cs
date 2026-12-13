@@ -79,7 +79,9 @@ public sealed class ClassScriptRegistry
     {
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, "arquivos", "data", "classes", "scripts"),
             Path.Combine(AppContext.BaseDirectory, "data", "classes", "scripts"),
+            Path.Combine(Directory.GetCurrentDirectory(), "arquivos", "data", "classes", "scripts"),
             Path.Combine(Directory.GetCurrentDirectory(), "data", "classes", "scripts"),
             Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data", "classes", "scripts"))
         };

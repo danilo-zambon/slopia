@@ -78,6 +78,7 @@ public sealed record RespawnIntent(string? WaystoneId = null) : ClientMessage;
 [JsonDerivedType(typeof(CharacterDeletedMessage), "character_deleted")]
 [JsonDerivedType(typeof(PlayerDiedMessage), "player_died")]
 [JsonDerivedType(typeof(WaystonesStateMessage), "waystones_state")]
+[JsonDerivedType(typeof(SpeechBubbleMessage), "speech_bubble")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -116,7 +117,8 @@ public sealed record WorldSnapshotMessage(
     List<WaystoneDto>? DiscoveredWaystones = null,
     bool NearWaystone = false,
     string? NearbyStructureName = null,
-    DeathStateDto? PendingDeath = null) : ServerMessage;
+    DeathStateDto? PendingDeath = null,
+    string[]? ViewportBiomeRows = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -191,6 +193,16 @@ public sealed record WaystonesStateMessage(
     List<WaystoneDto> DiscoveredWaystones,
     bool NearWaystone,
     bool OpenOverlay = false) : ServerMessage;
+
+public sealed record SpeechBubbleMessage(
+    string SpeakerId,
+    string SpeakerName,
+    string Text,
+    int X,
+    int Y,
+    int Z,
+    ChatChannel Channel,
+    bool IsNpc = false) : ServerMessage;
 
 public static class ProtocolSerializer
 {

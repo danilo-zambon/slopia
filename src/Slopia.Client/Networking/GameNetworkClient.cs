@@ -39,6 +39,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
     private readonly object _stateLock = new();
     private Channel<ClientMessage> _outbound = Channel.CreateUnbounded<ClientMessage>();
     private readonly ConcurrentQueue<UiLogEntry> _logs = new();
+    private readonly ConcurrentQueue<SpeechBubbleMessage> _speechBubbles = new();
 
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _cts;
@@ -132,6 +133,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
         }
 
         while (_logs.TryDequeue(out _)) { }
+        while (_speechBubbles.TryDequeue(out _)) { }
     }
 
     public void EnqueueSend(ClientMessage message)
@@ -148,6 +150,16 @@ public sealed class GameNetworkClient : IAsyncDisposable
         while (_logs.TryDequeue(out var entry))
         {
             list.Add(entry);
+        }
+        return list;
+    }
+
+    public List<SpeechBubbleMessage> DrainSpeechBubbles()
+    {
+        var list = new List<SpeechBubbleMessage>();
+        while (_speechBubbles.TryDequeue(out var b))
+        {
+            list.Add(b);
         }
         return list;
     }
@@ -398,6 +410,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
                     NearWaystone = wsMsg.NearWaystone;
                     if (wsMsg.OpenOverlay)
                         WaystoneOpenVersion++;
+                    break;
+
+                case SpeechBubbleMessage bubble:
+                    _speechBubbles.Enqueue(bubble);
                     break;
 
                 case LogMessage log:

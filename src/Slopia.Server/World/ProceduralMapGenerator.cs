@@ -38,10 +38,12 @@ public sealed class ProceduralMapGenerator
     public GridPos PvpZoneSamplePos { get; }
     public IReadOnlyList<CityHubInfo> Cities => Structures.Cities;
     public WorldStructureRegistry Structures { get; }
+    public WorldAccessibilityReport AccessibilityReport { get; }
 
     private readonly ConcurrentDictionary<(int Cx, int Cy, int Z), WorldChunk> _chunks = new();
     private readonly ConcurrentDictionary<(int X, int Y, int Z), TileType> _dynamicTileOverrides = new();
     private readonly ConcurrentDictionary<(int X, int Y, int Z), GridPos3D> _dynamicStairLinks = new();
+    private readonly Dictionary<(int X, int Y, int Z), TileType> _accessibilityTileOverrides = new();
 
     public int GeneratedChunkCount => _chunks.Count;
 
@@ -57,12 +59,22 @@ public sealed class ProceduralMapGenerator
         EasternCitySpawn = Structures.Cities[2].Spawn;
 
         var midY = height / 2;
-        PvpZoneSamplePos = new GridPos(234, midY + 12);
+        PvpZoneSamplePos = new GridPos(EasternCitySpawn.X + 40, EasternCitySpawn.Y);
 
         // Garante que PvpZoneSamplePos e arredores imediatos sejam caminháveis
         for (var dy = -2; dy <= 2; dy++)
             for (var dx = -2; dx <= 2; dx++)
                 _dynamicTileOverrides[(PvpZoneSamplePos.X + dx, PvpZoneSamplePos.Y + dy, 0)] = TileType.PvpGround;
+
+        // ANTES da geração procedural de chunks: verifica acessibilidade de TODAS as estruturas do mapa
+        // e esculpe passagens/pontes/trilhas mínimas para garantir que nenhuma estrutura fique inacessível!
+        AccessibilityReport = WorldAccessibilityValidator.VerifyAndEnsureAllAccessible(
+            Structures,
+            TownSpawn,
+            PvpZoneSamplePos,
+            ComputeBaseSurfaceTileForValidation,
+            ComputeBaseNonSurfaceTileForValidation,
+            _accessibilityTileOverrides);
 
         // Pré-gera os chunks de superfície (Z=0) da área inicial para resposta instantânea
         var maxCx = FloorDiv(Width - 1, ChunkSize);
@@ -176,22 +188,33 @@ public sealed class ProceduralMapGenerator
 
     public (int OriginX, int OriginY, string[] Rows) GetViewportTiles(int centerX, int centerY, int viewWidth = 52, int viewHeight = 40, int z = 0)
     {
+        var (originX, originY, rows, _) = GetViewportTilesAndBiomes(centerX, centerY, viewWidth, viewHeight, z);
+        return (originX, originY, rows);
+    }
+
+    public (int OriginX, int OriginY, string[] TileRows, string[] BiomeRows) GetViewportTilesAndBiomes(int centerX, int centerY, int viewWidth = 52, int viewHeight = 40, int z = 0)
+    {
         var originX = centerX - (viewWidth / 2);
         var originY = centerY - (viewHeight / 2);
-        var rows = new string[viewHeight];
-        var lineBuf = new char[viewWidth];
+        var tileRows = new string[viewHeight];
+        var biomeRows = new string[viewHeight];
+        var tileBuf = new char[viewWidth];
+        var biomeBuf = new char[viewWidth];
 
         for (var ry = 0; ry < viewHeight; ry++)
         {
             var wy = originY + ry;
             for (var rx = 0; rx < viewWidth; rx++)
             {
-                lineBuf[rx] = TileGlyphs.ToChar(GetTile(originX + rx, wy, z));
+                var wx = originX + rx;
+                tileBuf[rx] = TileGlyphs.ToChar(GetTile(wx, wy, z));
+                biomeBuf[rx] = (char)('a' + (int)GetBiome(wx, wy, z));
             }
-            rows[ry] = new string(lineBuf);
+            tileRows[ry] = new string(tileBuf);
+            biomeRows[ry] = new string(biomeBuf);
         }
 
-        return (originX, originY, rows);
+        return (originX, originY, tileRows, biomeRows);
     }
 
     public int GetDungeonBracketForPortal(int x, int y)
@@ -229,35 +252,39 @@ public sealed class ProceduralMapGenerator
             return (minL, maxL);
         }
 
+        // Progressão realista por distância a partir do Spawn (Vila de Slopia):
+        // Perto do spawn = criaturas fracas (Nv. 1-2) para iniciantes conseguirem matar com facilidade;
+        // Quanto mais longe do spawn, progressivamente mais fortes até o endgame Nv. 100!
         var dist = Math.Sqrt(Math.Pow(x - TownSpawn.X, 2) + Math.Pow(y - TownSpawn.Y, 2));
-        var distBonus = Math.Clamp((int)(dist / 7.5), 0, 55);
 
-        var (baseMin, baseMax) = biome switch
+        // Cinturão iniciante seguro e suave ao redor do spawn (dist <= 34)
+        if (dist <= 34.0 && z == 0)
+            return (1, 2);
+
+        if (dist <= 56.0 && z == 0)
+            return (2, 5);
+
+        var (distMin, distMax) = dist switch
         {
-            BiomeType.Plains => (1, 6),
-            BiomeType.CherryBlossom => (4, 12),
-            BiomeType.Forest => (6, 15),
-            BiomeType.MushroomGrove => (10, 20),
-            BiomeType.Swamp => (14, 25),
-            BiomeType.Savanna => (18, 30),
-            BiomeType.Jungle => (22, 35),
-            BiomeType.Desert => (24, 38),
-            BiomeType.CursedGraveyard => (30, 45),
-            BiomeType.Tundra => (35, 50),
-            BiomeType.FrozenPeaks => (42, 58),
-            BiomeType.CrystalCavern => (46, 62),
-            BiomeType.Volcano => (48, 65),
-            BiomeType.Ashlands => (55, 72),
-            BiomeType.ArcaneRuins => (62, 78),
-            BiomeType.CorruptedAbyss => (76, 95),
-            BiomeType.PvpFrontier => (50, 98),
-            _ => (1, 6)
+            <= 90.0 => (5, 12),
+            <= 135.0 => (12, 24),
+            <= 185.0 => (24, 42),
+            <= 235.0 => (42, 64),
+            <= 310.0 => (62, 84),
+            _ => (80, 100)
         };
 
-        var depthBonus = z < 0 ? Math.Abs(z) * 4 : (z > 0 ? z * 3 : 0);
-        var extra = dist > 160 ? Math.Min(38, (int)((dist - 160) / 9.0)) : 0;
-        var minLv = Math.Clamp(Math.Max(baseMin, (distBonus / 2) + extra) + depthBonus, 1, 95);
-        var maxLv = Math.Clamp(Math.Max(baseMax + extra + depthBonus, minLv + 8), minLv + 2, 100);
+        var biomeBonus = biome switch
+        {
+            BiomeType.Volcano or BiomeType.Ashlands => 4,
+            BiomeType.ArcaneRuins => 6,
+            BiomeType.CorruptedAbyss or BiomeType.PvpFrontier => 8,
+            _ => 0
+        };
+
+        var depthBonus = z < 0 ? Math.Abs(z) * 3 : (z > 0 ? z * 2 : 0);
+        var minLv = Math.Clamp(distMin + biomeBonus + depthBonus, 1, 96);
+        var maxLv = Math.Clamp(Math.Max(distMax + biomeBonus + depthBonus, minLv + 4), minLv + 2, 100);
         return (minLv, maxLv);
     }
 
@@ -359,7 +386,77 @@ public sealed class ProceduralMapGenerator
             StampDistantProceduralStructure(chunk, cx, cy, z, startX, startY);
         }
 
+        // Aplica correções de acessibilidade pré-computadas (pontes estreitas, desfiladeiros, trilhas e portas)
+        if (_accessibilityTileOverrides.Count > 0)
+        {
+            for (var ly = 0; ly < ChunkSize; ly++)
+            {
+                var wy = startY + ly;
+                for (var lx = 0; lx < ChunkSize; lx++)
+                {
+                    if (_accessibilityTileOverrides.TryGetValue((startX + lx, wy, z), out var carvedTile))
+                        chunk.Tiles[lx, ly] = carvedTile;
+                }
+            }
+        }
+
         return chunk;
+    }
+
+    private TileType ComputeBaseSurfaceTileForValidation(int wx, int wy)
+    {
+        if (_dynamicTileOverrides.TryGetValue((wx, wy, 0), out var dyn))
+            return dyn;
+
+        if (Structures.TryGetStaticTile(wx, wy, 0, out var staticTile))
+            return staticTile;
+
+        var biome = ComputeBiomeAt(wx, wy);
+        var tile = ComputeSurfaceTerrainTile(wx, wy, biome);
+        if (biome != BiomeType.Town && IsOnOrganicHighway(wx, wy))
+        {
+            tile = tile is TileType.Water or TileType.DeepWater or TileType.Lava
+                ? TileType.Bridge
+                : TileType.Road;
+        }
+        return tile;
+    }
+
+    private TileType ComputeBaseNonSurfaceTileForValidation(int wx, int wy, int z)
+    {
+        if (_dynamicTileOverrides.TryGetValue((wx, wy, z), out var dyn))
+            return dyn;
+
+        if (Structures.TryGetStaticTile(wx, wy, z, out var staticTile))
+            return staticTile;
+
+        var surfaceBiome = ComputeBiomeAt(wx, wy);
+        if (z > 0)
+        {
+            var ridge = SampleMountainRidge(wx, wy);
+            var cont = SampleContinentalElevation(wx, wy);
+            if (z == 1 && ridge > 0.78 && cont > 0.42 && surfaceBiome != BiomeType.Town)
+            {
+                if (ridge < 0.815) return TileType.Cliff;
+                return surfaceBiome is BiomeType.Tundra or BiomeType.FrozenPeaks
+                    ? TileType.Snow
+                    : (surfaceBiome is BiomeType.Volcano or BiomeType.Ashlands ? TileType.AshGround : TileType.CaveFloor);
+            }
+            if (z == 2 && ridge > 0.88 && cont > 0.50 && surfaceBiome != BiomeType.Town)
+                return ridge < 0.905 ? TileType.Cliff : TileType.Snow;
+            return TileType.VoidAir;
+        }
+
+        var caveNoise = FbmNoise3(wx + (z * 97), wy - (z * 53), scale: 26.0, Seed ^ 0x51F2A3);
+        var threshold = z == -1 ? 0.65 : 0.70;
+        if (caveNoise > threshold)
+        {
+            var detail = HashNoise(wx * 5 + z, wy * 7 - z, Seed ^ 0x9999);
+            if (z == -2 && detail > 0.93)
+                return surfaceBiome is BiomeType.Volcano or BiomeType.Ashlands ? TileType.Lava : TileType.Crystal;
+            return TileType.CaveFloor;
+        }
+        return TileType.CaveWall;
     }
 
     private void GenerateSurfaceChunk(WorldChunk chunk, int cx, int cy, int startX, int startY)
@@ -495,18 +592,31 @@ public sealed class ProceduralMapGenerator
 
     private void StampDistantProceduralStructure(WorldChunk chunk, int cx, int cy, int z, int startX, int startY)
     {
-        // A cada super-região 4×4 chunks em terras distantes, gera organicamente uma Ruína/Masmorra menor integrada (Z=0 -> Z=-1) ou Santuário!
-        if (FloorMod(cx, 4) != 0 || FloorMod(cy, 4) != 0)
+        // A cada super-região 6×6 chunks em terras distantes, gera organicamente uma Ruína/Masmorra menor integrada (Z=0 -> Z=-1) ou Santuário!
+        if (FloorMod(cx, 6) != 0 || FloorMod(cy, 6) != 0)
             return;
 
         var h = HashNoise(cx * 29 + 7, cy * 43 + 13, Seed ^ 0x7E37);
-        if (h < 0.45)
+        if (h < 0.62)
             return;
 
         var localCx = 16;
         var localCy = 16;
         if (chunk.Biomes[localCx, localCy] == BiomeType.Town)
             return;
+
+        // Nunca sobrepõe estruturas fixas catalogadas do mundo
+        if (Structures.FindStructureAt(startX + localCx, startY + localCy, 0) is not null)
+            return;
+
+        // Garante acesso mínimo caso o terreno local esteja cercado por água/montanha
+        if (z == 0 && !TileGlyphs.IsWalkable(chunk.Tiles[localCx, localCy + 5]))
+        {
+            var approach = chunk.Tiles[localCx, localCy + 5];
+            chunk.Tiles[localCx, localCy + 5] = approach is TileType.Water or TileType.DeepWater or TileType.Lava
+                ? TileType.Bridge
+                : TileType.Road;
+        }
 
         if (h > 0.72)
         {
@@ -559,31 +669,55 @@ public sealed class ProceduralMapGenerator
 
     private bool IsOnOrganicHighway(int x, int y)
     {
-        // 1. Estrada principal Vila de Slopia -> Bastilha do Sol -> Cidadela Astral (curva suave natural!)
-        if (x >= TownSpawn.X && x <= EasternCitySpawn.X + 40)
+        var c0 = Cities[0]; // Vila de Slopia
+        var c1 = Cities[1]; // Bastilha do Sol
+        var c2 = Cities[2]; // Cidadela Astral
+
+        // 1. Estrada Real principal conectada DIRETAMENTE aos portões Leste/Oeste de cada cidade (ZERO degrau na saída!)
+        if (x > c0.MaxX && x < c1.MinX)
         {
-            var roadY = ComputeMainHighwayY(x);
-            if (Math.Abs(y - roadY) <= 0)
+            var roadY = ComputeSegmentHighwayY(x, c0.MaxX + 1, c0.Spawn.Y, c1.MinX - 1, c1.Spawn.Y, amp: 3.5);
+            if (Math.Abs(y - roadY) <= 1)
+                return true;
+        }
+        else if (x > c1.MaxX && x < c2.MinX)
+        {
+            var roadY = ComputeSegmentHighwayY(x, c1.MaxX + 1, c1.Spawn.Y, c2.MinX - 1, c2.Spawn.Y, amp: 4.0);
+            if (Math.Abs(y - roadY) <= 1)
+                return true;
+        }
+        else if (x > c2.MaxX && x <= c2.MaxX + 55)
+        {
+            var dx = x - (c2.MaxX + 1);
+            var eastY = c2.Spawn.Y + (dx <= 4 ? 0 : (int)Math.Round(Math.Sin((dx - 4) * 0.045) * 4.0));
+            if (Math.Abs(y - eastY) <= 1)
                 return true;
         }
 
-        // 2. Estrada Oeste saindo do Portão Oeste da Vila de Slopia com curva suave
-        if (x < TownSpawn.X && x >= TownSpawn.X - 140)
+        // 2. Estrada Oeste saindo alinhada do Portão Oeste da Vila de Slopia (c0.MinX - 1)
+        if (x < c0.MinX && x >= c0.MinX - 140)
         {
-            var dx = TownSpawn.X - x;
-            var westY = TownSpawn.Y + (int)Math.Round(Math.Sin(dx * 0.045) * 6.0);
-            if (y == westY)
+            var dx = (c0.MinX - 1) - x;
+            var westY = c0.Spawn.Y + (dx <= 4 ? 0 : (int)Math.Round(Math.Sin((dx - 4) * 0.042) * 5.0));
+            if (dx <= 24 ? Math.Abs(y - westY) <= 1 : (y == westY || y == westY + 1))
                 return true;
         }
 
-        // 3. Estradas Norte/Sul saindo dos portões das 3 cidades (curvando organicamente)
+        // 3. Estradas Norte/Sul saindo perfeitamente alinhadas dos portões Norte (MinY-1) e Sul (MaxY+1) das 3 cidades!
         foreach (var city in Cities)
         {
-            if (Math.Abs(y - city.Spawn.Y) <= 130)
+            if (y < city.MinY && y >= city.MinY - 130)
             {
-                var dy = y - city.Spawn.Y;
-                var curveX = city.Spawn.X + (int)Math.Round(Math.Sin(dy * 0.05) * 5.0);
-                if (x == curveX)
+                var dist = (city.MinY - 1) - y;
+                var curveX = city.Spawn.X + (dist <= 4 ? 0 : (int)Math.Round(Math.Sin((dist - 4) * 0.045) * 4.5));
+                if (dist <= 24 ? Math.Abs(x - curveX) <= 1 : (x == curveX || x == curveX + 1))
+                    return true;
+            }
+            else if (y > city.MaxY && y <= city.MaxY + 130)
+            {
+                var dist = y - (city.MaxY + 1);
+                var curveX = city.Spawn.X + (dist <= 4 ? 0 : (int)Math.Round(Math.Sin((dist - 4) * 0.045) * 4.5));
+                if (dist <= 24 ? Math.Abs(x - curveX) <= 1 : (x == curveX || x == curveX + 1))
                     return true;
             }
         }
@@ -591,24 +725,21 @@ public sealed class ProceduralMapGenerator
         return false;
     }
 
-    private int ComputeMainHighwayY(int x)
+    private static int ComputeSegmentHighwayY(int x, int startX, int startY, int endX, int endY, double amp)
     {
-        if (x <= CentralCitySpawn.X)
-        {
-            var t = Math.Clamp((x - TownSpawn.X) / (double)Math.Max(1, CentralCitySpawn.X - TownSpawn.X), 0.0, 1.0);
-            var smooth = t * t * (3.0 - 2.0 * t);
-            var baseY = TownSpawn.Y + ((CentralCitySpawn.Y - TownSpawn.Y) * smooth);
-            var meander = Math.Sin(t * Math.PI * 2.0) * 3.5;
-            return (int)Math.Round(baseY + meander);
-        }
-        else
-        {
-            var t = Math.Clamp((x - CentralCitySpawn.X) / (double)Math.Max(1, EasternCitySpawn.X - CentralCitySpawn.X), 0.0, 1.0);
-            var smooth = t * t * (3.0 - 2.0 * t);
-            var baseY = CentralCitySpawn.Y + ((EasternCitySpawn.Y - CentralCitySpawn.Y) * smooth);
-            var meander = Math.Sin(t * Math.PI * 2.0) * 4.0;
-            return (int)Math.Round(baseY + meander);
-        }
+        var span = Math.Max(1, endX - startX);
+        var dxStart = x - startX;
+        var dxEnd = endX - x;
+        // Trecho reto imediato de 4 tiles na saída de cada portão garante ligação perfeita!
+        if (dxStart <= 3) return startY;
+        if (dxEnd <= 3) return endY;
+
+        var t = Math.Clamp((dxStart - 3) / (double)Math.Max(1, span - 6), 0.0, 1.0);
+        var smooth = t * t * (3.0 - 2.0 * t);
+        var envelope = Math.Sin(t * Math.PI); // Garante sin=0 nas duas extremidades!
+        var baseY = startY + ((endY - startY) * smooth);
+        var meander = Math.Sin(t * Math.PI * 2.0) * amp * envelope;
+        return (int)Math.Round(baseY + meander);
     }
 
     private BiomeType ComputeBiomeAt(int x, int y)
@@ -766,28 +897,29 @@ public sealed class ProceduralMapGenerator
             }
         }
 
-        // 6. FLORA E DETALHES NATURAIS POR BIOMA (árvores agrupadas em bosques naturais via cluster noise!)
-        var floraCluster = FbmNoise3(x, y, scale: 18.0, Seed ^ 0xF10AA);
+        // 6. FLORA E DETALHES NATURAIS POR BIOMA (bosques orgânicos com clareiras respiráveis + aglomerados 2×2 para árvores/montanhas gigantes!)
+        var floraCluster = FbmNoise3(x, y, scale: 22.0, Seed ^ 0xF10AA);
+        var denseGrove = floraCluster > 0.72; // Permite formação orgânica de bosques densos 2×2 (árvores colossais!) mantendo clareiras limpas!
 
         return effectiveBiome switch
         {
-            BiomeType.Plains => (floraCluster > 0.68 && noise > 0.72) ? TileType.Tree : (detail > 0.96 ? TileType.FlowerBed : TileType.Grass),
-            BiomeType.Forest => (floraCluster > 0.50 && noise > 0.56) ? TileType.Tree : TileType.Grass,
-            BiomeType.CherryBlossom => (floraCluster > 0.56 && noise > 0.64) ? TileType.Tree : (detail > 0.90 ? TileType.FlowerBed : TileType.CherryGround),
-            BiomeType.MushroomGrove => (floraCluster > 0.62 && noise > 0.70) ? TileType.Crystal : (detail > 0.93 ? TileType.Water : TileType.MushroomFloor),
-            BiomeType.Swamp => (floraCluster > 0.65 && noise > 0.72) ? TileType.Water : (detail > 0.89 ? TileType.Tree : TileType.Swamp),
-            BiomeType.Savanna => (floraCluster > 0.68 && noise > 0.75) ? TileType.Tree : (detail > 0.96 ? TileType.Mountain : TileType.SavannaGrass),
-            BiomeType.Jungle => (floraCluster > 0.48 && noise > 0.55) ? TileType.Tree : (detail > 0.95 ? TileType.Water : TileType.JungleFloor),
-            BiomeType.Desert => (floraCluster > 0.74 && noise > 0.78) ? TileType.Mountain : TileType.Sand,
-            BiomeType.CursedGraveyard => (floraCluster > 0.68 && noise > 0.78) ? TileType.StoneWall : (detail > 0.92 ? TileType.Tree : TileType.GraveyardSoil),
-            BiomeType.Tundra => (floraCluster > 0.68 && noise > 0.76) ? TileType.Mountain : (detail > 0.91 ? TileType.Tree : TileType.Snow),
-            BiomeType.FrozenPeaks => (floraCluster > 0.58 && noise > 0.70) ? TileType.Mountain : (detail > 0.90 ? TileType.Crystal : TileType.Snow),
-            BiomeType.CrystalCavern => (floraCluster > 0.60 && noise > 0.72) ? TileType.Crystal : (detail > 0.91 ? TileType.Mountain : TileType.RuinsFloor),
-            BiomeType.Volcano => (floraCluster > 0.62 && noise > 0.74) ? TileType.Mountain : (detail > 0.88 ? TileType.Lava : TileType.AshGround),
-            BiomeType.Ashlands => (floraCluster > 0.68 && noise > 0.78) ? TileType.Mountain : (detail > 0.92 ? TileType.Lava : TileType.AshGround),
-            BiomeType.ArcaneRuins => (floraCluster > 0.66 && noise > 0.76) ? TileType.Crystal : (detail > 0.89 ? TileType.StoneWall : TileType.RuinsFloor),
-            BiomeType.CorruptedAbyss => (floraCluster > 0.64 && noise > 0.76) ? TileType.Crystal : (detail > 0.87 ? TileType.Lava : TileType.AbyssGround),
-            BiomeType.PvpFrontier => (floraCluster > 0.70 && noise > 0.82) ? TileType.Mountain : (detail > 0.91 ? TileType.Crystal : TileType.PvpGround),
+            BiomeType.Plains => (denseGrove && noise > 0.35) || (floraCluster > 0.66 && noise > 0.80) ? TileType.Tree : (detail > 0.965 ? TileType.FlowerBed : TileType.Grass),
+            BiomeType.Forest => denseGrove || (floraCluster > 0.56 && noise > 0.64) ? TileType.Tree : (detail > 0.97 ? TileType.FlowerBed : TileType.Grass),
+            BiomeType.CherryBlossom => (denseGrove && noise > 0.25) || (floraCluster > 0.60 && noise > 0.70) ? TileType.Tree : (detail > 0.92 ? TileType.FlowerBed : TileType.CherryGround),
+            BiomeType.MushroomGrove => (denseGrove && noise > 0.35) ? TileType.Tree : ((floraCluster > 0.65 && noise > 0.78) ? TileType.Crystal : (detail > 0.94 ? TileType.Water : TileType.MushroomFloor)),
+            BiomeType.Swamp => (denseGrove && noise > 0.42) ? TileType.Tree : ((floraCluster > 0.68 && noise > 0.76) ? TileType.Water : (detail > 0.91 ? TileType.Tree : TileType.Swamp)),
+            BiomeType.Savanna => (floraCluster > 0.72 && noise > 0.78) ? TileType.Tree : (detail > 0.97 ? TileType.Mountain : TileType.SavannaGrass),
+            BiomeType.Jungle => denseGrove || (floraCluster > 0.54 && noise > 0.62) ? TileType.Tree : (detail > 0.96 ? TileType.Water : TileType.JungleFloor),
+            BiomeType.Desert => (floraCluster > 0.76 && noise > 0.82) ? TileType.Mountain : TileType.Sand,
+            BiomeType.CursedGraveyard => (floraCluster > 0.74 && noise > 0.84) ? TileType.StoneWall : (detail > 0.92 ? TileType.Tree : TileType.GraveyardSoil),
+            BiomeType.Tundra => (denseGrove && noise > 0.32) ? TileType.Tree : ((floraCluster > 0.72 && noise > 0.80) ? TileType.Mountain : TileType.Snow),
+            BiomeType.FrozenPeaks => (floraCluster > 0.64 && noise > 0.70) ? TileType.Mountain : (detail > 0.93 ? TileType.Crystal : TileType.Snow),
+            BiomeType.CrystalCavern => (floraCluster > 0.64 && noise > 0.76) ? TileType.Crystal : (detail > 0.92 ? TileType.Mountain : TileType.RuinsFloor),
+            BiomeType.Volcano => (floraCluster > 0.66 && noise > 0.74) ? TileType.Mountain : (detail > 0.90 ? TileType.Lava : TileType.AshGround),
+            BiomeType.Ashlands => (floraCluster > 0.72 && noise > 0.80) ? TileType.Mountain : (detail > 0.93 ? TileType.Lava : TileType.AshGround),
+            BiomeType.ArcaneRuins => (floraCluster > 0.70 && noise > 0.80) ? TileType.Crystal : (detail > 0.92 ? TileType.StoneWall : TileType.RuinsFloor),
+            BiomeType.CorruptedAbyss => (floraCluster > 0.68 && noise > 0.80) ? TileType.Crystal : (detail > 0.90 ? TileType.Lava : TileType.AbyssGround),
+            BiomeType.PvpFrontier => (floraCluster > 0.74 && noise > 0.84) ? TileType.Mountain : (detail > 0.93 ? TileType.Crystal : TileType.PvpGround),
             _ => TileType.Grass
         };
     }
