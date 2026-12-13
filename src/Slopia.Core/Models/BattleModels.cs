@@ -287,7 +287,8 @@ public sealed class BattleState
                     s.Element,
                     SkillPowerEvaluator.CalculatePower(s),
                     [.. s.Tags],
-                    s.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(s)))
+                    s.Visual ?? SkillVisualBlueprintGenerator.GenerateForSkill(s),
+                    SkillMechanicsDescriber.BuildCombatTooltip(s, c.ResourceName)))
                 .ToList(),
             c.Threat,
             new List<QueuedBattleAction>(c.ActionQueue),
@@ -370,7 +371,8 @@ public sealed record CombatSkillSummaryDto(
     ElementType Element = ElementType.Physical,
     int EstimatedPower = 0,
     List<string>? Tags = null,
-    SkillVisualBlueprint? Visual = null);
+    SkillVisualBlueprint? Visual = null,
+    string? DetailedTooltip = null);
 
 public sealed record CombatantSnapshotDto(
     string Id,

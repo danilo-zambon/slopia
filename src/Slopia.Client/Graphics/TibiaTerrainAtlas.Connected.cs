@@ -377,56 +377,93 @@ public sealed partial class TibiaTerrainAtlas
         {
             case ConnectedGroundKind.Road:
             {
-                // Base de terra batida e pedrinhas estilo estrada real de Tibia (Thais -> Venore)
+                // Estrada de terra batida e pedrinhas estilo Tibia COM QUINAS ARREDONDADAS TRANSPARENTES
+                // para assentar naturalmente sobre o piso real do bioma por baixo (grama, areia, neve)!
                 var seed = 1400 + (mask * 37);
-                c.FillRectNoisy(0, 0, 32, 32, new Color(158, 128, 88), 10, seed);
-                for (var i = 0; i < 24; i++)
+                var baseMid = new Color(156, 124, 84);
+                var baseLit = new Color(184, 154, 108);
+                var baseDark = new Color(118, 92, 60);
+                var pebbleLit = new Color(196, 186, 166);
+                var pebbleDark = new Color(92, 76, 54);
+
+                for (var y = 0; y < 32; y++)
                 {
-                    var rx = TibiaPixelCanvas.PixelHash(i, 3, seed) % 28 + 2;
-                    var ry = TibiaPixelCanvas.PixelHash(i, 4, seed) % 28 + 2;
-                    c.SetPixel(rx, ry, (i & 1) == 0 ? new Color(188, 160, 118) : new Color(118, 92, 60));
-                    if (i % 4 == 0)
-                        c.FillRect(rx, ry, 2, 2, new Color(172, 152, 124));
+                    for (var x = 0; x < 32; x++)
+                    {
+                        // Calcula distância orgânica até a borda onde NÃO há estrada conectada (cantos suaves arredondados!)
+                        var edgeInset = 0f;
+                        if (!hasN && y < 5) edgeInset = MathF.Max(edgeInset, (5 - y) / 5f);
+                        if (!hasS && y > 26) edgeInset = MathF.Max(edgeInset, (y - 26) / 5f);
+                        if (!hasW && x < 5) edgeInset = MathF.Max(edgeInset, (5 - x) / 5f);
+                        if (!hasE && x > 26) edgeInset = MathF.Max(edgeInset, (x - 26) / 5f);
+
+                        // Quinas externas arredondadas (ex.: !hasN && !hasW cria curva suave em vez de canto 90°!)
+                        if (!hasN && !hasW && x < 10 && y < 10)
+                        {
+                            var d = MathF.Sqrt((10 - x) * (10 - x) + (10 - y) * (10 - y)) / 10f;
+                            if (d > 0.72f) edgeInset = MathF.Max(edgeInset, (d - 0.72f) * 3.2f);
+                        }
+                        if (!hasN && !hasE && x > 21 && y < 10)
+                        {
+                            var d = MathF.Sqrt((x - 21) * (x - 21) + (10 - y) * (10 - y)) / 10f;
+                            if (d > 0.72f) edgeInset = MathF.Max(edgeInset, (d - 0.72f) * 3.2f);
+                        }
+                        if (!hasS && !hasW && x < 10 && y > 21)
+                        {
+                            var d = MathF.Sqrt((10 - x) * (10 - x) + (y - 21) * (y - 21)) / 10f;
+                            if (d > 0.72f) edgeInset = MathF.Max(edgeInset, (d - 0.72f) * 3.2f);
+                        }
+                        if (!hasS && !hasE && x > 21 && y > 21)
+                        {
+                            var d = MathF.Sqrt((x - 21) * (x - 21) + (y - 21) * (y - 21)) / 10f;
+                            if (d > 0.72f) edgeInset = MathF.Max(edgeInset, (d - 0.72f) * 3.2f);
+                        }
+
+                        var organic = ((TibiaPixelCanvas.PixelHash(x / 2, y / 2, seed + 13) % 100) / 100f) * 0.42f;
+                        if (edgeInset > 0.52f + organic * 0.55f)
+                            continue; // Deixa transparente para o piso do bioma aparecer nas quinas/bordas!
+
+                        var n = (TibiaPixelCanvas.PixelHash(x, y, seed) % 19) - 9;
+                        var isCurb = edgeInset > 0.24f;
+                        var col = isCurb
+                            ? TibiaPixelCanvas.AdjustBrightness(baseDark, n)
+                            : TibiaPixelCanvas.AdjustBrightness(baseMid, n);
+                        c.SetPixel(x, y, col);
+                    }
                 }
 
-                // Sulcos suaves de carroça na direção em que a estrada segue!
+                // Pedrinhas chanfradas e micro-textura de cascalho
+                for (var i = 0; i < 24; i++)
+                {
+                    var rx = TibiaPixelCanvas.PixelHash(i, 3, seed) % 24 + 4;
+                    var ry = TibiaPixelCanvas.PixelHash(i, 4, seed) % 24 + 4;
+                    if (c.GetPixel(rx, ry).A == 0) continue;
+                    c.SetPixel(rx, ry, (i & 1) == 0 ? baseLit : baseDark);
+                    if (i % 4 == 0)
+                    {
+                        c.SetPixel(rx, ry, pebbleLit);
+                        c.SetPixel(rx + 1, ry + 1, pebbleDark);
+                    }
+                }
+
+                // Sulcos suaves de carroça com luz/sombra na direção da estrada
                 if (hasW || hasE)
                 {
                     var x0 = hasW ? 0 : 8;
                     var x1 = hasE ? 31 : 23;
-                    c.DrawLine(x0, 10, x1, 10, new Color(132, 104, 68, 140));
-                    c.DrawLine(x0, 21, x1, 21, new Color(132, 104, 68, 140));
+                    c.DrawLine(x0, 10, x1, 10, new Color(116, 88, 56, 155));
+                    c.DrawLine(x0, 11, x1, 11, new Color(188, 160, 118, 90));
+                    c.DrawLine(x0, 21, x1, 21, new Color(116, 88, 56, 155));
+                    c.DrawLine(x0, 22, x1, 22, new Color(188, 160, 118, 90));
                 }
                 if (hasN || hasS)
                 {
                     var y0 = hasN ? 0 : 8;
                     var y1 = hasS ? 31 : 23;
-                    c.DrawLine(10, y0, 10, y1, new Color(132, 104, 68, 140));
-                    c.DrawLine(21, y0, 21, y1, new Color(132, 104, 68, 140));
-                }
-
-                // Meio-fio natural / cascalho SOMENTE nas bordas onde NÃO há estrada ou cidade conectada!
-                var curb = new Color(116, 94, 62);
-                var pebble = new Color(184, 174, 154);
-                if (!hasN)
-                {
-                    c.FillRect(0, 0, 32, 2, curb);
-                    for (var x = 3; x < 30; x += 6) c.SetPixel(x, 2, pebble);
-                }
-                if (!hasS)
-                {
-                    c.FillRect(0, 30, 32, 2, curb);
-                    for (var x = 4; x < 30; x += 6) c.SetPixel(x, 29, pebble);
-                }
-                if (!hasW)
-                {
-                    c.FillRect(0, 0, 2, 32, curb);
-                    for (var y = 3; y < 30; y += 6) c.SetPixel(2, y, pebble);
-                }
-                if (!hasE)
-                {
-                    c.FillRect(30, 0, 2, 32, curb);
-                    for (var y = 4; y < 30; y += 6) c.SetPixel(29, y, pebble);
+                    c.DrawLine(10, y0, 10, y1, new Color(116, 88, 56, 155));
+                    c.DrawLine(11, y0, 11, y1, new Color(188, 160, 118, 90));
+                    c.DrawLine(21, y0, 21, y1, new Color(116, 88, 56, 155));
+                    c.DrawLine(22, y0, 22, y1, new Color(188, 160, 118, 90));
                 }
                 break;
             }
@@ -434,10 +471,11 @@ public sealed partial class TibiaTerrainAtlas
             case ConnectedGroundKind.Bridge:
             {
                 var horizontal = (hasE || hasW) && !(hasN && hasS && !hasE && !hasW);
-                c.FillRectNoisy(0, 0, 32, 32, new Color(148, 104, 58), 7, 1600 + mask);
+                c.FillRectNoisy(0, 0, 32, 32, new Color(148, 104, 58), 6, 1600);
+                // Passo de 8px (divisor exato de 32) => tábuas emendam perfeitamente sem costura entre tiles de ponte!
                 if (horizontal)
                 {
-                    for (var x = 0; x < 32; x += 6)
+                    for (var x = 0; x < 32; x += 8)
                     {
                         c.DrawLine(x, 0, x, 31, new Color(82, 52, 26));
                         c.DrawLine(x + 1, 0, x + 1, 31, new Color(178, 130, 78));
@@ -445,7 +483,7 @@ public sealed partial class TibiaTerrainAtlas
                 }
                 else
                 {
-                    for (var y = 0; y < 32; y += 6)
+                    for (var y = 0; y < 32; y += 8)
                     {
                         c.DrawLine(0, y, 31, y, new Color(82, 52, 26));
                         c.DrawLine(0, y + 1, 31, y + 1, new Color(178, 130, 78));
@@ -465,7 +503,7 @@ public sealed partial class TibiaTerrainAtlas
 
             case ConnectedGroundKind.MineRail:
             {
-                PaintGroundTile(c, TileType.CaveFloor, mask & 3);
+                // Fundo transparente — o piso real ao redor (CaveFloor, Grass, etc.) é desenhado por baixo!
                 var tieCol = new Color(112, 76, 42);
                 var railMid = new Color(176, 186, 198);
                 var railHi = new Color(228, 238, 248);
@@ -477,7 +515,7 @@ public sealed partial class TibiaTerrainAtlas
                 {
                     var y0 = hasN ? 0 : 8;
                     var y1 = hasS ? 31 : 23;
-                    for (var y = y0 + 2; y <= y1; y += 6)
+                    for (var y = y0 + 2; y <= y1; y += 8)
                         c.FillRect(6, y, 20, 2, tieCol);
                     c.FillRect(9, y0, 2, y1 - y0 + 1, railMid);
                     c.FillRect(21, y0, 2, y1 - y0 + 1, railMid);

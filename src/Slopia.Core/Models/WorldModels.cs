@@ -50,7 +50,8 @@ public enum TileType : byte
     Door = 42,
     MineRail = 43,
     Dock = 44,
-    VoidAir = 45
+    VoidAir = 45,
+    Forge = 46
 }
 
 public enum BiomeType : byte
@@ -262,6 +263,7 @@ public static class TileGlyphs
         TileType.MineRail => 'r',
         TileType.Dock => 'd',
         TileType.VoidAir => ' ',
+        TileType.Forge => 'G',
         _ => '.'
     };
 
@@ -313,6 +315,7 @@ public static class TileGlyphs
         'r' => TileType.MineRail,
         'd' => TileType.Dock,
         ' ' => TileType.VoidAir,
+        'G' => TileType.Forge,
         _ => TileType.Grass
     };
 
@@ -334,6 +337,7 @@ public static class TileGlyphs
             TileType.Campfire or
             TileType.Monument or
             TileType.Altar or
+            TileType.Forge or
             TileType.VoidAir);
 
     public static string FormatFloorLabel(int z) => z switch

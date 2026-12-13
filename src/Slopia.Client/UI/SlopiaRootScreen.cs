@@ -73,7 +73,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private const int TibiaWideCols = 21;       // 21×15 tiles quadrados com chat minimizado (mesmo zoom, visão ampla!)
     private const int TibiaViewportRows = 15;
     private readonly int _tibiaTilePx;
-    private double _lastKeyMoveTime;
+    private const double NormalKeyMoveIntervalSeconds = 0.135;
+    private const double DiagonalKeyMoveIntervalSeconds = NormalKeyMoveIntervalSeconds * 2.0;
+    private double _nextKeyMoveAllowedTime;
 
     private readonly GameNetworkClient _network;
     private readonly LoopHeroAudioEngine _audio;
@@ -84,7 +86,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly ScreenSurface _mapSurfaceWide;
     private readonly ScreenSurface _mapOverlaySurface;
     private readonly ScreenSurface _combatStageSurface;
+    private readonly ScreenSurface _combatStageSurfaceWide;
     private readonly ScreenSurface _combatPopupSurface;
+    private readonly ScreenSurface _combatPopupSurfaceWide;
     private readonly ScreenSurface _itemPreviewSurface;
     private readonly ScreenSurface _tooltipSurface;
     private readonly TibiaGraphicsEngine _tibiaGfx;
@@ -266,7 +270,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _mapOverlaySurface.Surface.DefaultBackground = Color.Transparent;
         Children.Add(_mapOverlaySurface);
 
-        // Palco de animação de combate lateral (32×11 sprites 32×32!)
+        // Palco de animação de combate lateral (32×11 sprites 32×32 com chat aberto | 44×11 widescreen com chat minimizado!)
         _combatStageSurface = new ScreenSurface(BattleStageAnimator.StageCols, BattleStageAnimator.StageRows)
         {
             Font = qudFont,
@@ -279,6 +283,19 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         TibiaSpriteRenderStep.AttachToSurface(_combatStageSurface, _tibiaBattleRenderer.Draw);
         Children.Add(_combatStageSurface);
+
+        _combatStageSurfaceWide = new ScreenSurface(WideViewportWidth / 2, BattleStageAnimator.StageRows)
+        {
+            Font = qudFont,
+            FontSize = qudTilePixelSize,
+            UsePixelPositioning = true,
+            Position = new Point(FontSize.X * 5, FontSize.Y * 2),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        TibiaSpriteRenderStep.AttachToSurface(_combatStageSurfaceWide, _tibiaBattleRenderer.Draw);
+        Children.Add(_combatStageSurfaceWide);
 
         // Camada transparente sobre o palco de combate para números flutuantes nítidos (-42, CRIT!, +35 Vida)
         _combatPopupSurface = new ScreenSurface(ViewportWidth, BattleStageAnimator.StageRows)
@@ -293,6 +310,19 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         };
         _combatPopupSurface.Surface.DefaultBackground = Color.Transparent;
         Children.Add(_combatPopupSurface);
+
+        _combatPopupSurfaceWide = new ScreenSurface(WideViewportWidth, BattleStageAnimator.StageRows)
+        {
+            Font = Font,
+            FontSize = FontSize,
+            UsePixelPositioning = true,
+            Position = new Point(FontSize.X * 5, FontSize.Y * 2),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        _combatPopupSurfaceWide.Surface.DefaultBackground = Color.Transparent;
+        Children.Add(_combatPopupSurfaceWide);
 
         // Miniatura RGBA 32-bit do sprite auditado pela IA para o item selecionado no Inventário
         _itemPreviewSurface = new ScreenSurface(2, 2)
@@ -860,7 +890,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 if (pressRight || downRight) moveDx += 1;
                 pressedMove = true;
             }
-            else if (_elapsedSeconds - _lastKeyMoveTime >= 0.135)
+            else if (_elapsedSeconds >= _nextKeyMoveAllowedTime)
             {
                 if (keyboard.IsKeyDown(Keys.Q) || keyboard.IsKeyDown(Keys.NumPad7)) { moveDx = -1; moveDy = -1; }
                 else if (keyboard.IsKeyDown(Keys.NumPad9)) { moveDx = 1; moveDy = -1; }
@@ -878,9 +908,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (moveDx != 0 || moveDy != 0)
         {
-            _network.EnqueueSend(new MoveIntent(moveDx, moveDy));
-            _lastKeyMoveTime = _elapsedSeconds;
-            if (pressedMove) return true;
+            var isDiagonal = moveDx != 0 && moveDy != 0;
+            var stepInterval = isDiagonal ? DiagonalKeyMoveIntervalSeconds : NormalKeyMoveIntervalSeconds;
+            if (!pressedMove || _elapsedSeconds >= _nextKeyMoveAllowedTime)
+            {
+                _network.EnqueueSend(new MoveIntent(moveDx, moveDy));
+                _nextKeyMoveAllowedTime = _elapsedSeconds + stepInterval;
+            }
             return true;
         }
 
@@ -1142,7 +1176,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _mapSurfaceWide.IsVisible = false;
             _mapOverlaySurface.IsVisible = false;
             _combatStageSurface.IsVisible = false;
+            _combatStageSurfaceWide.IsVisible = false;
             _combatPopupSurface.IsVisible = false;
+            _combatPopupSurfaceWide.IsVisible = false;
             _itemPreviewSurface.IsVisible = false;
             RenderLoginScreen();
             RenderFullTooltipOverlay();
@@ -1166,19 +1202,22 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var inBattle = state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
         var isExploring = !inBattle && _overlay == ActiveOverlay.None;
         var wideExplore = isExploring && _chatMinimized;
+        var wideBattle = inBattle && _chatMinimized;
 
         _mapSurface.IsVisible = isExploring && !wideExplore;
         _mapSurfaceWide.IsVisible = wideExplore;
         _mapOverlaySurface.IsVisible = false;
-        _combatStageSurface.IsVisible = inBattle;
-        _combatPopupSurface.IsVisible = inBattle;
+        _combatStageSurface.IsVisible = inBattle && !wideBattle;
+        _combatStageSurfaceWide.IsVisible = wideBattle;
+        _combatPopupSurface.IsVisible = inBattle && !wideBattle;
+        _combatPopupSurfaceWide.IsVisible = wideBattle;
         _itemPreviewSurface.IsVisible = false;
         _previewItemSprite = null;
 
         var fullWidthOverlay = !inBattle && _overlay == ActiveOverlay.SkillTree && state.Sheet is not null;
 
         if (inBattle)
-            RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome);
+            RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome, wideBattle);
         else if (_overlay == ActiveOverlay.DeathScreen && state.PendingDeath is not null)
             RenderDeathScreenOverlay(state);
         else if (_overlay == ActiveOverlay.PauseMenu)
@@ -1230,7 +1269,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     /// </summary>
     private void RenderFullTooltipOverlay()
     {
-        if (!_mouseOnScreen || string.IsNullOrWhiteSpace(_hoverInfoText) || _hoverInfoText.Length <= 26)
+        if (!_mouseOnScreen || string.IsNullOrWhiteSpace(_hoverInfoText))
         {
             _hoverTrackText = null;
             _tooltipSurface.IsVisible = false;
@@ -1249,7 +1288,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             return;
         }
 
-        var lines = AsciiUiHelpers.WrapText(_hoverInfoText, 48, maxLines: 6);
+        var lines = AsciiUiHelpers.WrapText(_hoverInfoText, 54, maxLines: 14);
         if (lines.Count == 0)
         {
             _tooltipSurface.IsVisible = false;
@@ -1257,7 +1296,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         var contentW = lines.Max(l => l.Length);
-        var boxW = Math.Clamp(contentW + 4, 14, 52);
+        var boxW = Math.Clamp(contentW + 4, 14, 58);
         var boxH = lines.Count + 2;
 
         // Posiciona logo abaixo do ponteiro do mouse; se faltar espaço embaixo, abre logo acima
@@ -1975,16 +2014,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             hoverWx,
             hoverWy);
 
-        // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites Qud!)
+        // Banner de Evento Mundial ativo (exibido na borda inferior do mapa para não tapar os sprites!)
         if (world.ActiveEvent is not null)
         {
             var ev = world.ActiveEvent;
             var banner = $" ! {ev.Title} ({ev.CenterX},{ev.CenterY}) [{ev.Progress}/{ev.Goal}] {ev.RemainingSeconds}s ! ";
             this.Print(boxX + 2, 35, AsciiUiHelpers.Truncate(banner, bannerMaxW), QudTheme.AccentGold, QudTheme.DangerBg);
-        }
-        else if (!string.IsNullOrWhiteSpace(_hoverInfoText))
-        {
-            this.Print(boxX + 2, 35, AsciiUiHelpers.Truncate($" {_hoverInfoText} ", bannerMaxW), QudTheme.AccentCyan, QudTheme.HeaderBg);
         }
     }
 
@@ -2213,12 +2248,26 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         SkillRarity Rarity,
         int Rank,
         int MaxRank,
-        string SourceLabel);
+        string SourceLabel,
+        string ResourceName);
 
-    private static List<UnlockedActiveSkillEntry> CollectUnlockedActiveSkills(CharacterSheetMessage sheet)
+    private string GetClassResourceName(string? classId)
+    {
+        if (!string.IsNullOrWhiteSpace(classId))
+        {
+            var match = _classes.FirstOrDefault(c => c.Id.Equals(classId, StringComparison.OrdinalIgnoreCase));
+            if (match is not null && !string.IsNullOrWhiteSpace(match.ResourceName))
+                return match.ResourceName;
+        }
+        return "Carga de Classe";
+    }
+
+    private List<UnlockedActiveSkillEntry> CollectUnlockedActiveSkills(CharacterSheetMessage sheet)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<UnlockedActiveSkillEntry>();
+        var birthRes = GetClassResourceName(sheet.BirthClassId);
+        var specRes = GetClassResourceName(sheet.SpecializedClassId);
 
         foreach (var node in sheet.AvailableTreeNodes)
         {
@@ -2231,14 +2280,15 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 continue;
 
             var clsLabel = node.TreeSlot == 0 ? sheet.BirthClassName : sheet.SpecializedClassName;
-            list.Add(new UnlockedActiveSkillEntry(node.Skill, node.Rarity, rank, node.MaxRank, clsLabel));
+            var resName = node.TreeSlot == 0 ? birthRes : specRes;
+            list.Add(new UnlockedActiveSkillEntry(node.Skill, node.Rarity, rank, node.MaxRank, clsLabel, resName));
         }
 
         foreach (var item in sheet.Equipped.Values)
         {
             if (item.GrantedSkill is { Kind: SkillKind.Active } eqSkill && seen.Add(eqSkill.Id))
             {
-                list.Add(new UnlockedActiveSkillEntry(eqSkill, SkillRarity.Rara, 1, 1, $"Equip: {item.Name}"));
+                list.Add(new UnlockedActiveSkillEntry(eqSkill, SkillRarity.Rara, 1, 1, $"Equip: {item.Name}", specRes));
             }
         }
 
@@ -2314,7 +2364,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             {
                 var idx = start + i;
                 var item = sheet.Inventory[idx];
-                var fullTip = $"[{item.Rarity}] {item.Name} (Nv.{item.RequiredLevel} | {EquipmentLoadout.GetSlotLabelPtBr(item.Slot)}) | ATQ+{item.BonusAtk} DEF+{item.BonusDef} MATQ+{item.BonusMatk} MDEF+{item.BonusMdef} | {(item.GrantedSkill is not null ? $"[{item.GrantedSkill.Name}] {item.GrantedSkill.Description}" : item.Description)}";
+                var specResName = GetClassResourceName(sheet.SpecializedClassId);
+                var skillDetailTip = item.GrantedSkill is not null
+                    ? "\n" + SkillMechanicsDescriber.BuildFullSkillTooltip(item.GrantedSkill, specResName)
+                    : $" | {item.Description}";
+                var fullTip = $"[{item.Rarity}] {item.Name} (Nv.{item.RequiredLevel} | {EquipmentLoadout.GetSlotLabelPtBr(item.Slot)}) | ATQ+{item.BonusAtk} DEF+{item.BonusDef} MATQ+{item.BonusMatk} MDEF+{item.BonusMdef}{skillDetailTip}";
                 var hovered = AddRowHotspot(ox + 2, 16 + i, 62, () =>
                 {
                     _inventoryFocusSlots = false;
@@ -2347,7 +2401,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             else if (sel.IsConsumable)
                 AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, $"[CONSUMIVEL] Restaura +{sel.RestoreHp} Vida / +{sel.RestoreMp} Mana. {sel.Description}", QudTheme.AccentEmerald, QudTheme.PanelBg);
             else if (sel.GrantedSkill is not null)
-                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, $"Efeito Especial: [{sel.GrantedSkill.Name}] {sel.GrantedSkill.Description}", QudTheme.AccentCyan, QudTheme.PanelBg);
+            {
+                var specResName = GetClassResourceName(sheet.SpecializedClassId);
+                var effTxt = sel.GrantedSkill.Effects.Count > 0
+                    ? string.Join(" | ", sel.GrantedSkill.Effects.Select(e => SkillMechanicsDescriber.FormatEffectLine(e, specResName)))
+                    : sel.GrantedSkill.Description;
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, $"Habilidade [{sel.GrantedSkill.Name}]: {effTxt}", QudTheme.AccentCyan, QudTheme.PanelBg);
+            }
             else if (!string.IsNullOrWhiteSpace(sel.Description))
                 AsciiUiHelpers.PrintWrapped(this, ox + 2, detY, 55, maxDetailLines, sel.Description, QudTheme.TextMuted, QudTheme.PanelBg);
         }
@@ -2407,8 +2467,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var mp = hasEntry ? entry.Skill.MpCost : 0;
                 var rarityCol = hasEntry ? GetSkillRarityColor(entry.Rarity) : QudTheme.AccentCyan;
                 var tip = hasEntry
-                    ? $"[EQUIPADA #{idx + 1}] {entry.Skill.Name} ({entry.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(entry.Skill.Target)}): {entry.Skill.Description} (Clique para desequipar)"
-                    : $"Skill equipada #{idx + 1} (Clique para desequipar)";
+                    ? SkillMechanicsDescriber.BuildFullSkillTooltip(
+                        SkillRankScaler.ScaleForRank(entry.Skill, entry.Rank),
+                        entry.ResourceName,
+                        entry.Rarity,
+                        entry.Rank,
+                        entry.MaxRank,
+                        footerHint: $"Equipada no slot #{idx + 1} (clique para desequipar)")
+                    : $"Skill equipada #{idx + 1} (clique para desequipar)";
 
                 var hovered = AddRowHotspot(ox + 2, y, 62, () =>
                 {
@@ -2455,7 +2521,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var idx = start + i;
                 var item = unlockedActives[idx];
                 var equipped = IsSkillEquipped(sheet, item.Skill.Id);
-                var tip = $"{item.Skill.Name} (Nv.{item.Rank}/{item.MaxRank} | {item.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(item.Skill.Target)} | {item.SourceLabel}): {item.Skill.Description}";
+                var tip = SkillMechanicsDescriber.BuildFullSkillTooltip(
+                    SkillRankScaler.ScaleForRank(item.Skill, item.Rank),
+                    item.ResourceName,
+                    item.Rarity,
+                    item.Rank,
+                    item.MaxRank,
+                    footerHint: $"Origem: {item.SourceLabel} (clique para {(equipped ? "desequipar" : "equipar")})");
 
                 var hovered = AddRowHotspot(ox + 2, 16 + i, 62, () =>
                 {
@@ -2493,10 +2565,37 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         {
             var isEq = IsSkillEquipped(sheet, det.Skill.Id);
             var statusLabel = isEq ? "EQUIPADA" : "NAO EQUIPADA";
-            this.Print(ox + 2, 27, AsciiUiHelpers.Truncate($"{det.Skill.Name} [{statusLabel}] | {det.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(det.Skill.Target)}", 62),
+            var scaledDet = SkillRankScaler.ScaleForRank(det.Skill, det.Rank);
+            var detTooltip = SkillMechanicsDescriber.BuildFullSkillTooltip(
+                scaledDet,
+                det.ResourceName,
+                det.Rarity,
+                det.Rank,
+                det.MaxRank,
+                footerHint: $"Origem: {det.SourceLabel}");
+            if (IsMouseInRect(ox + 2, 27, 62, 6))
+            {
+                _hoverInfoText = detTooltip;
+            }
+
+            this.Print(ox + 2, 27, AsciiUiHelpers.Truncate($"{det.Skill.Name} [{statusLabel}] | {det.Skill.MpCost}M | {PtBrLabels.FormatTarget(det.Skill.Target)} | {PtBrLabels.FormatElement(det.Skill.Element)}", 62),
                 isEq ? QudTheme.AccentEmerald : GetSkillRarityColor(det.Rarity), QudTheme.PanelBg);
-            this.Print(ox + 2, 28, AsciiUiHelpers.Truncate($"Origem: {det.SourceLabel} | Evolucao: Nv.{det.Rank}/{det.MaxRank}", 62), QudTheme.TextMuted, QudTheme.PanelBg);
-            AsciiUiHelpers.PrintWrapped(this, ox + 2, 29, 62, 4, det.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
+
+            var dy = 28;
+            var effSummary = scaledDet.Effects.Count > 0
+                ? string.Join(" | ", scaledDet.Effects.Select(e => SkillMechanicsDescriber.FormatEffectLine(e, det.ResourceName)))
+                : det.Skill.Description;
+            dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, ox + 2, dy, 62, 2, $"Efeitos: {effSummary}", QudTheme.AccentCyan, QudTheme.PanelBg));
+
+            var mechs = SkillMechanicsDescriber.GetMechanicExplanations(scaledDet, det.ResourceName);
+            if (mechs.Count > 0 && dy <= 32)
+            {
+                dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, ox + 2, dy, 62, Math.Max(1, 33 - dy), $"Mecanica: {mechs[0]}", QudTheme.TextMuted, QudTheme.PanelBg));
+            }
+            else if (dy <= 32)
+            {
+                AsciiUiHelpers.PrintWrapped(this, ox + 2, dy, 62, Math.Max(1, 33 - dy), det.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
+            }
 
             AddButton(ox + 2, 33, isEq ? "[ENTER] Desequipar" : "[ENTER] Equipar (max 10)",
                 isEq ? QudTheme.AccentAmber : QudTheme.AccentEmerald,
@@ -2573,9 +2672,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
-    private void RenderBattleArena(string selfId, BattleSnapshotDto battle, BiomeType biome)
+    private void RenderBattleArena(string selfId, BattleSnapshotDto battle, BiomeType biome, bool wideBattle)
     {
-        const int ox = MainPanelX;
+        var ox = wideBattle ? 4 : MainPanelX;
+        var boxW = wideBattle ? 90 : 66;
+        var innerW = boxW - 4;
+        var stageColsUi = wideBattle ? WideViewportWidth : ViewportWidth;
         var selfCombatant = battle.Combatants.FirstOrDefault(c => c.Id == selfId);
         var selfSide = selfCombatant?.Side ?? CombatantSide.Allies;
         var enemySide = selfSide == CombatantSide.Allies ? CombatantSide.Enemies : CombatantSide.Allies;
@@ -2587,28 +2689,31 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _ => $"ARENA DE COMBATE BTA ({battle.BattleId})"
         };
         var borderCol = battle.PvpMode == PvpMode.OpenWorldPvp ? QudTheme.BorderCrimson : (battle.IsPvp ? QudTheme.BorderViolet : QudTheme.AccentAmber);
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, battleTitle, borderCol);
+        AsciiUiHelpers.DrawBox(this, ox, 0, boxW, 36, battleTitle, borderCol);
 
         // Linha 1: Cabeçalho de Chefe/Fase, Domínio Ativo ou Recurso de Classe
         if (battle.BossState is not null)
         {
             var bs = battle.BossState;
             var aggro = string.IsNullOrWhiteSpace(bs.TopThreatTargetName) ? "-" : bs.TopThreatTargetName;
-            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"FASE {bs.CurrentPhase}/{bs.TotalPhases}: {bs.PhaseName}  |  AMEACA: {aggro}", innerW).PadRight(innerW), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else if (battle.ActiveDomain is { RemainingTurns: > 0 } dom)
         {
             var rulePt = AsciiUiHelpers.ToSafeAscii(PtBrLabels.FormatDomainRule(dom.Rule));
-            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"[DOMINIO] {dom.Name} ({dom.RemainingTurns}t) | {rulePt}", 62).PadRight(62), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate($"[DOMINIO] {dom.Name} ({dom.RemainingTurns}t) | {rulePt}", innerW).PadRight(innerW), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else if (selfCombatant is not null)
         {
-            var resLine = $"{AsciiUiHelpers.Truncate(selfCombatant.ResourceName, 20)}: {selfCombatant.ClassCharges}/{selfCombatant.MaxClassCharges}  |  Clique no inimigo p/ mirar!";
-            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate(resLine, 62).PadRight(62), QudTheme.AccentCyan, QudTheme.PanelBg);
+            var resNameMax = wideBattle ? 28 : 20;
+            var resLine = $"{AsciiUiHelpers.Truncate(selfCombatant.ResourceName, resNameMax)}: {selfCombatant.ClassCharges}/{selfCombatant.MaxClassCharges}  |  Clique no inimigo p/ mirar!";
+            AddRowHotspot(ox + 2, 1, innerW, () => { },
+                $"{selfCombatant.ResourceName}: {selfCombatant.ClassCharges}/{selfCombatant.MaxClassCharges}\n{SkillMechanicsDescriber.ExplainClassResource(selfCombatant.ResourceName)}");
+            this.Print(ox + 2, 1, AsciiUiHelpers.Truncate(resLine, innerW).PadRight(innerW), QudTheme.AccentCyan, QudTheme.PanelBg);
         }
         else
         {
-            this.Print(ox + 2, 1, "ALIADOS (ESQ) vs INIMIGOS (DIR) - Clique no inimigo para mirar!", QudTheme.TextMuted, QudTheme.PanelBg);
+            this.Print(ox + 2, 1, "ALIADOS (ESQ) vs INIMIGOS (DIR) - Clique no inimigo para mirar!".PadRight(innerW), QudTheme.TextMuted, QudTheme.PanelBg);
         }
 
         var enemies = battle.Combatants.Where(c => c.Side == enemySide).ToList();
@@ -2617,13 +2722,16 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         // ===== PALCO ANIMADO DE COMBATE (Rows 2..12) =====
         Point? hoveredStageCell = null;
-        if (_mouseOnScreen && _mouseCell.X >= ox + 1 && _mouseCell.X <= ox + ViewportWidth && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + BattleStageAnimator.StageRows)
+        if (_mouseOnScreen && _mouseCell.X >= ox + 1 && _mouseCell.X <= ox + stageColsUi && _mouseCell.Y >= 2 && _mouseCell.Y < 2 + BattleStageAnimator.StageRows)
         {
-            hoveredStageCell = new Point((_mouseCell.X - (ox + 1)) / 2, _mouseCell.Y - 2);
+            var normX = ((_mouseCell.X - (ox + 1)) + 0.5) / stageColsUi;
+            var logicalX = Math.Clamp((int)Math.Floor(normX * BattleStageAnimator.StageCols), 0, BattleStageAnimator.StageCols - 1);
+            hoveredStageCell = new Point(logicalX, _mouseCell.Y - 2);
         }
 
+        var activePopupSurface = wideBattle ? _combatPopupSurfaceWide.Surface : _combatPopupSurface.Surface;
         var (_, stageHoveredEnemy) = _tibiaBattleRenderer.PrepareFrameAndPopups(
-            _combatPopupSurface.Surface,
+            activePopupSurface,
             battle,
             selfId,
             selectedId,
@@ -2639,15 +2747,21 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var pulse = ((int)(_elapsedSeconds * 6)) % 2 == 0;
             var intHint = tele.Interruptible ? " -> [0] INTERROMPER!" : " -> DEFENDA!";
             var teleText = $"[CONJURANDO: {tele.SkillName} {pct}%]{intHint}";
-            this.Print(ox + 2, 13, AsciiUiHelpers.Truncate(teleText.PadRight(62), 62), pulse ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.DangerBg);
+            this.Print(ox + 2, 13, AsciiUiHelpers.Truncate(teleText.PadRight(innerW), innerW), pulse ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.DangerBg);
         }
         else
         {
-            AsciiUiHelpers.DrawDivider(this, ox + 2, 13, 62);
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 13, innerW);
         }
 
         // ===== PAINEL COMPACTO DE STATUS COM BARRINHA PROGRESSIVA DE BTA (Rows 14..17) =====
         var allies = battle.Combatants.Where(c => c.Side == selfSide).ToList();
+        var allyHotspotW = wideBattle ? 42 : 30;
+        var allyNameMax = wideBattle ? 14 : 8;
+        var allyBarOffset = wideBattle ? 28 : 20;
+        var allyBarW = wideBattle ? 10 : 7;
+        var allyTagOffset = wideBattle ? 41 : 30;
+
         for (var i = 0; i < Math.Min(4, allies.Count); i++)
         {
             var a = allies[i];
@@ -2659,34 +2773,51 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                     : (!string.IsNullOrWhiteSpace(a.ActiveFormName)
                         ? "FM"
                         : (a.ShieldHp > 0 ? "ES" : (a.IsSummon ? "IN" : (a.ClassCharges > 0 ? $"C{a.ClassCharges}" : "")))));
-            var allyTip = $"{a.Name} | Vida: {a.Hp}/{a.MaxHp} | Mana: {a.Mp}/{a.MaxMp} | Escudo: {a.ShieldHp} | Cargas: {a.ClassCharges}/{a.MaxClassCharges}";
-            AddRowHotspot(ox + 2, 14 + i, 30, () => { }, allyTip);
+            var statusListText = a.ActiveStatuses.Count > 0
+                ? "\nStatus: " + string.Join("; ", a.ActiveStatuses.Select(SkillMechanicsDescriber.ExplainStatus))
+                : "";
+            var allyTip = $"{a.Name} | Vida: {a.Hp}/{a.MaxHp} | Mana: {a.Mp}/{a.MaxMp} | Escudo: {a.ShieldHp} | {a.ResourceName}: {a.ClassCharges}/{a.MaxClassCharges}{statusListText}";
+            AddRowHotspot(ox + 2, 14 + i, allyHotspotW, () => { }, allyTip);
 
-            var nameHp = $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, 8),-8} {a.Hp,3}/{a.MaxHp,-3}";
+            var nameHp = wideBattle
+                ? $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, allyNameMax),-14} {a.Hp,4}/{a.MaxHp,-4}"
+                : $"{(isSelf ? "*" : " ")}{AsciiUiHelpers.Truncate(a.Name, allyNameMax),-8} {a.Hp,3}/{a.MaxHp,-3}";
             this.Print(ox + 2, 14 + i, nameHp, !a.IsAlive ? QudTheme.TextDim : (isSelf ? QudTheme.AccentGold : QudTheme.AccentCyan), QudTheme.PanelBg);
 
             var atbReady = a.Atb >= a.AtbMax;
             var atbCol = !a.IsAlive ? QudTheme.TextDim : (atbReady ? QudTheme.AccentGold : QudTheme.AccentCobalt);
-            AsciiUiHelpers.DrawCompactBar(this, ox + 20, 14 + i, 7, a.Atb, Math.Max(1, a.AtbMax), atbCol, QudTheme.BorderTeal, QudTheme.PanelBg);
+            AsciiUiHelpers.DrawCompactBar(this, ox + allyBarOffset, 14 + i, allyBarW, a.Atb, Math.Max(1, a.AtbMax), atbCol, QudTheme.BorderTeal, QudTheme.PanelBg);
             if (!string.IsNullOrEmpty(statusTag))
-                this.Print(ox + 30, 14 + i, statusTag[..Math.Min(2, statusTag.Length)], QudTheme.AccentEmerald, QudTheme.PanelBg);
+                this.Print(ox + allyTagOffset, 14 + i, statusTag[..Math.Min(2, statusTag.Length)], QudTheme.AccentEmerald, QudTheme.PanelBg);
         }
+
+        var enemyColOffset = wideBattle ? 45 : 33;
+        var enemyHotspotW = wideBattle ? 43 : 31;
+        var enemyNameMax = wideBattle ? 16 : 9;
+        var enemyLabelPad = wideBattle ? 29 : 22;
+        var enemyBarOffset = wideBattle ? 75 : 55;
+        var enemyBarW = wideBattle ? 10 : 7;
 
         for (var i = 0; i < Math.Min(4, enemies.Count); i++)
         {
             var e = enemies[i];
             var livingIdx = livingEnemies.FindIndex(x => x.Id == e.Id);
-            var enemyTip = $"Mirar em {e.Name} (Nv.{e.Level}) | Vida: {e.Hp}/{e.MaxHp}{(e.IsMarked ? " | MARCADO!" : "")}";
-            var hovered = livingIdx >= 0 && AddRowHotspot(ox + 33, 14 + i, 31, () => _selectedEnemyIndex = livingIdx, enemyTip);
+            var enemyStatusText = e.ActiveStatuses.Count > 0
+                ? "\nStatus: " + string.Join("; ", e.ActiveStatuses.Select(SkillMechanicsDescriber.ExplainStatus))
+                : "";
+            var enemyTip = $"Mirar em {e.Name} (Nv.{e.Level}) | Vida: {e.Hp}/{e.MaxHp}{(e.IsMarked ? " | MARCADO (+dano recebido e +12% Crit)!" : "")}{enemyStatusText}";
+            var hovered = livingIdx >= 0 && AddRowHotspot(ox + enemyColOffset, 14 + i, enemyHotspotW, () => _selectedEnemyIndex = livingIdx, enemyTip);
             var isSel = e.Id == selectedId;
             var markTag = e.IsMarked ? "!" : "";
             var bg = hovered ? QudTheme.HoverBg : (isSel ? QudTheme.SelectedBg : QudTheme.PanelBg);
-            var label = $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, 9),-9} {e.Hp,4}/{e.MaxHp,-4}";
-            this.Print(ox + 33, 14 + i, label.PadRight(22), !e.IsAlive ? QudTheme.TextDim : (isSel ? QudTheme.AccentGold : QudTheme.AccentAmber), bg);
+            var label = wideBattle
+                ? $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, enemyNameMax),-16} {e.Hp,4}/{e.MaxHp,-4}"
+                : $"{(isSel ? ">" : " ")}{markTag}{AsciiUiHelpers.Truncate(e.Name, enemyNameMax),-9} {e.Hp,4}/{e.MaxHp,-4}";
+            this.Print(ox + enemyColOffset, 14 + i, AsciiUiHelpers.Truncate(label, enemyLabelPad).PadRight(enemyLabelPad), !e.IsAlive ? QudTheme.TextDim : (isSel ? QudTheme.AccentGold : QudTheme.AccentAmber), bg);
 
             var atbReady = e.Atb >= e.AtbMax;
             var eAtbCol = !e.IsAlive ? QudTheme.TextDim : (atbReady ? QudTheme.AccentCrimson : QudTheme.AccentAmber);
-            AsciiUiHelpers.DrawCompactBar(this, ox + 55, 14 + i, 7, e.Atb, Math.Max(1, e.AtbMax), eAtbCol, QudTheme.BorderTeal, bg);
+            AsciiUiHelpers.DrawCompactBar(this, ox + enemyBarOffset, 14 + i, enemyBarW, e.Atb, Math.Max(1, e.AtbMax), eAtbCol, QudTheme.BorderTeal, bg);
         }
 
         // ===== FILA DE 3 AÇÕES + AUTO-BATTLE (Rows 18..20) =====
@@ -2709,66 +2840,91 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             displayQueue = [];
         }
 
-        AsciiUiHelpers.DrawDivider(this, ox + 2, 18, 62);
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 18, innerW);
         this.Print(ox + 2, 19, $"FILA [{displayQueue.Count}/{BtaEngine.MaxQueuedActions}]:", displayQueue.Count > 0 ? QudTheme.AccentGold : QudTheme.TextMuted, QudTheme.PanelBg);
 
+        var cardTextW = wideBattle ? 18 : 10;
+        var cardStride = wideBattle ? 21 : 13;
         for (var q = 0; q < BtaEngine.MaxQueuedActions; q++)
         {
             var hasItem = q < displayQueue.Count;
             var lbl = hasItem
-                ? $"{q + 1}:{AsciiUiHelpers.Truncate(displayQueue[q].Label ?? FormatActionPtBr(displayQueue[q].Action), 10)}"
+                ? $"{q + 1}:{AsciiUiHelpers.Truncate(displayQueue[q].Label ?? FormatActionPtBr(displayQueue[q].Action), cardTextW - 2)}"
                 : $"{q + 1}:(vazio)";
-            var cardX = ox + 14 + (q * 13);
+            var cardX = ox + 14 + (q * cardStride);
             var cardFg = hasItem ? (q == 0 ? QudTheme.AccentGold : QudTheme.AccentCyan) : QudTheme.TextDim;
             var cardBg = hasItem ? QudTheme.SelectedBg : QudTheme.HeaderBg;
-            this.Print(cardX, 19, $"[{lbl,-10}]", cardFg, cardBg);
+            this.Print(cardX, 19, $"[{AsciiUiHelpers.Truncate(lbl, cardTextW).PadRight(cardTextW)}]", cardFg, cardBg);
         }
 
-        AddButton(ox + 54, 19, "Limpar", QudTheme.AccentCrimson, () =>
+        AddButton(ox + (wideBattle ? 78 : 54), 19, "Limpar", QudTheme.AccentCrimson, () =>
             EnqueueBattleAction(battle.BattleId, BattleActionType.None, null, clearQueue: true),
             tooltip: "Limpar todas as acoes da fila [Backspace]");
 
         // ===== BARRA DE COMANDOS CLICÁVEIS + AUTO-BTA + ATÉ 10 HABILIDADES ATIVAS EQUIPADAS (Rows 21..29) =====
-        AsciiUiHelpers.DrawBox(this, ox + 2, 21, 62, 9, "COMANDOS BTA & HABILIDADES EQUIPADAS (MAX 10 | FILA 3)", QudTheme.BorderGold);
+        AsciiUiHelpers.DrawBox(this, ox + 2, 21, innerW, 9, "COMANDOS BTA & HABILIDADES EQUIPADAS (MAX 10 | FILA 3)", QudTheme.BorderGold);
 
-        AddButton(ox + 4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
-            EnqueueBattleAction(battle.BattleId, BattleActionType.Attack, selectedId, displayLabel: "Atacar"));
-        AddButton(ox + 15, 22, "[2]Def", QudTheme.AccentEmerald, () =>
-            EnqueueBattleAction(battle.BattleId, BattleActionType.Defend, null, displayLabel: "Defender"));
-        AddButton(ox + 23, 22, "[3]Fugir", QudTheme.AccentAmber, () =>
-            EnqueueBattleAction(battle.BattleId, BattleActionType.Flee, null, displayLabel: "Fugir"));
-        AddButton(ox + 33, 22, "[0]Interr", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
-            EnqueueBattleAction(battle.BattleId, BattleActionType.Interrupt, battle.ActiveTelegraph?.CasterId ?? selectedId, displayLabel: "Interromp"));
+        if (wideBattle)
+        {
+            AddButton(ox + 4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Attack, selectedId, displayLabel: "Atacar"));
+            AddButton(ox + 18, 22, "[2]Defender", QudTheme.AccentEmerald, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Defend, null, displayLabel: "Defender"));
+            AddButton(ox + 34, 22, "[3]Fugir", QudTheme.AccentAmber, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Flee, null, displayLabel: "Fugir"));
+            AddButton(ox + 47, 22, "[0]Interromper", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Interrupt, battle.ActiveTelegraph?.CasterId ?? selectedId, displayLabel: "Interromp"));
+            AddButton(ox + 66, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
+                _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextMuted,
+                () => _autoBattleEnabled = !_autoBattleEnabled,
+                isActive: _autoBattleEnabled,
+                tooltip: "Ligar/Desligar Combate Automatico (desligado por padrao)");
+        }
+        else
+        {
+            AddButton(ox + 4, 22, "[1]Atacar", QudTheme.TextPrimary, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Attack, selectedId, displayLabel: "Atacar"));
+            AddButton(ox + 15, 22, "[2]Def", QudTheme.AccentEmerald, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Defend, null, displayLabel: "Defender"));
+            AddButton(ox + 23, 22, "[3]Fugir", QudTheme.AccentAmber, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Flee, null, displayLabel: "Fugir"));
+            AddButton(ox + 33, 22, "[0]Interr", battle.ActiveTelegraph is not null ? QudTheme.AccentGold : QudTheme.AccentCrimson, () =>
+                EnqueueBattleAction(battle.BattleId, BattleActionType.Interrupt, battle.ActiveTelegraph?.CasterId ?? selectedId, displayLabel: "Interromp"));
 
-        // Botão Combate Automático (DESLIGADO por padrão!)
-        AddButton(ox + 45, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
-            _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextMuted,
-            () => _autoBattleEnabled = !_autoBattleEnabled,
-            isActive: _autoBattleEnabled,
-            tooltip: "Ligar/Desligar Combate Automatico (desligado por padrao)");
+            // Botão Combate Automático (DESLIGADO por padrão!)
+            AddButton(ox + 45, 22, _autoBattleEnabled ? "[A]Auto:LIG" : "[A]Auto:DES",
+                _autoBattleEnabled ? QudTheme.AccentEmerald : QudTheme.TextMuted,
+                () => _autoBattleEnabled = !_autoBattleEnabled,
+                isActive: _autoBattleEnabled,
+                tooltip: "Ligar/Desligar Combate Automatico (desligado por padrao)");
+        }
 
         if (selfCombatant is not null && selfCombatant.ActiveSkills.Count > 0)
         {
             // Grade 2 colunas × 5 linhas exibindo TODAS as até 10 habilidades ativas equipadas!
             var count = Math.Min(10, selfCombatant.ActiveSkills.Count);
+            var col2Offset = wideBattle ? 46 : 34;
+            var skillWidth = wideBattle ? 40 : 28;
+            var skillNameMax = wideBattle ? 29 : 17;
             for (var i = 0; i < count; i++)
             {
                 var sk = selfCombatant.ActiveSkills[i];
                 var col = i < 5 ? 0 : 1;
                 var rowOffset = i % 5;
-                var sx = col == 0 ? ox + 4 : ox + 34;
+                var sx = col == 0 ? ox + 4 : ox + col2Offset;
                 var sy = 24 + rowOffset;
-                var width = 28;
 
                 var canCast = selfCombatant.Mp >= sk.MpCost;
                 var targetPt = PtBrLabels.FormatTarget(sk.Target);
                 var keyTag = i < 6 ? $"[{4 + i}]" : "[*]";
-                var line = $"{keyTag}{AsciiUiHelpers.Truncate(sk.Name, 17)} ({sk.MpCost}M)";
-                var hovered = AddRowHotspot(sx, sy, width, () =>
+                var line = $"{keyTag}{AsciiUiHelpers.Truncate(sk.Name, skillNameMax)} ({sk.MpCost}M)";
+                var hovered = AddRowHotspot(sx, sy, skillWidth, () =>
                     EnqueueBattleAction(battle.BattleId, BattleActionType.UseSkill, selectedId, sk.Id, sk.Name),
-                    $"{sk.Name} ({sk.MpCost} Mana | {targetPt}): {sk.Description}");
+                    !string.IsNullOrWhiteSpace(sk.DetailedTooltip)
+                        ? sk.DetailedTooltip
+                        : $"{sk.Name} ({sk.MpCost} Mana | {targetPt}): {sk.Description}");
                 var bg = hovered ? QudTheme.HoverBg : QudTheme.PanelBg;
-                this.Print(sx, sy, AsciiUiHelpers.Truncate(line, width).PadRight(width), canCast ? QudTheme.AccentCyan : QudTheme.TextDim, bg);
+                this.Print(sx, sy, AsciiUiHelpers.Truncate(line, skillWidth).PadRight(skillWidth), canCast ? QudTheme.AccentCyan : QudTheme.TextDim, bg);
             }
         }
         else
@@ -2781,8 +2937,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         for (var i = 0; i < recent.Count; i++)
         {
             var logLine = recent[i];
-            var hovered = AddRowHotspot(ox + 2, 31 + i, 62, () => { }, logLine);
-            this.Print(ox + 2, 31 + i, AsciiUiHelpers.Truncate(logLine, 62).PadRight(62), hovered ? Color.White : QudTheme.AccentGold, hovered ? QudTheme.HoverBg : QudTheme.PanelBg);
+            var hovered = AddRowHotspot(ox + 2, 31 + i, innerW, () => { }, logLine);
+            this.Print(ox + 2, 31 + i, AsciiUiHelpers.Truncate(logLine, innerW).PadRight(innerW), hovered ? Color.White : QudTheme.AccentGold, hovered ? QudTheme.HoverBg : QudTheme.PanelBg);
         }
     }
 
@@ -2906,16 +3062,16 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
             this.Print(1, 33, "+", QudTheme.AccentGold, stripBg);
 
-            // Se estamos em batalha ou overlay (x=4..27 livre), exibe um painel lateral compacto de atalhos e últimos eventos
-            if (!wideExplore)
+            // Se estamos em overlay fora de batalha (x=4..27 livre), exibe um painel lateral compacto de atalhos e últimos eventos
+            if (!wideExplore && !inBattle)
             {
                 AsciiUiHelpers.DrawBox(this, 4, 0, 24, 36, "ATALHOS & RESUMO", QudTheme.BorderTeal);
                 this.Print(6, 2, "CONTROLES RAPIDOS:", QudTheme.AccentCyan, QudTheme.PanelBg);
                 this.Print(6, 3, "[F11] Tela Cheia", QudTheme.TextMuted, QudTheme.PanelBg);
                 this.Print(6, 4, $"[F9]  Som: {(_audio.IsMuted ? "DESLIGADO" : "LIGADO")}", _audio.IsMuted ? QudTheme.TextDim : QudTheme.AccentEmerald, QudTheme.PanelBg);
                 this.Print(6, 5, "[H]   Expandir Chat", QudTheme.AccentGold, QudTheme.PanelBg);
-                this.Print(6, 6, inBattle ? "[A]   Auto-Combate" : "[WASD] Mover / Mouse", QudTheme.TextMuted, QudTheme.PanelBg);
-                this.Print(6, 7, inBattle ? "[0]   Interromper" : "[E]   Interagir", QudTheme.TextMuted, QudTheme.PanelBg);
+                this.Print(6, 6, "[WASD] Mover / Mouse", QudTheme.TextMuted, QudTheme.PanelBg);
+                this.Print(6, 7, "[E]   Interagir", QudTheme.TextMuted, QudTheme.PanelBg);
                 AsciiUiHelpers.DrawDivider(this, 5, 9, 22);
                 this.Print(6, 10, "ULTIMOS EVENTOS:", QudTheme.AccentGold, QudTheme.PanelBg);
 
@@ -2944,7 +3100,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AsciiUiHelpers.DrawBox(this, 0, 0, 28, 36, chatTitle, borderCol);
 
         // Botão de minimizar [-] no canto superior direito do painel de chat
-        AddButton(23, 0, "-", QudTheme.AccentGold, ToggleChatMinimized, fixedWidth: 3, tooltip: "Minimizar chat lateral [H/F8] (expande o mapa!)");
+        AddButton(23, 0, "-", QudTheme.AccentGold, ToggleChatMinimized, fixedWidth: 3, tooltip: "Minimizar chat lateral [H/F8] (expande o mapa e a arena!)");
 
         // 4 Abas filtradas estritamente: Glob | Loc | Grp | Log (cada aba exibe APENAS as mensagens dela!)
         var globLbl = _unreadByTab[(int)ChatTab.Global] > 0 && _activeChatTab != ChatTab.Global ? "Glo*" : "Glob";
@@ -3005,10 +3161,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var hovered = AddRowHotspot(1, 33, 26, OpenChatInput, "Clique ou aperte [ENTER] para falar (aparece tambem em cima do personagem!)");
             this.Print(1, 33, "[ENTER] Falar no chat...".PadRight(26), hovered ? QudTheme.AccentGold : QudTheme.TextMuted, hovered ? QudTheme.HoverBg : QudTheme.HeaderBg);
 
-            var subHint = !string.IsNullOrWhiteSpace(_hoverInfoText)
-                ? _hoverInfoText
-                : "[H] Minimizar | Scroll";
-            this.Print(1, 34, AsciiUiHelpers.Truncate(subHint, 26).PadRight(26), !string.IsNullOrWhiteSpace(_hoverInfoText) ? QudTheme.AccentCyan : QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(1, 34, "[H] Minimizar | Scroll".PadRight(26), QudTheme.TextDim, QudTheme.PanelBg);
         }
     }
 
@@ -3106,6 +3259,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TileType.HouseFloor => QudTheme.HouseFloor,
         TileType.Fountain => QudTheme.Fountain,
         TileType.Campfire => QudTheme.Campfire,
+        TileType.Forge => QudTheme.Campfire,
         TileType.Monument => QudTheme.Monument,
         TileType.Palisade => QudTheme.Palisade,
         TileType.EnemyBanner => QudTheme.EnemyBanner,

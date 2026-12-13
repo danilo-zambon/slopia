@@ -16,7 +16,9 @@ public sealed partial class SlopiaRootScreen
     private Point _mouseScreenPos = new(-1, -1);
     private bool _mouseOnScreen;
     private string? _hoverInfoText;
-    private double _lastHoldMoveTime;
+    private const double NormalMouseMoveIntervalSeconds = 0.14;
+    private const double DiagonalMouseMoveIntervalSeconds = NormalMouseMoveIntervalSeconds * 2.0;
+    private double _nextHoldMoveAllowedTime;
 
     private int _lastMapCamX;
     private int _lastMapCamY;
@@ -125,24 +127,23 @@ public sealed partial class SlopiaRootScreen
                 TryGetHoveredMapWorldCoord(out var wx, out var wy))
             {
                 HandleMapClick(wx, wy, snap);
-                _lastHoldMoveTime = _elapsedSeconds;
                 return true;
             }
         }
         else if (state.Mouse.LeftButtonDown &&
-                 _elapsedSeconds - _lastHoldMoveTime >= 0.14 &&
+                 _elapsedSeconds >= _nextHoldMoveAllowedTime &&
                  _network.IsConnected && snap.World is not null &&
                  _overlay == ActiveOverlay.None &&
                  (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
                  TryGetHoveredMapWorldCoord(out var holdX, out var holdY))
         {
-            // Segurar botão esquerdo no mapa caminha continuamente em direção ao cursor!
+            // Segurar botão esquerdo no mapa caminha continuamente em direção ao cursor (diagonal leva o dobro do tempo)!
             var dx = Math.Sign(holdX - snap.World.Self.X);
             var dy = Math.Sign(holdY - snap.World.Self.Y);
             if (dx != 0 || dy != 0)
             {
                 _network.EnqueueSend(new MoveIntent(dx, dy));
-                _lastHoldMoveTime = _elapsedSeconds;
+                _nextHoldMoveAllowedTime = _elapsedSeconds + ((dx != 0 && dy != 0) ? DiagonalMouseMoveIntervalSeconds : NormalMouseMoveIntervalSeconds);
                 return true;
             }
         }
@@ -302,12 +303,16 @@ public sealed partial class SlopiaRootScreen
             }
         }
 
-        // 7. Caminha 1 passo na direção clicada
+        // 7. Caminha 1 passo na direção clicada (diagonal leva o dobro do tempo)
         var dx = Math.Sign(worldX - world.Self.X);
         var dy = Math.Sign(worldY - world.Self.Y);
         if (dx != 0 || dy != 0)
         {
-            _network.EnqueueSend(new MoveIntent(dx, dy));
+            if (_elapsedSeconds >= _nextHoldMoveAllowedTime)
+            {
+                _network.EnqueueSend(new MoveIntent(dx, dy));
+                _nextHoldMoveAllowedTime = _elapsedSeconds + ((dx != 0 && dy != 0) ? DiagonalMouseMoveIntervalSeconds : NormalMouseMoveIntervalSeconds);
+            }
         }
     }
 
@@ -380,6 +385,7 @@ public sealed partial class SlopiaRootScreen
                 TileType.HouseFloor => "Piso Interior de Madeira",
                 TileType.Fountain => "Fonte / Chafariz Sagrado - [E] Descansar e inspecionar",
                 TileType.Campfire => "Fogueira Acesa - [E] Descansar / Inspecionar",
+                TileType.Forge => "Fornalha & Bigorna de Ferreiro - Calor da Forja",
                 TileType.Monument => "Monumento / Estatua Antiga - [E] Ler inscricao e lore!",
                 TileType.Palisade => "Palicada de Aldeia Inimiga",
                 TileType.EnemyBanner => "Estandarte de Aldeia Inimiga em Expansao!",

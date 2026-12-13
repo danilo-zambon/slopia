@@ -72,6 +72,9 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         Mountain,
         Palisade,
         Door,
+        DoorWood,
+        DoorVertical,
+        DoorVerticalWood,
         TreeOak,
         TreePine,
         TreeCherry,
@@ -80,6 +83,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         TreeMushroom,
         TreeSwamp,
         Campfire,
+        Forge,
         Fountain,
         Waystone,
         TreasureChest,
@@ -99,6 +103,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         PropsTexture = BuildPropsAtlas().ToTexture2D(device);
         ConnectedWallsTexture = BuildConnectedWallsAtlas().ToTexture2D(device);
         ConnectedGroundTexture = BuildConnectedGroundAtlas().ToTexture2D(device);
+        TerrainTransitionsTexture = BuildTerrainTransitionsAtlas().ToTexture2D(device);
         GiantPropsTexture = BuildGiantPropsAtlas().ToTexture2D(device);
         LightHaloTexture = BuildLightHaloCanvas().ToTexture2D(device);
         ShadowEllipseTexture = BuildShadowEllipseCanvas().ToTexture2D(device);
@@ -125,7 +130,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
     public static bool HasOverhangingProp(TileType tile) => tile is
         TileType.StoneWall or TileType.WoodWall or TileType.CaveWall or TileType.Cliff or
         TileType.Mountain or TileType.Palisade or TileType.Door or TileType.Tree or
-        TileType.Campfire or TileType.Fountain or TileType.Waystone or TileType.TreasureChest or
+        TileType.Campfire or TileType.Forge or TileType.Fountain or TileType.Waystone or TileType.TreasureChest or
         TileType.Crystal or TileType.Monument or TileType.Altar or TileType.EnemyBanner or
         TileType.DungeonPortal;
 
@@ -149,6 +154,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
             _ => PropKind.TreeOak
         },
         TileType.Campfire => PropKind.Campfire,
+        TileType.Forge => PropKind.Forge,
         TileType.Fountain => PropKind.Fountain,
         TileType.Waystone => PropKind.Waystone,
         TileType.TreasureChest => PropKind.TreasureChest,
@@ -166,7 +172,26 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
     /// </summary>
     public static TileType GetUnderlyingGroundForProp(TileType propTile, BiomeType biome)
     {
-        if (propTile is TileType.Fountain or TileType.Waystone or TileType.Door && biome == BiomeType.Town)
+        // Flores e árvores NUNCA nascem sobre pedra/madeira/lajes — sempre sobre solo natural coerente!
+        if (propTile is TileType.FlowerBed or TileType.Tree)
+        {
+            return biome switch
+            {
+                BiomeType.CherryBlossom => TileType.CherryGround,
+                BiomeType.Jungle => TileType.JungleFloor,
+                BiomeType.Savanna => TileType.SavannaGrass,
+                BiomeType.Swamp => TileType.Swamp,
+                BiomeType.MushroomGrove => TileType.MushroomFloor,
+                BiomeType.Tundra or BiomeType.FrozenPeaks => propTile == TileType.FlowerBed ? TileType.Grass : TileType.Snow,
+                BiomeType.Desert => propTile == TileType.FlowerBed ? TileType.Grass : TileType.Sand,
+                BiomeType.CursedGraveyard => propTile == TileType.FlowerBed ? TileType.Grass : TileType.GraveyardSoil,
+                BiomeType.Volcano or BiomeType.Ashlands => propTile == TileType.FlowerBed ? TileType.Grass : TileType.AshGround,
+                BiomeType.CorruptedAbyss => propTile == TileType.FlowerBed ? TileType.Grass : TileType.AbyssGround,
+                _ => TileType.Grass
+            };
+        }
+
+        if (propTile is TileType.Fountain or TileType.Waystone or TileType.Door or TileType.Forge && biome == BiomeType.Town)
             return TileType.TownFloor;
 
         return biome switch
@@ -221,6 +246,11 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         return atlas;
     }
 
+    private const float Tau32 = (MathF.PI * 2f) / 32f;
+
+    public static bool HasTransparentGroundOverlay(TileType tile) => tile is
+        TileType.FlowerBed or TileType.TrapTile or TileType.StairsUp or TileType.StairsDown;
+
     private static void PaintGroundTile(TibiaPixelCanvas c, TileType tile, int f)
     {
         var seed = ((int)tile * 997) + (f * 131);
@@ -228,28 +258,43 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         switch (tile)
         {
             case TileType.Grass:
-                // Grama clássica estilo Tibia: base verde rica + tufos de 3 tons + pedrinhas/trevos ocasionais
-                c.FillRectNoisy(0, 0, 32, 32, new Color(66, 126, 46), 9, seed);
-                for (var i = 0; i < 22; i++)
+                // Grama 100% seamless estilo Tibia: ondas exatamente periódicas em 32px (Tau32) e mesma tonalidade nas bordas em todas variantes!
+                c.FillRectNoisy(0, 0, 32, 32, new Color(64, 124, 46), 5, 701);
+                for (var y = 0; y < 32; y++)
                 {
-                    var gx = TibiaPixelCanvas.PixelHash(i, 1, seed) % 28 + 2;
-                    var gy = TibiaPixelCanvas.PixelHash(i, 2, seed) % 28 + 2;
-                    c.SetPixel(gx, gy, new Color(46, 94, 34));
-                    c.SetPixel(gx, gy - 1, new Color(92, 162, 58));
-                    c.SetPixel(gx + 1, gy - 1, new Color(114, 184, 70));
-                    if (i % 4 == 0)
-                        c.SetPixel(gx - 1, gy - 2, new Color(132, 198, 82));
+                    for (var x = 0; x < 32; x++)
+                    {
+                        var patch = MathF.Sin(x * Tau32) * MathF.Cos(y * Tau32) + MathF.Sin((x + y) * Tau32) * 0.45f;
+                        var d = TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f;
+                        if (patch + d * 0.50f > 0.36f)
+                            c.BlendPixel(x, y, new Color(86, 150, 54, 96));
+                        else if (patch + d * 0.50f < -0.36f)
+                            c.BlendPixel(x, y, new Color(44, 90, 34, 96));
+                    }
+                }
+                for (var i = 0; i < 20; i++)
+                {
+                    var gx = TibiaPixelCanvas.PixelHash(i, 1, seed) % 24 + 4;
+                    var gy = TibiaPixelCanvas.PixelHash(i, 2, seed) % 24 + 4;
+                    c.SetPixel(gx, gy, new Color(38, 78, 28));
+                    c.SetPixel(gx + 1, gy, new Color(48, 94, 36));
+                    c.SetPixel(gx, gy - 1, new Color(92, 164, 58));
+                    c.SetPixel(gx + 1, gy - 1, new Color(118, 188, 72));
+                    if (i % 3 == 0)
+                        c.SetPixel(gx - 1, gy - 2, new Color(142, 208, 88));
                 }
                 if (f == 2)
                 {
                     c.SetPixel(10, 12, new Color(248, 224, 96));
-                    c.SetPixel(11, 12, new Color(255, 246, 180));
-                    c.SetPixel(23, 22, new Color(240, 240, 250));
+                    c.SetPixel(11, 12, new Color(255, 248, 186));
+                    c.SetPixel(10, 13, new Color(48, 96, 36));
+                    c.SetPixel(22, 21, new Color(240, 242, 255));
                 }
                 else if (f == 3)
                 {
-                    c.FillRect(18, 14, 3, 2, new Color(128, 124, 114));
-                    c.SetPixel(18, 14, new Color(164, 160, 150));
+                    c.FillRect(18, 14, 3, 2, new Color(118, 114, 106));
+                    c.SetPixel(18, 14, new Color(168, 164, 154));
+                    c.SetPixel(20, 15, new Color(76, 74, 68));
                 }
                 break;
 
@@ -317,53 +362,82 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case TileType.Lava:
-                // Magma animado borbulhante com crosta de basalto e veias incandescentes!
-                c.FillRectNoisy(0, 0, 32, 32, new Color(196, 54, 16), 14, seed);
+                // Magma animado 100% periódico em 32px (ZERO divisória entre tiles de lava!)
+                c.FillRectNoisy(0, 0, 32, 32, new Color(196, 54, 16), 9, 911);
                 var phase = f * 8;
                 for (var y = 0; y < 32; y++)
                 {
                     for (var x = 0; x < 32; x++)
                     {
-                        var wave = MathF.Sin((x + phase) * 0.28f) + MathF.Cos((y - phase * 0.5f) * 0.32f);
-                        if (wave > 1.15f)
-                            c.SetPixel(x, y, new Color(255, 232, 92));
-                        else if (wave > 0.65f)
+                        var wave = MathF.Sin((x + phase) * Tau32) + MathF.Cos((y - phase) * Tau32) + 0.5f * MathF.Sin((x - y + phase) * Tau32);
+                        var d = (TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f) * 0.25f;
+                        var v = wave + d;
+                        if (v > 1.20f)
+                            c.SetPixel(x, y, new Color(255, 234, 98));
+                        else if (v > 0.55f)
                             c.SetPixel(x, y, new Color(255, 144, 34));
-                        else if (wave < -1.1f)
-                            c.SetPixel(x, y, new Color(68, 22, 14));
+                        else if (v < -1.05f)
+                            c.SetPixel(x, y, new Color(72, 24, 16));
                     }
                 }
-                c.FillCircle(8 + ((f * 5) % 16), 12 + ((f * 3) % 12), 2.2f, new Color(255, 248, 160));
+                c.FillCircle(10 + ((f * 4) % 12), 14 + ((f * 3) % 8), 2.0f, new Color(255, 248, 160));
                 break;
 
             case TileType.Sand:
-                c.FillRectNoisy(0, 0, 32, 32, new Color(216, 186, 118), 8, seed);
-                for (var y = 4; y < 30; y += 9)
+                // Areia 100% periódica em 32px (ondulações das dunas emendam sem costura de um tile ao outro!)
+                c.FillRectNoisy(0, 0, 32, 32, new Color(216, 186, 118), 6, 922);
+                for (var y = 4; y < 30; y += 8)
                 {
                     for (var x = 0; x < 32; x++)
                     {
-                        var wy = y + (int)(MathF.Sin((x + f * 6) * 0.25f) * 1.6f);
+                        var wy = (y + (int)MathF.Round(MathF.Sin(x * Tau32) * 1.4f)) & 31;
                         c.SetPixel(x, wy, new Color(236, 210, 146));
-                        c.SetPixel(x, wy + 1, new Color(186, 154, 92));
+                        c.SetPixel(x, (wy + 1) & 31, new Color(186, 154, 92));
                     }
+                }
+                if (f == 2)
+                {
+                    c.FillRect(14, 15, 2, 2, new Color(178, 148, 92));
+                    c.SetPixel(14, 15, new Color(238, 218, 164));
                 }
                 break;
 
             case TileType.Swamp:
-                c.FillRectNoisy(0, 0, 32, 32, new Color(62, 86, 48), 9, seed);
-                c.FillEllipse(16, 16, 10, 7, new Color(46, 72, 42));
-                c.FillEllipse(14, 15, 6, 4, new Color(72, 114, 58));
-                // Bolha animada do pântano
+                // Solo pantanoso contínuo e periódico (sem círculo repetido no meio criando grade!)
+                c.FillRectNoisy(0, 0, 32, 32, new Color(60, 84, 46), 6, 933);
+                for (var y = 0; y < 32; y++)
+                {
+                    for (var x = 0; x < 32; x++)
+                    {
+                        var v = MathF.Sin(x * Tau32) * MathF.Sin(y * Tau32) + 0.5f * MathF.Cos((x + y) * Tau32);
+                        var d = (TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f) * 0.35f;
+                        if (v + d > 0.42f)
+                            c.BlendPixel(x, y, new Color(78, 118, 56, 130));
+                        else if (v + d < -0.42f)
+                            c.BlendPixel(x, y, new Color(38, 62, 36, 130));
+                    }
+                }
                 var bx = 11 + ((f * 3) % 10);
-                var by = 14 + (f % 2);
-                c.DrawRing(bx, by, 2.2f, 1.0f, new Color(138, 194, 96));
+                var by = 14 + (f % 3);
+                c.DrawRing(bx, by, 2.0f, 1.0f, new Color(138, 194, 96));
                 break;
 
             case TileType.Snow:
-                c.FillRectNoisy(0, 0, 32, 32, new Color(224, 238, 248), 6, seed);
-                c.FillEllipse(10, 12, 8, 4, new Color(242, 250, 255));
-                c.FillEllipse(22, 24, 7, 4, new Color(192, 214, 232));
-                c.SetPixel(7 + (f * 6) % 24, 8 + (f * 5) % 20, Color.White);
+                // Neve fofa 100% periódica em 32px sem elipses cortadas na borda
+                c.FillRectNoisy(0, 0, 32, 32, new Color(224, 238, 248), 4, 944);
+                for (var y = 0; y < 32; y++)
+                {
+                    for (var x = 0; x < 32; x++)
+                    {
+                        var drift = MathF.Sin((x + y * 0.5f) * Tau32);
+                        var d = (TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f) * 0.4f;
+                        if (drift + d > 0.45f)
+                            c.BlendPixel(x, y, new Color(244, 250, 255, 135));
+                        else if (drift + d < -0.45f)
+                            c.BlendPixel(x, y, new Color(190, 212, 232, 135));
+                    }
+                }
+                c.SetPixel(8 + (f * 5) % 16, 10 + (f * 4) % 14, Color.White);
                 break;
 
             case TileType.CherryGround:
@@ -477,7 +551,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case TileType.FlowerBed:
-                PaintGroundTile(c, TileType.Grass, 0);
+                // Overlay transparente de flores e talos — assenta sobre o piso real ao redor (Grass, CherryGround, etc.)!
                 var sway = (f == 1 || f == 2) ? 1 : 0;
                 Color[] petals = [new(244, 72, 86), new(252, 214, 62), new(102, 174, 255), new(246, 146, 224), new(255, 246, 220)];
                 (int X, int Y)[] pts = [(7, 8), (18, 7), (25, 13), (11, 19), (21, 23), (7, 25)];
@@ -485,7 +559,8 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 {
                     var fx = pts[i].X + (i % 2 == 0 ? sway : -sway);
                     var fy = pts[i].Y;
-                    c.DrawLine(fx, fy + 1, fx, fy + 4, new Color(42, 108, 38));
+                    c.DrawLine(fx, fy + 1, fx, fy + 4, new Color(36, 98, 32));
+                    c.SetPixel(fx - 1, fy + 3, new Color(56, 136, 46));
                     var pCol = petals[(i + f) % petals.Length];
                     c.FillCircle(fx, fy, 2.1f, pCol);
                     c.SetPixel(fx, fy, new Color(255, 244, 150));
@@ -493,55 +568,56 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case TileType.TrapTile:
-                PaintGroundTile(c, TileType.DungeonFloor, 0);
-                c.FillRect(7, 7, 18, 18, new Color(62, 66, 76));
-                c.DrawLine(7, 7, 24, 7, new Color(122, 128, 142));
-                c.DrawLine(7, 24, 24, 24, new Color(34, 36, 44));
-                // Pontas metálicas discretas
+                // Overlay transparente de armadilha metálica — assenta perfeitamente sobre o piso real da sala!
+                c.FillRect(7, 7, 18, 18, new Color(56, 60, 70, 225));
+                c.DrawLine(7, 7, 24, 7, new Color(128, 134, 148));
+                c.DrawLine(7, 7, 7, 24, new Color(110, 116, 128));
+                c.DrawLine(7, 24, 24, 24, new Color(30, 32, 40));
+                c.DrawLine(24, 7, 24, 24, new Color(30, 32, 40));
                 int[] sp = [10, 16, 22];
                 foreach (var sy in sp)
                     foreach (var sx in sp)
                     {
-                        c.SetPixel(sx, sy, new Color(214, 220, 232));
+                        c.SetPixel(sx, sy, new Color(220, 226, 238));
                         c.SetPixel(sx, sy + 1, new Color(124, 52, 52));
                     }
                 break;
 
             case TileType.StairsUp:
-                // Escadaria 3/4 de pedra SUBINDO (degraus claros crescentes + corrimão lateral)
-                c.FillRect(0, 0, 32, 32, new Color(76, 74, 70));
-                for (var step = 0; step < 6; step++)
-                {
-                    var sy = 2 + (step * 5);
-                    var shade = 198 - (step * 14);
-                    c.FillRect(4, sy, 24, 4, new Color(shade, shade - 4, shade - 10));
-                    c.DrawLine(4, sy, 27, sy, new Color(Math.Min(255, shade + 28), Math.Min(255, shade + 24), Math.Min(255, shade + 18)));
-                    c.DrawLine(4, sy + 4, 27, sy + 4, new Color(46, 44, 42));
-                }
-                c.FillRect(1, 0, 3, 32, new Color(138, 134, 126));
-                c.FillRect(28, 0, 3, 32, new Color(102, 98, 92));
-                // Seta dourada discreta indicando subida
-                c.DrawLine(16, 6, 12, 10, new Color(255, 224, 96));
-                c.DrawLine(16, 6, 20, 10, new Color(255, 224, 96));
-                c.DrawLine(16, 6, 16, 13, new Color(255, 224, 96));
-                break;
-
-            case TileType.StairsDown:
-                // Escadaria 3/4 de pedra DESCENDO para a escuridão do subsolo!
-                c.FillRect(0, 0, 32, 32, new Color(18, 18, 24));
-                c.FillRect(2, 2, 28, 28, new Color(24, 24, 32));
+                // Escadaria 3/4 SUBINDO com margem transparente nas bordas (encaixa em HouseFloor, TownFloor, CaveFloor ou Grass!)
+                c.FillRect(3, 2, 26, 28, new Color(76, 74, 70));
                 for (var step = 0; step < 5; step++)
                 {
                     var sy = 4 + (step * 5);
-                    var shade = 148 - (step * 24);
-                    c.FillRect(5 + step, sy, 22 - (step * 2), 4, new Color(shade, shade - 2, shade + 4));
-                    c.DrawLine(5 + step, sy, 26 - step, sy, new Color(shade + 26, shade + 24, shade + 28));
+                    var shade = 202 - (step * 15);
+                    c.FillRect(6, sy, 20, 4, new Color(shade, shade - 4, shade - 10));
+                    c.DrawLine(6, sy, 25, sy, new Color(Math.Min(255, shade + 28), Math.Min(255, shade + 24), Math.Min(255, shade + 18)));
+                    c.DrawLine(6, sy + 4, 25, sy + 4, new Color(46, 44, 42));
                 }
-                // Moldura de pedra ao redor do alçapão
-                c.DrawLine(2, 2, 29, 2, new Color(156, 152, 144));
-                c.DrawLine(2, 2, 2, 29, new Color(132, 128, 120));
-                c.DrawLine(29, 2, 29, 29, new Color(72, 70, 68));
-                c.DrawLine(2, 29, 29, 29, new Color(72, 70, 68));
+                c.FillRect(3, 2, 3, 28, new Color(142, 138, 130));
+                c.FillRect(26, 2, 3, 28, new Color(98, 94, 88));
+                c.DrawLine(3, 2, 28, 2, new Color(34, 32, 30));
+                c.DrawLine(3, 29, 28, 29, new Color(34, 32, 30));
+                // Seta dourada discreta indicando subida
+                c.DrawLine(16, 7, 12, 11, new Color(255, 224, 96));
+                c.DrawLine(16, 7, 20, 11, new Color(255, 224, 96));
+                c.DrawLine(16, 7, 16, 14, new Color(255, 224, 96));
+                break;
+
+            case TileType.StairsDown:
+                // Escadaria / alçapão 3/4 DESCENDO com borda transparente externa para harmonizar com o chão ao redor!
+                c.FillRect(3, 3, 26, 26, new Color(20, 20, 28));
+                for (var step = 0; step < 5; step++)
+                {
+                    var sy = 5 + (step * 4);
+                    var shade = 148 - (step * 24);
+                    c.FillRect(6 + step, sy, 20 - (step * 2), 3, new Color(shade, shade - 2, shade + 4));
+                    c.DrawLine(6 + step, sy, 25 - step, sy, new Color(shade + 26, shade + 24, shade + 28));
+                }
+                c.DrawLine(3, 3, 28, 3, new Color(156, 152, 144));
+                c.DrawLine(3, 3, 3, 28, new Color(132, 128, 120));
+                c.DrawLine(28, 3, 28, 28, new Color(64, 62, 60));
+                c.DrawLine(3, 28, 28, 28, new Color(64, 62, 60));
                 break;
 
             case TileType.VoidAir:
@@ -577,24 +653,27 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
 
     private static void PaintAnimatedWater(TibiaPixelCanvas c, Color deep, Color mid, Color foam, int frame, int seed)
     {
-        c.FillRectNoisy(0, 0, 32, 32, deep, 6, seed);
+        // Água 100% periódica em 32px (Tau32): ondas contínuas sem nenhuma linha divisória entre tiles de mar/rio!
+        c.FillRectNoisy(0, 0, 32, 32, deep, 4, 955);
         var shift = frame * 8;
         for (var y = 0; y < 32; y++)
         {
             for (var x = 0; x < 32; x++)
             {
-                var wave = MathF.Sin(((x + shift) * 0.25f) + (y * 0.12f)) + MathF.Cos((y * 0.35f) - (shift * 0.1f));
-                if (wave > 0.7f)
+                var wave = MathF.Sin((x + shift) * Tau32 + (y * Tau32)) + MathF.Cos((y * 2f * Tau32) - (shift * Tau32));
+                var d = (TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f) * 0.28f;
+                var v = wave + d;
+                if (v > 0.62f)
                     c.SetPixel(x, y, mid);
-                if (wave > 1.38f && ((x + y + frame) % 3 == 0))
+                if (v > 1.48f && ((x + y) & 1) == 0)
                     c.SetPixel(x, y, foam);
             }
         }
-        // Reflexo especular deslizante
-        var glX = (6 + frame * 7) % 24;
-        var glY = (8 + frame * 5) % 24;
-        c.DrawLine(glX, glY, glX + 4, glY, foam);
-        c.SetPixel(glX + 2, glY - 1, Color.White);
+        // Reflexo especular deslizante dentro do interior seguro
+        var glX = 6 + ((frame * 5) % 16);
+        var glY = 8 + ((frame * 4) % 14);
+        c.DrawLine(glX, glY, glX + 3, glY, foam);
+        c.SetPixel(glX + 1, glY - 1, Color.White);
     }
 
     private TibiaPixelCanvas BuildPropsAtlas()
@@ -663,20 +742,49 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case PropKind.Mountain:
-                // Pico montanhoso 3/4 com cume nevado!
+                // Montanha facetada 3/4 estilo Tibia: 2 cristas rochosas assimétricas, plano iluminado NW, sombra SE, fendas e neve!
                 for (var y = 4; y < 47; y++)
                 {
-                    var halfW = Math.Clamp((int)((y - 3) * 0.48f), 1, 15);
-                    for (var x = 16 - halfW; x <= 16 + halfW; x++)
+                    var progress = (y - 4) / 42f;
+                    var leftEdge = 15 - (int)(progress * 14.5f) + ((TibiaPixelCanvas.PixelHash(y / 3, 1, 88) % 3) - 1);
+                    var rightEdge = 16 + (int)(progress * 14.8f) + ((TibiaPixelCanvas.PixelHash(y / 3, 2, 88) % 3) - 1);
+                    var ridgeX = 15 + (int)(MathF.Sin(progress * 4.2f) * 2.2f);
+                    leftEdge = Math.Clamp(leftEdge, 1, 15);
+                    rightEdge = Math.Clamp(rightEdge, 16, 30);
+
+                    for (var x = leftEdge; x <= rightEdge; x++)
                     {
-                        var isSnow = y < 16 + (TibiaPixelCanvas.PixelHash(x, 1, 77) % 4);
-                        var isLit = x < 16;
-                        var col = isSnow
-                            ? (isLit ? new Color(244, 250, 255) : new Color(188, 206, 226))
-                            : (isLit ? new Color(134, 122, 110) : new Color(78, 70, 64));
+                        var snowLine = 14 + (int)(MathF.Sin(x * 0.55f) * 2.5f) + (TibiaPixelCanvas.PixelHash(x, 3, 77) % 3);
+                        var isSnow = y < snowLine;
+                        var distFromRidge = (x - ridgeX) / Math.Max(1f, (rightEdge - leftEdge) * 0.5f);
+                        var dither = (TibiaPixelCanvas.BayerThreshold(x, y) - 0.5f) * 0.22f;
+                        var n = ((TibiaPixelCanvas.PixelHash(x, y, 311) % 15) - 7);
+
+                        Color col;
+                        if (isSnow)
+                        {
+                            var s = -distFromRidge + dither;
+                            col = s > 0.15f ? new Color(246, 252, 255) : (s > -0.25f ? new Color(210, 226, 240) : new Color(164, 186, 212));
+                        }
+                        else
+                        {
+                            var s = -distFromRidge - (progress * 0.18f) + dither;
+                            if (s > 0.38f) col = new Color(162, 150, 134);
+                            else if (s > 0.02f) col = new Color(128, 118, 106);
+                            else if (s > -0.35f) col = new Color(88, 82, 76);
+                            else col = new Color(56, 52, 52);
+                            col = TibiaPixelCanvas.AdjustBrightness(col, n);
+                        }
                         c.SetPixel(x, y, col);
                     }
                 }
+                // Fendas rochosas profundas + crista secundária à esquerda
+                c.DrawLine(15, 16, 10, 34, new Color(46, 42, 42));
+                c.DrawLine(16, 17, 22, 36, new Color(42, 38, 40));
+                c.DrawLine(14, 16, 9, 33, new Color(172, 162, 146, 160));
+                // Base de cascalho/musgo ancorando a montanha ao chão
+                for (var bx = 3; bx < 29; bx += 4)
+                    c.FillEllipse(bx, 45, 2.2f, 1.4f, bx < 16 ? new Color(112, 104, 92) : new Color(66, 60, 56));
                 c.AddOutlineInRect(0, 2, 32, 46, outline);
                 break;
 
@@ -694,14 +802,19 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case PropKind.Door:
-                c.DrawTibia34Block(0, 12, 32, 8, 28, new Color(136, 132, 126), new Color(102, 98, 94), new Color(72, 68, 66), outline);
-                c.FillRect(7, 21, 18, 26, new Color(138, 88, 44));
-                c.FillCircle(16, 22, 9, new Color(138, 88, 44));
-                for (var x = 10; x <= 22; x += 4)
-                    c.DrawLine(x, 16, x, 46, new Color(94, 58, 28));
-                c.FillRect(7, 27, 18, 2, new Color(68, 72, 80));
-                c.FillRect(7, 39, 18, 2, new Color(68, 72, 80));
-                c.FillCircle(21, 33, 1.5f, new Color(246, 206, 86)); // Maçaneta dourada!
+                PaintHorizontalDoor(c, isWoodWall: false, outline);
+                break;
+
+            case PropKind.DoorWood:
+                PaintHorizontalDoor(c, isWoodWall: true, outline);
+                break;
+
+            case PropKind.DoorVertical:
+                PaintVerticalDoor(c, isWoodWall: false, outline);
+                break;
+
+            case PropKind.DoorVerticalWood:
+                PaintVerticalDoor(c, isWoodWall: true, outline);
                 break;
 
             case PropKind.TreeOak:
@@ -739,6 +852,31 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 // Fagulhas subindo!
                 c.SetPixel(13 + (f * 2), 20 - (f * 3), new Color(255, 212, 86));
                 c.SetPixel(19 - f, 16 - ((f + 2) % 4) * 3, new Color(255, 162, 54));
+                break;
+
+            case PropKind.Forge:
+                // Fornalha de alvenaria de pedra 3/4 com chaminé, brasas acesas animadas e bigorna metálica!
+                c.FillRect(4, 20, 24, 22, new Color(92, 90, 96));
+                c.FillRect(4, 20, 9, 22, new Color(124, 122, 128));
+                c.FillRect(22, 20, 6, 22, new Color(62, 60, 66));
+                // Chaminé superior em pedra escurecida
+                c.FillRect(9, 6, 14, 15, new Color(76, 74, 80));
+                c.FillRect(9, 6, 5, 15, new Color(104, 102, 108));
+                c.FillRect(7, 5, 18, 3, new Color(138, 136, 142));
+                // Boca arqueada da fornalha com brasas e fogo pulsante
+                c.FillRect(9, 26, 14, 12, new Color(34, 18, 14));
+                var forgeGlow = (f % 2 == 0) ? 1 : 0;
+                c.FillEllipse(16, 35, 6, 3.2f, new Color(214, 58, 18));
+                c.FillEllipse(16 + (f == 1 ? -1 : (f == 3 ? 1 : 0)), 33 - forgeGlow, 4.5f, 3.5f, new Color(255, 146, 26));
+                c.FillEllipse(16, 34, 2.5f, 2f, new Color(255, 238, 128));
+                // Bigorna metálica encostada à frente/direita
+                c.FillRect(18, 38, 10, 4, new Color(86, 94, 108));
+                c.FillRect(19, 37, 8, 2, new Color(156, 166, 182));
+                c.FillRect(21, 41, 4, 4, new Color(58, 64, 76));
+                // Fumaça leve saindo da chaminé
+                c.SetPixel(14 + (f % 3), 3 - (f % 2), new Color(180, 182, 190, 180));
+                c.SetPixel(17 - (f % 2), 2, new Color(150, 154, 164, 160));
+                c.AddOutlineInRect(3, 4, 26, 42, outline);
                 break;
 
             case PropKind.Fountain:
@@ -872,47 +1010,153 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         }
     }
 
+    private static void PaintHorizontalDoor(TibiaPixelCanvas c, bool isWoodWall, Color outline)
+    {
+        // Moldura/batente conectado horizontalmente às paredes Oeste-Leste (passagem Norte <-> Sul)
+        var topCol = isWoodWall ? new Color(156, 108, 60) : new Color(152, 150, 144);
+        var frontCol = isWoodWall ? new Color(120, 78, 40) : new Color(112, 110, 106);
+        var darkCol = isWoodWall ? new Color(78, 48, 24) : new Color(74, 72, 70);
+
+        // Lintel superior + pilares laterais alinhados à altura das paredes conectadas (y=10..47)
+        c.FillRect(0, 10, 32, 12, topCol);
+        c.FillRect(0, 22, 7, 25, frontCol);
+        c.FillRect(25, 22, 7, 25, frontCol);
+        c.DrawLine(0, 10, 31, 10, outline);
+        c.DrawLine(0, 21, 31, 21, darkCol);
+        c.DrawLine(0, 47, 6, 47, outline);
+        c.DrawLine(25, 47, 31, 47, outline);
+
+        // Folha da porta arqueada em madeira nobre com ferragens e maçaneta dourada
+        c.FillRect(7, 22, 18, 25, new Color(138, 88, 44));
+        c.FillCircle(16, 23, 9, new Color(138, 88, 44));
+        c.DrawLine(7, 22, 7, 46, outline);
+        c.DrawLine(24, 22, 24, 46, outline);
+        for (var x = 10; x <= 22; x += 4)
+            c.DrawLine(x, 17, x, 46, new Color(94, 58, 28));
+        c.FillRect(7, 28, 18, 2, new Color(68, 72, 80));
+        c.FillRect(7, 40, 18, 2, new Color(68, 72, 80));
+        c.FillCircle(21, 34, 1.5f, new Color(246, 206, 86)); // Maçaneta dourada
+    }
+
+    private static void PaintVerticalDoor(TibiaPixelCanvas c, bool isWoodWall, Color outline)
+    {
+        // Porta em perspectiva lateral 3/4 estilo Tibia encaixada em parede vertical Norte-Sul (passagem Oeste <-> Leste)
+        var topCol = isWoodWall ? new Color(156, 108, 60) : new Color(152, 150, 144);
+        var frontLit = isWoodWall ? new Color(138, 92, 48) : new Color(132, 130, 126);
+        var frontMid = isWoodWall ? new Color(116, 74, 38) : new Color(110, 108, 104);
+        var darkCol = isWoodWall ? new Color(74, 46, 22) : new Color(72, 70, 68);
+
+        // Ombreira/pilar superior (conecta com o muro ao Norte em y=0..14)
+        c.FillRect(8, 0, 16, 13, topCol);
+        c.FillRect(8, 0, 4, 13, frontLit);
+        c.FillRect(20, 0, 4, 13, darkCol);
+        c.DrawLine(8, 0, 8, 13, outline);
+        c.DrawLine(23, 0, 23, 13, outline);
+        c.DrawLine(8, 13, 23, 13, outline);
+
+        // Vão lateral iluminado / soleira de passagem Oeste <-> Leste (y=14..38)
+        c.FillRect(11, 14, 10, 25, new Color(46, 36, 28, 120));
+
+        // Folha da porta de madeira vista de perfil 3/4 (inclinada/aberta para Leste; FlipH vira para Oeste!)
+        c.FillRect(12, 12, 8, 28, new Color(142, 92, 46));
+        c.FillRect(12, 12, 3, 28, new Color(168, 114, 62));
+        c.FillRect(18, 12, 2, 28, new Color(92, 56, 26));
+        // Dobradiças e tiras de ferro horizontais em perspectiva
+        c.FillRect(12, 18, 8, 2, new Color(64, 68, 76));
+        c.FillRect(12, 31, 8, 2, new Color(64, 68, 76));
+        // Maçaneta dourada voltada para o lado de fora (Leste)
+        c.FillRect(19, 24, 3, 3, new Color(246, 206, 86));
+        c.DrawLine(12, 12, 12, 39, outline);
+        c.DrawLine(20, 12, 20, 39, outline);
+        c.DrawLine(12, 39, 20, 39, outline);
+
+        // Ombreira/pilar inferior (conecta com o muro ao Sul em y=39..47)
+        c.FillRect(8, 39, 16, 9, frontMid);
+        c.FillRect(8, 39, 4, 9, frontLit);
+        c.FillRect(20, 39, 4, 9, darkCol);
+        c.DrawLine(8, 39, 23, 39, outline);
+        c.DrawLine(8, 39, 8, 47, outline);
+        c.DrawLine(23, 39, 23, 47, outline);
+    }
+
     private static void PaintTree(TibiaPixelCanvas c, Color trunkLit, Color trunkDark, Color leafLit, Color leafMid, Color leafDark, int f)
     {
         var sway = f == 1 ? 1 : (f == 3 ? -1 : 0);
-        // Tronco robusto com raízes em perspectiva 3/4
-        c.FillRect(13, 28, 6, 16, trunkDark);
-        c.FillRect(13, 28, 3, 16, trunkLit);
-        c.DrawLine(13, 42, 9, 45, trunkLit, 2);
-        c.DrawLine(18, 42, 22, 45, trunkDark, 2);
-        // Copa 3D em 3 camadas ricas de folhagem!
-        c.FillCircleShaded(10 + sway, 22, 8.5f, leafLit, leafMid, leafDark);
-        c.FillCircleShaded(22 + sway, 22, 8.5f, leafLit, leafMid, leafDark);
-        c.FillCircleShaded(16 + sway, 15, 10.5f, leafLit, leafMid, leafDark);
-        c.FillCircleShaded(16 + sway, 25, 8.5f, leafLit, leafMid, leafDark);
-        // Detalhes de folhas iluminadas
-        c.SetPixel(12 + sway, 10, TibiaPixelCanvas.AdjustBrightness(leafLit, 26));
-        c.SetPixel(15 + sway, 12, TibiaPixelCanvas.AdjustBrightness(leafLit, 26));
-        c.SetPixel(9 + sway, 18, TibiaPixelCanvas.AdjustBrightness(leafLit, 22));
-        c.AddOutlineInRect(1, 3, 30, 44, new Color(22, 34, 18));
+        var trunkMid = TibiaPixelCanvas.LerpColor(trunkLit, trunkDark, 0.48f);
+        var trunkDeep = TibiaPixelCanvas.HueShiftShadow(trunkDark, 0.35f);
+        var leafDeep = TibiaPixelCanvas.HueShiftShadow(leafDark, 0.32f);
+
+        // Raízes ancoradas + tronco cilíndrico com sulcos de casca em 4 tons + sombra sob a copa!
+        c.FillCapsuleShaded(13, 41, 8, 45, 2.0f, trunkLit, trunkMid, trunkDark);
+        c.FillCapsuleShaded(18, 41, 23, 45, 2.0f, trunkMid, trunkDark, trunkDeep);
+        c.FillRectShaded(13, 27, 6, 17, trunkLit, trunkMid, trunkDark, ditherSeed: 51);
+        c.DrawLine(15, 30, 15, 43, trunkDeep);
+        c.DrawLine(17, 32, 17, 42, trunkDark);
+        // Sombra de contato projetada pela copa na parte alta do tronco
+        c.FillRect(13, 27, 6, 4, new Color(trunkDeep.R, trunkDeep.G, trunkDeep.B, (byte)210));
+
+        // Camada 1 (Fundo sombreado da copa — dá profundidade 3D estilo Tibia!)
+        c.FillLeafCluster(16 + sway, 24, 12.2f, 8.6f, leafMid, leafDark, leafDeep, seed: 101 + f);
+
+        // Camada 2 (Galhos laterais volumosos com iluminação NW -> SE)
+        c.FillLeafCluster(9 + sway, 21, 7.8f, 6.8f, leafLit, leafMid, leafDark, seed: 202 + f);
+        c.FillLeafCluster(23 + sway, 22, 7.6f, 6.6f, leafMid, leafDark, leafDeep, seed: 303 + f);
+
+        // Camada 3 (Miolo frontal + topo iluminado em clusters orgânicos de folhas)
+        c.FillLeafCluster(16 + sway, 23, 8.2f, 6.2f, leafLit, leafMid, leafDark, seed: 404 + f);
+        c.FillLeafCluster(15 + sway, 13, 9.6f, 7.6f, leafLit, leafMid, leafDark, seed: 505 + f);
+
+        // Camada 4 (Coroa iluminada superior esquerda + pontinhos de luz especular nas folhas!)
+        var leafSpec = TibiaPixelCanvas.HueShiftHighlight(leafLit, 0.36f);
+        c.FillLeafCluster(12 + sway, 11, 5.2f, 4.0f, leafSpec, leafLit, leafMid, seed: 606 + f);
+        c.SetPixel(11 + sway, 9, leafSpec);
+        c.SetPixel(15 + sway, 10, leafSpec);
+        c.SetPixel(8 + sway, 17, leafSpec);
+        c.AddOutlineInRect(1, 3, 30, 44, new Color(18, 28, 16));
     }
 
     private static void PaintPineTree(TibiaPixelCanvas c, int f)
     {
         var sway = f == 1 ? 1 : 0;
-        c.FillRect(14, 34, 4, 11, new Color(102, 68, 42));
-        for (var layer = 0; layer < 3; layer++)
+        // Tronco sulcado + raízes na neve
+        c.FillRectShaded(14, 34, 4, 11, new Color(128, 86, 52), new Color(96, 62, 36), new Color(58, 36, 22), ditherSeed: 71);
+        var needleLit = new Color(78, 148, 96);
+        var needleMid = new Color(46, 102, 68);
+        var needleDark = new Color(24, 58, 42);
+
+        // 4 camadas sobrepostas de ramos de pinheiro com franjas irregulares e neve sombreada!
+        for (var layer = 3; layer >= 0; layer--)
         {
-            var topY = 6 + (layer * 9);
-            var h = 13;
+            var topY = 5 + (layer * 7);
+            var h = 11;
             for (var dy = 0; dy < h; dy++)
             {
-                var hw = (int)(dy * (0.85f + layer * 0.15f)) + 1;
+                var hw = (int)(dy * (0.68f + layer * 0.16f)) + 1;
                 for (var x = 16 - hw + sway; x <= 16 + hw + sway; x++)
                 {
-                    var col = dy < 4
-                        ? new Color(228, 244, 255) // Neve nos galhos!
-                        : (x < 16 ? new Color(64, 128, 86) : new Color(36, 82, 58));
+                    // Recorte orgânico na base dos galhos
+                    if (dy >= h - 2 && ((TibiaPixelCanvas.PixelHash(x, layer, 99) & 1) == 0))
+                        continue;
+
+                    var nx = (x - (16 + sway)) / Math.Max(1f, (float)hw);
+                    var dither = (TibiaPixelCanvas.BayerThreshold(x, topY + dy) - 0.5f) * 0.25f;
+                    var snowDepth = 3 + ((TibiaPixelCanvas.PixelHash(x, layer, 33) & 1));
+                    Color col;
+                    if (dy < snowDepth)
+                    {
+                        var s = -nx + dither;
+                        col = s > 0.1f ? new Color(244, 250, 255) : (s > -0.3f ? new Color(206, 226, 242) : new Color(162, 188, 214));
+                    }
+                    else
+                    {
+                        var s = -nx - (dy > h - 4 ? 0.25f : 0f) + dither;
+                        col = s > 0.2f ? needleLit : (s > -0.25f ? needleMid : needleDark);
+                    }
                     c.SetPixel(x, topY + dy, col);
                 }
             }
         }
-        c.AddOutlineInRect(1, 4, 30, 43, new Color(18, 34, 28));
+        c.AddOutlineInRect(1, 3, 30, 44, new Color(16, 30, 26));
     }
 
     private static void PaintPalmTree(TibiaPixelCanvas c, int f)
@@ -995,6 +1239,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         PropsTexture.Dispose();
         ConnectedWallsTexture.Dispose();
         ConnectedGroundTexture.Dispose();
+        TerrainTransitionsTexture.Dispose();
         GiantPropsTexture.Dispose();
         LightHaloTexture.Dispose();
         ShadowEllipseTexture.Dispose();

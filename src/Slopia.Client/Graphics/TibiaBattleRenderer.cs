@@ -62,7 +62,8 @@ public sealed class TibiaBattleRenderer
     {
         public required string Text { get; init; }
         public SadColor Color { get; init; }
-        public int UiX { get; init; }
+        public float NormX { get; init; }
+        public int OffsetCols { get; init; }
         public int BaseUiY { get; init; }
         public double Elapsed { get; set; }
         public double Duration { get; init; } = 1.2;
@@ -251,7 +252,8 @@ public sealed class TibiaBattleRenderer
             var staggerY = (i % 3);
             var y = Math.Clamp((int)Math.Round(pop.BaseUiY - (eased * 3.0) - staggerY * 0.5), 0, StageRows - 1);
             var txt = AsciiUiHelpers.ToSafeAscii(pop.Text);
-            var x = Math.Clamp(pop.UiX - (txt.Length / 2), 0, Math.Max(0, popupSurface.Width - txt.Length));
+            var anchorX = (int)Math.Round(pop.NormX * popupSurface.Width) + pop.OffsetCols;
+            var x = Math.Clamp(anchorX - (txt.Length / 2), 0, Math.Max(0, popupSurface.Width - txt.Length));
             var fadeAlpha = frac > 0.72 ? (byte)Math.Clamp((int)((1.0 - ((frac - 0.72) / 0.28)) * 255), 40, 255) : (byte)255;
             var fg = new SadColor(pop.Color.R, pop.Color.G, pop.Color.B, fadeAlpha);
             popupSurface.Print(x, y, txt, fg, SadColor.Transparent);
@@ -267,12 +269,14 @@ public sealed class TibiaBattleRenderer
             return;
 
         var battle = _currentBattle;
-        var tileW = pixelWidth / (float)StageCols;
         var tileH = pixelHeight / (float)StageRows;
+        var renderCols = Math.Max(StageCols, (int)MathF.Round(pixelWidth / MathF.Max(1f, tileH)));
+        var tileW = pixelWidth / (float)renderCols;
+        var spriteUnit = tileH;
         var shakeX = _shakeTimer > 0f ? (int)(MathF.Sin((float)_elapsed * 85f) * 6f) : 0;
 
         // ===================== 1. CENÁRIO 3/4 DO BIOMA (TIBIA BATTLEGROUND!) =====================
-        DrawBiomeArenaBackdrop(sb, pixelWidth, pixelHeight, tileW, tileH, shakeX, battle);
+        DrawBiomeArenaBackdrop(sb, pixelWidth, pixelHeight, renderCols, tileW, tileH, shakeX, battle);
 
         var self = battle.Combatants.FirstOrDefault(c => c.Id == _currentSelfId);
         var selfSide = self?.Side ?? CombatantSide.Allies;
@@ -294,15 +298,15 @@ public sealed class TibiaBattleRenderer
             if (anim.LungeTimer > 0f)
             {
                 var p = 1f - (anim.LungeTimer / MathF.Max(0.01f, anim.LungeDuration));
-                lungePx = MathF.Sin(p * MathF.PI) * (tileW * 2.8f) * anim.LungeDir;
+                lungePx = MathF.Sin(p * MathF.PI) * (spriteUnit * 2.8f) * anim.LungeDir;
             }
             var recoilPx = anim.RecoilTimer > 0f ? (isAlly ? -6f : 6f) * (anim.RecoilTimer / 0.22f) : 0f;
 
-            var cx = (sx + 0.5f) * tileW + lungePx + recoilPx + shakeX;
+            var cx = ((sx + 0.5f) / StageCols) * pixelWidth + lungePx + recoilPx + shakeX;
             var bottomY = (sy + 0.95f) * tileH;
 
             // Sombra elíptica no chão
-            var shW = tileW * (c.IsPlayer ? 1.55f : 1.95f);
+            var shW = spriteUnit * (c.IsPlayer ? 1.55f : 1.95f);
             sb.Draw(_gfx.Terrain.ShadowEllipseTexture,
                 new Rectangle((int)(cx - shW * 0.5f), (int)(bottomY - tileH * 0.42f), (int)shW, (int)(tileH * 0.55f)),
                 Color.White);
@@ -311,7 +315,7 @@ public sealed class TibiaBattleRenderer
             if (anim.CastAuraTimer > 0f || !string.IsNullOrWhiteSpace(c.ActiveFormName))
             {
                 var auraCol = anim.CastAuraTimer > 0f ? anim.CastAuraColor : new Color(255, 196, 72, 165);
-                var r = (int)(tileW * 1.45f);
+                var r = (int)(spriteUnit * 1.45f);
                 sb.Draw(_gfx.Terrain.LightHaloTexture, new Rectangle((int)(cx - r), (int)(bottomY - tileH * 0.7f - r * 0.5f), r * 2, r), auraCol);
             }
 
@@ -319,7 +323,7 @@ public sealed class TibiaBattleRenderer
             if (!isAlly && c.IsAlive && c.Id == _currentSelectedEnemyId)
             {
                 var pulse = (int)(MathF.Sin((float)_elapsed * 8f) * 3f);
-                var selRect = new Rectangle((int)(cx - tileW * 1.1f - pulse), (int)(bottomY - tileH * 2.15f - pulse), (int)(tileW * 2.2f + pulse * 2), (int)(tileH * 2.25f + pulse * 2));
+                var selRect = new Rectangle((int)(cx - spriteUnit * 1.1f - pulse), (int)(bottomY - tileH * 2.15f - pulse), (int)(spriteUnit * 2.2f + pulse * 2), (int)(tileH * 2.25f + pulse * 2));
                 DrawRectOutline(sb, selRect, new Color(255, 224, 72, 235), 2);
             }
 
@@ -334,7 +338,7 @@ public sealed class TibiaBattleRenderer
             if (c.IsPlayer)
             {
                 var outfit = TibiaCreatureAtlas.PickHeroOutfit(c.ClassId);
-                var drawW = tileW * 2.05f;
+                var drawW = spriteUnit * 2.05f;
                 var drawH = tileH * 2.05f;
                 var battleDir = isAlly ? FacingDirection.East : FacingDirection.West;
                 var (tex, src, fx) = _gfx.Creatures.GetHeroDirectionalSprite(outfit, battleDir, frame);
@@ -350,7 +354,7 @@ public sealed class TibiaBattleRenderer
                     or TibiaCreatureAtlas.MonsterSpriteKind.Yeti or TibiaCreatureAtlas.MonsterSpriteKind.Ent
                     or TibiaCreatureAtlas.MonsterSpriteKind.Phoenix or TibiaCreatureAtlas.MonsterSpriteKind.Cosmic;
                 var scale = isBoss ? 2.75f : (isGiant ? 2.45f : (c.IsSummon ? 1.85f : 2.05f));
-                var drawW = tileW * scale;
+                var drawW = spriteUnit * scale;
                 var drawH = tileH * scale;
                 var battleDir = isAlly ? FacingDirection.East : FacingDirection.West;
                 var (tex, src, fx) = _gfx.Creatures.GetMonsterDirectionalSprite(mKind, battleDir, frame, isGiant ? 2 : 1);
@@ -361,7 +365,7 @@ public sealed class TibiaBattleRenderer
             // Barra de Vida aprimorada (moldura metálica chanfrada + gradiente 2 tons + marcas de 25% + Escudo + Mana!)
             if (c.IsAlive && c.MaxHp > 0)
             {
-                var barW = (int)(tileW * 1.95f);
+                var barW = (int)(spriteUnit * 1.95f);
                 var barH = 8;
                 var bx = (int)(cx - barW * 0.5f);
                 var by = (int)(bottomY - tileH * (c.IsPlayer ? 2.18f : 2.34f));
@@ -432,7 +436,7 @@ public sealed class TibiaBattleRenderer
             var frameIdx = Math.Clamp((int)(frac * TibiaSkillSpriteSynthesizer.FrameCount), 0, TibiaSkillSpriteSynthesizer.FrameCount - 1);
             var src = TibiaSkillSpriteSynthesizer.GetFrameSourceRect(frameIdx);
 
-            var baseSize = tileW * 2.5f * (float)fx.Blueprint.Scale;
+            var baseSize = spriteUnit * 2.5f * (float)fx.Blueprint.Scale;
             var dynamicScale = fx.Blueprint.Motion == SkillVisualMotion.ExpandingRing ? (0.55f + frac * 1.15f) : 1.0f;
             var drawSize = baseSize * dynamicScale;
 
@@ -477,7 +481,7 @@ public sealed class TibiaBattleRenderer
         }
     }
 
-    private void DrawBiomeArenaBackdrop(SpriteBatch sb, int pw, int ph, float tileW, float tileH, int shakeX, BattleSnapshotDto battle)
+    private void DrawBiomeArenaBackdrop(SpriteBatch sb, int pw, int ph, int renderCols, float tileW, float tileH, int shakeX, BattleSnapshotDto battle)
     {
         var groundTile = _currentBiome switch
         {
@@ -501,10 +505,10 @@ public sealed class TibiaBattleRenderer
         var waterFrame = (int)(_elapsed * 4.5);
         var propFrame = (int)(_elapsed * 6.0);
 
-        // Chão completo 32×11 em tiles 32×32 estilo Tibia!
+        // Chão completo (32×11 normal ou 44×11 widescreen!) em tiles quadrados 32×32 estilo Tibia!
         for (var y = 0; y < StageRows; y++)
         {
-            for (var x = 0; x < StageCols; x++)
+            for (var x = 0; x < renderCols; x++)
             {
                 var tile = (y == 0 && _currentBiome is BiomeType.Volcano or BiomeType.Ashlands)
                     ? TileType.Lava
@@ -529,17 +533,19 @@ public sealed class TibiaBattleRenderer
             _ => TibiaTerrainAtlas.PropKind.TreeOak
         };
 
-        int[] decorXs = [1, 5, 11, 16, 21, 27, 30];
+        int[] decorXs = renderCols > 36
+            ? [1, 5, 10, 15, 22, 29, 34, 39, 42]
+            : [1, 5, 11, 16, 21, 27, 30];
         foreach (var dx in decorXs)
         {
-            var isTorch = dx is 11 or 21;
+            var isTorch = renderCols > 36 ? (dx is 15 or 29) : (dx is 11 or 21);
             var pk = isTorch ? TibiaTerrainAtlas.PropKind.Campfire : borderProp;
             var src = _gfx.Terrain.GetPropSourceRect(pk, (propFrame + dx) & 3);
             var dst = new Rectangle((int)(dx * tileW) + shakeX, (int)(tileH * 0.25f), (int)MathF.Ceiling(tileW), (int)MathF.Ceiling(tileH * 1.5f));
             sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White);
             if (isTorch)
             {
-                var r = (int)(tileW * 2.5f);
+                var r = (int)(tileH * 2.5f);
                 sb.Draw(_gfx.Terrain.LightHaloTexture, new Rectangle(dst.Center.X - r, dst.Center.Y - r, r * 2, r * 2), new Color(255, 166, 62, 105));
             }
         }
@@ -638,7 +644,8 @@ public sealed class TibiaBattleRenderer
             {
                 Text = pretty,
                 Color = popColor,
-                UiX = (tPos.X * 2) + 1 + offsetX,
+                NormX = (tPos.X + 0.5f) / StageCols,
+                OffsetCols = offsetX,
                 BaseUiY = Math.Max(0, tPos.Y - 1),
                 Duration = ev.IsCrit ? 1.45 : 1.25
             });

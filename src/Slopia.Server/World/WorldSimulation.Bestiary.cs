@@ -212,14 +212,54 @@ public sealed partial class WorldSimulation
         BiomeBestiary.Values.SelectMany(list => list).Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
     private (string Name, char Glyph, string Color, int Level, PrimaryStats Stats, List<SkillDefinition> Skills, bool IsAggressive, int AggroRadius)
-        RollMonsterForBiome(BiomeType biome, int? worldX = null, int? worldY = null)
+        RollMonsterForBiome(BiomeType biome, int? worldX = null, int? worldY = null, int z = 0)
     {
         var table = BiomeBestiary.TryGetValue(biome, out var found) ? found : BiomeBestiary[BiomeType.Plains];
-        var entry = table[_rng.Next(table.Length)];
+        BestiaryEntry entry;
+
+        if (worldX.HasValue && worldY.HasValue)
+        {
+            var hunt = Map.GetHuntZoneAt(worldX.Value, worldY.Value, z);
+            if (hunt is { SpeciesNames.Count: > 0 })
+            {
+                var huntEntries = new List<BestiaryEntry>(hunt.SpeciesNames.Count);
+                foreach (var spName in hunt.SpeciesNames)
+                {
+                    var matchIdx = Array.FindIndex(table, e => e.Name.Equals(spName, StringComparison.OrdinalIgnoreCase));
+                    if (matchIdx >= 0)
+                        huntEntries.Add(table[matchIdx]);
+                }
+
+                if (huntEntries.Count > 0)
+                {
+                    // Peso estilo Tibia por Hunt: criatura principal mais frequente, secundária intermediária, terceira mais rara!
+                    var roll = _rng.NextDouble();
+                    var pickedIdx = huntEntries.Count switch
+                    {
+                        1 => 0,
+                        2 => roll < 0.62 ? 0 : 1,
+                        _ => roll < 0.50 ? 0 : (roll < 0.82 ? 1 : 2)
+                    };
+                    entry = huntEntries[pickedIdx];
+                }
+                else
+                {
+                    entry = table[_rng.Next(table.Length)];
+                }
+            }
+            else
+            {
+                entry = table[_rng.Next(table.Length)];
+            }
+        }
+        else
+        {
+            entry = table[_rng.Next(table.Length)];
+        }
 
         var (minLv, maxLv) = worldX.HasValue && worldY.HasValue
-            ? Map.GetRecommendedLevelRange(worldX.Value, worldY.Value, biome)
-            : Map.GetRecommendedLevelRange(Map.TownSpawn.X + 60, Map.TownSpawn.Y, biome);
+            ? Map.GetRecommendedLevelRange(worldX.Value, worldY.Value, biome, z)
+            : Map.GetRecommendedLevelRange(Map.TownSpawn.X + 60, Map.TownSpawn.Y, biome, z);
 
         var lvl = _rng.Next(minLv, Math.Max(minLv + 1, maxLv + 1));
         // Balanceamento suave para criaturas iniciantes (Nv. 1..8) para jogadores recém-criados conseguirem derrotá-las!
@@ -331,7 +371,7 @@ public sealed partial class WorldSimulation
         if (biome == BiomeType.Town)
             return;
 
-        var (name, glyph, color, level, stats, skills, isAggressive, aggroRadius) = RollMonsterForBiome(biome, pos.X, pos.Y);
+        var (name, glyph, color, level, stats, skills, isAggressive, aggroRadius) = RollMonsterForBiome(biome, pos.X, pos.Y, z);
         var levelBracket = Math.Max(1, ((level - 1) / 5) * 5 + 1);
         var templateKey = $"{biome}:{name}:lv{levelBracket}".ToLowerInvariant();
         var cachedSkills = _database.TryGetBestiarySkills(templateKey);
@@ -430,21 +470,24 @@ public sealed partial class WorldSimulation
             var px = player.Record.X;
             var py = player.Record.Y;
             var pz = player.Record.Z;
+            var searchRadius = pz == 0 ? 34 : 20;
             var nearbyCount = 0;
             foreach (var m in _monsters.Values)
             {
                 if (m.InstanceId is null && m.Z == pz && m.Hp > 0 &&
-                    Math.Abs(m.X - px) <= 34 && Math.Abs(m.Y - py) <= 34)
+                    Math.Abs(m.X - px) <= searchRadius && Math.Abs(m.Y - py) <= searchRadius)
                 {
                     nearbyCount++;
                 }
             }
 
-            const int targetLocalMonsters = 14;
+            var targetLocalMonsters = pz == 0 ? 14 : 8;
             var toSpawn = Math.Min(4, targetLocalMonsters - nearbyCount);
+            var minDist = pz == 0 ? 7 : 4;
+            var maxDist = pz == 0 ? 32 : 16;
             for (var i = 0; i < toSpawn; i++)
             {
-                var pos = Map.FindRandomWalkableNear(px, py, minDist: 7, maxDist: 32, _rng, pz);
+                var pos = Map.FindRandomWalkableNear(px, py, minDist: minDist, maxDist: maxDist, _rng, pz);
                 if (pos.HasValue)
                 {
                     SpawnMonsterAtPosLocked(pos.Value, pz);

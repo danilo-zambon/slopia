@@ -293,6 +293,7 @@ public static class QudTilesetFactory
             TileType.HouseFloor => QudGlyph.HouseFloor,
             TileType.Fountain => QudGlyph.Fountain,
             TileType.Campfire => QudGlyph.Campfire,
+            TileType.Forge => QudGlyph.Campfire,
             TileType.Monument => QudGlyph.Monument,
             TileType.Palisade => QudGlyph.Palisade,
             TileType.EnemyBanner => QudGlyph.EnemyBanner,

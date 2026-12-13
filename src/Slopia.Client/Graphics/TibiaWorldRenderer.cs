@@ -25,6 +25,7 @@ public sealed class TibiaWorldRenderer
         public FacingDirection Facing = FacingDirection.South;
         public float WalkCycle;
         public float MoveBlendTimer;
+        public bool IsDiagonalStep;
         public double LastSeenTime;
     }
 
@@ -293,6 +294,7 @@ public sealed class TibiaWorldRenderer
         var propFrame = (int)(_elapsed * 6.5);
         var idleEntityFrame = (int)(_elapsed * 4.2);
         var lightSources = new List<(float Px, float Py, Color Tint, float Radius)>(32);
+        var groundGrid = new TileType[gridW, gridH];
 
         // ===================== PASSO 1: CAMADA DE PISO CONTÍNUA (AUTO-TILING DE ESTRADAS/PONTES/TRILHOS + MEIO-TILES!) =====================
         for (var my = minMy; my <= maxMy; my++)
@@ -307,32 +309,50 @@ public sealed class TibiaWorldRenderer
                 var tile = grid[gx, gy];
                 var tileBiome = biomeGrid[gx, gy];
 
+                var isTransparentOverlay = TibiaTerrainAtlas.HasTransparentGroundOverlay(tile);
+                var groundTile = (TibiaTerrainAtlas.HasOverhangingProp(tile) || isTransparentOverlay)
+                    ? ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, tile, tileBiome)
+                    : tile;
+                groundGrid[gx, gy] = groundTile;
+
                 var dstX = (int)MathF.Floor(WorldToScreenX(mx));
                 var dstW = (int)MathF.Floor(WorldToScreenX(mx + 1)) - dstX;
                 if (dstX + dstW < 0 || dstX > pixelWidth || dstY + dstH < 0 || dstY > pixelHeight)
                     continue;
 
-                var groundTile = TibiaTerrainAtlas.HasOverhangingProp(tile)
-                    ? TibiaTerrainAtlas.GetUnderlyingGroundForProp(tile, tileBiome)
-                    : tile;
-
                 var dst = new Rectangle(dstX, dstY, dstW, dstH);
 
                 if (TibiaTerrainAtlas.TryGetConnectedGroundKind(groundTile, out var connGroundKind))
                 {
+                    // Para estradas com cantos arredondados e trilhos transparentes, desenha o piso real ao redor por baixo!
+                    if (connGroundKind is TibiaTerrainAtlas.ConnectedGroundKind.Road or TibiaTerrainAtlas.ConnectedGroundKind.MineRail)
+                    {
+                        var underTile = ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, groundTile, tileBiome);
+                        var underVar = TibiaPixelCanvas.PixelHash(mx, my, 17) & 3;
+                        sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(underTile, underVar), Color.White);
+                    }
                     var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, groundTile);
                     var src = _gfx.Terrain.GetConnectedGroundSourceRect(connGroundKind, gMask);
                     sb.Draw(_gfx.Terrain.ConnectedGroundTexture, dst, src, Color.White);
                 }
                 else
                 {
-                    var isAnimatedGround = groundTile is TileType.Water or TileType.DeepWater or TileType.Lava or TileType.Swamp or TileType.FlowerBed or TileType.Dock;
-                    var variant = isAnimatedGround
-                        ? (waterFrame + ((mx + my) & 3))
-                        : (TibiaPixelCanvas.PixelHash(mx, my, 17) & 3);
+                    // Água, Lava e Pântano usam frame sincronizado (zero xadrez/divisória entre tiles vizinhos!)
+                    var isFluid = groundTile is TileType.Water or TileType.DeepWater or TileType.Lava;
+                    var isAnimatedGround = isFluid || groundTile is TileType.Swamp or TileType.Dock;
+                    var variant = isFluid
+                        ? waterFrame
+                        : (isAnimatedGround ? (waterFrame + ((mx + my) & 1)) : (TibiaPixelCanvas.PixelHash(mx, my, 17) & 3));
 
                     var src = _gfx.Terrain.GetGroundSourceRect(groundTile, variant);
                     sb.Draw(_gfx.Terrain.GroundTexture, dst, src, Color.White);
+
+                    // Overlays transparentes (FlowerBed, TrapTile, StairsUp, StairsDown) assentam sobre o piso real!
+                    if (isTransparentOverlay)
+                    {
+                        var ovFrame = tile == TileType.FlowerBed ? (waterFrame + ((mx + my) & 3)) : 0;
+                        sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(tile, ovFrame), Color.White);
+                    }
                 }
 
                 if (tile == TileType.Lava)
@@ -340,33 +360,84 @@ public sealed class TibiaWorldRenderer
             }
         }
 
-        // Margens orgânicas onde água encontra terra firme (acabamento clássico estilo Tibia!)
-        for (var gy = 0; gy < gridH; gy++)
+        // ===================== PASSO 1b: TILES INTERMEDIÁRIOS & QUINAS NO MESMO TILE (ESTILO TIBIA!) =====================
+        // Bordas orgânicas e quinas arredondadas (4 bordas + 4 quinas externas + 4 quinas internas) fundem
+        // suavemente biomas vizinhos, praias e costas dentro do mesmo tile!
+        var neighborOverlayTypes = new List<TileType>(4);
+        for (var gy = 1; gy < gridH - 1; gy++)
         {
             var my = minMy + gy;
             var dstY = (int)MathF.Floor(WorldToScreenY(my));
             var dstH = (int)MathF.Floor(WorldToScreenY(my + 1)) - dstY;
             if (dstY + dstH < 0 || dstY > pixelHeight) continue;
 
-            for (var gx = 0; gx < gridW; gx++)
+            for (var gx = 1; gx < gridW - 1; gx++)
             {
-                var t = grid[gx, gy];
-                if (t is not (TileType.Water or TileType.DeepWater)) continue;
+                var myGround = groundGrid[gx, gy];
+                var myPrio = TibiaTerrainAtlas.GetTerrainTransitionPriority(myGround);
+                if (myPrio <= 0) continue;
+
                 var mx = minMx + gx;
                 var dstX = (int)MathF.Floor(WorldToScreenX(mx));
                 var dstW = (int)MathF.Floor(WorldToScreenX(mx + 1)) - dstX;
                 if (dstX + dstW < 0 || dstX > pixelWidth) continue;
 
-                var edgeCol = new Color(188, 226, 248, 138);
-                var foam = Math.Max(3, (int)(tilePx * 0.055f));
-                if (gy > 0 && grid[gx, gy - 1] is not (TileType.Water or TileType.DeepWater or TileType.Bridge or TileType.Dock))
-                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dstX, dstY, dstW, foam), edgeCol);
-                if (gy + 1 < gridH && grid[gx, gy + 1] is not (TileType.Water or TileType.DeepWater or TileType.Bridge or TileType.Dock))
-                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dstX, dstY + dstH - foam, dstW, foam), edgeCol);
-                if (gx > 0 && grid[gx - 1, gy] is not (TileType.Water or TileType.DeepWater or TileType.Bridge or TileType.Dock))
-                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dstX, dstY, foam, dstH), edgeCol);
-                if (gx + 1 < gridW && grid[gx + 1, gy] is not (TileType.Water or TileType.DeepWater or TileType.Bridge or TileType.Dock))
-                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dstX + dstW - foam, dstY, foam, dstH), edgeCol);
+                var n = groundGrid[gx, gy - 1];
+                var s = groundGrid[gx, gy + 1];
+                var w = groundGrid[gx - 1, gy];
+                var e = groundGrid[gx + 1, gy];
+                var nw = groundGrid[gx - 1, gy - 1];
+                var ne = groundGrid[gx + 1, gy - 1];
+                var sw = groundGrid[gx - 1, gy + 1];
+                var se = groundGrid[gx + 1, gy + 1];
+
+                neighborOverlayTypes.Clear();
+                void Consider(TileType cand)
+                {
+                    if (cand == myGround) return;
+                    if (TibiaTerrainAtlas.GetTerrainTransitionPriority(cand) <= myPrio) return;
+                    if (!neighborOverlayTypes.Contains(cand))
+                        neighborOverlayTypes.Add(cand);
+                }
+
+                Consider(n); Consider(e); Consider(s); Consider(w);
+                Consider(nw); Consider(ne); Consider(sw); Consider(se);
+                if (neighborOverlayTypes.Count == 0) continue;
+
+                if (neighborOverlayTypes.Count > 1)
+                    neighborOverlayTypes.Sort((a, b) => TibiaTerrainAtlas.GetTerrainTransitionPriority(a).CompareTo(TibiaTerrainAtlas.GetTerrainTransitionPriority(b)));
+
+                var dst = new Rectangle(dstX, dstY, dstW, dstH);
+                foreach (var ov in neighborOverlayTypes)
+                {
+                    var hasN = n == ov;
+                    var hasE = e == ov;
+                    var hasS = s == ov;
+                    var hasW = w == ov;
+
+                    void DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece piece)
+                    {
+                        if (_gfx.Terrain.TryGetTransitionSourceRect(ov, piece, out var src))
+                            sb.Draw(_gfx.Terrain.TerrainTransitionsTexture, dst, src, Color.White);
+                    }
+
+                    if (hasN) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeN);
+                    if (hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeE);
+                    if (hasS) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
+                    if (hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
+
+                    // Quinas externas arredondadas (quando 2 lados adjacentes são do outro ambiente!)
+                    if (hasN && hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
+                    if (hasN && hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
+                    if (hasS && hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
+                    if (hasS && hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
+
+                    // Quinas internas diagonais suaves (quando apenas o diagonal muda)
+                    if (!hasN && !hasW && nw == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNW);
+                    if (!hasN && !hasE && ne == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNE);
+                    if (!hasS && !hasW && sw == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSW);
+                    if (!hasS && !hasE && se == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSE);
+                }
             }
         }
 
@@ -501,13 +572,19 @@ public sealed class TibiaWorldRenderer
                     var wSrc = _gfx.Terrain.GetConnectedWallSourceRect(wallKind, wMask);
                     sb.Draw(_gfx.Terrain.ConnectedWallsTexture, dst, wSrc, Color.White);
                 }
+                else if (tile == TileType.Door)
+                {
+                    var (doorProp, doorEffects) = PickDoorPropAndFlip(grid, gx, gy, gridW, gridH);
+                    var src = _gfx.Terrain.GetPropSourceRect(doorProp, 0);
+                    sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White, 0f, Vector2.Zero, doorEffects, 0f);
+                }
                 else
                 {
                     var propKind = TibiaTerrainAtlas.PickPropForTile(tile, tileBiome);
                     var pf = (propFrame + ((mx * 3 + my) & 3)) & 3;
                     var src = _gfx.Terrain.GetPropSourceRect(propKind, pf);
 
-                    if (tile is TileType.Tree or TileType.Fountain or TileType.Waystone or TileType.Monument or TileType.TreasureChest or TileType.Crystal or TileType.Altar)
+                    if (tile is TileType.Tree or TileType.Fountain or TileType.Waystone or TileType.Monument or TileType.TreasureChest or TileType.Crystal or TileType.Altar or TileType.Forge)
                     {
                         var shRect = new Rectangle((int)(baseLeft + tilePx * 0.06f), (int)(rowBottomY - tilePx * 0.40f), (int)(tilePx * 0.88f), (int)(tilePx * 0.42f));
                         sb.Draw(_gfx.Terrain.ShadowEllipseTexture, shRect, Color.White);
@@ -516,10 +593,10 @@ public sealed class TibiaWorldRenderer
                     sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White);
                 }
 
-                if (tile == TileType.Campfire)
+                if (tile is TileType.Campfire or TileType.Forge)
                 {
                     var flicker = 1f + MathF.Sin((float)_elapsed * 14f + mx) * 0.09f;
-                    lightSources.Add((baseLeft + tilePx * 0.5f, rowBottomY - tilePx * 0.55f, new Color(255, 168, 62, 125), tilePx * 2.8f * flicker));
+                    lightSources.Add((baseLeft + tilePx * 0.5f, rowBottomY - tilePx * 0.55f, new Color(255, 168, 62, tile == TileType.Forge ? 135 : 125), tilePx * 2.8f * flicker));
                 }
                 else if (tile == TileType.Waystone)
                 {
@@ -720,7 +797,8 @@ public sealed class TibiaWorldRenderer
 
         if (world.CurrentZ < 0)
         {
-            sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(0, 0, pixelWidth, pixelHeight), new Color(8, 10, 24, world.CurrentZ == -2 ? 48 : 26));
+            var depthAlpha = world.CurrentZ <= -3 ? 62 : (world.CurrentZ == -2 ? 44 : 24);
+            sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(0, 0, pixelWidth, pixelHeight), new Color(8, 10, 24, depthAlpha));
         }
 
         var pColor = GetBiomeParticleColor(world.CurrentBiome);
@@ -760,6 +838,7 @@ public sealed class TibiaWorldRenderer
             st.LastTargetY = y;
             st.LastZ = z;
             st.MoveBlendTimer = 0f;
+            st.IsDiagonalStep = false;
             return;
         }
 
@@ -771,9 +850,10 @@ public sealed class TibiaWorldRenderer
                 st.Facing = mdx < 0 ? FacingDirection.West : FacingDirection.East;
             else
                 st.Facing = mdy < 0 ? FacingDirection.North : FacingDirection.South;
+            st.IsDiagonalStep = mdx != 0 && mdy != 0;
             st.LastTargetX = x;
             st.LastTargetY = y;
-            st.MoveBlendTimer = 0.20f;
+            st.MoveBlendTimer = st.IsDiagonalStep ? 0.36f : 0.20f;
         }
 
         var dx = x - st.RenderX;
@@ -781,20 +861,21 @@ public sealed class TibiaWorldRenderer
         var dist = MathF.Sqrt(dx * dx + dy * dy);
         if (dist > 0.004f)
         {
-            // Velocidade fluida para passos cardinais (dist=1) e diagonais (dist=√2 ≈ 1.414) em sincronia com a câmera!
+            // Passo normal (dist=1) leva 1/baseSpeed; passo diagonal (dist=√2) leva exatamente o DOBRO (2/baseSpeed -> speed = baseSpeed * √2/2)!
             var baseSpeed = isSelf ? 7.4f : 6.8f;
             var speed = dist > 1.65f
                 ? dist * 9.5f
-                : (dist > 1.10f ? baseSpeed * 1.28f : baseSpeed);
+                : (st.IsDiagonalStep ? baseSpeed * 0.70710678f : baseSpeed);
             var step = MathF.Min(dist, speed * dt);
             st.RenderX += (dx / dist) * step;
             st.RenderY += (dy / dist) * step;
-            st.WalkCycle += dt * 12.5f;
+            st.WalkCycle += dt * (st.IsDiagonalStep ? 9.0f : 12.5f);
         }
         else
         {
             st.RenderX = x;
             st.RenderY = y;
+            st.IsDiagonalStep = false;
         }
 
         if (st.MoveBlendTimer > 0f)
@@ -810,6 +891,143 @@ public sealed class TibiaWorldRenderer
             return (st.RenderX, st.RenderY, st.Facing, frame);
         }
         return (targetX, targetY, FacingDirection.South, 0);
+    }
+
+    private static (TibiaTerrainAtlas.PropKind Kind, SpriteEffects Effects) PickDoorPropAndFlip(
+        TileType[,] grid,
+        int gx,
+        int gy,
+        int gridW,
+        int gridH)
+    {
+        static bool IsWall(TileType t) =>
+            t is TileType.StoneWall or TileType.WoodWall or TileType.CaveWall or TileType.Palisade;
+
+        static bool IsWoodWall(TileType t) =>
+            t is TileType.WoodWall or TileType.Palisade;
+
+        static bool IsIndoorFloor(TileType t) =>
+            t is TileType.HouseFloor or TileType.DungeonFloor or TileType.CaveFloor or TileType.RuinsFloor;
+
+        var n = gy > 0 ? grid[gx, gy - 1] : TileType.VoidAir;
+        var s = gy + 1 < gridH ? grid[gx, gy + 1] : TileType.VoidAir;
+        var w = gx > 0 ? grid[gx - 1, gy] : TileType.VoidAir;
+        var e = gx + 1 < gridW ? grid[gx + 1, gy] : TileType.VoidAir;
+
+        var hasVertWall = IsWall(n) || IsWall(s);
+        var hasHorizWall = IsWall(w) || IsWall(e);
+
+        // Parede vertical (Norte-Sul) => porta em perfil lateral (passagem Oeste <-> Leste)
+        if (hasVertWall && !hasHorizWall)
+        {
+            var isWood = IsWoodWall(n) || IsWoodWall(s);
+            var prop = isWood ? TibiaTerrainAtlas.PropKind.DoorVerticalWood : TibiaTerrainAtlas.PropKind.DoorVertical;
+            // Se o interior está à direita (Leste) e o exterior à esquerda (Oeste), espelha a porta para abrir para Oeste!
+            var flipWest = IsIndoorFloor(e) && !IsIndoorFloor(w);
+            return (prop, flipWest ? SpriteEffects.FlipHorizontally : SpriteEffects.None);
+        }
+
+        // Parede horizontal (Oeste-Leste) => porta frontal (passagem Norte <-> Sul)
+        var horizWood = IsWoodWall(w) || IsWoodWall(e);
+        var horizProp = horizWood ? TibiaTerrainAtlas.PropKind.DoorWood : TibiaTerrainAtlas.PropKind.Door;
+        // Se for porta na parede Norte (interior ao Sul), espelha a posição da maçaneta para variar naturalmente
+        var flipNorth = IsIndoorFloor(s) && !IsIndoorFloor(n);
+        return (horizProp, flipNorth ? SpriteEffects.FlipHorizontally : SpriteEffects.None);
+    }
+
+    private static TileType ResolveUnderlyingGroundForProp(
+        TileType[,] grid,
+        int gx,
+        int gy,
+        int gridW,
+        int gridH,
+        TileType propTile,
+        BiomeType tileBiome)
+    {
+        // Infere o piso real logo abaixo do objeto/overlay a partir dos pisos caminháveis adjacentes em raio 2
+        // (resolve inclusive objetos encostados em cantos, árvores em parques/bosques, escadas e armadilhas!)
+        var counts = new Dictionary<TileType, int>();
+
+        static bool IsFertileFloraSoil(TileType t) => t is
+            TileType.Grass or TileType.CherryGround or TileType.JungleFloor or
+            TileType.SavannaGrass or TileType.Swamp or TileType.MushroomFloor;
+
+        static bool IsNaturalTreeSoil(TileType t) =>
+            IsFertileFloraSoil(t) || t is
+            TileType.Sand or TileType.Snow or TileType.GraveyardSoil or
+            TileType.AshGround or TileType.AbyssGround;
+
+        void SampleNeighbor(int nx, int ny, int weight)
+        {
+            if (nx < 0 || nx >= gridW || ny < 0 || ny >= gridH)
+                return;
+            var nt = grid[nx, ny];
+            if (TibiaTerrainAtlas.HasOverhangingProp(nt) || TibiaTerrainAtlas.HasTransparentGroundOverlay(nt))
+                return;
+            if (nt is TileType.Water or TileType.DeepWater or TileType.Lava or TileType.VoidAir or TileType.MineRail)
+                return;
+
+            // Estradas não se amostram como piso subjacente de si mesmas
+            if (propTile == TileType.Road && nt == TileType.Road)
+                return;
+
+            // Flores só crescem em solo fértil natural (NUNCA sobre pedra/laje/madeira/estrada!)
+            if (propTile == TileType.FlowerBed && !IsFertileFloraSoil(nt))
+                return;
+
+            // Árvores só crescem em solo natural (NUNCA sobre lajes de pedra ou tábuas!)
+            if (propTile == TileType.Tree && !IsNaturalTreeSoil(nt))
+                return;
+
+            counts[nt] = counts.TryGetValue(nt, out var c) ? c + weight : weight;
+        }
+
+        // Anel 1: vizinhos cardinais (peso 6) e diagonais (peso 3)
+        SampleNeighbor(gx - 1, gy, 6);
+        SampleNeighbor(gx + 1, gy, 6);
+        SampleNeighbor(gx, gy - 1, 6);
+        SampleNeighbor(gx, gy + 1, 6);
+        SampleNeighbor(gx - 1, gy - 1, 3);
+        SampleNeighbor(gx + 1, gy - 1, 3);
+        SampleNeighbor(gx - 1, gy + 1, 3);
+        SampleNeighbor(gx + 1, gy + 1, 3);
+
+        // Anel 2 (caso o objeto esteja no canto de uma sala ou cercado por outros objetos/árvores!)
+        if (counts.Count == 0)
+        {
+            for (var dy = -2; dy <= 2; dy++)
+            {
+                for (var dx = -2; dx <= 2; dx++)
+                {
+                    if (Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1) continue;
+                    SampleNeighbor(gx + dx, gy + dy, 1);
+                }
+            }
+        }
+
+        if (counts.Count > 0)
+        {
+            // Objetos/overlays internos priorizam o piso do cômodo (HouseFloor/DungeonFloor/CaveFloor/RuinsFloor) quando adjacentes!
+            if (propTile is TileType.Campfire or TileType.Door or TileType.TreasureChest or TileType.Monument or TileType.Altar or TileType.StairsUp or TileType.StairsDown or TileType.TrapTile &&
+                counts.TryGetValue(TileType.HouseFloor, out var houseScore) && houseScore >= 3)
+            {
+                return TileType.HouseFloor;
+            }
+
+            var bestTile = TileType.Grass;
+            var bestScore = -1;
+            foreach (var kv in counts)
+            {
+                if (kv.Value > bestScore)
+                {
+                    bestScore = kv.Value;
+                    bestTile = kv.Key;
+                }
+            }
+            return bestTile;
+        }
+
+        return TibiaTerrainAtlas.GetUnderlyingGroundForProp(propTile, tileBiome);
     }
 
     private static int ComputeWallMask(TileType[,] grid, int gx, int gy, int w, int h, TileType self)

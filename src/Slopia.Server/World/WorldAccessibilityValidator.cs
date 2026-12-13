@@ -467,7 +467,7 @@ internal static class WorldAccessibilityValidator
     private static TileType ChooseContextualCarvedTile(TileType blockedTile) => blockedTile switch
     {
         TileType.Water or TileType.DeepWater or TileType.Lava => TileType.Bridge,
-        TileType.Mountain or TileType.Cliff or TileType.CaveWall => TileType.CaveFloor,
+        TileType.Mountain or TileType.Cliff or TileType.CaveWall => TileType.Road,
         TileType.Tree => TileType.Grass,
         TileType.StoneWall or TileType.WoodWall or TileType.Palisade => TileType.Door,
         _ => TileType.Road

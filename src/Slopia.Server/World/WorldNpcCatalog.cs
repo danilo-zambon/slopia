@@ -115,6 +115,7 @@ public static class WorldNpcCatalog
                 ColorHex = "#FFD700",
                 X = townSpawn.X - 2,
                 Y = townSpawn.Y - 2,
+                WanderRadius = 1,
                 AllowedActions = ["none", "open_shop", "small_discount", "refuse_service"],
                 ShopCatalog =
                 [

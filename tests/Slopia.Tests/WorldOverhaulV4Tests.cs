@@ -745,17 +745,47 @@ public sealed class WorldOverhaulV4Tests
                 for (var dx = -2; dx <= 2; dx++)
                     sim.Map.SetDynamicTile(cx + dx, cy + dy, 0, TileType.TownFloor);
 
+            // 1. Passo normal (cardinal) leva NormalMoveCooldownTicks (2 ticks)
+            var startX = hero.Record.X;
+            var startY = hero.Record.Y;
+            sim.StepTick();
+            sim.EnqueueCommand(hero.Record.Id, new MoveIntent(1, 0));
+            sim.StepTick();
+            Assert.Equal(startX + 1, hero.Record.X);
+            Assert.Equal(startY, hero.Record.Y);
+
+            // 1 tick depois do passo cardinal: ainda em cooldown (não anda)
+            sim.EnqueueCommand(hero.Record.Id, new MoveIntent(-1, 0));
+            sim.StepTick();
+            Assert.Equal(startX + 1, hero.Record.X);
+
+            // 2 ticks depois do passo cardinal: já pode andar!
+            sim.EnqueueCommand(hero.Record.Id, new MoveIntent(-1, 0));
+            sim.StepTick();
+            Assert.Equal(startX, hero.Record.X);
+
+            // Aguarda cooldown para testar todas as 4 diagonais (cada diagonal leva o DOBRO = 4 ticks!)
+            sim.StepTick();
+            sim.StepTick();
+
             (int Dx, int Dy)[] diagonals = [(1, -1), (-1, 1), (-1, -1), (1, 1)];
             foreach (var (dx, dy) in diagonals)
             {
                 var beforeX = hero.Record.X;
                 var beforeY = hero.Record.Y;
-                sim.StepTick();
-                sim.StepTick();
                 sim.EnqueueCommand(hero.Record.Id, new MoveIntent(dx, dy));
                 sim.StepTick();
                 Assert.Equal(beforeX + dx, hero.Record.X);
                 Assert.Equal(beforeY + dy, hero.Record.Y);
+
+                // Durante os próximos 3 ticks (total < 4 ticks), o cooldown diagonal bloqueia novo movimento!
+                for (var blockedTick = 0; blockedTick < WorldSimulation.DiagonalMoveCooldownTicks - 1; blockedTick++)
+                {
+                    sim.EnqueueCommand(hero.Record.Id, new MoveIntent(1, 0));
+                    sim.StepTick();
+                    Assert.Equal(beforeX + dx, hero.Record.X);
+                    Assert.Equal(beforeY + dy, hero.Record.Y);
+                }
             }
 
             // Bloqueia atravessar quina diagonal totalmente fechada por duas paredes ortogonais!
@@ -765,11 +795,20 @@ public sealed class WorldOverhaulV4Tests
             sim.Map.SetDynamicTile(sx, sy + 1, 0, TileType.StoneWall);
             sim.Map.SetDynamicTile(sx + 1, sy + 1, 0, TileType.TownFloor);
             sim.StepTick();
-            sim.StepTick();
             sim.EnqueueCommand(hero.Record.Id, new MoveIntent(1, 1));
             sim.StepTick();
             Assert.Equal(sx, hero.Record.X);
             Assert.Equal(sy, hero.Record.Y);
+
+            // PERMITE passar na diagonal entre duas árvores quando o tile diagonal de destino está livre!
+            sim.Map.SetDynamicTile(sx + 1, sy, 0, TileType.Tree);
+            sim.Map.SetDynamicTile(sx, sy + 1, 0, TileType.Tree);
+            sim.Map.SetDynamicTile(sx + 1, sy + 1, 0, TileType.Grass);
+            sim.StepTick();
+            sim.EnqueueCommand(hero.Record.Id, new MoveIntent(1, 1));
+            sim.StepTick();
+            Assert.Equal(sx + 1, hero.Record.X);
+            Assert.Equal(sy + 1, hero.Record.Y);
         }
         finally
         {

@@ -329,7 +329,21 @@ public sealed partial class SlopiaRootScreen
                 var capturedNodeId = node.NodeId;
 
                 var hovered = IsMouseInRect(cardX, cardY, 12, 5);
-                var rarityLabel = PtBrLabels.FormatSkillRarity(node.Rarity);
+                var treeResource = GetTreeResourceName(sheet, _heroTreeTab);
+                var scaledCardCur = SkillRankScaler.ScaleForRank(node.Skill, Math.Max(1, rank));
+                var scaledCardNext = rank < node.MaxRank ? SkillRankScaler.ScaleForRank(node.Skill, rank + 1) : null;
+                var cardTip = SkillMechanicsDescriber.BuildFullSkillTooltip(
+                    scaledCardCur,
+                    treeResource,
+                    node.Rarity,
+                    rank,
+                    node.MaxRank,
+                    node.RequiredLevel,
+                    scaledCardNext);
+                if (hovered)
+                {
+                    _hoverInfoText = cardTip;
+                }
                 _hotspots.Add(new UiHotspot(cardX, cardY, 12, 5, () =>
                 {
                     if (_heroTreeBranch == capturedC && _heroTreeRow == capturedR)
@@ -341,7 +355,7 @@ public sealed partial class SlopiaRootScreen
                         _heroTreeBranch = capturedC;
                         _heroTreeRow = capturedR;
                     }
-                }, $"[{rarityLabel}] {node.Skill.Name} ({rank}/{node.MaxRank} | Nv.{node.RequiredLevel} | {(node.Skill.Kind == SkillKind.Passive ? "Passiva" : $"Ativa {node.Skill.MpCost}M")}): {node.Skill.Description}"));
+                }, cardTip));
 
                 var rarityCol = GetSkillRarityColor(node.Rarity);
                 Color borderFg;
@@ -563,15 +577,36 @@ public sealed partial class SlopiaRootScreen
         var rarityCol = GetSkillRarityColor(node.Rarity);
         var rarityText = PtBrLabels.FormatSkillRarity(node.Rarity).ToUpperInvariant();
         var isEquipped = node.Skill.Kind == SkillKind.Active && IsSkillEquipped(sheet, node.Skill.Id);
+        var treeResource = GetTreeResourceName(sheet, _heroTreeTab);
+
+        var currentScaled = SkillRankScaler.ScaleForRank(node.Skill, Math.Max(1, rank));
+        var nextScaled = rank < node.MaxRank ? SkillRankScaler.ScaleForRank(node.Skill, rank + 1) : null;
+        var fullDetailTip = SkillMechanicsDescriber.BuildFullSkillTooltip(
+            currentScaled,
+            treeResource,
+            node.Rarity,
+            rank,
+            node.MaxRank,
+            node.RequiredLevel,
+            nextScaled);
+
+        // Permite parar o mouse sobre o painel de detalhes para ler todos os efeitos e mecânicas sem corte!
+        if (IsMouseInRect(cx, 13, 28, 13))
+        {
+            _hoverInfoText = fullDetailTip;
+        }
 
         // Nome completo com Word-Wrap (ZERO "...")
         var y = 13;
         y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, 2, node.Skill.Name, rarityCol, QudTheme.PanelBg));
 
-        var kindLabel = node.Skill.Kind == SkillKind.Passive ? "PASSIVA" : $"ATIVA ({node.Skill.MpCost}M)";
+        var kindLabel = node.Skill.Kind == SkillKind.Passive
+            ? "PASSIVA"
+            : $"ATIVA {node.Skill.MpCost}M | {PtBrLabels.FormatTarget(node.Skill.Target)}";
         var elemPt = PtBrLabels.FormatElement(node.Skill.Element);
-        var sigBadge = node.IsSignatureSkill ? " [SIG]" : "";
-        this.Print(cx, y++, AsciiUiHelpers.Truncate($"[{rarityText}]{sigBadge} {kindLabel} {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
+        var sigBadge = node.IsSignatureSkill ? "[SIG] " : "";
+        this.Print(cx, y++, AsciiUiHelpers.Truncate($"{sigBadge}[{rarityText}] {elemPt}", 28), QudTheme.AccentCyan, QudTheme.PanelBg);
+        this.Print(cx, y++, AsciiUiHelpers.Truncate(kindLabel, 28), QudTheme.TextMuted, QudTheme.PanelBg);
 
         // Barra de nível do nó + Poder Bruto (define Nível) / Complexidade (define Raridade)
         this.Print(cx, y, $"Nv {rank}/{node.MaxRank}", isEquipped ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
@@ -579,22 +614,34 @@ public sealed partial class SlopiaRootScreen
         this.Print(cx + 18, y, $"P:{node.PowerRating,3} C:{node.ComplexityRating,2}", QudTheme.TextMuted, QudTheme.PanelBg);
         y++;
 
-        // Descrição completa com Word-Wrap (sem cortar!)
-        var descMaxLines = Math.Max(2, 21 - y);
-        y += AsciiUiHelpers.PrintWrapped(this, cx, y, 28, descMaxLines, node.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
+        // Descrição com Word-Wrap
+        var descMaxLines = Math.Max(1, Math.Min(3, 21 - y));
+        if (y <= 20)
+        {
+            y += AsciiUiHelpers.PrintWrapped(this, cx, y, 28, descMaxLines, node.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg);
+        }
 
-        var currentScaled = SkillRankScaler.ScaleForRank(node.Skill, Math.Max(1, rank));
-        var nextScaled = rank < node.MaxRank ? SkillRankScaler.ScaleForRank(node.Skill, rank + 1) : null;
+        var mechanics = SkillMechanicsDescriber.GetMechanicExplanations(currentScaled, treeResource);
+        var effectsLimitY = mechanics.Count > 0 ? 22 : 25;
 
-        if (y < 24)
+        if (y <= effectsLimitY)
         {
             this.Print(cx, y++, rank == 0 ? "EFEITOS (NV.1):" : $"EFEITOS ({rank}->{(nextScaled is not null ? rank + 1 : rank)}):", QudTheme.AccentGold, QudTheme.PanelBg);
-            for (var i = 0; i < currentScaled.Effects.Count && y <= 24; i++)
+            for (var i = 0; i < currentScaled.Effects.Count && y <= effectsLimitY; i++)
             {
                 var curOp = currentScaled.Effects[i];
                 var nxtOp = (nextScaled is not null && i < nextScaled.Effects.Count) ? nextScaled.Effects[i] : null;
-                var summary = FormatEffectUpgradeLine(curOp, nxtOp, rank > 0);
-                y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, Math.Max(1, 25 - y), summary, QudTheme.AccentCyan, QudTheme.PanelBg));
+                var summary = SkillMechanicsDescriber.FormatEffectLine(curOp, treeResource, nxtOp, rank > 0);
+                y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, Math.Max(1, effectsLimitY + 1 - y), summary, QudTheme.AccentCyan, QudTheme.PanelBg));
+            }
+        }
+
+        if (mechanics.Count > 0 && y <= 24)
+        {
+            this.Print(cx, y++, "MECANICAS:", QudTheme.AccentEmerald, QudTheme.PanelBg);
+            for (var i = 0; i < mechanics.Count && y <= 25; i++)
+            {
+                y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 28, Math.Max(1, 26 - y), mechanics[i], QudTheme.TextMuted, QudTheme.PanelBg));
             }
         }
 
@@ -632,101 +679,9 @@ public sealed partial class SlopiaRootScreen
         AddButton(cx, 34, "[ESC] Voltar ao Mapa", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 28);
     }
 
-    private static string FormatEffectUpgradeLine(EffectOperation cur, EffectOperation? next, bool hasCurrent)
+    private string GetTreeResourceName(CharacterSheetMessage sheet, int treeSlot)
     {
-        var statPt = PtBrLabels.FormatStat(cur.ScalingStat);
-        if (cur.Op == EffectOp.Damage)
-            return hasCurrent && next is not null ? $"Dano {statPt}: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Dano {statPt}: {cur.Multiplier:F2}x";
-        if (cur.Op == EffectOp.Execute)
-            return hasCurrent && next is not null ? $"Execucao: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Execucao (<{(int)(cur.Percent * 100)}%): {cur.Multiplier:F2}x";
-        if (cur.Op == EffectOp.Heal)
-            return hasCurrent && next is not null ? $"Cura: {cur.Multiplier:F2}x -> {next.Multiplier:F2}x" : $"Cura {statPt}: {cur.Multiplier:F2}x";
-        if (cur.Op == EffectOp.Shield)
-            return hasCurrent && next is not null ? $"Escudo: {cur.Multiplier:F2}x -> {next.Multiplier:F2}x" : $"Escudo: {cur.Multiplier:F2}x";
-        if (cur.Op == EffectOp.Summon)
-            return hasCurrent && next is not null ? $"Invocar: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Invocar {cur.SummonName ?? "Aliado"} ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.Transform)
-            return hasCurrent && next is not null ? $"Forma: +{(int)(cur.Percent * 100)}%->+{(int)(next.Percent * 100)}%" : $"Forma +{(int)(cur.Percent * 100)}% ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.StealSkill)
-            return hasCurrent && next is not null ? $"Roubar Tec: {(int)(cur.Chance * 100)}%->{(int)(next.Chance * 100)}%" : $"Roubar Tecnica: {(int)(cur.Chance * 100)}%";
-        if (cur.Op == EffectOp.Lifesteal)
-            return hasCurrent && next is not null ? $"Dreno: {(int)(cur.Percent * 100)}% -> {(int)(next.Percent * 100)}%" : $"Roubo de Vida: {(int)(cur.Percent * 100)}%";
-        if (cur.Op == EffectOp.AtbShift)
-            return hasCurrent && next is not null ? $"Ritmo BTA: {cur.Delta:+#;-#}->{next.Delta:+#;-#}" : $"Ritmo BTA: {cur.Delta:+#;-#}";
-        if (cur.Op == EffectOp.ApplyStatus)
-        {
-            var stPt = PtBrLabels.FormatStatus(cur.Status);
-            return hasCurrent && next is not null ? $"{stPt}: {(int)(cur.Chance * 100)}%->{(int)(next.Chance * 100)}%" : $"{stPt} ({(int)(cur.Chance * 100)}%)";
-        }
-        if (cur.Op == EffectOp.PassiveTrigger)
-        {
-            var trigPt = PtBrLabels.FormatTrigger(cur.TriggerEvent);
-            return hasCurrent && next is not null ? $"{trigPt}: {(int)(cur.Chance * 100)}%->{(int)(next.Chance * 100)}%" : $"{trigPt} ({(int)(cur.Chance * 100)}%)";
-        }
-        if (cur.Op == EffectOp.StatMod)
-            return hasCurrent && next is not null ? $"{statPt}: +{(int)(cur.Percent * 100)}%->+{(int)(next.Percent * 100)}%" : $"Bonus {statPt}: +{(int)(cur.Percent * 100)}%";
-        if (cur.Op == EffectOp.Dispel)
-            return $"Dissipar {cur.Count} {PtBrLabels.FormatDispelKind(cur.DispelKind)}";
-        if (cur.Op == EffectOp.RestoreMp)
-            return hasCurrent && next is not null ? $"Mana: +{cur.Amount} -> +{next.Amount}" : $"Restaura +{cur.Amount} Mana";
-        if (cur.Op == EffectOp.ThreatMod)
-            return "Provocar Ameaca";
-        if (cur.Op == EffectOp.GainCharge)
-            return $"Acumula +{cur.Amount} Carga(s) Classe";
-        if (cur.Op == EffectOp.ConsumeCharge)
-            return hasCurrent && next is not null ? $"Consome Cargas: {cur.Multiplier:F2}x->{next.Multiplier:F2}x" : $"Consome Cargas ({cur.Multiplier:F2}x+)";
-        if (cur.Op == EffectOp.DomainExpand)
-            return $"Dominio: {cur.DomainName ?? "Arena"} ({PtBrLabels.FormatDomainRule(cur.DomainRule)})";
-        if (cur.Op == EffectOp.DomainBreak)
-            return $"Quebra Dominio ({cur.Multiplier:F2}x+)";
-        if (cur.Op == EffectOp.DivineIntervention)
-            return $"Deus: {cur.DeityName ?? "Panteao"} ({PtBrLabels.FormatDeityAspect(cur.DeityAspect)})";
-        if (cur.Op == EffectOp.CaptureMonster)
-            return cur.CaptureMode == CaptureMode.Shadow ? $"Extrair Sombra (<{(int)(cur.Percent * 100)}% HP)" : $"Capturar Monstro (<{(int)(cur.Percent * 100)}% HP)";
-        if (cur.Op == EffectOp.SummonCaptured)
-            return cur.CaptureMode == CaptureMode.Shadow ? $"Chamar Sombra ({cur.DurationTurns}t)" : $"Chamar Equipe ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.SetTrap)
-            return $"Armadilha: {cur.TrapName ?? PtBrLabels.FormatTrapKind(cur.TrapKind)}";
-        if (cur.Op == EffectOp.DelayedJudgment)
-            return $"Sentenca ({cur.DurationTurns}t): grava {(int)(cur.Percent * 100)}% dano aliado (1.5x se Marcado) e detona ignorando escudo!";
-        if (cur.Op == EffectOp.BindingVow)
-            return $"Voto ({cur.DurationTurns}t): {PtBrLabels.FormatBindingVow(cur.VowKind)}";
-        if (cur.Op == EffectOp.AdaptiveWheel)
-            return $"Roda ({cur.DurationTurns}t): adapta a cada elemento (-{(int)(cur.Percent * 100)}% dano futuro, +12% HP, +30% revide)";
-        if (cur.Op == EffectOp.FateSwap)
-            return "Inversao Causal: transfere debuffs, rouba buffs, equaliza % HP e inverte BTA!";
-        if (cur.Op == EffectOp.EchoLoop)
-            return $"Eco Recursivo x{cur.DurationTurns}: repete proximas skills com {(int)(cur.Percent * 100)}% poder e 0 MP!";
-        if (cur.Op == EffectOp.PhaseShiftRule)
-            return "Paradoxo 3 Ramos: Rouba Dominio inimigo | OU +1.65x em aliado | OU Escudo+Gravidade!";
-        if (cur.Op == EffectOp.CounterStance)
-            return $"Contra-Postura {cur.Multiplier:F2}x ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.MarkTarget)
-            return $"Marca Alvo +{(int)(cur.Potency * 100)}% ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.CloneStrike)
-            return $"Golpes Multiplos ({cur.Count}x {cur.Multiplier:F2}x)";
-        if (cur.Op == EffectOp.BloodPact)
-            return $"Pacto Sangue: {cur.Multiplier:F2}x (-{(int)(cur.Percent * 100)}% HP)";
-        if (cur.Op == EffectOp.EquivalentExchange)
-            return $"Troca Equivalente: {cur.Multiplier:F2}x";
-        if (cur.Op == EffectOp.ChainBounce)
-            return $"Cadeia ({cur.Count} saltos x {cur.Multiplier:F2}x)";
-        if (cur.Op == EffectOp.ManaBurn)
-            return $"Queima -{cur.Amount} Mana ({cur.Multiplier:F2}x)";
-        if (cur.Op == EffectOp.ReflectShield)
-            return $"Espelho {(int)(cur.Percent * 100)}% ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.ArmorBreak)
-            return $"Quebra -{(int)(cur.Percent * 100)}% DEF ({cur.DurationTurns}t)";
-        if (cur.Op == EffectOp.StatusDetonate)
-            return $"Detona Burn/Veneno ({cur.Multiplier:F2}x)";
-        if (cur.Op == EffectOp.TimeRewind)
-            return $"Rebobinar +{(int)(cur.Percent * 100)}% HP";
-        if (cur.Op == EffectOp.SoulLink)
-            return $"Elo Espiritual ({cur.Multiplier:F2}x)";
-        if (cur.Op == EffectOp.GravityCrush)
-            return $"Gravidade -{(int)(cur.Percent * 100)}% HP";
-        if (cur.Op == EffectOp.Overdrive)
-            return $"Sobrecarga +{(int)(cur.Percent * 100)}% +BTA";
-        return "Efeito Especial";
+        var classId = treeSlot == 0 ? sheet.BirthClassId : sheet.SpecializedClassId;
+        return GetClassResourceName(classId);
     }
 }

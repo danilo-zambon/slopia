@@ -210,11 +210,12 @@ public static class AsciiUiHelpers
         if (string.IsNullOrWhiteSpace(text) || maxWidth <= 1)
             return lines;
 
-        var safe = ToSafeAscii(text).Trim();
-        var paragraphs = safe.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var rawPara in paragraphs)
+        var rawParagraphs = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawPara in rawParagraphs)
         {
-            var para = rawPara.Trim();
+            var para = ToSafeAscii(rawPara).Trim();
+            if (para.Length == 0)
+                continue;
             var pos = 0;
             while (pos < para.Length && lines.Count < maxLines)
             {

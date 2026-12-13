@@ -26,7 +26,9 @@ public sealed class ConnectedPlayer
     public bool IsDisconnected { get; set; }
     public ZoneType LastZoneType { get; set; } = ZoneType.SafeTown;
     public BiomeType LastBiome { get; set; } = BiomeType.Town;
+    public string LastHuntId { get; set; } = string.Empty;
     public long LastMoveTick { get; set; }
+    public long NextMoveAllowedTick { get; set; }
     public bool MovedThisTick { get; set; }
     public bool IsDirty { get; set; } = true;
     public DeathStateDto? PendingDeath { get; set; }
@@ -995,12 +997,15 @@ public sealed partial class WorldSimulation
         outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
     }
 
+    public const int NormalMoveCooldownTicks = 2;
+    public const int DiagonalMoveCooldownTicks = NormalMoveCooldownTicks * 2;
+
     private void HandleMoveLocked(ConnectedPlayer player, int dx, int dy, List<OutboundMessage> outbox)
     {
         if (player.InBattleId is not null || player.PendingDeath is not null)
             return;
 
-        if (CurrentTick - player.LastMoveTick < 2)
+        if (CurrentTick < player.NextMoveAllowedTick)
             return;
 
         var stepX = Math.Clamp(dx, -1, 1);
@@ -1008,18 +1013,24 @@ public sealed partial class WorldSimulation
         if (stepX == 0 && stepY == 0)
             return;
 
+        var isDiagonal = stepX != 0 && stepY != 0;
+        var moveCooldown = isDiagonal ? DiagonalMoveCooldownTicks : NormalMoveCooldownTicks;
+
         var targetX = player.Record.X + stepX;
         var targetY = player.Record.Y + stepY;
+
+        static bool IsSolidWallCorner(TileType tile) =>
+            tile is TileType.StoneWall or TileType.WoodWall or TileType.CaveWall or TileType.Palisade or TileType.Cliff;
 
         if (player.InstanceId is not null && _instances.TryGetValue(player.InstanceId, out var inst))
         {
             if (!inst.IsWalkable(targetX, targetY))
                 return;
 
-            // Impede atravessar quina diagonal totalmente bloqueada por duas paredes ortogonais!
-            if (stepX != 0 && stepY != 0 &&
-                !inst.IsWalkable(player.Record.X + stepX, player.Record.Y) &&
-                !inst.IsWalkable(player.Record.X, player.Record.Y + stepY))
+            // Impede cortar quina apenas entre duas paredes estruturais fechadas (permite passar entre árvores e obstáculos abertos!)
+            if (isDiagonal &&
+                IsSolidWallCorner(inst.GetTile(player.Record.X + stepX, player.Record.Y)) &&
+                IsSolidWallCorner(inst.GetTile(player.Record.X, player.Record.Y + stepY)))
             {
                 return;
             }
@@ -1027,6 +1038,7 @@ public sealed partial class WorldSimulation
             player.Record.X = targetX;
             player.Record.Y = targetY;
             player.LastMoveTick = CurrentTick;
+            player.NextMoveAllowedTick = CurrentTick + moveCooldown;
             player.MovedThisTick = true;
             player.IsDirty = true;
             HandleInstanceTileEffectsAfterMoveLocked(player, inst, outbox);
@@ -1036,10 +1048,10 @@ public sealed partial class WorldSimulation
         if (!Map.IsWalkable(targetX, targetY, player.Record.Z))
             return;
 
-        // Regra clássica de diagonal: não permite cortar quina entre duas paredes/obstáculos fechados!
-        if (stepX != 0 && stepY != 0 &&
-            !Map.IsWalkable(player.Record.X + stepX, player.Record.Y, player.Record.Z) &&
-            !Map.IsWalkable(player.Record.X, player.Record.Y + stepY, player.Record.Z))
+        // Só bloqueia diagonal quando ambos os lados são paredes fechadas (permite passar na diagonal entre duas árvores!)
+        if (isDiagonal &&
+            IsSolidWallCorner(Map.GetTile(player.Record.X + stepX, player.Record.Y, player.Record.Z)) &&
+            IsSolidWallCorner(Map.GetTile(player.Record.X, player.Record.Y + stepY, player.Record.Z)))
         {
             return;
         }
@@ -1062,6 +1074,7 @@ public sealed partial class WorldSimulation
         player.Record.X = targetX;
         player.Record.Y = targetY;
         player.LastMoveTick = CurrentTick;
+        player.NextMoveAllowedTick = CurrentTick + moveCooldown;
         player.MovedThisTick = true;
         player.IsDirty = true;
 
@@ -1069,16 +1082,22 @@ public sealed partial class WorldSimulation
 
         var newBiome = Map.GetBiome(player.Record.X, player.Record.Y, player.Record.Z);
         var newZone = Map.GetZoneType(player.Record.X, player.Record.Y, player.Record.Z);
-        if (newBiome != player.LastBiome || newZone != player.LastZoneType)
+        var newHunt = Map.GetHuntZoneAt(player.Record.X, player.Record.Y, player.Record.Z);
+        var newHuntId = newHunt?.HuntId ?? string.Empty;
+        if (newBiome != player.LastBiome || newZone != player.LastZoneType || !string.Equals(newHuntId, player.LastHuntId, StringComparison.Ordinal))
         {
             player.LastBiome = newBiome;
             player.LastZoneType = newZone;
+            player.LastHuntId = newHuntId;
             var label = Map.GetRegionNameAt(player.Record.X, player.Record.Y, player.Record.Z);
             var category = newZone == ZoneType.OpenPvp ? "pvp" : "system";
+            var huntHint = newHunt is { SpeciesNames.Count: > 0 } && newZone != ZoneType.SafeTown
+                ? $" [Hunt: {string.Join(", ", newHunt.SpeciesNames)}]"
+                : "";
             var extra = newZone == ZoneType.OpenPvp
                 ? $" (ATENCAO: PvP Aberto! Trava de Combate {_pvpConfig.CombatLockSeconds}s + risco de perda parcial de itens/ouro!)"
                 : "";
-            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Regiao: {label}{extra}")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage(category, $"Regiao: {label}{huntHint}{extra}")));
         }
     }
 
@@ -2037,6 +2056,15 @@ public sealed partial class WorldSimulation
             if (new GridPos(wx, wy).ManhattanDistance(new GridPos(monster.HomeX, monster.HomeY)) <= maxLeash &&
                 CanMonsterStepTo(monster, inst, wx, wy))
             {
+                // Monstros de Hunt patrulham estritamente dentro da própria área de farm (estilo Tibia)!
+                if (inst is null && monster.WorldEventId is null && monster.EnemyVillageId is null && !monster.GuardedChestPos.HasValue)
+                {
+                    var homeHuntId = Map.GetHuntZoneAt(monster.HomeX, monster.HomeY, monster.Z)?.HuntId;
+                    var nextHuntId = Map.GetHuntZoneAt(wx, wy, monster.Z)?.HuntId;
+                    if (homeHuntId is not null && !string.Equals(homeHuntId, nextHuntId, StringComparison.Ordinal))
+                        continue;
+                }
+
                 monster.X = wx;
                 monster.Y = wy;
             }

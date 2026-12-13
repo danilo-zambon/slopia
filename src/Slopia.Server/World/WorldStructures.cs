@@ -127,9 +127,9 @@ public sealed class WorldStructureRegistry
 
         Cities =
         [
-            new("vila_slopia", "Vila de Slopia", townSpawn, townSpawn.X - 15, townSpawn.X + 15, townSpawn.Y - 12, townSpawn.Y + 12),
-            new("bastilha_sol", "Bastilha do Sol", centralSpawn, centralSpawn.X - 13, centralSpawn.X + 13, centralSpawn.Y - 11, centralSpawn.Y + 11),
-            new("cidadela_astral", "Cidadela Astral", easternSpawn, easternSpawn.X - 13, easternSpawn.X + 13, easternSpawn.Y - 11, easternSpawn.Y + 11)
+            new("vila_slopia", "Vila de Slopia", townSpawn, townSpawn.X - 21, townSpawn.X + 21, townSpawn.Y - 17, townSpawn.Y + 17),
+            new("bastilha_sol", "Bastilha do Sol", centralSpawn, centralSpawn.X - 19, centralSpawn.X + 19, centralSpawn.Y - 15, centralSpawn.Y + 15),
+            new("cidadela_astral", "Cidadela Astral", easternSpawn, easternSpawn.X - 19, easternSpawn.X + 19, easternSpawn.Y - 15, easternSpawn.Y + 15)
         ];
 
         var structures = new List<WorldStructureInfo>();
@@ -153,7 +153,7 @@ public sealed class WorldStructureRegistry
                 city.Spawn.Y,
                 (city.MaxX - city.MinX) / 2,
                 (city.MaxY - city.MinY) / 2,
-                MinZ: -1,
+                MinZ: city.Id == "vila_slopia" ? -2 : -1,
                 MaxZ: 2,
                 ThemeBiome: BiomeType.Town,
                 RecommendedLevel: city.Id == "vila_slopia" ? 1 : (city.Id == "bastilha_sol" ? 20 : 50),
@@ -173,6 +173,8 @@ public sealed class WorldStructureRegistry
                 StampBastilhaDoSol(city, sInfo, wsX, wsY, chests);
             else
                 StampCidadelaAstral(city, sInfo, wsX, wsY, chests);
+
+            ValidateCityCoherence(city);
         }
 
         // --- 10 MASMORRAS FÍSICAS INTEGRADAS AO MAPA (ESPAÇADAS NATURALMENTE PELO CONTINENTE!) ---
@@ -302,6 +304,9 @@ public sealed class WorldStructureRegistry
 
         // --- ESTRUTURAS EXTRAS DE AMBIENTAÇÃO DETALHADAS ---
         StampAtmosphericStructures(midY, structures, chests);
+
+        // Valida todas as portas estáticas (cidades, masmorras, marcos e estruturas) para nenhuma abrir em parede ou obstáculo!
+        ValidateAllStaticDoors();
 
         // --- 6 ALDEIAS DE INIMIGOS QUE SE EXPANDEM COM O TEMPO (DISTRIBUÍDAS ORGANICAMENTE!) ---
         enemyVillages.AddRange(
@@ -480,7 +485,7 @@ public sealed class WorldStructureRegistry
         var minX = city.MinX; var maxX = city.MaxX;
         var minY = city.MinY; var maxY = city.MaxY;
 
-        // Muralha fortificada + 4 portões largos de 3 tiles + avenidas amplas de 3 tiles!
+        // Grande muralha fortificada (43×35) + 4 portões largos de 3 tiles + avenidas amplas de 3 tiles!
         DrawHollowRect(minX, minY, maxX, maxY, 0, TileType.StoneWall, TileType.TownFloor, BiomeType.Town);
         for (var d = -1; d <= 1; d++)
         {
@@ -488,65 +493,85 @@ public sealed class WorldStructureRegistry
             for (var y = minY; y <= maxY; y++) SetTile(cx + d, y, 0, TileType.Road, BiomeType.Town);
         }
 
-        // Guaritas laterais nos 4 portões
+        // Guaritas laterais simétricas nos 4 portões
         SetTile(minX + 1, cy - 2, 0, TileType.StoneWall, BiomeType.Town);
         SetTile(minX + 1, cy + 2, 0, TileType.StoneWall, BiomeType.Town);
         SetTile(maxX - 1, cy - 2, 0, TileType.StoneWall, BiomeType.Town);
         SetTile(maxX - 1, cy + 2, 0, TileType.StoneWall, BiomeType.Town);
+        SetTile(cx - 2, minY + 1, 0, TileType.StoneWall, BiomeType.Town);
+        SetTile(cx + 2, minY + 1, 0, TileType.StoneWall, BiomeType.Town);
+        SetTile(cx - 2, maxY - 1, 0, TileType.StoneWall, BiomeType.Town);
+        SetTile(cx + 2, maxY - 1, 0, TileType.StoneWall, BiomeType.Town);
 
-        // Praça Central arborizada com Fonte, Jardins, Árvores Ornamentais e Waystone
-        FillRect(cx - 4, cy - 4, cx + 4, cy + 4, 0, TileType.TownFloor, BiomeType.Town);
+        // Praça Central Monumental (cx-6..cx+6, cy-5..cy+5) com Fonte, Waystone e 4 Canteiros Planejados 2×2!
+        FillRect(cx - 6, cy - 5, cx + 6, cy + 5, 0, TileType.TownFloor, BiomeType.Town);
         SetTile(cx, cy - 1, 0, TileType.Fountain, BiomeType.Town);
         _plaqueTiles[(cx, cy - 1, 0)] = info;
         SetTile(wsX, wsY, 0, TileType.Waystone, BiomeType.Town);
-        SetTile(cx - 3, cy - 3, 0, TileType.FlowerBed, BiomeType.Town);
-        SetTile(cx + 3, cy - 3, 0, TileType.FlowerBed, BiomeType.Town);
-        SetTile(cx - 3, cy + 3, 0, TileType.FlowerBed, BiomeType.Town);
-        SetTile(cx + 3, cy + 3, 0, TileType.FlowerBed, BiomeType.Town);
-        SetTile(cx - 4, cy - 4, 0, TileType.Tree, BiomeType.Town);
-        SetTile(cx + 4, cy + 4, 0, TileType.Tree, BiomeType.Town);
         SetTile(cx, cy, 0, TileType.TownFloor, BiomeType.Town);
 
-        // Quarteirão NW: Mercado Grande de Aldo (preserva cx-2, cy-2 livre!)
-        DrawHollowRect(minX + 3, minY + 3, cx - 3, cy - 3, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx - 3, cy - 4, 0, TileType.Door, BiomeType.Town);
-        SetTile(cx - 6, cy - 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(minX + 5, minY + 5, 0, TileType.FlowerBed, BiomeType.Town);
+        // 4 Jardins ornamentais 2×2 coerentes (grama + flores nos cantos da praça, nunca flor solta em piso!)
+        (int Jx, int Jy)[] plazaGardens = [(cx - 5, cy - 4), (cx + 4, cy - 4), (cx - 5, cy + 3), (cx + 4, cy + 3)];
+        foreach (var (jx, jy) in plazaGardens)
+        {
+            FillRect(jx, jy, jx + 1, jy + 1, 0, TileType.Grass, BiomeType.Town);
+            SetTile(jx, jy, 0, TileType.FlowerBed, BiomeType.Town);
+            SetTile(jx + 1, jy + 1, 0, TileType.FlowerBed, BiomeType.Town);
+        }
+
+        // Quarteirão NW: Grande Mercado de Aldo + Galeria Comercial (amplo, limpo, sem plantas soltas!)
+        DrawHollowRect(minX + 3, minY + 3, cx - 5, cy - 6, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx - 5, cy - 9, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 9, cy - 6, 0, TileType.Door, BiomeType.Town);
+        // Depósito / Galeria anexa ao Mercado (com corredor livre de 2 tiles até a porta do Mercado!)
+        DrawHollowRect(minX + 3, cy - 5, minX + 9, cy - 2, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(minX + 9, cy - 3, 0, TileType.Door, BiomeType.Town);
+
+        // Quarteirão NE: Grande Forja Arcana de Bram (piso de PEDRA + 2 Fornalhas/Bigornas reais — ZERO lava solta!)
+        DrawHollowRect(cx + 5, minY + 3, maxX - 3, cy - 6, 0, TileType.StoneWall, TileType.TownFloor, BiomeType.Town);
+        SetTile(cx + 5, cy - 9, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 9, cy - 6, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 8, minY + 4, 0, TileType.Forge, BiomeType.Town);
+        SetTile(cx + 12, minY + 4, 0, TileType.Forge, BiomeType.Town);
+        SetTile(maxX - 5, minY + 4, 0, TileType.Campfire, BiomeType.Town);
+        // Capela menor a leste (com corredor livre até a porta da Forja!)
+        DrawHollowRect(maxX - 9, cy - 5, maxX - 3, cy - 2, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(maxX - 9, cy - 3, 0, TileType.Door, BiomeType.Town);
+        SetTile(maxX - 6, cy - 4, 0, TileType.Altar, BiomeType.Town);
+
+        // Quarteirão SW: Taverna do Dragão Adormecido (2 andares limpos) + Bosque/Parque Interno cercado!
+        DrawHollowRect(minX + 3, cy + 5, cx - 5, maxY - 3, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx - 8, cy + 5, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 5, cy + 9, 0, TileType.Door, BiomeType.Town);
+        // Lareira da taverna sobre o próprio piso de madeira (renderizador infere HouseFloor sob a fogueira!)
+        SetTile(minX + 5, maxY - 5, 0, TileType.Campfire, BiomeType.Town);
+        _plaqueTiles[(minX + 5, maxY - 5, 0)] = info;
+
+        // Parque Arborizado do Bairro SW (afastado da porta norte da Taverna, com faixa limpa de grama, flores e árvores!)
+        FillRect(minX + 3, cy + 2, minX + 9, cy + 4, 0, TileType.Grass, BiomeType.Town);
+        SetTile(minX + 4, cy + 3, 0, TileType.Tree, BiomeType.Town);
+        SetTile(minX + 6, cy + 3, 0, TileType.FlowerBed, BiomeType.Town);
+        SetTile(minX + 8, cy + 3, 0, TileType.Tree, BiomeType.Town);
+
+        // Quarteirão SE: Quartel da Guarda, Biblioteca Real & Acesso aos Esgotos!
+        DrawHollowRect(cx + 5, cy + 5, maxX - 3, maxY - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx + 10, cy + 5, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 5, cy + 9, 0, TileType.Door, BiomeType.Town);
+        SetTile(maxX - 6, maxY - 6, 0, TileType.Monument, BiomeType.Town);
+        _plaqueTiles[(maxX - 6, maxY - 6, 0)] = info;
+
+        // Preserva posições exatas dos 4 NPCs da Vila (Aldo, Bram, Guarda, Erudita)
         SetTile(cx - 2, cy - 2, 0, TileType.TownFloor, BiomeType.Town);
-
-        // Quarteirão NE: Forja Arcana de Bram (dupla fornalha + bigorna!)
-        DrawHollowRect(cx + 3, minY + 3, maxX - 3, cy - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx + 3, cy - 4, 0, TileType.Door, BiomeType.Town);
-        SetTile(cx + 6, cy - 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(maxX - 4, minY + 4, 0, TileType.Campfire, BiomeType.Town);
-        SetTile(maxX - 4, minY + 6, 0, TileType.Lava, BiomeType.Town);
         SetTile(cx + 3, cy - 2, 0, TileType.TownFloor, BiomeType.Town);
-
-        // Quarteirão SW: Taverna do Dragão Adormecido (2 andares + jardim lateral!)
-        DrawHollowRect(minX + 3, cy + 3, cx - 3, maxY - 3, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx - 6, cy + 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(cx - 3, cy + 5, 0, TileType.Door, BiomeType.Town);
-        SetTile(minX + 5, maxY - 4, 0, TileType.Campfire, BiomeType.Town);
-        _plaqueTiles[(minX + 5, maxY - 4, 0)] = info;
-
-        // Quarteirão SE: Quartel da Guarda & Sala de Mapas + acesso aos Esgotos!
-        DrawHollowRect(cx + 3, cy + 3, maxX - 3, maxY - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx + 6, cy + 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(cx + 3, cy + 5, 0, TileType.Door, BiomeType.Town);
-        SetTile(maxX - 5, maxY - 5, 0, TileType.Monument, BiomeType.Town);
-        _plaqueTiles[(maxX - 5, maxY - 5, 0)] = info;
-
-        // Preserva posições exatas dos 4 NPCs da Vila
         SetTile(cx + 5, cy, 0, TileType.Road, BiomeType.Town);
         SetTile(cx, cy - 4, 0, TileType.Road, BiomeType.Town);
 
-        // Z=+1: Passarela da muralha + 4 Torres + 2º Andar da Taverna + Z=+2 Mirante!
+        // Z=+1: Passarela completa da muralha + 4 Torres + 2º Andar amplo da Taverna (limpo!) + Z=+2 Mirante!
         for (var x = minX; x <= maxX; x++) { SetTile(x, minY, 1, TileType.TownFloor, BiomeType.Town); SetTile(x, maxY, 1, TileType.TownFloor, BiomeType.Town); }
         for (var y = minY; y <= maxY; y++) { SetTile(minX, y, 1, TileType.TownFloor, BiomeType.Town); SetTile(maxX, y, 1, TileType.TownFloor, BiomeType.Town); }
 
-        DrawHollowRect(minX + 3, cy + 3, cx - 3, maxY - 3, 1, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(minX + 6, cy + 6, 1, TileType.FlowerBed, BiomeType.Town);
-        LinkStairs(minX + 4, cy + 4, 0, 1, landingDx: 1, landingDy: 0);
+        DrawHollowRect(minX + 3, cy + 5, cx - 5, maxY - 3, 1, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
+        LinkStairs(minX + 4, cy + 6, 0, 1, landingDx: 1, landingDy: 0);
 
         (int Tx, int Ty)[] towers = [(minX + 1, minY + 1), (maxX - 1, minY + 1), (minX + 1, maxY - 1), (maxX - 1, maxY - 1)];
         for (var i = 0; i < towers.Length; i++)
@@ -563,15 +588,22 @@ public sealed class WorldStructureRegistry
             }
         }
 
-        // Z=-1: Esgotos / Catacumbas de Slopia (canais cruzados, pontes e câmara secreta!)
+        // Z=-1: Esgotos de Slopia (ampliados, com canais cruzados, pontes e descida para Z=-2 Catacumbas!)
         var sewerX = cx + 3;
         var sewerY = maxY - 3;
-        DrawHollowRect(cx - 9, cy + 1, cx + 9, maxY - 1, -1, TileType.CaveWall, TileType.DungeonFloor, BiomeType.Town);
-        for (var x = cx - 8; x <= cx + 8; x++) SetTile(x, cy + 6, -1, (x == cx || x == cx - 5) ? TileType.Bridge : TileType.Water, BiomeType.Town);
-        for (var y = cy + 2; y <= maxY - 2; y++) SetTile(cx - 2, y, -1, (y == cy + 4 || y == cy + 8) ? TileType.Bridge : TileType.Water, BiomeType.Town);
-        SetTile(cx - 7, cy + 3, -1, TileType.TreasureChest, BiomeType.Town);
-        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx - 7, cy + 3, -1, 3, BiomeType.Plains, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Esgotos)"));
+        SetTile(sewerX - 1, sewerY, 0, TileType.TownFloor, BiomeType.Town);
+        DrawHollowRect(cx - 12, cy + 2, cx + 12, maxY - 1, -1, TileType.CaveWall, TileType.DungeonFloor, BiomeType.Town);
+        for (var x = cx - 11; x <= cx + 11; x++) SetTile(x, cy + 8, -1, (x == cx || x == cx - 6 || x == cx + 6) ? TileType.Bridge : TileType.Water, BiomeType.Town);
+        for (var y = cy + 3; y <= maxY - 2; y++) SetTile(cx - 3, y, -1, (y == cy + 5 || y == cy + 11) ? TileType.Bridge : TileType.Water, BiomeType.Town);
+        SetTile(cx - 9, cy + 4, -1, TileType.TreasureChest, BiomeType.Town);
+        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx - 9, cy + 4, -1, 3, BiomeType.Plains, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Esgotos)"));
         LinkHoleDown(sewerX, sewerY, 0, -1, landingDx: -1, landingDy: 0);
+
+        // Z=-2: Galerias Profundas dos Esgotos de Slopia (1ª Hunt subterrânea de iniciantes!)
+        DrawHollowRect(cx - 10, cy + 4, cx + 10, maxY - 2, -2, TileType.CaveWall, TileType.CaveFloor, BiomeType.Plains);
+        SetTile(cx + 7, cy + 12, -2, TileType.TreasureChest, BiomeType.Plains);
+        chests.Add(new WorldChestSpawn($"chest_city_deep_{city.Id}", cx + 7, cy + 12, -2, 5, BiomeType.Plains, RequiresGuards: true, GuardCount: 1, $"{city.Name} (Catacumbas Z:-2)"));
+        LinkHoleDown(cx - 7, cy + 12, -1, -2, landingDx: 1, landingDy: 0);
     }
 
     private void StampBastilhaDoSol(CityHubInfo city, WorldStructureInfo info, int wsX, int wsY, List<WorldChestSpawn> chests)
@@ -580,7 +612,7 @@ public sealed class WorldStructureRegistry
         var minX = city.MinX; var maxX = city.MaxX;
         var minY = city.MinY; var maxY = city.MaxY;
 
-        // Fortaleza Solar em degraus com piso de arenito/pedra, canal de oásis interno e Templo Solar no 2º andar!
+        // Grande Fortaleza Solar (39×31) com canal de oásis interno, jardins de palmeiras, Forja Solar e Templo de 3 andares!
         DrawHollowRect(minX, minY, maxX, maxY, 0, TileType.StoneWall, TileType.TownFloor, BiomeType.Town);
         for (var d = -1; d <= 1; d++)
         {
@@ -588,52 +620,61 @@ public sealed class WorldStructureRegistry
             for (var y = minY; y <= maxY; y++) SetTile(cx + d, y, 0, TileType.Road, BiomeType.Town);
         }
 
-        // Canal de água refrescante cruzando a praça com pontes douradas!
+        // Canal de água refrescante cruzando os bairros norte com pontes de pedra!
         for (var x = minX + 3; x <= maxX - 3; x++)
-            if (Math.Abs(x - cx) >= 4)
-                SetTile(x, cy - 5, 0, Math.Abs(x - cx) == 6 ? TileType.Bridge : TileType.Water, BiomeType.Town);
+            if (Math.Abs(x - cx) >= 5)
+                SetTile(x, cy - 6, 0, (Math.Abs(x - cx) == 9 || Math.Abs(x - cx) == 10) ? TileType.Bridge : TileType.Water, BiomeType.Town);
 
-        // Praça Solar Central com Fonte, 4 Altares Solares e Waystone
-        FillRect(cx - 4, cy - 3, cx + 4, cy + 3, 0, TileType.TownFloor, BiomeType.Town);
+        // Praça Solar Central (cx-5..cx+5, cy-4..cy+4) com Fonte, Braseiros simétricos e Waystone
+        FillRect(cx - 5, cy - 4, cx + 5, cy + 4, 0, TileType.TownFloor, BiomeType.Town);
         SetTile(cx, cy - 1, 0, TileType.Fountain, BiomeType.Town);
         _plaqueTiles[(cx, cy - 1, 0)] = info;
         SetTile(wsX, wsY, 0, TileType.Waystone, BiomeType.Town);
-        SetTile(cx - 3, cy - 1, 0, TileType.Campfire, BiomeType.Town);
-        SetTile(cx + 3, cy - 1, 0, TileType.Campfire, BiomeType.Town);
+        SetTile(cx - 4, cy - 3, 0, TileType.Campfire, BiomeType.Town);
+        SetTile(cx + 4, cy - 3, 0, TileType.Campfire, BiomeType.Town);
+        SetTile(cx - 4, cy + 3, 0, TileType.Campfire, BiomeType.Town);
+        SetTile(cx + 4, cy + 3, 0, TileType.Campfire, BiomeType.Town);
         SetTile(cx, cy, 0, TileType.TownFloor, BiomeType.Town);
 
-        // Bazar de Selena (NW) e Forja Solar de Kael (NE) — preserva (cx-3,cy-2), (cx+3,cy-2), (cx,cy+3)
-        DrawHollowRect(minX + 2, minY + 2, cx - 5, cy - 2, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx - 5, cy - 3, 0, TileType.Door, BiomeType.Town);
-        DrawHollowRect(cx + 5, minY + 2, maxX - 2, cy - 2, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx + 5, cy - 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(maxX - 3, minY + 3, 0, TileType.Lava, BiomeType.Town);
+        // Bazar de Selena (NW) e Grande Forja Solar de Kael (NE — piso de pedra + TileType.Forge!)
+        DrawHollowRect(minX + 3, minY + 3, cx - 6, cy - 8, 0, TileType.WoodWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx - 6, cy - 10, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 10, cy - 8, 0, TileType.Door, BiomeType.Town);
 
-        // Caravançarai & Templo Solar (Sul)
-        DrawHollowRect(minX + 2, cy + 3, cx - 3, maxY - 2, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx - 5, cy + 3, 0, TileType.Door, BiomeType.Town);
-        DrawHollowRect(cx + 3, cy + 3, maxX - 2, maxY - 2, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
-        SetTile(cx + 5, cy + 3, 0, TileType.Door, BiomeType.Town);
-        SetTile(cx + 7, cy + 6, 0, TileType.Altar, BiomeType.Town);
-        _plaqueTiles[(cx + 7, cy + 6, 0)] = info;
+        DrawHollowRect(cx + 6, minY + 3, maxX - 3, cy - 8, 0, TileType.StoneWall, TileType.TownFloor, BiomeType.Town);
+        SetTile(cx + 6, cy - 10, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 10, cy - 8, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 10, minY + 4, 0, TileType.Forge, BiomeType.Town);
+        SetTile(cx + 14, minY + 4, 0, TileType.Forge, BiomeType.Town);
 
-        // Z=+1: Templo Solar Elevado + Terraço de Caravanas + Z=+2 Pináculo do Sol!
-        DrawHollowRect(cx + 2, cy + 2, maxX - 1, maxY - 1, 1, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
-        SetTile(cx + 7, cy + 6, 1, TileType.Altar, BiomeType.Town);
-        SetTile(cx + 5, cy + 5, 1, TileType.Campfire, BiomeType.Town);
-        SetTile(cx + 9, cy + 5, 1, TileType.Campfire, BiomeType.Town);
-        LinkStairs(cx + 4, cy + 4, 0, 1, landingDx: 1, landingDy: 0);
+        // Caravançarai (SW) & Grande Templo Solar (SE)
+        DrawHollowRect(minX + 3, cy + 5, cx - 4, maxY - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx - 8, cy + 5, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 4, cy + 9, 0, TileType.Door, BiomeType.Town);
 
-        FillRect(cx + 5, cy + 4, cx + 9, cy + 8, 2, TileType.RuinsFloor, BiomeType.Town);
-        SetTile(cx + 7, cy + 6, 2, TileType.Monument, BiomeType.Town);
-        _plaqueTiles[(cx + 7, cy + 6, 2)] = info;
-        LinkStairs(cx + 6, cy + 7, 1, 2, landingDx: 1, landingDy: 0);
+        DrawHollowRect(cx + 4, cy + 5, maxX - 3, maxY - 3, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(cx + 8, cy + 5, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 4, cy + 9, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 10, cy + 9, 0, TileType.Altar, BiomeType.Town);
+        _plaqueTiles[(cx + 10, cy + 9, 0)] = info;
 
-        // Z=-1: Cripta Solar Subterrânea
-        DrawHollowRect(cx - 7, cy + 2, cx + 7, maxY - 1, -1, TileType.CaveWall, TileType.DungeonFloor, BiomeType.Town);
-        SetTile(cx - 5, cy + 5, -1, TileType.TreasureChest, BiomeType.Town);
-        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx - 5, cy + 5, -1, 22, BiomeType.Desert, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Cripta Solar)"));
-        LinkHoleDown(cx - 4, cy + 5, 0, -1, landingDx: 1, landingDy: 0);
+        // Z=+1: Templo Solar Elevado + Passarela + Z=+2 Pináculo do Sol!
+        DrawHollowRect(cx + 3, cy + 4, maxX - 2, maxY - 2, 1, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(cx + 10, cy + 9, 1, TileType.Altar, BiomeType.Town);
+        SetTile(cx + 7, cy + 7, 1, TileType.Campfire, BiomeType.Town);
+        SetTile(cx + 13, cy + 7, 1, TileType.Campfire, BiomeType.Town);
+        LinkStairs(cx + 6, cy + 7, 0, 1, landingDx: 1, landingDy: 0);
+
+        FillRect(cx + 7, cy + 6, cx + 13, cy + 11, 2, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(cx + 10, cy + 9, 2, TileType.Monument, BiomeType.Town);
+        _plaqueTiles[(cx + 10, cy + 9, 2)] = info;
+        LinkStairs(cx + 8, cy + 10, 1, 2, landingDx: 1, landingDy: 0);
+
+        // Z=-1: Cripta Solar Subterrânea Ampliada
+        DrawHollowRect(cx - 10, cy + 3, cx + 10, maxY - 2, -1, TileType.CaveWall, TileType.DungeonFloor, BiomeType.Town);
+        SetTile(cx - 7, cy + 8, -1, TileType.TreasureChest, BiomeType.Town);
+        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx - 7, cy + 8, -1, 22, BiomeType.Desert, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Cripta Solar)"));
+        LinkHoleDown(cx - 6, cy + 7, 0, -1, landingDx: 1, landingDy: 0);
     }
 
     private void StampCidadelaAstral(CityHubInfo city, WorldStructureInfo info, int wsX, int wsY, List<WorldChestSpawn> chests)
@@ -642,7 +683,7 @@ public sealed class WorldStructureRegistry
         var minX = city.MinX; var maxX = city.MaxX;
         var minY = city.MinY; var maxY = city.MaxY;
 
-        // Cidadela Concêntrica Arcana com cristais luminosos, anel rúnico e Espiral Astral de 3 andares!
+        // Grande Cidadela Concêntrica Arcana (39×31) com anel de cristais, 4 salões amplos e Espiral Astral de 3 andares!
         DrawHollowRect(minX, minY, maxX, maxY, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
         for (var d = -1; d <= 1; d++)
         {
@@ -650,13 +691,12 @@ public sealed class WorldStructureRegistry
             for (var y = minY; y <= maxY; y++) SetTile(cx + d, y, 0, TileType.Road, BiomeType.Town);
         }
 
-        // Anel de Cristais Arcanos ao redor da Praça Central
-        DrawRing(cx, cy, 6, 0, TileType.Crystal, BiomeType.Town);
-        // Abre os 4 eixos das avenidas através do anel de cristais!
+        // Anel de Cristais Arcanos ao redor da Praça Central (raio 5: 2+ tiles de corredor livre até os salões!)
+        DrawRing(cx, cy, 5, 0, TileType.Crystal, BiomeType.Town);
         for (var d = -1; d <= 1; d++)
         {
-            for (var x = cx - 7; x <= cx + 7; x++) SetTile(x, cy + d, 0, TileType.Road, BiomeType.Town);
-            for (var y = cy - 7; y <= cy + 7; y++) SetTile(cx + d, y, 0, TileType.Road, BiomeType.Town);
+            for (var x = cx - 6; x <= cx + 6; x++) SetTile(x, cy + d, 0, TileType.Road, BiomeType.Town);
+            for (var y = cy - 6; y <= cy + 6; y++) SetTile(cx + d, y, 0, TileType.Road, BiomeType.Town);
         }
 
         FillRect(cx - 4, cy - 3, cx + 4, cy + 3, 0, TileType.TownFloor, BiomeType.Town);
@@ -665,25 +705,32 @@ public sealed class WorldStructureRegistry
         SetTile(wsX, wsY, 0, TileType.Waystone, BiomeType.Town);
         SetTile(cx, cy, 0, TileType.TownFloor, BiomeType.Town);
 
-        // 4 Torres/Salões nos cantos (Cofre Orin, Forja Draven, Espiral Astral, Quartel Riven)
-        DrawHollowRect(minX + 2, minY + 2, cx - 5, cy - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx - 5, cy - 4, 0, TileType.Door, BiomeType.Town);
-        DrawHollowRect(cx + 5, minY + 2, maxX - 2, cy - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx + 5, cy - 4, 0, TileType.Door, BiomeType.Town);
-        SetTile(maxX - 3, minY + 3, 0, TileType.Lava, BiomeType.Town);
-        DrawHollowRect(minX + 2, cy + 3, cx - 4, maxY - 2, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
-        SetTile(cx - 4, cy + 5, 0, TileType.Door, BiomeType.Town);
-        DrawHollowRect(cx + 4, cy + 3, maxX - 2, maxY - 2, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
-        SetTile(cx + 4, cy + 5, 0, TileType.Door, BiomeType.Town);
+        // 4 Salões amplos nos cantos (Cofre Orin, Grande Forja Draven em pedra + Forge, Espiral Astral, Quartel Riven)
+        DrawHollowRect(minX + 3, minY + 3, cx - 8, cy - 5, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx - 8, cy - 8, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 12, cy - 5, 0, TileType.Door, BiomeType.Town);
+
+        DrawHollowRect(cx + 8, minY + 3, maxX - 3, cy - 5, 0, TileType.StoneWall, TileType.TownFloor, BiomeType.Town);
+        SetTile(cx + 8, cy - 8, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 12, cy - 5, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 11, minY + 4, 0, TileType.Forge, BiomeType.Town);
+        SetTile(cx + 15, minY + 4, 0, TileType.Forge, BiomeType.Town);
+
+        DrawHollowRect(minX + 3, cy + 5, cx - 7, maxY - 3, 0, TileType.StoneWall, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(cx - 7, cy + 8, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx - 11, cy + 5, 0, TileType.Door, BiomeType.Town);
+
+        DrawHollowRect(cx + 7, cy + 5, maxX - 3, maxY - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
+        SetTile(cx + 7, cy + 8, 0, TileType.Door, BiomeType.Town);
+        SetTile(cx + 11, cy + 5, 0, TileType.Door, BiomeType.Town);
 
         // Z=+1 Biblioteca Arcana Circular -> Z=+2 Observatório das Estrelas!
-        FillCircle(cx, cy, 6, 1, TileType.RuinsFloor, BiomeType.Town);
-        SetTile(cx - 4, cy, 1, TileType.Crystal, BiomeType.Town);
-        SetTile(cx + 4, cy, 1, TileType.Crystal, BiomeType.Town);
-        SetTile(cx, cy - 4, 1, TileType.Altar, BiomeType.Town);
-        LinkStairs(cx - 6, cy + 5, 0, 1, landingDx: 1, landingDy: 0);
-        // Liga a escada SW ao círculo de Z=+1
-        FillRect(cx - 7, cy + 3, cx - 2, cy + 6, 1, TileType.RuinsFloor, BiomeType.Town);
+        FillCircle(cx, cy, 7, 1, TileType.RuinsFloor, BiomeType.Town);
+        SetTile(cx - 5, cy, 1, TileType.Crystal, BiomeType.Town);
+        SetTile(cx + 5, cy, 1, TileType.Crystal, BiomeType.Town);
+        SetTile(cx, cy - 5, 1, TileType.Altar, BiomeType.Town);
+        LinkStairs(cx - 9, cy + 8, 0, 1, landingDx: 1, landingDy: 0);
+        FillRect(cx - 10, cy + 4, cx - 3, cy + 9, 1, TileType.RuinsFloor, BiomeType.Town);
 
         FillCircle(cx, cy, 4, 2, TileType.RuinsFloor, BiomeType.Town);
         SetTile(cx, cy, 2, TileType.Altar, BiomeType.Town);
@@ -694,12 +741,127 @@ public sealed class WorldStructureRegistry
         _plaqueTiles[(cx, cy, 2)] = info;
         LinkStairs(cx, cy + 3, 1, 2, landingDx: 1, landingDy: 0);
 
-        // Z=-1: Câmara de Contenção Arcana
-        FillCircle(cx, cy, 7, -1, TileType.DungeonFloor, BiomeType.Town);
-        SetTile(cx + 4, cy - 3, -1, TileType.TreasureChest, BiomeType.Town);
-        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx + 4, cy - 3, -1, 52, BiomeType.ArcaneRuins, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Cofre Arcano)"));
-        LinkHoleDown(cx + 6, cy + 5, 0, -1, landingDx: -1, landingDy: 0);
-        FillRect(cx + 2, cy + 3, cx + 7, cy + 6, -1, TileType.DungeonFloor, BiomeType.Town);
+        // Z=-1: Câmara de Contenção Arcana Ampliada
+        FillCircle(cx, cy, 9, -1, TileType.DungeonFloor, BiomeType.Town);
+        SetTile(cx + 5, cy - 4, -1, TileType.TreasureChest, BiomeType.Town);
+        chests.Add(new WorldChestSpawn($"chest_city_{city.Id}", cx + 5, cy - 4, -1, 52, BiomeType.ArcaneRuins, RequiresGuards: false, GuardCount: 0, $"{city.Name} (Cofre Arcano)"));
+        LinkHoleDown(cx + 9, cy + 8, 0, -1, landingDx: -1, landingDy: 0);
+        FillRect(cx + 3, cy + 4, cx + 10, cy + 9, -1, TileType.DungeonFloor, BiomeType.Town);
+    }
+
+    /// <summary>
+    /// Garante coerência arquitetural nas cidades: nenhum tile selvagem/perigoso (Lava, Pântano,
+    /// Canteiro ou Árvore) pode existir isolado sobre piso interno de madeira (HouseFloor) ou sem contexto!
+    /// </summary>
+    private void ValidateCityCoherence(CityHubInfo city)
+    {
+        for (var z = 0; z <= 2; z++)
+        {
+            for (var y = city.MinY + 1; y < city.MaxY; y++)
+            {
+                for (var x = city.MinX + 1; x < city.MaxX; x++)
+                {
+                    if (!_staticBlueprintTiles.TryGetValue((x, y, z), out var tile))
+                        continue;
+
+                    if (tile is TileType.Lava or TileType.Swamp)
+                    {
+                        _staticBlueprintTiles[(x, y, z)] = TileType.Forge;
+                        continue;
+                    }
+
+                    if (tile is TileType.FlowerBed or TileType.Tree)
+                    {
+                        // Verifica se está cercado por piso interno de madeira ou sem outro tile natural adjacente
+                        var hasHouseNeighbor =
+                            (_staticBlueprintTiles.TryGetValue((x - 1, y, z), out var l) && l == TileType.HouseFloor) ||
+                            (_staticBlueprintTiles.TryGetValue((x + 1, y, z), out var r) && r == TileType.HouseFloor) ||
+                            (_staticBlueprintTiles.TryGetValue((x, y - 1, z), out var u) && u == TileType.HouseFloor) ||
+                            (_staticBlueprintTiles.TryGetValue((x, y + 1, z), out var d) && d == TileType.HouseFloor);
+                        var hasNaturalNeighbor =
+                            (_staticBlueprintTiles.TryGetValue((x - 1, y, z), out l) && l is TileType.Grass or TileType.FlowerBed or TileType.Tree) ||
+                            (_staticBlueprintTiles.TryGetValue((x + 1, y, z), out r) && r is TileType.Grass or TileType.FlowerBed or TileType.Tree) ||
+                            (_staticBlueprintTiles.TryGetValue((x, y - 1, z), out u) && u is TileType.Grass or TileType.FlowerBed or TileType.Tree) ||
+                            (_staticBlueprintTiles.TryGetValue((x, y + 1, z), out d) && d is TileType.Grass or TileType.FlowerBed or TileType.Tree);
+
+                        if (hasHouseNeighbor || !hasNaturalNeighbor)
+                        {
+                            _staticBlueprintTiles[(x, y, z)] = hasHouseNeighbor ? TileType.HouseFloor : TileType.TownFloor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Valida TODAS as portas (TileType.Door) registradas em estruturas estáticas:
+    /// nenhuma porta pode abrir contra uma parede, cristal, água/mar, lava ou outro obstáculo!
+    /// </summary>
+    private void ValidateAllStaticDoors()
+    {
+        static bool IsWallLike(TileType t) =>
+            t is TileType.StoneWall or TileType.WoodWall or TileType.CaveWall or TileType.Palisade or TileType.Door;
+
+        var doorKeys = _staticBlueprintTiles
+            .Where(kv => kv.Value == TileType.Door)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        foreach (var (x, y, z) in doorKeys)
+        {
+            var hasN = _staticBlueprintTiles.TryGetValue((x, y - 1, z), out var n);
+            var hasS = _staticBlueprintTiles.TryGetValue((x, y + 1, z), out var s);
+            var hasW = _staticBlueprintTiles.TryGetValue((x - 1, y, z), out var w);
+            var hasE = _staticBlueprintTiles.TryGetValue((x + 1, y, z), out var e);
+
+            var horizWall = (hasW && IsWallLike(w)) || (hasE && IsWallLike(e));
+            var vertWall = (hasN && IsWallLike(n)) || (hasS && IsWallLike(s));
+            var biome = _overrideBiomes.TryGetValue((x, y, z), out var b) ? b : BiomeType.Town;
+            var clearFloor = biome == BiomeType.Town ? TileType.TownFloor : TileType.Road;
+
+            void EnsurePassable(int px, int py, bool hasTile, TileType cur)
+            {
+                if (!hasTile)
+                {
+                    SetTile(px, py, z, clearFloor, biome);
+                    return;
+                }
+                if (!TileGlyphs.IsWalkable(cur) && !IsWallLike(cur))
+                {
+                    SetTile(px, py, z, cur is TileType.Water or TileType.DeepWater or TileType.Lava ? TileType.Bridge : clearFloor, biome);
+                }
+            }
+
+            if (horizWall && !vertWall)
+            {
+                if ((hasN && IsWallLike(n)) || (hasS && IsWallLike(s)))
+                {
+                    _staticBlueprintTiles[(x, y, z)] = (hasW && w == TileType.WoodWall) || (hasE && e == TileType.WoodWall)
+                        ? TileType.WoodWall
+                        : TileType.StoneWall;
+                }
+                else
+                {
+                    EnsurePassable(x, y - 1, hasN, n);
+                    EnsurePassable(x, y + 1, hasS, s);
+                }
+            }
+            else if (vertWall && !horizWall)
+            {
+                if ((hasW && IsWallLike(w)) || (hasE && IsWallLike(e)))
+                {
+                    _staticBlueprintTiles[(x, y, z)] = (hasN && n == TileType.WoodWall) || (hasS && s == TileType.WoodWall)
+                        ? TileType.WoodWall
+                        : TileType.StoneWall;
+                }
+                else
+                {
+                    EnsurePassable(x - 1, y, hasW, w);
+                    EnsurePassable(x + 1, y, hasE, e);
+                }
+            }
+        }
     }
 
     // ===================== 10 MASMORRAS COM 5 ARQUITETURAS TEMÁTICAS ÚNICAS =====================

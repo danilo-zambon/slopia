@@ -134,6 +134,48 @@ public sealed class TibiaPixelCanvas
             }
     }
 
+    // Matriz ordenada Bayer 4×4 (0..15 / 16) para dithering artesanal estilo pixel-art Tibia
+    private static readonly float[] Bayer4x4 =
+    [
+        0f / 16f,  8f / 16f,  2f / 16f, 10f / 16f,
+        12f / 16f, 4f / 16f, 14f / 16f,  6f / 16f,
+        3f / 16f, 11f / 16f,  1f / 16f,  9f / 16f,
+        15f / 16f, 7f / 16f, 13f / 16f,  5f / 16f
+    ];
+
+    public static float BayerThreshold(int x, int y) =>
+        Bayer4x4[((y & 3) << 2) | (x & 3)];
+
+    /// <summary>
+    /// Técnica clássica de pixel-art (hue-shifting): realces ficam levemente mais quentes (amarelo/ouro)
+    /// e sombras mais frias (azul/violeta), dando volume vivo e natural às sprites!
+    /// </summary>
+    public static Color HueShiftHighlight(Color c, float amount = 0.22f) => new(
+        Math.Clamp((int)(c.R + (255 - c.R) * amount * 1.12f), 0, 255),
+        Math.Clamp((int)(c.G + (255 - c.G) * amount * 1.02f), 0, 255),
+        Math.Clamp((int)(c.B + (255 - c.B) * amount * 0.72f), 0, 255),
+        c.A);
+
+    public static Color HueShiftShadow(Color c, float amount = 0.30f) => new(
+        Math.Clamp((int)(c.R * (1f - amount * 1.12f)), 0, 255),
+        Math.Clamp((int)(c.G * (1f - amount * 1.00f)), 0, 255),
+        Math.Clamp((int)(c.B * (1f - amount * 0.78f) + 6f * amount), 0, 255),
+        c.A);
+
+    private static Color SampleFiveToneShading(int x, int y, float shade, Color light, Color mid, Color dark)
+    {
+        var spec = HueShiftHighlight(light, 0.32f);
+        var deep = HueShiftShadow(dark, 0.32f);
+        var dither = (BayerThreshold(x, y) - 0.5f) * 0.16f;
+        var s = shade + dither;
+
+        if (s > 0.68f) return spec;
+        if (s > 0.24f) return light;
+        if (s > -0.18f) return mid;
+        if (s > -0.56f) return dark;
+        return deep;
+    }
+
     public void FillCircleShaded(float cx, float cy, float radius, Color light, Color mid, Color dark)
     {
         var r2 = radius * radius;
@@ -150,12 +192,15 @@ public sealed class TibiaPixelCanvas
                 var d2 = (dx * dx) + (dy * dy);
                 if (d2 > r2) continue;
 
-                // Iluminação oblíqua 3/4 estilo Tibia (luz vinda de cima-esquerda!)
+                // Iluminação esférica 3D oblíqua 3/4 estilo Tibia (luz NW + sombra core + leve luz rebatida SE!)
                 var nx = dx / Math.Max(1f, radius);
                 var ny = dy / Math.Max(1f, radius);
-                var shade = (-nx * 0.55f) + (-ny * 0.65f);
-                var col = shade > 0.25f ? light : (shade < -0.22f ? dark : mid);
-                BlendPixel(x, y, col);
+                var nz = MathF.Sqrt(MathF.Max(0f, 1f - (nx * nx + ny * ny)));
+                var shade = (-nx * 0.52f) + (-ny * 0.62f) + (nz * 0.34f) - 0.12f;
+                // Sutil rim-light rebatido na borda inferior direita para destacar silhuetas
+                if (nz < 0.32f && nx > 0.35f && ny > 0.35f)
+                    shade += 0.22f;
+                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
             }
         }
     }
@@ -190,10 +235,40 @@ public sealed class TibiaPixelCanvas
             {
                 var nx = (x - cx) / Math.Max(0.5f, rx);
                 var ny = (y - cy) / Math.Max(0.5f, ry);
-                if ((nx * nx) + (ny * ny) > 1f) continue;
-                var shade = (-nx * 0.55f) + (-ny * 0.65f);
-                var col = shade > 0.28f ? light : (shade < -0.22f ? dark : mid);
-                BlendPixel(x, y, col);
+                var d2 = (nx * nx) + (ny * ny);
+                if (d2 > 1f) continue;
+                var nz = MathF.Sqrt(MathF.Max(0f, 1f - d2));
+                var shade = (-nx * 0.52f) + (-ny * 0.62f) + (nz * 0.34f) - 0.12f;
+                if (nz < 0.30f && nx > 0.38f && ny > 0.38f)
+                    shade += 0.20f;
+                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Desenha um aglomerado orgânico de folhagem estilo árvores do Tibia (bordas irregulares de folhas +
+    /// 5 tons com hue-shifting + micro-folhas sombreadas por baixo).
+    /// </summary>
+    public void FillLeafCluster(float cx, float cy, float rx, float ry, Color light, Color mid, Color dark, int seed)
+    {
+        var minX = (int)MathF.Floor(cx - rx - 2);
+        var maxX = (int)MathF.Ceiling(cx + rx + 2);
+        var minY = (int)MathF.Floor(cy - ry - 2);
+        var maxY = (int)MathF.Ceiling(cy + ry + 2);
+        for (var y = minY; y <= maxY; y++)
+        {
+            for (var x = minX; x <= maxX; x++)
+            {
+                var nx = (x - cx) / Math.Max(1f, rx);
+                var ny = (y - cy) / Math.Max(1f, ry);
+                var jitter = ((PixelHash(x / 2, y / 2, seed) % 100) / 100f - 0.5f) * 0.34f;
+                var d2 = (nx * nx) + (ny * ny) + jitter;
+                if (d2 > 1f) continue;
+
+                var leafDot = ((PixelHash(x, y, seed + 19) % 100) / 100f - 0.5f) * 0.28f;
+                var shade = (-nx * 0.50f) + (-ny * 0.65f) + (1f - MathF.Sqrt(MathF.Max(0f, d2))) * 0.28f + leafDot - 0.08f;
+                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
             }
         }
     }
@@ -237,14 +312,13 @@ public sealed class TibiaPixelCanvas
             {
                 var nx = w > 1 ? (px / (float)(w - 1)) : 0.5f;
                 var ny = h > 1 ? (py / (float)(h - 1)) : 0.5f;
-                var s = (1f - nx) * 0.60f + (1f - ny) * 0.40f;
+                var s = ((1f - nx) * 0.62f + (1f - ny) * 0.38f) * 1.8f - 0.85f;
                 if (ditherSeed != 0)
                 {
-                    var n = ((PixelHash(x + px, y + py, ditherSeed) & 7) - 3.5f) * 0.025f;
+                    var n = ((PixelHash(x + px, y + py, ditherSeed) & 7) - 3.5f) * 0.04f;
                     s += n;
                 }
-                var col = s > 0.66f ? light : (s < 0.34f ? dark : mid);
-                BlendPixel(x + px, y + py, col);
+                BlendPixel(x + px, y + py, SampleFiveToneShading(x + px, y + py, s, light, mid, dark));
             }
         }
     }
@@ -274,9 +348,9 @@ public sealed class TibiaPixelCanvas
 
                 var nx = dx / Math.Max(1f, radius);
                 var ny = dy / Math.Max(1f, radius);
-                var shade = (-nx * 0.55f) + (-ny * 0.65f);
-                var col = shade > 0.25f ? light : (shade < -0.22f ? dark : mid);
-                BlendPixel(x, y, col);
+                var nz = MathF.Sqrt(MathF.Max(0f, 1f - (d2 / Math.Max(0.01f, r2))));
+                var shade = (-nx * 0.54f) + (-ny * 0.58f) + (nz * 0.32f) - 0.10f;
+                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
             }
         }
     }
@@ -331,28 +405,35 @@ public sealed class TibiaPixelCanvas
     }
 
     /// <summary>
-    /// Adiciona contorno pixel-art nítido de 1px ao redor de uma sub-região do canvas (estilo sprites Tibia!).
+    /// Adiciona contorno "sel-out" (contorno colorido escurecido coerente com a cor do vizinho)
+    /// estilo pixel-art Tibia avançada, muito mais vivo que preto chapado!
     /// </summary>
     public void AddOutlineInRect(int rx, int ry, int rw, int rh, Color outlineColor)
     {
-        var copy = new bool[rw * rh];
+        var copy = new Color[rw * rh];
         for (var y = 0; y < rh; y++)
             for (var x = 0; x < rw; x++)
-                copy[(y * rw) + x] = GetPixel(rx + x, ry + y).A >= 160;
+                copy[(y * rw) + x] = GetPixel(rx + x, ry + y);
 
         for (var y = 0; y < rh; y++)
         {
             for (var x = 0; x < rw; x++)
             {
-                if (copy[(y * rw) + x]) continue;
-                var hasOpaqueNeighbor =
-                    (x > 0 && copy[(y * rw) + x - 1]) ||
-                    (x + 1 < rw && copy[(y * rw) + x + 1]) ||
-                    (y > 0 && copy[((y - 1) * rw) + x]) ||
-                    (y + 1 < rh && copy[((y + 1) * rw) + x]);
+                if (copy[(y * rw) + x].A >= 160) continue;
 
-                if (hasOpaqueNeighbor)
-                    SetPixel(rx + x, ry + y, outlineColor);
+                Color sample = default;
+                var found = false;
+                if (y > 0 && copy[((y - 1) * rw) + x].A >= 160) { sample = copy[((y - 1) * rw) + x]; found = true; }
+                else if (x > 0 && copy[(y * rw) + x - 1].A >= 160) { sample = copy[(y * rw) + x - 1]; found = true; }
+                else if (x + 1 < rw && copy[(y * rw) + x + 1].A >= 160) { sample = copy[(y * rw) + x + 1]; found = true; }
+                else if (y + 1 < rh && copy[((y + 1) * rw) + x].A >= 160) { sample = copy[((y + 1) * rw) + x]; found = true; }
+
+                if (found)
+                {
+                    // Sel-out: mistura 62% da cor de contorno com 38% de uma sombra profunda do próprio objeto
+                    var tinted = LerpColor(outlineColor, HueShiftShadow(sample, 0.72f), 0.38f);
+                    SetPixel(rx + x, ry + y, new Color(tinted.R, tinted.G, tinted.B, (byte)255));
+                }
             }
         }
     }
