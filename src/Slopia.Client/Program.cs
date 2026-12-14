@@ -6,6 +6,8 @@ using Slopia.Client.Services;
 using Slopia.Client.UI;
 using Slopia.Core.Classes;
 
+NativeLibraryBootstrap.Initialize();
+
 var serverHistory = new ServerHistoryStore();
 var mostRecentServer = serverHistory.Entries.FirstOrDefault();
 
