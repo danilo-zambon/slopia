@@ -6,9 +6,10 @@ namespace Slopia.Client.Graphics;
 
 /// <summary>
 /// Sprites 4-direcionais (Sul, Norte, Leste, Oeste) em alta definição 64×64 / 96×96 estilo Tibia 3/4:
-/// - Norte (costas): capa esvoaçante completa com dobras e barra dourada, aljava/espada nas costas, nuca/elmo/chapéu vistos por trás!
-/// - Leste / Oeste (perfil 3/4): silhueta lateral autêntica com cabeça de perfil, nariz/olho/crista, arma à frente, escudo/capa atrás e passada horizontal!
-/// - Monstros & Chefes 64×64 / 96×96: costas (espinhos dorsais, asas, cauda, carapaça) e perfil lateral (focinho, garras, asas e cauda em movimento)!
+/// - Norte (costas): capa drapeada com dobras reais e barra dourada, aljava/alaúde/mochila nas costas, nuca/elmo/chapéu vistos por trás!
+/// - Leste / Oeste (perfil 3/4): silhueta lateral autêntica com cabeça de perfil, nariz/olho/crista, arma metálica à frente, capa atrás e passada horizontal!
+/// - NPCs exclusivos (Mercador, Ferreiro, Capitã da Guarda, Guia de Missões, Estalajadeiro) em todas as 4 direções!
+/// - Monstros & Chefes 64×64 / 96×96: costas (placas dorsais, espinhos, asas, cauda) e perfil lateral com sombreamento direcional NW + Sel-Out + Cleanup!
 /// </summary>
 public sealed partial class TibiaCreatureAtlas
 {
@@ -50,7 +51,7 @@ public sealed partial class TibiaCreatureAtlas
     {
         var col = ((frame % Frames) + Frames) % Frames;
         var useLarge = (tileFootprint > 1 || kind is MonsterSpriteKind.DungeonBoss or MonsterSpriteKind.RaidBoss) &&
-                       _largeMonsterRows.TryGetValue(kind, out var largeRow);
+                       _largeMonsterRows.TryGetValue(kind, out _);
 
         if (useLarge)
         {
@@ -116,202 +117,196 @@ public sealed partial class TibiaCreatureAtlas
         var bob = (f == 1 || f == 3) ? -2 : 0;
         var lLeg = f == 1 ? -4 : (f == 3 ? 2 : 0);
         var rLeg = f == 3 ? -4 : (f == 1 ? 2 : 0);
-        var capeSway = f == 1 ? -2 : (f == 3 ? 2 : 0);
+        var capeSway = f == 1 ? -3 : (f == 3 ? 3 : 0);
         var (aLit, aMid, aDark, cape, accent, trim, hair) = GetHeroPalette(outfit);
-        var leatherLit = new Color(134, 88, 52);
-        var leatherMid = new Color(96, 62, 34);
-        var leatherDark = new Color(58, 36, 18);
-        var outline = new Color(18, 14, 20);
+        var armorMat = GetHeroArmorMaterial(outfit);
+        var leatherLit = new Color(144, 94, 54);
+        var leatherMid = new Color(98, 60, 34);
+        var leatherDark = new Color(56, 32, 20);
+        var legDark = TibiaPixelCanvas.HueShiftShadow(aDark, 0.24f);
+        var outline = new Color(20, 14, 24);
 
-        // Arma levemente visível à direita/esquerda do corpo de costas
+        // Arma levemente visível à direita do corpo visto de costas
         if (outfit is HeroOutfitKind.Mage or HeroOutfitKind.Druid or HeroOutfitKind.Necromancer)
         {
-            c.DrawLine(47, 50 + bob, 52, 16 + bob, leatherMid, 3);
-            c.FillCircleShaded(52, 14 + bob, 4.5f, trim, accent, aDark);
+            c.FillTaperedCapsule(47, 50 + bob, 52, 16 + bob, 1.8f, 2.0f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+            c.FillCircleShaded(52, 14 + bob, 4.6f, Color.White, accent, aDark, PixelMaterial.Crystal);
         }
         else if (outfit is HeroOutfitKind.Knight or HeroOutfitKind.Paladin or HeroOutfitKind.Samurai)
         {
-            c.DrawLine(48, 42 + bob, 54, 15 + bob, new Color(224, 234, 248), 3);
+            c.DrawMetallicBlade(48, 42 + bob, 55, 14 + bob, 2.2f, new Color(188, 204, 228), Color.White);
             c.DrawLine(45, 38 + bob, 53, 39 + bob, accent, 2);
         }
 
-        // Botas e pernas vistas por trás (calcanhares articulados!)
-        c.FillRectShaded(22, 44 + lLeg, 8, 10, aMid, aDark, TibiaPixelCanvas.AdjustBrightness(aDark, -18));
-        c.FillRectShaded(21, 52 + lLeg, 9, 8, leatherLit, leatherMid, leatherDark);
-        c.FillRect(21, 58 + lLeg, 9, 2, new Color(36, 22, 14));
-        c.FillRectShaded(34, 44 + rLeg, 8, 10, aMid, aDark, TibiaPixelCanvas.AdjustBrightness(aDark, -18));
-        c.FillRectShaded(34, 52 + rLeg, 9, 8, leatherLit, leatherMid, leatherDark);
-        c.FillRect(34, 58 + rLeg, 9, 2, new Color(36, 22, 14));
+        // Botas e pernas vistas por trás
+        c.FillTaperedCapsule(26, 44 + lLeg, 25, 53 + lLeg, 4.0f, 3.4f, aMid, aDark, legDark, armorMat);
+        c.FillRectShaded(21, 52 + lLeg, 9, 8, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+        c.FillRect(21, 58 + lLeg, 9, 2, new Color(34, 20, 18));
+        c.FillTaperedCapsule(38, 44 + rLeg, 39, 53 + rLeg, 4.0f, 3.4f, aMid, aDark, legDark, armorMat);
+        c.FillRectShaded(34, 52 + rLeg, 9, 8, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+        c.FillRect(34, 58 + rLeg, 9, 2, new Color(34, 20, 18));
 
         // Braços laterais + Ombreiras vistas por trás
-        c.FillCapsuleShaded(18, 30 + bob, 14, 40 + bob, 3.6f, aLit, aMid, aDark);
-        c.FillCapsuleShaded(46, 30 + bob, 50, 40 + bob, 3.6f, aLit, aMid, aDark);
-        c.FillEllipseShaded(20, 28 + bob, 6.5f, 5.0f, aLit, aMid, aDark);
-        c.FillEllipseShaded(44, 28 + bob, 6.5f, 5.0f, aLit, aMid, aDark);
+        c.FillTaperedCapsule(18, 30 + bob, 14, 40 + bob, 3.8f, 3.0f, aLit, aMid, aDark, armorMat);
+        c.FillTaperedCapsule(46, 30 + bob, 50, 40 + bob, 3.8f, 3.0f, aLit, aMid, aDark, armorMat);
+        c.FillEllipseShaded(20, 28 + bob, 6.5f, 4.8f, aLit, aMid, aDark, armorMat);
+        c.FillEllipseShaded(44, 28 + bob, 6.5f, 4.8f, aLit, aMid, aDark, armorMat);
 
-        // Capa completa em primeiro plano cobrindo as costas com dobras realistas e emblema!
-        var capeLit = TibiaPixelCanvas.AdjustBrightness(cape, 28);
-        var capeDark = TibiaPixelCanvas.AdjustBrightness(cape, -34);
-        c.FillTriangle(20, 26 + bob, 44, 26 + bob, 49 + capeSway, 55 + bob, capeDark);
-        c.FillTriangle(20, 26 + bob, 44, 26 + bob, 15 + capeSway, 55 + bob, cape);
-        c.FillRectShaded(19 + capeSway / 2, 27 + bob, 26, 26, capeLit, cape, capeDark, ditherSeed: 13);
-        c.DrawLine(25 + capeSway / 2, 29 + bob, 22 + capeSway, 53 + bob, capeDark, 2);
-        c.DrawLine(32 + capeSway / 2, 29 + bob, 32 + capeSway, 53 + bob, capeLit, 1);
-        c.DrawLine(39 + capeSway / 2, 29 + bob, 41 + capeSway, 53 + bob, capeDark, 2);
-        c.DrawLine(17 + capeSway, 52 + bob, 47 + capeSway, 52 + bob, accent, 2);
-        // Emblema / Aljava / Alaúde nas costas!
+        // Capa drapeada em primeiro plano cobrindo as costas com ondas realistas e emblema
+        c.FillDrapedCape(32, 26 + bob, 12, 16, 29, capeSway, cape, accent, foldCount: 4);
+
         if (outfit == HeroOutfitKind.Ranger)
         {
-            c.FillCapsuleShaded(23, 27 + bob, 39, 43 + bob, 4.0f, leatherLit, leatherMid, leatherDark);
+            c.FillTaperedCapsule(23, 27 + bob, 39, 43 + bob, 4.2f, 3.2f, leatherLit, leatherMid, leatherDark, PixelMaterial.Leather);
             c.DrawLine(20, 20 + bob, 24, 27 + bob, Color.White, 2);
             c.DrawLine(24, 19 + bob, 27, 27 + bob, new Color(230, 82, 72), 2);
         }
         else if (outfit == HeroOutfitKind.Bard)
         {
-            c.FillEllipseShaded(32, 39 + bob, 7f, 8.5f, leatherLit, leatherMid, leatherDark);
+            c.FillEllipseShaded(32, 39 + bob, 7.2f, 8.6f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
             c.DrawLine(32, 31 + bob, 37, 17 + bob, leatherLit, 2);
             c.FillCircle(32, 40 + bob, 2.5f, leatherDark);
         }
         else
         {
-            c.FillCircle(32 + capeSway / 2, 38 + bob, 4.2f, accent);
-            c.FillCircle(32 + capeSway / 2, 38 + bob, 2.0f, trim);
+            c.FillCircleShaded(32 + capeSway / 2, 38 + bob, 4.2f, Color.White, accent, TibiaPixelCanvas.HueShiftShadow(accent, 0.40f), PixelMaterial.Gold);
         }
 
         // Cabeça vista por trás (sem rosto: cabelo / elmo / chapéu / capuz!)
-        var hairLit = TibiaPixelCanvas.AdjustBrightness(hair, 22);
-        var hairDark = TibiaPixelCanvas.AdjustBrightness(hair, -26);
+        var hairLit = TibiaPixelCanvas.HueShiftHighlight(hair, 0.24f);
+        var hairDark = TibiaPixelCanvas.HueShiftShadow(hair, 0.30f);
+        c.ApplyCastShadowEllipse(32, 27 + bob, 8.5f, 3.2f, 0.34f);
+
         if (outfit == HeroOutfitKind.Mage)
         {
-            c.FillCircleShaded(32, 19 + bob, 8.2f, hairLit, hair, hairDark);
-            c.FillEllipseShaded(32, 13 + bob, 14.5f, 4.2f, aLit, aMid, aDark);
-            c.FillTriangle(21, 12 + bob, 43, 12 + bob, 31, 1 + bob, aMid);
-            c.FillTriangle(21, 12 + bob, 32, 12 + bob, 31, 2 + bob, aLit);
-            c.FillRect(23, 11 + bob, 18, 2, accent);
+            c.FillCircleShaded(32, 19 + bob, 8.2f, hairLit, hair, hairDark, PixelMaterial.Fur);
+            c.FillEllipseShaded(32, 13 + bob, 14.8f, 4.2f, aLit, aMid, aDark, PixelMaterial.Cloth);
+            c.FillTriangleShaded(21, 12 + bob, 43, 12 + bob, 31, 1 + bob, aLit, aMid, aDark, PixelMaterial.Cloth);
+            c.FillRectShaded(23, 11 + bob, 18, 2, Color.White, accent, TibiaPixelCanvas.HueShiftShadow(accent, 0.35f), material: PixelMaterial.Gold);
         }
         else if (outfit is HeroOutfitKind.Ranger or HeroOutfitKind.Rogue or HeroOutfitKind.Necromancer or HeroOutfitKind.Druid)
         {
-            c.FillEllipseShaded(32, 16 + bob, 11.2f, 10.2f, aLit, aMid, aDark);
-            c.DrawLine(26, 23 + bob, 38, 23 + bob, accent, 2);
+            c.FillEllipseShaded(32, 16 + bob, 11.2f, 10.2f, aLit, aMid, aDark, armorMat);
+            c.DrawLine(25, 23 + bob, 39, 23 + bob, accent, 2);
         }
         else if (outfit is HeroOutfitKind.Knight or HeroOutfitKind.Paladin or HeroOutfitKind.Samurai)
         {
-            c.FillCircleShaded(32, 17 + bob, 9.6f, aLit, aMid, aDark);
-            c.FillRect(30, 6 + bob, 4, 15, cape); // Pluma vista de trás!
-            c.FillRect(23, 22 + bob, 18, 4, aDark);
+            c.FillCircleShaded(32, 17 + bob, 9.6f, aLit, aMid, aDark, armorMat);
+            c.FillRectShaded(30, 6 + bob, 4, 15, TibiaPixelCanvas.HueShiftHighlight(cape, 0.26f), cape, TibiaPixelCanvas.HueShiftShadow(cape, 0.34f), material: PixelMaterial.Fur);
+            c.FillRectShaded(23, 22 + bob, 18, 4, aMid, aDark, legDark, material: armorMat);
         }
         else
         {
-            c.FillCircleShaded(32, 18 + bob, 9.2f, hairLit, hair, hairDark);
-            c.FillRect(23, 13 + bob, 18, 3, accent);
+            c.FillCircleShaded(32, 18 + bob, 9.2f, hairLit, hair, hairDark, PixelMaterial.Fur);
+            c.FillRectShaded(23, 13 + bob, 18, 3, Color.White, accent, TibiaPixelCanvas.HueShiftShadow(accent, 0.35f), material: PixelMaterial.Cloth);
             if (outfit == HeroOutfitKind.Bard)
-                c.DrawLine(40, 12 + bob, 46, 5 + bob, new Color(255, 112, 188), 2);
+                c.FillTaperedCapsule(40, 12 + bob, 47, 4 + bob, 2.0f, 1.0f, Color.White, trim, TibiaPixelCanvas.HueShiftShadow(trim, 0.35f), PixelMaterial.Fur);
         }
 
-        c.AddOutlineInRect(1, 1, HeroW - 2, HeroH - 2, outline);
+        c.RefinePixelArtInRect(1, 1, HeroW - 2, HeroH - 2, applyInternalAA: true);
+        c.AddSelectiveOutlineInRect(1, 1, HeroW - 2, HeroH - 2, outline);
     }
 
     private static void PaintDetailedHero64Side(TibiaPixelCanvas c, HeroOutfitKind outfit, int f)
     {
-        // Perfil 3/4 voltado para LESTE (direita) — espelhado automaticamente para OESTE!
         var bob = (f == 1 || f == 3) ? -2 : 0;
         var stride = f == 1 ? 6 : (f == 3 ? -6 : 0);
         var armSwing = f == 1 ? -4 : (f == 3 ? 4 : 0);
         var (aLit, aMid, aDark, cape, accent, trim, hair) = GetHeroPalette(outfit);
-        var skinLit = new Color(252, 216, 182);
-        var skinMid = new Color(234, 186, 148);
-        var skinDark = new Color(184, 132, 98);
-        var leatherLit = new Color(134, 88, 52);
-        var leatherMid = new Color(96, 62, 34);
-        var leatherDark = new Color(58, 36, 18);
-        var outline = new Color(18, 14, 20);
+        var armorMat = GetHeroArmorMaterial(outfit);
+        var skinLit = new Color(252, 218, 184);
+        var skinMid = new Color(232, 182, 144);
+        var skinDark = new Color(176, 122, 92);
+        var leatherLit = new Color(144, 94, 54);
+        var leatherMid = new Color(98, 60, 34);
+        var leatherDark = new Color(56, 32, 20);
+        var legDark = TibiaPixelCanvas.HueShiftShadow(aDark, 0.24f);
+        var outline = new Color(20, 14, 24);
 
-        // 1. Capa tremulando ATRÁS (à esquerda!)
-        var capeLit = TibiaPixelCanvas.AdjustBrightness(cape, 28);
-        var capeDark = TibiaPixelCanvas.AdjustBrightness(cape, -34);
+        // 1. Capa tremulando atrás (à esquerda)
         var sway = f == 1 ? -3 : (f == 3 ? 2 : 0);
-        c.FillTriangle(27, 27 + bob, 12 + sway, 52 + bob, 26, 50 + bob, capeDark);
-        c.FillTriangle(29, 27 + bob, 15 + sway, 49 + bob, 27, 46 + bob, cape);
-        c.DrawLine(13 + sway, 51 + bob, 25, 49 + bob, accent, 2);
+        var capeLit = TibiaPixelCanvas.HueShiftHighlight(cape, 0.24f);
+        var capeDark = TibiaPixelCanvas.HueShiftShadow(cape, 0.34f);
+        c.FillTriangleShaded(28, 26 + bob, 11 + sway, 53 + bob, 26, 50 + bob, capeLit, cape, capeDark, PixelMaterial.Cloth);
+        c.DrawLine(12 + sway, 52 + bob, 25, 49 + bob, accent, 2);
 
-        // 2. Perna traseira (passada horizontal real!)
-        c.FillCapsuleShaded(31, 44 + bob, 31 - stride, 54, 4.0f, aDark, TibiaPixelCanvas.AdjustBrightness(aDark, -18), outline);
-        c.FillRectShaded(27 - stride, 53, 10, 6, leatherMid, leatherDark, new Color(36, 22, 14));
+        // 2. Perna traseira (sombreada para profundidade 3/4)
+        c.FillTaperedCapsule(31, 44 + bob, 31 - stride, 54, 4.0f, 3.3f, aDark, legDark, outline, armorMat);
+        c.FillRectShaded(27 - stride, 53, 10, 6, leatherMid, leatherDark, new Color(34, 20, 18), material: PixelMaterial.Leather);
 
-        // 3. Perna dianteira (passada à frente!)
-        c.FillCapsuleShaded(33, 44 + bob, 33 + stride, 54, 4.2f, aLit, aMid, aDark);
-        c.FillRectShaded(29 + stride, 53, 11, 6, leatherLit, leatherMid, leatherDark);
-        c.FillRect(30 + stride, 58, 11, 2, new Color(36, 22, 14));
+        // 3. Perna dianteira iluminada
+        c.FillTaperedCapsule(33, 44 + bob, 33 + stride, 54, 4.2f, 3.5f, aLit, aMid, aDark, armorMat);
+        c.FillRectShaded(29 + stride, 53, 11, 6, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+        c.FillRect(30 + stride, 58, 11, 2, new Color(34, 20, 18));
 
-        // 4. Torso em perfil 3/4 + Cinto com fivela lateral
-        c.FillRectShaded(24, 27 + bob, 16, 18, aLit, aMid, aDark, ditherSeed: 29);
-        c.FillRectShaded(23, 40 + bob, 18, 4, leatherLit, leatherMid, leatherDark);
-        c.FillRect(35, 39 + bob, 5, 5, accent);
+        // 4. Torso em perfil 3/4 + Cinto com sombra projetada e fivela lateral
+        c.FillTaperedTorso(32, 26 + bob, 8, 7, 19, aLit, aMid, aDark, armorMat);
+        c.ApplyCastShadowRect(24, 42 + bob, 16, 3, 0.30f);
+        c.FillRectShaded(23, 39 + bob, 18, 4, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+        c.FillRectShaded(35, 38 + bob, 5, 5, Color.White, accent, TibiaPixelCanvas.HueShiftShadow(accent, 0.35f), material: PixelMaterial.Gold);
 
-        // 5. Cabeça em perfil voltada para a direita (nariz, olho, sobrancelha e queixo!)
-        c.FillCircleShaded(33, 18 + bob, 8.6f, skinLit, skinMid, skinDark);
-        c.FillRect(40, 17 + bob, 3, 3, skinLit); // Nariz de perfil!
+        // 5. Cabeça em perfil voltada para Leste
+        c.ApplyCastShadowEllipse(32, 26 + bob, 7.0f, 2.8f, 0.34f);
+        c.FillCircleShaded(33, 18 + bob, 8.6f, skinLit, skinMid, skinDark, PixelMaterial.Skin);
+        c.FillRect(40, 17 + bob, 3, 3, skinLit);
         c.FillRect(36, 16 + bob, 3, 3, Color.White);
-        c.FillRect(37, 17 + bob, 2, 2, outfit == HeroOutfitKind.Necromancer ? new Color(204, 112, 255) : new Color(26, 32, 46));
-        c.DrawLine(35, 14 + bob, 40, 15 + bob, TibiaPixelCanvas.AdjustBrightness(hair, -20));
+        c.FillRect(37, 17 + bob, 2, 2, outfit == HeroOutfitKind.Necromancer ? new Color(212, 118, 255) : new Color(28, 34, 52));
+        c.DrawLine(35, 14 + bob, 40, 15 + bob, TibiaPixelCanvas.HueShiftShadow(hair, 0.30f));
 
-        // Cabelo / Elmo / Chapéu de perfil
-        var hairLit = TibiaPixelCanvas.AdjustBrightness(hair, 22);
-        var hairDark = TibiaPixelCanvas.AdjustBrightness(hair, -26);
+        var hairLit = TibiaPixelCanvas.HueShiftHighlight(hair, 0.24f);
+        var hairDark = TibiaPixelCanvas.HueShiftShadow(hair, 0.30f);
         if (outfit == HeroOutfitKind.Mage)
         {
-            c.FillEllipseShaded(33, 12 + bob, 14.5f, 3.8f, aLit, aMid, aDark);
-            c.FillTriangle(23, 11 + bob, 42, 11 + bob, 26, 1 + bob, aMid);
-            c.FillTriangle(24, 11 + bob, 34, 11 + bob, 27, 2 + bob, aLit);
-            c.FillRect(25, 10 + bob, 15, 2, accent);
+            c.FillEllipseShaded(33, 12 + bob, 14.5f, 3.8f, aLit, aMid, aDark, PixelMaterial.Cloth);
+            c.FillTriangleShaded(23, 11 + bob, 42, 11 + bob, 26, 1 + bob, aLit, aMid, aDark, PixelMaterial.Cloth);
+            c.FillRectShaded(25, 10 + bob, 15, 2, Color.White, accent, TibiaPixelCanvas.HueShiftShadow(accent, 0.35f), material: PixelMaterial.Gold);
         }
         else if (outfit is HeroOutfitKind.Knight or HeroOutfitKind.Paladin or HeroOutfitKind.Samurai)
         {
-            c.FillCircleShaded(32, 16 + bob, 9.2f, aLit, aMid, aDark);
-            c.FillRect(35, 15 + bob, 7, 3, new Color(28, 32, 44)); // Visor lateral!
-            c.FillTriangle(25, 9 + bob, 34, 7 + bob, 19, 4 + bob, cape); // Pluma para trás!
+            c.FillCircleShaded(32, 16 + bob, 9.2f, aLit, aMid, aDark, armorMat);
+            c.FillRect(35, 15 + bob, 7, 3, new Color(22, 24, 36));
+            c.FillTriangleShaded(25, 9 + bob, 34, 7 + bob, 18, 4 + bob, capeLit, cape, capeDark, PixelMaterial.Fur);
         }
         else if (outfit is HeroOutfitKind.Ranger or HeroOutfitKind.Rogue or HeroOutfitKind.Necromancer or HeroOutfitKind.Druid)
         {
-            c.FillEllipseShaded(31, 16 + bob, 10.5f, 9.5f, aLit, aMid, aDark);
-            c.FillEllipse(36, 18 + bob, 5.2f, 5.4f, outfit == HeroOutfitKind.Necromancer ? new Color(28, 16, 42) : skinMid);
-            c.FillRect(37, 17 + bob, 2, 2, outfit == HeroOutfitKind.Necromancer ? new Color(204, 112, 255) : new Color(26, 32, 46));
+            c.FillEllipseShaded(31, 16 + bob, 10.6f, 9.5f, aLit, aMid, aDark, armorMat);
+            c.FillEllipse(36, 18 + bob, 5.2f, 5.4f, outfit == HeroOutfitKind.Necromancer ? new Color(24, 14, 40) : skinMid);
+            c.FillRect(37, 17 + bob, 2, 2, outfit == HeroOutfitKind.Necromancer ? new Color(212, 118, 255) : new Color(28, 34, 52));
         }
         else
         {
-            c.FillEllipseShaded(29, 14 + bob, 9f, 6f, hairLit, hair, hairDark);
+            c.FillEllipseShaded(29, 14 + bob, 9f, 6f, hairLit, hair, hairDark, PixelMaterial.Fur);
             c.FillRect(24, 13 + bob, 16, 2, accent);
         }
 
-        // 6. Braço dianteiro + Arma estendida à frente (Leste!)
-        c.FillEllipseShaded(31, 29 + bob, 6.2f, 4.8f, aLit, aMid, aDark);
-        c.FillCapsuleShaded(32, 31 + bob, 40 + armSwing / 2, 38 + bob, 3.5f, aLit, aMid, aDark);
-        c.FillCircleShaded(41 + armSwing / 2, 38 + bob, 3.0f, skinLit, skinMid, skinDark);
+        // 6. Braço dianteiro + Arma metálica esculpida apontando para Leste
+        c.FillEllipseShaded(31, 29 + bob, 6.2f, 4.6f, aLit, aMid, aDark, armorMat);
+        c.FillTaperedCapsule(32, 31 + bob, 40 + armSwing / 2, 38 + bob, 3.6f, 3.0f, aLit, aMid, aDark, armorMat);
+        c.FillCircleShaded(41 + armSwing / 2, 38 + bob, 3.0f, skinLit, skinMid, skinDark, PixelMaterial.Skin);
 
         if (outfit is HeroOutfitKind.Mage or HeroOutfitKind.Druid or HeroOutfitKind.Necromancer)
         {
-            c.DrawLine(42 + armSwing / 2, 46 + bob, 51 + armSwing / 2, 16 + bob, leatherLit, 3);
-            c.FillCircleShaded(51 + armSwing / 2, 14 + bob, 4.8f, trim, accent, aDark);
+            c.FillTaperedCapsule(42 + armSwing / 2, 46 + bob, 51 + armSwing / 2, 16 + bob, 1.8f, 2.0f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+            c.FillCircleShaded(51 + armSwing / 2, 14 + bob, 4.8f, Color.White, accent, aDark, PixelMaterial.Crystal);
         }
         else if (outfit == HeroOutfitKind.Ranger)
         {
-            c.DrawLine(43 + armSwing / 2, 24 + bob, 48 + armSwing / 2, 36 + bob, leatherLit, 3);
-            c.DrawLine(48 + armSwing / 2, 36 + bob, 43 + armSwing / 2, 48 + bob, leatherLit, 3);
-            c.DrawLine(43 + armSwing / 2, 24 + bob, 43 + armSwing / 2, 48 + bob, new Color(230, 230, 214), 1);
+            c.FillTaperedCapsule(43 + armSwing / 2, 24 + bob, 48 + armSwing / 2, 36 + bob, 1.8f, 2.0f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+            c.FillTaperedCapsule(48 + armSwing / 2, 36 + bob, 43 + armSwing / 2, 48 + bob, 2.0f, 1.8f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+            c.DrawLine(43 + armSwing / 2, 24 + bob, 43 + armSwing / 2, 48 + bob, new Color(238, 232, 214), 1);
         }
         else
         {
-            // Espada/Lâmina apontando adiante!
-            c.DrawLine(41 + armSwing / 2, 38 + bob, 56 + armSwing / 2, 22 + bob, new Color(224, 234, 248), 4);
-            c.DrawLine(42 + armSwing / 2, 37 + bob, 56 + armSwing / 2, 22 + bob, Color.White, 1);
+            c.DrawMetallicBlade(41 + armSwing / 2, 38 + bob, 57 + armSwing / 2, 21 + bob, 2.2f, new Color(188, 204, 228), Color.White);
             c.DrawLine(39 + armSwing / 2, 34 + bob, 46 + armSwing / 2, 41 + bob, accent, 3);
         }
 
-        c.AddOutlineInRect(1, 1, HeroW - 2, HeroH - 2, outline);
+        c.RefinePixelArtInRect(1, 1, HeroW - 2, HeroH - 2, applyInternalAA: true);
+        c.AddSelectiveOutlineInRect(1, 1, HeroW - 2, HeroH - 2, outline);
     }
 
     // =========================================================================
-    // 2. NPCs 64×64 — NORTE (COSTAS) & PERFIL 3/4
+    // 2. NPCs DEDICADOS 64×64 — NORTE (COSTAS) & PERFIL 3/4
     // =========================================================================
     private TibiaPixelCanvas BuildNpcsDirectionalAtlas(FacingDirection dir)
     {
@@ -320,25 +315,137 @@ public sealed partial class TibiaCreatureAtlas
         for (var row = 0; row < roles.Length; row++)
         {
             var role = roles[row];
-            var mappedOutfit = role switch
-            {
-                NpcRole.Merchant => HeroOutfitKind.Bard,
-                NpcRole.Blacksmith => HeroOutfitKind.Monk,
-                NpcRole.GuardCaptain => HeroOutfitKind.Paladin,
-                NpcRole.QuestGuide => HeroOutfitKind.Mage,
-                _ => HeroOutfitKind.Ranger
-            };
             for (var f = 0; f < Frames; f++)
             {
                 var cell = new TibiaPixelCanvas(HeroW, HeroH);
-                if (dir == FacingDirection.North)
-                    PaintDetailedHero64North(cell, mappedOutfit, f);
-                else
-                    PaintDetailedHero64Side(cell, mappedOutfit, f);
+                PaintDedicatedNpcDirectional64(cell, role, dir, f);
                 atlas.BlitFrom(cell, f * HeroW, row * HeroH);
             }
         }
         return atlas;
+    }
+
+    private static void PaintDedicatedNpcDirectional64(TibiaPixelCanvas c, NpcRole role, FacingDirection dir, int f)
+    {
+        var bob = (f == 1 || f == 3) ? -2 : 0;
+        var stride = f == 1 ? 5 : (f == 3 ? -5 : 0);
+        var sway = f == 1 ? -2 : (f == 3 ? 2 : 0);
+        var outline = new Color(20, 14, 24);
+        var skinLit = new Color(252, 218, 184);
+        var skinMid = new Color(232, 182, 144);
+        var skinDark = new Color(176, 122, 92);
+        var leatherLit = new Color(148, 96, 56);
+        var leatherMid = new Color(100, 62, 34);
+        var leatherDark = new Color(56, 32, 20);
+        var goldLit = new Color(255, 236, 138);
+        var goldMid = new Color(224, 174, 52);
+        var goldDark = new Color(138, 94, 24);
+
+        var (tLit, tMid, tDark, mat) = role switch
+        {
+            NpcRole.Merchant => (new Color(196, 64, 92), new Color(142, 34, 62), new Color(82, 18, 38), PixelMaterial.Cloth),
+            NpcRole.Blacksmith => (new Color(148, 96, 56), new Color(100, 62, 34), new Color(56, 32, 20), PixelMaterial.Leather),
+            NpcRole.GuardCaptain => (new Color(222, 234, 250), new Color(148, 164, 192), new Color(78, 90, 118), PixelMaterial.Metal),
+            NpcRole.QuestGuide => (new Color(96, 134, 224), new Color(52, 76, 164), new Color(26, 38, 96), PixelMaterial.Cloth),
+            _ => (new Color(116, 168, 86), new Color(68, 114, 52), new Color(36, 66, 30), PixelMaterial.Cloth)
+        };
+
+        if (dir == FacingDirection.North)
+        {
+            var lLeg = f == 1 ? -3 : (f == 3 ? 2 : 0);
+            var rLeg = f == 3 ? -3 : (f == 1 ? 2 : 0);
+            c.FillRectShaded(23, 45 + lLeg, 7, 10, tMid, tDark, outline, material: mat);
+            c.FillRectShaded(34, 45 + rLeg, 7, 10, tMid, tDark, outline, material: mat);
+            c.FillRectShaded(21, 53 + lLeg, 9, 6, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+            c.FillRectShaded(34, 53 + rLeg, 9, 6, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+
+            c.FillTaperedTorso(32, 26 + bob, 12, 12, 22, tLit, tMid, tDark, mat);
+            c.FillTaperedCapsule(20, 30 + bob, 14, 40 + bob, 3.8f, 3.2f, tLit, tMid, tDark, mat);
+            c.FillTaperedCapsule(44, 30 + bob, 50, 40 + bob, 3.8f, 3.2f, tLit, tMid, tDark, mat);
+
+            if (role == NpcRole.Merchant)
+            {
+                // Mochila volumosa nas costas do mercador com pergaminhos e ouro
+                c.FillRectShaded(20, 26 + bob, 24, 18, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+                c.FillRectShaded(22, 24 + bob, 20, 4, goldLit, goldMid, goldDark, material: PixelMaterial.Gold);
+                c.FillEllipseShaded(32, 15 + bob, 11.5f, 7.5f, tLit, tMid, tDark, PixelMaterial.Cloth);
+            }
+            else if (role == NpcRole.GuardCaptain)
+            {
+                c.FillDrapedCape(32, 26 + bob, 12, 15, 29, sway, new Color(204, 38, 52), goldMid, 3);
+                c.FillCircleShaded(32, 17 + bob, 9.2f, tLit, tMid, tDark, PixelMaterial.Metal);
+                c.FillRectShaded(30, 6 + bob, 4, 14, new Color(242, 92, 102), new Color(204, 38, 52), new Color(116, 18, 30), material: PixelMaterial.Fur);
+            }
+            else if (role == NpcRole.QuestGuide)
+            {
+                c.FillDrapedCape(32, 26 + bob, 11, 15, 30, sway, tDark, goldMid, 3);
+                c.FillEllipseShaded(32, 16 + bob, 11.2f, 9.8f, tLit, tMid, tDark, PixelMaterial.Cloth);
+            }
+            else if (role == NpcRole.Blacksmith)
+            {
+                c.DrawLine(24, 28 + bob, 40, 42 + bob, leatherDark, 2);
+                c.DrawLine(40, 28 + bob, 24, 42 + bob, leatherDark, 2);
+                c.FillCircleShaded(32, 17 + bob, 8.6f, new Color(156, 92, 48), new Color(108, 60, 30), new Color(62, 32, 18), PixelMaterial.Fur);
+                c.FillRectShaded(23, 10 + bob, 18, 5, new Color(224, 68, 62), new Color(168, 36, 36), new Color(98, 18, 24), material: PixelMaterial.Cloth);
+            }
+            else
+            {
+                c.DrawLine(23, 40 + bob, 41, 40 + bob, new Color(242, 236, 218), 2);
+                c.FillCircleShaded(32, 17 + bob, 8.6f, new Color(156, 102, 58), new Color(108, 66, 36), new Color(62, 36, 20), PixelMaterial.Fur);
+            }
+        }
+        else
+        {
+            // Perfil 3/4 voltado para Leste
+            c.FillTaperedCapsule(31, 45 + bob, 31 - stride, 54, 3.8f, 3.2f, tDark, outline, outline, mat);
+            c.FillRectShaded(27 - stride, 53, 10, 6, leatherMid, leatherDark, outline, material: PixelMaterial.Leather);
+            c.FillTaperedCapsule(33, 45 + bob, 33 + stride, 54, 4.0f, 3.4f, tLit, tMid, tDark, mat);
+            c.FillRectShaded(29 + stride, 53, 11, 6, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+
+            if (role == NpcRole.Merchant)
+                c.FillRectShaded(16, 26 + bob, 10, 16, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
+            else if (role is NpcRole.GuardCaptain or NpcRole.QuestGuide)
+                c.FillTriangleShaded(28, 26 + bob, 13 + sway, 53 + bob, 26, 50 + bob, tLit, role == NpcRole.GuardCaptain ? new Color(204, 38, 52) : tMid, tDark, PixelMaterial.Cloth);
+
+            c.FillTaperedTorso(32, 26 + bob, 8, 8, 20, tLit, tMid, tDark, mat);
+            c.FillCircleShaded(33, 18 + bob, 8.4f, skinLit, skinMid, skinDark, PixelMaterial.Skin);
+            c.FillRect(40, 17 + bob, 3, 3, skinLit);
+            c.FillRect(36, 16 + bob, 3, 2, Color.White);
+            c.SetPixel(37, 17 + bob, new Color(28, 34, 48));
+
+            if (role == NpcRole.GuardCaptain)
+            {
+                c.FillCircleShaded(32, 16 + bob, 9.0f, tLit, tMid, tDark, PixelMaterial.Metal);
+                c.FillTaperedCapsule(42, 54 + bob, 46, 10 + bob, 1.6f, 1.6f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+                c.FillTriangleShaded(46, 12 + bob, 55, 17 + bob, 46, 24 + bob, Color.White, tLit, tDark, PixelMaterial.Metal);
+            }
+            else if (role == NpcRole.Blacksmith)
+            {
+                c.FillRectShaded(24, 10 + bob, 17, 4, new Color(224, 68, 62), new Color(168, 36, 36), new Color(98, 18, 24), material: PixelMaterial.Cloth);
+                c.FillTaperedCapsule(40, 42 + bob, 49, 20 + bob, 1.8f, 1.8f, leatherLit, leatherMid, leatherDark, PixelMaterial.Wood);
+                c.FillRectShaded(44, 15 + bob, 12, 7, new Color(198, 208, 224), new Color(128, 138, 156), new Color(68, 74, 92), material: PixelMaterial.Metal);
+            }
+            else if (role == NpcRole.QuestGuide)
+            {
+                c.FillEllipseShaded(31, 16 + bob, 10.6f, 9.5f, tLit, tMid, tDark, PixelMaterial.Cloth);
+                c.FillCircle(49, 41 + bob, 6.5f, new Color(255, 226, 98, 85));
+                c.FillRectShaded(46, 37 + bob, 6, 8, goldLit, goldMid, goldDark, material: PixelMaterial.Gold);
+            }
+            else if (role == NpcRole.Merchant)
+            {
+                c.FillEllipseShaded(32, 11 + bob, 11.5f, 4.5f, tLit, tMid, tDark, PixelMaterial.Cloth);
+                c.FillCircleShaded(46, 42 + bob, 4.8f, goldLit, goldMid, goldDark, PixelMaterial.Gold);
+            }
+            else
+            {
+                c.FillEllipseShaded(29, 13 + bob, 8.8f, 5.5f, new Color(156, 102, 58), new Color(108, 66, 36), new Color(62, 36, 20), PixelMaterial.Fur);
+                c.FillRectShaded(44, 33 + bob, 7, 8, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Wood);
+                c.FillEllipse(47, 32 + bob, 4.0f, 2.2f, Color.White);
+            }
+        }
+
+        c.RefinePixelArtInRect(1, 1, HeroW - 2, HeroH - 2, applyInternalAA: true);
+        c.AddSelectiveOutlineInRect(1, 1, HeroW - 2, HeroH - 2, outline);
     }
 
     // =========================================================================
@@ -377,10 +484,23 @@ public sealed partial class TibiaCreatureAtlas
         return atlas;
     }
 
+    private static PixelMaterial GetMonsterMaterial(MonsterSpriteKind kind) => kind switch
+    {
+        MonsterSpriteKind.SlimeGreen or MonsterSpriteKind.SlimeSnow or MonsterSpriteKind.SlimeMagma or
+        MonsterSpriteKind.SlimeMushroom or MonsterSpriteKind.SlimeCrystal or MonsterSpriteKind.SlimeSakura => PixelMaterial.Slime,
+        MonsterSpriteKind.Dragon or MonsterSpriteKind.Hydra or MonsterSpriteKind.Serpent => PixelMaterial.Scale,
+        MonsterSpriteKind.Wolf or MonsterSpriteKind.WolfFrost or MonsterSpriteKind.Lion or MonsterSpriteKind.Kitsune or
+        MonsterSpriteKind.Yeti or MonsterSpriteKind.Peaceful => PixelMaterial.Fur,
+        MonsterSpriteKind.Skeleton => PixelMaterial.Bone,
+        MonsterSpriteKind.Knight or MonsterSpriteKind.Samurai or MonsterSpriteKind.DungeonBoss or MonsterSpriteKind.RaidBoss => PixelMaterial.Metal,
+        MonsterSpriteKind.Golem or MonsterSpriteKind.Gargoyle => PixelMaterial.Stone,
+        MonsterSpriteKind.Ent => PixelMaterial.Wood,
+        MonsterSpriteKind.Elemental or MonsterSpriteKind.Cosmic => PixelMaterial.Crystal,
+        _ => PixelMaterial.Leather
+    };
+
     private static void PaintMonsterDirectional(TibiaPixelCanvas c, MonsterSpriteKind kind, FacingDirection dir, int f)
     {
-        // Reutiliza a pintura detalhada de alta definição do monstro como base estrutural
-        // e aplica transformação 3/4 autêntica de perspectiva para Costas (North) ou Perfil Lateral (East/West)!
         PaintDetailedMonster(c, kind, f);
 
         var sc = c.Width / 64f;
@@ -388,53 +508,47 @@ public sealed partial class TibiaCreatureAtlas
         float F(float v) => v * sc;
         var bob = S((f == 1 || f == 3) ? -2f : 0f);
         var stride = S(f == 1 ? 3f : (f == 3 ? -3f : 0f));
+        var mat = GetMonsterMaterial(kind);
 
-        // Amostra a cor dominante do corpo do monstro no centro para sombreado coerente de costas/perfil!
         var centerCol = c.GetPixel(S(32), S(34));
         if (centerCol.A < 120) centerCol = new Color(116, 108, 122);
-        var bodyLit = TibiaPixelCanvas.AdjustBrightness(centerCol, 28);
+        var bodyLit = TibiaPixelCanvas.HueShiftHighlight(centerCol, 0.26f);
         var bodyMid = centerCol;
-        var bodyDark = TibiaPixelCanvas.AdjustBrightness(centerCol, -36);
-        var outline = new Color(20, 14, 18);
+        var bodyDark = TibiaPixelCanvas.HueShiftShadow(centerCol, 0.34f);
+        var outline = new Color(20, 14, 24);
 
         if (dir == FacingDirection.North)
         {
-            // Vista de COSTAS: cobre os olhos frontais na região da cabeça com dorso/carapaça/espinhos/capa e adiciona cauda/costas!
-            if (kind is MonsterSpriteKind.SlimeGreen or MonsterSpriteKind.SlimeSnow or MonsterSpriteKind.SlimeMagma or
-                MonsterSpriteKind.SlimeMushroom or MonsterSpriteKind.SlimeCrystal or MonsterSpriteKind.SlimeSakura)
+            if (mat == PixelMaterial.Slime)
             {
-                // Slime de costas: cúpula translúcida sem olhos frontais + brilho posterior!
-                c.FillEllipseShaded(F(32), F(37) + bob, F(18f), F(13f), bodyLit, bodyMid, bodyDark);
-                c.FillEllipse(F(27), F(32) + bob, F(6f), F(3.5f), TibiaPixelCanvas.AdjustBrightness(bodyLit, 32));
+                c.FillEllipseShaded(F(32), F(38) + bob, F(18.5f), F(13.5f), bodyLit, bodyMid, bodyDark, PixelMaterial.Slime);
+                c.FillEllipse(F(26), F(32) + bob, F(5.5f), F(2.8f), new Color(255, 255, 255, 185));
             }
             else if (kind is MonsterSpriteKind.Dragon or MonsterSpriteKind.Phoenix or MonsterSpriteKind.Demon or
                      MonsterSpriteKind.Hydra or MonsterSpriteKind.RaidBoss or MonsterSpriteKind.DungeonBoss)
             {
-                // Chefes/Dragões de costas: placa dorsal blindada + espinhos vertebrais + cauda balançando!
-                c.FillEllipseShaded(F(32), F(26) + bob, F(12f), F(13f), bodyMid, bodyDark, outline);
+                c.FillEllipseShaded(F(32), F(26) + bob, F(12.2f), F(13.5f), bodyLit, bodyMid, bodyDark, mat);
                 for (var sy = 14; sy <= 42; sy += 6)
-                    c.FillTriangle(F(29), F(sy) + bob, F(35), F(sy) + bob, F(32), F(sy - 4) + bob, bodyLit);
-                c.FillCapsuleShaded(F(32), F(45) + bob, F(32 + stride * 2), F(58), F(3.2f), bodyLit, bodyMid, bodyDark);
+                    c.FillTriangleShaded(F(29), F(sy) + bob, F(35), F(sy) + bob, F(32), F(sy - 4.5f) + bob, Color.White, bodyLit, bodyDark, PixelMaterial.Bone);
+                c.FillTaperedCapsule(F(32), F(45) + bob, F(32 + stride * 2), F(58), F(3.8f), F(1.8f), bodyLit, bodyMid, bodyDark, mat);
             }
             else
             {
-                // Criaturas quadrúpedes / humanoides de costas: nuca/dorso sombreado + crista/capa + cauda!
-                c.FillCircleShaded(F(32), F(21) + bob, F(8.8f), bodyMid, bodyDark, outline);
-                c.FillRectShaded(S(24), S(28) + bob, S(16), S(16), bodyLit, bodyMid, bodyDark, ditherSeed: 61);
-                c.DrawLine(S(32), S(26) + bob, S(32), S(44) + bob, bodyDark, S(2));
-                if (kind is MonsterSpriteKind.Wolf or MonsterSpriteKind.WolfFrost or MonsterSpriteKind.Lion or MonsterSpriteKind.Kitsune or MonsterSpriteKind.Peaceful)
-                    c.FillCapsuleShaded(F(32), F(44) + bob, F(32 + stride * 2), F(56), F(3.0f), bodyLit, bodyMid, bodyDark);
+                c.FillCircleShaded(F(32), F(20) + bob, F(9.0f), bodyLit, bodyMid, bodyDark, mat);
+                c.FillTaperedTorso(S(32), S(27) + bob, S(9), S(8), S(17), bodyLit, bodyMid, bodyDark, mat);
+                c.DrawCreaseLine(S(32), S(26) + bob, S(32), S(44) + bob, 0.34f);
+                if (mat == PixelMaterial.Fur)
+                    c.FillTaperedCapsule(F(32), F(44) + bob, F(32 + stride * 2), F(56), F(3.4f), F(1.8f), bodyLit, bodyMid, bodyDark, PixelMaterial.Fur);
             }
-            c.AddOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
+            c.RefinePixelArtInRect(1, 1, c.Width - 2, c.Height - 2, applyInternalAA: true);
+            c.AddSelectiveOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
         }
         else if (dir == FacingDirection.East)
         {
-            // Vista de PERFIL 3/4 voltado para LESTE: desloca focinho/olho único para a direita + cauda/manto à esquerda!
             var shifted = new TibiaPixelCanvas(c.Width, c.Height);
-            // Leve cisalhamento 3/4 de perfil caminhando para a direita!
             for (var y = 0; y < c.Height; y++)
             {
-                var shear = (int)MathF.Round(((c.Height * 0.5f - y) / c.Height) * S(4f));
+                var shear = (int)MathF.Round(((c.Height * 0.5f - y) / c.Height) * S(3.5f));
                 for (var x = 0; x < c.Width; x++)
                 {
                     var px = c.GetPixel(x, y);
@@ -444,15 +558,16 @@ public sealed partial class TibiaCreatureAtlas
             }
             Array.Copy(shifted.Pixels, c.Pixels, c.Pixels.Length);
 
-            // Cauda / rastro à esquerda + focinho/perfil apontando para a direita!
             if (kind is MonsterSpriteKind.Wolf or MonsterSpriteKind.WolfFrost or MonsterSpriteKind.Lion or
                 MonsterSpriteKind.Kitsune or MonsterSpriteKind.Dragon or MonsterSpriteKind.Serpent or MonsterSpriteKind.FireBeast)
             {
-                c.FillCapsuleShaded(F(19), F(40) + bob, F(8), F(35 + stride), F(3.2f), bodyLit, bodyMid, bodyDark);
-                c.FillEllipseShaded(F(44), F(24) + bob, F(7.5f), F(5.0f), bodyLit, bodyMid, bodyDark);
-                c.FillCircle(F(44), F(22) + bob, F(1.7f), new Color(255, 224, 92));
+                c.FillTaperedCapsule(F(19), F(40) + bob, F(7), F(34 + stride), F(3.4f), F(1.6f), bodyLit, bodyMid, bodyDark, mat);
+                c.FillEllipseShaded(F(45), F(24) + bob, F(7.8f), F(5.2f), bodyLit, bodyMid, bodyDark, mat);
+                c.FillCircle(F(45), F(22) + bob, F(1.8f), new Color(255, 224, 92));
+                c.SetPixel(S(46), S(22) + bob, new Color(24, 14, 18));
             }
-            c.AddOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
+            c.RefinePixelArtInRect(1, 1, c.Width - 2, c.Height - 2, applyInternalAA: true);
+            c.AddSelectiveOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
         }
     }
 }
