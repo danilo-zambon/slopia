@@ -4,9 +4,95 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Slopia.Client.Graphics;
 
 /// <summary>
-/// Canvas pixel-art 32-bit RGBA otimizado para proporções e perspectiva oblíqua 3/4 estilo Tibia:
-/// iluminação vinda do canto superior esquerdo, sombreamento suave em 4 tons, dithering orgânico,
-/// contornos nítidos escuros e conversão direta para Texture2D acelerado por GPU.
+/// Materiais físicos suportados pelo motor de Pixel Art estilo Tibia.
+/// Cada material define sua própria curva de Color Ramping, contraste especular,
+/// padrão de textura (clustering) e nível de dithering.
+/// </summary>
+public enum PixelMaterial
+{
+    Default = 0,
+    Metal,
+    Gold,
+    Cloth,
+    Leather,
+    Skin,
+    Fur,
+    Scale,
+    Bone,
+    Slime,
+    Stone,
+    Wood,
+    Crystal,
+    Energy
+}
+
+/// <summary>
+/// Rampa de 6 tons baseada em Teoria das Cores com Hue-Shifting (luz quente NW -> sombra fria SE):
+/// DeepShadow -> Shadow -> MidShadow -> Base -> Highlight -> Specular + Outline seletivo.
+/// </summary>
+public readonly record struct PixelRamp(
+    Color Outline,
+    Color DeepShadow,
+    Color Shadow,
+    Color Base,
+    Color Highlight,
+    Color Specular)
+{
+    public static PixelRamp FromThreeTones(Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
+    {
+        var specBoost = material switch
+        {
+            PixelMaterial.Metal or PixelMaterial.Gold or PixelMaterial.Crystal or PixelMaterial.Slime => 0.46f,
+            PixelMaterial.Bone or PixelMaterial.Energy => 0.36f,
+            PixelMaterial.Cloth or PixelMaterial.Fur => 0.18f,
+            _ => 0.28f
+        };
+
+        var deepBoost = material switch
+        {
+            PixelMaterial.Metal or PixelMaterial.Gold => 0.44f,
+            PixelMaterial.Skin => 0.26f,
+            _ => 0.36f
+        };
+
+        var spec = TibiaPixelCanvas.HueShiftHighlight(light, specBoost);
+        var hi = TibiaPixelCanvas.HueShiftHighlight(light, 0.08f);
+        var sh = TibiaPixelCanvas.HueShiftShadow(dark, 0.12f);
+        var deep = TibiaPixelCanvas.HueShiftShadow(dark, deepBoost);
+        var outl = TibiaPixelCanvas.HueShiftShadow(dark, 0.72f);
+
+        return new PixelRamp(outl, deep, sh, mid, hi, spec);
+    }
+
+    public static PixelRamp FromBaseColor(Color baseCol, PixelMaterial material = PixelMaterial.Default)
+    {
+        var hiAmt = material switch
+        {
+            PixelMaterial.Metal or PixelMaterial.Gold or PixelMaterial.Crystal => 0.38f,
+            PixelMaterial.Cloth or PixelMaterial.Fur => 0.22f,
+            _ => 0.28f
+        };
+        var shAmt = material switch
+        {
+            PixelMaterial.Metal or PixelMaterial.Gold => 0.42f,
+            PixelMaterial.Skin => 0.28f,
+            _ => 0.36f
+        };
+
+        var light = TibiaPixelCanvas.HueShiftHighlight(baseCol, hiAmt);
+        var dark = TibiaPixelCanvas.HueShiftShadow(baseCol, shAmt);
+        return FromThreeTones(light, baseCol, dark, material);
+    }
+}
+
+/// <summary>
+/// Canvas pixel-art 32-bit RGBA avançado em estilo e qualidade autêntica de Tibia:
+/// - Perspectiva oblíqua 3/4 com luz direcional estrita NW (evitando Pillow Shading!)
+/// - Color Theory & Color Ramping com Hue-Shifting (realces quentes, sombras frias)
+/// - Material & Texture Rendering (Metal, Ouro, Tecido, Couro, Pele, Pelo, Escamas, Osso, Pedra, Madeira, Slime, Cristal)
+/// - Pixel Clustering orgânico, Dithering seletivo (Bayer 4×4 apenas em transições foscas)
+/// - Sombras projetadas (Cast Shadows) e oclusão entre camadas anatômicas
+/// - Selective Outlining (Sel-Out sensível à luz NW/SE), Anti-Aliasing interno de pixel-art e Pixel Art Cleanup!
 /// </summary>
 public sealed class TibiaPixelCanvas
 {
@@ -75,12 +161,18 @@ public sealed class TibiaPixelCanvas
 
     public void FillRectNoisy(int x, int y, int w, int h, Color baseCol, int variance, int seed)
     {
+        // Usa clusters 2×1/2×2 sutis para evitar ruído granulado artificial ("TV static")
         for (var py = y; py < y + h; py++)
         {
             for (var px = x; px < x + w; px++)
             {
-                var n = (PixelHash(px, py, seed) % (variance * 2 + 1)) - variance;
-                BlendPixel(px, py, AdjustBrightness(baseCol, n));
+                var cluster = (PixelHash(px >> 1, py >> 1, seed) % (variance * 2 + 1)) - variance;
+                var micro = (PixelHash(px, py, seed + 7) % (Math.Max(1, variance / 2) * 2 + 1)) - (variance / 2);
+                var delta = (int)(cluster * 0.72f + micro * 0.28f);
+                var col = delta >= 0
+                    ? HueShiftHighlight(baseCol, Math.Clamp(delta / 180f, 0f, 0.22f))
+                    : HueShiftShadow(baseCol, Math.Clamp(-delta / 160f, 0f, 0.24f));
+                BlendPixel(px, py, col);
             }
         }
     }
@@ -117,6 +209,75 @@ public sealed class TibiaPixelCanvas
         }
     }
 
+    /// <summary>
+    /// Desenha uma linha de vinco / contorno interno seletivo (escurece pixels existentes com Hue-Shifting)
+    /// para separar placas de armadura, dobras de tecido e músculos sem usar preto chapado.
+    /// </summary>
+    public void DrawCreaseLine(int x0, int y0, int x1, int y1, float strength = 0.36f)
+    {
+        var dx = Math.Abs(x1 - x0);
+        var dy = Math.Abs(y1 - y0);
+        var sx = x0 < x1 ? 1 : -1;
+        var sy = y0 < y1 ? 1 : -1;
+        var err = dx - dy;
+
+        while (true)
+        {
+            var cur = GetPixel(x0, y0);
+            if (cur.A >= 160)
+                SetPixel(x0, y0, HueShiftShadow(cur, strength));
+
+            if (x0 == x1 && y0 == y1)
+                break;
+
+            var e2 = err * 2;
+            if (e2 > -dy) { err -= dy; x0 += sx; }
+            if (e2 < dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    /// <summary>
+    /// Projeta uma sombra de contato/oclusão sobre pixels opacos já pintados (ex.: aba do elmo sobre o rosto,
+    /// cabeça sobre o pescoço/peito, ombreiras sobre o tronco, cinto sobre a túnica).
+    /// Essencial para eliminar aspecto chapado e criar volume 3D autêntico estilo Tibia!
+    /// </summary>
+    public void ApplyCastShadowEllipse(float cx, float cy, float rx, float ry, float strength = 0.32f)
+    {
+        var minX = (int)MathF.Floor(cx - rx);
+        var maxX = (int)MathF.Ceiling(cx + rx);
+        var minY = (int)MathF.Floor(cy - ry);
+        var maxY = (int)MathF.Ceiling(cy + ry);
+        for (var y = minY; y <= maxY; y++)
+        {
+            for (var x = minX; x <= maxX; x++)
+            {
+                var nx = (x - cx) / Math.Max(0.5f, rx);
+                var ny = (y - cy) / Math.Max(0.5f, ry);
+                var d2 = (nx * nx) + (ny * ny);
+                if (d2 > 1f) continue;
+
+                var cur = GetPixel(x, y);
+                if (cur.A < 160) continue;
+
+                var falloff = 1f - MathF.Sqrt(d2) * 0.45f;
+                SetPixel(x, y, HueShiftShadow(cur, Math.Clamp(strength * falloff, 0.08f, 0.58f)));
+            }
+        }
+    }
+
+    public void ApplyCastShadowRect(int x, int y, int w, int h, float strength = 0.30f)
+    {
+        for (var py = y; py < y + h; py++)
+        {
+            for (var px = x; px < x + w; px++)
+            {
+                var cur = GetPixel(px, py);
+                if (cur.A < 160) continue;
+                SetPixel(px, py, HueShiftShadow(cur, strength));
+            }
+        }
+    }
+
     public void FillCircle(float cx, float cy, float radius, Color c)
     {
         var r2 = radius * radius;
@@ -134,7 +295,7 @@ public sealed class TibiaPixelCanvas
             }
     }
 
-    // Matriz ordenada Bayer 4×4 (0..15 / 16) para dithering artesanal estilo pixel-art Tibia
+    // Matriz ordenada Bayer 4×4 (0..15 / 16) para dithering artesanal seletivo
     private static readonly float[] Bayer4x4 =
     [
         0f / 16f,  8f / 16f,  2f / 16f, 10f / 16f,
@@ -147,37 +308,247 @@ public sealed class TibiaPixelCanvas
         Bayer4x4[((y & 3) << 2) | (x & 3)];
 
     /// <summary>
-    /// Técnica clássica de pixel-art (hue-shifting): realces ficam levemente mais quentes (amarelo/ouro)
-    /// e sombras mais frias (azul/violeta), dando volume vivo e natural às sprites!
+    /// Teoria das Cores (Hue-Shifting real em espaço HSL/RGB):
+    /// - Realces deslocam suavemente a matiz em direção ao amarelo-dourado quente (~52°),
+    ///   elevando luminosidade e preservando vivacidade sem "lavar" para branco cinzento.
+    /// - Sombras deslocam a matiz em direção ao azul-índigo/violeta frio (~245°),
+    ///   aprofundando contraste sem "sujar" para marrom/cinza morto.
     /// </summary>
-    public static Color HueShiftHighlight(Color c, float amount = 0.22f) => new(
-        Math.Clamp((int)(c.R + (255 - c.R) * amount * 1.12f), 0, 255),
-        Math.Clamp((int)(c.G + (255 - c.G) * amount * 1.02f), 0, 255),
-        Math.Clamp((int)(c.B + (255 - c.B) * amount * 0.72f), 0, 255),
-        c.A);
-
-    public static Color HueShiftShadow(Color c, float amount = 0.30f) => new(
-        Math.Clamp((int)(c.R * (1f - amount * 1.12f)), 0, 255),
-        Math.Clamp((int)(c.G * (1f - amount * 1.00f)), 0, 255),
-        Math.Clamp((int)(c.B * (1f - amount * 0.78f) + 6f * amount), 0, 255),
-        c.A);
-
-    private static Color SampleFiveToneShading(int x, int y, float shade, Color light, Color mid, Color dark)
+    public static Color HueShiftHighlight(Color c, float amount = 0.24f)
     {
-        var spec = HueShiftHighlight(light, 0.32f);
-        var deep = HueShiftShadow(dark, 0.32f);
-        var dither = (BayerThreshold(x, y) - 0.5f) * 0.16f;
-        var s = shade + dither;
+        amount = Math.Clamp(amount, 0f, 1f);
+        RgbToHsl(c, out var h, out var s, out var l);
 
-        if (s > 0.68f) return spec;
-        if (s > 0.24f) return light;
-        if (s > -0.18f) return mid;
-        if (s > -0.56f) return dark;
-        return deep;
+        // Desloca matiz em direção ao amarelo quente (52°) pelo caminho mais curto
+        const float warmHue = 52f;
+        var dh = ShortestAngleDelta(h, warmHue);
+        h = WrapHue(h + dh * amount * 0.34f);
+
+        // Eleva luminosidade com curva suave e leve desaturação apenas no pico especular
+        l = Math.Clamp(l + (1f - l) * amount * 0.78f, 0f, 0.97f);
+        s = l > 0.80f
+            ? Math.Clamp(s * (1f - amount * 0.22f), 0f, 1f)
+            : Math.Clamp(s + (1f - s) * amount * 0.12f, 0f, 1f);
+
+        var shifted = HslToRgb(h, s, l, c.A);
+        // Sutil reforço quente no canal R/G típico da paleta medieval do Tibia
+        return new Color(
+            Math.Clamp((int)(shifted.R + amount * 10f), 0, 255),
+            Math.Clamp((int)(shifted.G + amount * 6f), 0, 255),
+            Math.Clamp((int)(shifted.B - amount * 4f), 0, 255),
+            c.A);
     }
 
-    public void FillCircleShaded(float cx, float cy, float radius, Color light, Color mid, Color dark)
+    public static Color HueShiftShadow(Color c, float amount = 0.32f)
     {
+        amount = Math.Clamp(amount, 0f, 1f);
+        RgbToHsl(c, out var h, out var s, out var l);
+
+        // Desloca matiz em direção ao índigo/violeta frio (248°)
+        const float coolHue = 248f;
+        var dh = ShortestAngleDelta(h, coolHue);
+        h = WrapHue(h + dh * amount * 0.38f);
+
+        // Reduz luminosidade e enriquece saturação em sombras médias (clássico em pixel-art!)
+        l = Math.Clamp(l * (1f - amount * 0.76f), 0.04f, 1f);
+        s = l < 0.18f
+            ? Math.Clamp(s * 0.88f, 0f, 1f)
+            : Math.Clamp(s + (1f - s) * amount * 0.16f, 0f, 0.92f);
+
+        var shifted = HslToRgb(h, s, l, c.A);
+        return new Color(
+            Math.Clamp((int)(shifted.R - amount * 6f), 0, 255),
+            Math.Clamp((int)(shifted.G - amount * 4f), 0, 255),
+            Math.Clamp((int)(shifted.B + amount * 8f), 0, 255),
+            c.A);
+    }
+
+    private static float WrapHue(float h)
+    {
+        h %= 360f;
+        return h < 0f ? h + 360f : h;
+    }
+
+    private static float ShortestAngleDelta(float fromDeg, float toDeg)
+    {
+        var diff = ((toDeg - fromDeg + 540f) % 360f) - 180f;
+        return diff;
+    }
+
+    private static void RgbToHsl(Color c, out float h, out float s, out float l)
+    {
+        var r = c.R / 255f;
+        var g = c.G / 255f;
+        var b = c.B / 255f;
+        var max = MathF.Max(r, MathF.Max(g, b));
+        var min = MathF.Min(r, MathF.Min(g, b));
+        var delta = max - min;
+        l = (max + min) * 0.5f;
+
+        if (delta < 0.0001f)
+        {
+            h = 0f;
+            s = 0f;
+            return;
+        }
+
+        s = l > 0.5f ? delta / (2f - max - min) : delta / (max + min);
+        if (max == r)
+            h = 60f * (((g - b) / delta) + (g < b ? 6f : 0f));
+        else if (max == g)
+            h = 60f * (((b - r) / delta) + 2f);
+        else
+            h = 60f * (((r - g) / delta) + 4f);
+    }
+
+    private static Color HslToRgb(float h, float s, float l, byte a)
+    {
+        if (s <= 0.0001f)
+        {
+            var v = (int)Math.Clamp(l * 255f, 0, 255);
+            return new Color(v, v, v, a);
+        }
+
+        var q = l < 0.5f ? l * (1f + s) : l + s - (l * s);
+        var p = 2f * l - q;
+        var hk = WrapHue(h) / 360f;
+
+        static float Hue2Rgb(float pVal, float qVal, float t)
+        {
+            if (t < 0f) t += 1f;
+            if (t > 1f) t -= 1f;
+            if (t < 1f / 6f) return pVal + (qVal - pVal) * 6f * t;
+            if (t < 0.5f) return qVal;
+            if (t < 2f / 3f) return pVal + (qVal - pVal) * (2f / 3f - t) * 6f;
+            return pVal;
+        }
+
+        var r = Hue2Rgb(p, q, hk + 1f / 3f);
+        var g = Hue2Rgb(p, q, hk);
+        var b = Hue2Rgb(p, q, hk - 1f / 3f);
+        return new Color(
+            (int)Math.Clamp(MathF.Round(r * 255f), 0, 255),
+            (int)Math.Clamp(MathF.Round(g * 255f), 0, 255),
+            (int)Math.Clamp(MathF.Round(b * 255f), 0, 255),
+            a);
+    }
+
+    /// <summary>
+    /// Iluminação direcional estrita NW 3/4 estilo Tibia (L = normalize(-0.70, -0.64, 0.32)).
+    /// EVITA PILLOW SHADING: não ilumina o centro da forma de modo artificial; o pico de luz fica
+    /// deslocado para o quadrante superior esquerdo, com sombra núcleo (core shadow) no quadrante
+    /// inferior direito e sutil luz rebatida (rim light) apenas na extremidade SE.
+    /// </summary>
+    private static float ComputeDirectionalShade(float nx, float ny, float nz)
+    {
+        // Produto escalar com fonte de luz superior esquerda oblíqua 3/4 (Tibia standard!)
+        var ndotl = (-nx * 0.70f) + (-ny * 0.64f) + (nz * 0.32f);
+        // Sutil luz rebatida ambiente (bounce light) na borda extrema SE para separar silhuetas escuras
+        if (nz < 0.36f && nx > 0.32f && ny > 0.32f)
+            ndotl += 0.24f;
+        return Math.Clamp(ndotl, -1f, 1f);
+    }
+
+    /// <summary>
+    /// Amostragem de cor sensível ao Material & Textura (Pixel Clustering + Dithering controlado).
+    /// - Metal/Gold/Crystal: bandas especulares limpas e alto contraste (sem dithering ruidoso!).
+    /// - Scale: padrão escamado em losangos agrupados com brilho por escama.
+    /// - Fur: tufos direcionais agrupados (1×3) quebrando a linha de terminação.
+    /// - Cloth/Stone/Wood: dithering ordenado Bayer 4×4 suave apenas nas fronteiras de sombra.
+    /// </summary>
+    public static Color SampleMaterialShade(int x, int y, float shade, in PixelRamp ramp, PixelMaterial material)
+    {
+        var s = shade;
+
+        switch (material)
+        {
+            case PixelMaterial.Metal:
+            case PixelMaterial.Gold:
+                // Curva especular metálica nítida: pico brilhante concentrado + banda escura de reflexão!
+                // Sem dithering para manter clusters metálicos limpos e reluzentes (estilo Tibia Golden/Crown Armor).
+                if (s > 0.60f) return ramp.Specular;
+                if (s > 0.28f) return ramp.Highlight;
+                if (s > -0.05f) return ramp.Base;
+                if (s > -0.34f) return ramp.DeepShadow; // Banda escura de contraste metálico
+                if (s > -0.52f) return ramp.Shadow;     // Leve reflexo rebatido no metal
+                return ramp.DeepShadow;
+
+            case PixelMaterial.Scale:
+            {
+                // Escamas imbricadas 3×3 (clustering de escamas dracônicas/reptilianas)
+                var sx = (x + ((y / 3) & 1) * 2) % 4;
+                var sy = y % 3;
+                var scaleMod = (sx == 0 && sy == 0) ? 0.26f : (sy == 2 ? -0.24f : 0f);
+                s += scaleMod;
+                break;
+            }
+
+            case PixelMaterial.Fur:
+            {
+                // Tufos verticais de pelagem quebrando a linha de luz/sombra
+                var tuft = ((PixelHash(x, y / 3, 913) % 100) / 100f - 0.5f) * 0.32f;
+                s += tuft;
+                break;
+            }
+
+            case PixelMaterial.Leather:
+            {
+                // Grão suave de couro em clusters 2×2
+                var grain = ((PixelHash(x >> 1, y >> 1, 521) % 100) / 100f - 0.5f) * 0.14f;
+                s += grain;
+                break;
+            }
+
+            case PixelMaterial.Stone:
+            case PixelMaterial.Wood:
+            {
+                var grain = material == PixelMaterial.Wood
+                    ? ((PixelHash(x >> 2, y, 617) % 100) / 100f - 0.5f) * 0.22f
+                    : ((PixelHash(x >> 1, y >> 1, 733) % 100) / 100f - 0.5f) * 0.24f;
+                s += grain + (BayerThreshold(x, y) - 0.5f) * 0.14f;
+                break;
+            }
+
+            case PixelMaterial.Slime:
+            case PixelMaterial.Crystal:
+                // Superfície vítrea/gelatinosa limpa com especular afiado
+                if (s > 0.58f) return ramp.Specular;
+                if (s > 0.20f) return ramp.Highlight;
+                if (s > -0.20f) return ramp.Base;
+                if (s > -0.52f) return ramp.Shadow;
+                return ramp.DeepShadow;
+
+            case PixelMaterial.Skin:
+                // Pele limpa e expressiva sem ruído Bayer (apenas clustering suave)
+                if (s > 0.66f) return ramp.Specular;
+                if (s > 0.24f) return ramp.Highlight;
+                if (s > -0.18f) return ramp.Base;
+                if (s > -0.54f) return ramp.Shadow;
+                return ramp.DeepShadow;
+
+            case PixelMaterial.Cloth:
+            default:
+                // Dithering ordenado sutil apenas na zona de transição (evita aspecto "quadriculado" no meio)
+                s += (BayerThreshold(x, y) - 0.5f) * 0.11f;
+                break;
+        }
+
+        if (s > 0.64f) return ramp.Specular;
+        if (s > 0.22f) return ramp.Highlight;
+        if (s > -0.18f) return ramp.Base;
+        if (s > -0.54f) return ramp.Shadow;
+        return ramp.DeepShadow;
+    }
+
+    private static Color SampleFiveToneShading(int x, int y, float shade, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
+    {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
+        return SampleMaterialShade(x, y, shade, ramp, material);
+    }
+
+    public void FillCircleShaded(float cx, float cy, float radius, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
+    {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
         var r2 = radius * radius;
         var minX = (int)MathF.Floor(cx - radius);
         var maxX = (int)MathF.Ceiling(cx + radius);
@@ -192,15 +563,11 @@ public sealed class TibiaPixelCanvas
                 var d2 = (dx * dx) + (dy * dy);
                 if (d2 > r2) continue;
 
-                // Iluminação esférica 3D oblíqua 3/4 estilo Tibia (luz NW + sombra core + leve luz rebatida SE!)
                 var nx = dx / Math.Max(1f, radius);
                 var ny = dy / Math.Max(1f, radius);
                 var nz = MathF.Sqrt(MathF.Max(0f, 1f - (nx * nx + ny * ny)));
-                var shade = (-nx * 0.52f) + (-ny * 0.62f) + (nz * 0.34f) - 0.12f;
-                // Sutil rim-light rebatido na borda inferior direita para destacar silhuetas
-                if (nz < 0.32f && nx > 0.35f && ny > 0.35f)
-                    shade += 0.22f;
-                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
+                var shade = ComputeDirectionalShade(nx, ny, nz);
+                BlendPixel(x, y, SampleMaterialShade(x, y, shade, ramp, material));
             }
         }
     }
@@ -223,8 +590,9 @@ public sealed class TibiaPixelCanvas
         }
     }
 
-    public void FillEllipseShaded(float cx, float cy, float rx, float ry, Color light, Color mid, Color dark)
+    public void FillEllipseShaded(float cx, float cy, float rx, float ry, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
     {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
         var minX = (int)MathF.Floor(cx - rx);
         var maxX = (int)MathF.Ceiling(cx + rx);
         var minY = (int)MathF.Floor(cy - ry);
@@ -237,21 +605,21 @@ public sealed class TibiaPixelCanvas
                 var ny = (y - cy) / Math.Max(0.5f, ry);
                 var d2 = (nx * nx) + (ny * ny);
                 if (d2 > 1f) continue;
+
                 var nz = MathF.Sqrt(MathF.Max(0f, 1f - d2));
-                var shade = (-nx * 0.52f) + (-ny * 0.62f) + (nz * 0.34f) - 0.12f;
-                if (nz < 0.30f && nx > 0.38f && ny > 0.38f)
-                    shade += 0.20f;
-                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
+                var shade = ComputeDirectionalShade(nx, ny, nz);
+                BlendPixel(x, y, SampleMaterialShade(x, y, shade, ramp, material));
             }
         }
     }
 
     /// <summary>
-    /// Desenha um aglomerado orgânico de folhagem estilo árvores do Tibia (bordas irregulares de folhas +
-    /// 5 tons com hue-shifting + micro-folhas sombreadas por baixo).
+    /// Desenha um aglomerado orgânico de folhagem estilo árvores do Tibia (pixel clustering de folhas +
+    /// 6 tons com hue-shifting + micro-folhas sombreadas por baixo, sem Pillow Shading).
     /// </summary>
     public void FillLeafCluster(float cx, float cy, float rx, float ry, Color light, Color mid, Color dark, int seed)
     {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, PixelMaterial.Cloth);
         var minX = (int)MathF.Floor(cx - rx - 2);
         var maxX = (int)MathF.Ceiling(cx + rx + 2);
         var minY = (int)MathF.Floor(cy - ry - 2);
@@ -262,13 +630,15 @@ public sealed class TibiaPixelCanvas
             {
                 var nx = (x - cx) / Math.Max(1f, rx);
                 var ny = (y - cy) / Math.Max(1f, ry);
-                var jitter = ((PixelHash(x / 2, y / 2, seed) % 100) / 100f - 0.5f) * 0.34f;
+                var jitter = ((PixelHash(x >> 1, y >> 1, seed) % 100) / 100f - 0.5f) * 0.36f;
                 var d2 = (nx * nx) + (ny * ny) + jitter;
                 if (d2 > 1f) continue;
 
-                var leafDot = ((PixelHash(x, y, seed + 19) % 100) / 100f - 0.5f) * 0.28f;
-                var shade = (-nx * 0.50f) + (-ny * 0.65f) + (1f - MathF.Sqrt(MathF.Max(0f, d2))) * 0.28f + leafDot - 0.08f;
-                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
+                // Clusters de folhas 2×2 para textura orgânica de copa Tibia
+                var cluster = ((PixelHash(x >> 1, y >> 1, seed + 19) % 100) / 100f - 0.5f) * 0.34f;
+                var nz = MathF.Sqrt(MathF.Max(0f, 1f - Math.Min(1f, d2)));
+                var shade = ComputeDirectionalShade(nx, ny, nz) + cluster;
+                BlendPixel(x, y, SampleMaterialShade(x, y, shade, ramp, PixelMaterial.Cloth));
             }
         }
     }
@@ -304,53 +674,216 @@ public sealed class TibiaPixelCanvas
         }
     }
 
-    public void FillRectShaded(int x, int y, int w, int h, Color light, Color mid, Color dark, int ditherSeed = 0)
+    /// <summary>
+    /// Triângulo com sombreamento direcional NW baseado em material (ideal para capas, asas, elmos pontudos, cristas e lâminas).
+    /// </summary>
+    public void FillTriangleShaded(float x0, float y0, float x1, float y1, float x2, float y2, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
     {
-        for (var py = 0; py < h; py++)
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
+        var minX = (int)MathF.Floor(MathF.Min(x0, MathF.Min(x1, x2)));
+        var maxX = (int)MathF.Ceiling(MathF.Max(x0, MathF.Max(x1, x2)));
+        var minY = (int)MathF.Floor(MathF.Min(y0, MathF.Min(y1, y2)));
+        var maxY = (int)MathF.Ceiling(MathF.Max(y0, MathF.Max(y1, y2)));
+        var spanX = MathF.Max(1f, maxX - minX);
+        var spanY = MathF.Max(1f, maxY - minY);
+
+        static float Edge(float ax, float ay, float bx, float by, float px, float py) =>
+            (px - ax) * (by - ay) - (py - ay) * (bx - ax);
+
+        var area = Edge(x0, y0, x1, y1, x2, y2);
+        if (MathF.Abs(area) < 0.0001f) return;
+
+        for (var y = minY; y <= maxY; y++)
         {
-            for (var px = 0; px < w; px++)
+            for (var x = minX; x <= maxX; x++)
             {
-                var nx = w > 1 ? (px / (float)(w - 1)) : 0.5f;
-                var ny = h > 1 ? (py / (float)(h - 1)) : 0.5f;
-                var s = ((1f - nx) * 0.62f + (1f - ny) * 0.38f) * 1.8f - 0.85f;
-                if (ditherSeed != 0)
+                var px = x + 0.5f;
+                var py = y + 0.5f;
+                var w0 = Edge(x1, y1, x2, y2, px, py);
+                var w1 = Edge(x2, y2, x0, y0, px, py);
+                var w2 = Edge(x0, y0, x1, y1, px, py);
+                if ((area > 0 && w0 >= 0 && w1 >= 0 && w2 >= 0) ||
+                    (area < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0))
                 {
-                    var n = ((PixelHash(x + px, y + py, ditherSeed) & 7) - 3.5f) * 0.04f;
-                    s += n;
+                    var nx = ((x - minX) / spanX) * 2f - 1f;
+                    var ny = ((y - minY) / spanY) * 2f - 1f;
+                    var shade = ComputeDirectionalShade(nx * 0.85f, ny * 0.85f, 0.45f);
+                    BlendPixel(x, y, SampleMaterialShade(x, y, shade, ramp, material));
                 }
-                BlendPixel(x + px, y + py, SampleFiveToneShading(x + px, y + py, s, light, mid, dark));
             }
         }
     }
 
-    public void FillCapsuleShaded(float x0, float y0, float x1, float y1, float radius, Color light, Color mid, Color dark)
+    public void FillRectShaded(int x, int y, int w, int h, Color light, Color mid, Color dark, int ditherSeed = 0, PixelMaterial material = PixelMaterial.Default)
     {
-        var minX = (int)MathF.Floor(MathF.Min(x0, x1) - radius);
-        var maxX = (int)MathF.Ceiling(MathF.Max(x0, x1) + radius);
-        var minY = (int)MathF.Floor(MathF.Min(y0, y1) - radius);
-        var maxY = (int)MathF.Ceiling(MathF.Max(y0, y1) + radius);
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
+        for (var py = 0; py < h; py++)
+        {
+            for (var px = 0; px < w; px++)
+            {
+                // Sombreamento cilíndrico/planar direcional NW (evita bloco plano!)
+                var nx = w > 1 ? (px / (float)(w - 1)) * 2f - 1f : 0f;
+                var ny = h > 1 ? (py / (float)(h - 1)) * 2f - 1f : 0f;
+                var cylZ = MathF.Sqrt(MathF.Max(0.05f, 1f - Math.Min(0.95f, nx * nx * 0.72f)));
+                var s = ComputeDirectionalShade(nx * 0.88f, ny * 0.56f, cylZ * 0.48f);
+                if (ditherSeed != 0 && material is not (PixelMaterial.Metal or PixelMaterial.Gold or PixelMaterial.Skin))
+                {
+                    var n = ((PixelHash((x + px) >> 1, (y + py) >> 1, ditherSeed) & 7) - 3.5f) * 0.035f;
+                    s += n;
+                }
+                BlendPixel(x + px, y + py, SampleMaterialShade(x + px, y + py, s, ramp, material));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Desenha um torso/couraça anatomicamente esculpido (ombros largos afunilando para a cintura +
+    /// placas de peitoral ou tecido drapeado) — elimina o visual de "retângulo colado"!
+    /// </summary>
+    public void FillTaperedTorso(int cx, int topY, int topHalfW, int botHalfW, int height, Color light, Color mid, Color dark, PixelMaterial material)
+    {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
+        for (var row = 0; row < height; row++)
+        {
+            var t = height > 1 ? row / (float)(height - 1) : 0f;
+            // Curva anatômica suave: ombros -> peito cheio -> cintura afunilada
+            var curve = MathF.Sin(t * MathF.PI) * 0.8f;
+            var halfW = topHalfW + (botHalfW - topHalfW) * t + curve;
+            var minX = (int)MathF.Floor(cx - halfW);
+            var maxX = (int)MathF.Ceiling(cx + halfW);
+
+            for (var x = minX; x <= maxX; x++)
+            {
+                var nx = halfW > 0.5f ? (x - cx) / halfW : 0f;
+                var ny = t * 2f - 1f;
+                var nz = MathF.Sqrt(MathF.Max(0.05f, 1f - Math.Min(0.95f, nx * nx)));
+                var shade = ComputeDirectionalShade(nx, ny * 0.55f, nz * 0.45f);
+                BlendPixel(x, topY + row, SampleMaterialShade(x, topY + row, shade, ramp, material));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Desenha uma capa drapeada com ondas reais de tecido (cristas iluminadas + vales sombreados) e barra decorativa.
+    /// </summary>
+    public void FillDrapedCape(int cx, int topY, int topHalfW, int botHalfW, int height, int swayX, Color capeBase, Color trimColor, int foldCount = 3)
+    {
+        var ramp = PixelRamp.FromBaseColor(capeBase, PixelMaterial.Cloth);
+        var trimRamp = PixelRamp.FromBaseColor(trimColor, PixelMaterial.Gold);
+        for (var row = 0; row < height; row++)
+        {
+            var t = height > 1 ? row / (float)(height - 1) : 0f;
+            var center = cx + swayX * t * t;
+            var halfW = topHalfW + (botHalfW - topHalfW) * t;
+            var minX = (int)MathF.Floor(center - halfW);
+            var maxX = (int)MathF.Ceiling(center + halfW);
+
+            for (var x = minX; x <= maxX; x++)
+            {
+                var nx = halfW > 0.5f ? (x - center) / halfW : 0f;
+                var foldPhase = nx * foldCount * MathF.PI + t * 0.6f;
+                var foldHeight = MathF.Cos(foldPhase);
+                // Normal horizontal modulada pelas pregas do tecido
+                var foldNx = Math.Clamp(nx * 0.72f + MathF.Sin(foldPhase) * 0.42f, -1f, 1f);
+                var shade = ComputeDirectionalShade(foldNx, t * 0.65f - 0.35f, 0.38f + foldHeight * 0.14f);
+
+                var isHem = row >= height - 3 && row <= height - 2;
+                var col = isHem
+                    ? SampleMaterialShade(x, topY + row, shade + 0.18f, trimRamp, PixelMaterial.Gold)
+                    : SampleMaterialShade(x, topY + row, shade, ramp, PixelMaterial.Cloth);
+                BlendPixel(x, topY + row, col);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Desenha uma cápsula/membro afunilado com iluminação direcional NW e material específico
+    /// (ideal para braços, pernas, caudas, chifres, tentáculos e patas).
+    /// </summary>
+    public void FillTaperedCapsule(float x0, float y0, float x1, float y1, float r0, float r1, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
+    {
+        var ramp = PixelRamp.FromThreeTones(light, mid, dark, material);
+        var maxR = MathF.Max(r0, r1);
+        var minX = (int)MathF.Floor(MathF.Min(x0, x1) - maxR);
+        var maxX = (int)MathF.Ceiling(MathF.Max(x0, x1) + maxR);
+        var minY = (int)MathF.Floor(MathF.Min(y0, y1) - maxR);
+        var maxY = (int)MathF.Ceiling(MathF.Max(y0, y1) + maxR);
         var vx = x1 - x0;
         var vy = y1 - y0;
         var len2 = vx * vx + vy * vy;
-        var r2 = radius * radius;
 
         for (var y = minY; y <= maxY; y++)
         {
             for (var x = minX; x <= maxX; x++)
             {
                 var t = len2 > 0.0001f ? Math.Clamp(((x - x0) * vx + (y - y0) * vy) / len2, 0f, 1f) : 0f;
+                var r = r0 + (r1 - r0) * t;
                 var cx = x0 + vx * t;
                 var cy = y0 + vy * t;
                 var dx = x - cx;
                 var dy = y - cy;
                 var d2 = dx * dx + dy * dy;
+                var r2 = r * r;
                 if (d2 > r2) continue;
 
-                var nx = dx / Math.Max(1f, radius);
-                var ny = dy / Math.Max(1f, radius);
+                var nx = dx / Math.Max(0.8f, r);
+                var ny = dy / Math.Max(0.8f, r);
                 var nz = MathF.Sqrt(MathF.Max(0f, 1f - (d2 / Math.Max(0.01f, r2))));
-                var shade = (-nx * 0.54f) + (-ny * 0.58f) + (nz * 0.32f) - 0.10f;
-                BlendPixel(x, y, SampleFiveToneShading(x, y, shade, light, mid, dark));
+                var shade = ComputeDirectionalShade(nx, ny, nz);
+                BlendPixel(x, y, SampleMaterialShade(x, y, shade, ramp, material));
+            }
+        }
+    }
+
+    public void FillCapsuleShaded(float x0, float y0, float x1, float y1, float radius, Color light, Color mid, Color dark, PixelMaterial material = PixelMaterial.Default)
+    {
+        FillTaperedCapsule(x0, y0, x1, y1, radius, radius, light, mid, dark, material);
+    }
+
+    /// <summary>
+    /// Desenha uma lâmina metálica esculpida (espada, katana, machado, adaga) com fio especular NW,
+    /// sulco central (fuller) e dorso sombreado SE — estilo armas icônicas do Tibia (Magic Sword, Giant Sword)!
+    /// </summary>
+    public void DrawMetallicBlade(float x0, float y0, float x1, float y1, float halfWidth, Color bladeMid, Color edgeGlow)
+    {
+        var ramp = PixelRamp.FromBaseColor(bladeMid, PixelMaterial.Metal);
+        var vx = x1 - x0;
+        var vy = y1 - y0;
+        var len = MathF.Sqrt(vx * vx + vy * vy);
+        if (len < 1f) return;
+        var ux = vx / len;
+        var uy = vy / len;
+        // Normal perpendicular apontando para o lado superior-esquerdo (fio iluminado)
+        var pxNorm = -uy;
+        var pyNorm = ux;
+        if (pxNorm + pyNorm > 0f) { pxNorm = -pxNorm; pyNorm = -pyNorm; }
+
+        var steps = (int)MathF.Ceiling(len * 2f);
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = i / (float)steps;
+            var taper = t > 0.78f ? (1f - (t - 0.78f) / 0.22f) : 1f;
+            var hw = MathF.Max(0.6f, halfWidth * taper);
+            var cx = x0 + vx * t;
+            var cy = y0 + vy * t;
+
+            for (var w = -hw; w <= hw; w += 0.55f)
+            {
+                var bx = (int)MathF.Round(cx + pxNorm * w);
+                var by = (int)MathF.Round(cy + pyNorm * w);
+                var side = w / MathF.Max(0.5f, hw); // +1 = fio NW iluminado, -1 = dorso SE sombreado
+
+                Color col;
+                if (side > 0.45f)
+                    col = t > 0.85f ? edgeGlow : ramp.Specular;
+                else if (side > 0.05f)
+                    col = ramp.Highlight;
+                else if (side > -0.25f)
+                    col = ramp.DeepShadow; // Sulco central (fuller)
+                else
+                    col = ramp.Shadow;
+
+                BlendPixel(bx, by, col);
             }
         }
     }
@@ -378,38 +911,62 @@ public sealed class TibiaPixelCanvas
 
     /// <summary>
     /// Desenha um bloco arquitetônico em perspectiva oblíqua 3/4 estilo Tibia
-    /// (topo iluminado + face frontal detalhada + sombra lateral direita).
+    /// (topo iluminado + face frontal detalhada com Hue-Shifting + sombra lateral direita + chanfro especular).
     /// </summary>
     public void DrawTibia34Block(int x, int y, int w, int topH, int frontH, Color topCol, Color frontCol, Color sideCol, Color outlineCol)
     {
-        // Topo iluminado
-        FillRect(x, y, w, topH, topCol);
-        // Face frontal sombreada
-        FillRect(x, y + topH, w, frontH, frontCol);
+        // Topo iluminado com leve gradiente direcional NW
+        var topLit = HueShiftHighlight(topCol, 0.22f);
+        var topDark = HueShiftShadow(topCol, 0.14f);
+        FillRectShaded(x, y, w, topH, topLit, topCol, topDark, ditherSeed: 17, PixelMaterial.Stone);
+
+        // Face frontal sombreada com textura de alvenaria
+        var frontLit = HueShiftHighlight(frontCol, 0.14f);
+        var frontDark = HueShiftShadow(frontCol, 0.24f);
+        FillRectShaded(x, y + topH, w, frontH, frontLit, frontCol, frontDark, ditherSeed: 29, PixelMaterial.Stone);
+
         // Chanfro lateral direito mais escuro (sensação 3D oblíqua 3/4)
         FillRect(x + w - 3, y + 1, 3, topH + frontH - 1, sideCol);
-        // Realce especular no topo esquerdo
-        DrawLine(x + 1, y + 1, x + w - 3, y + 1, AdjustBrightness(topCol, 28));
-        DrawLine(x + 1, y + topH, x + w - 3, y + topH, AdjustBrightness(frontCol, 18));
-        // Contorno externo nítido
+        // Sombra projetada da cornija sobre o topo da face frontal
+        ApplyCastShadowRect(x + 1, y + topH + 1, w - 4, 2, 0.26f);
+
+        // Realce especular no topo esquerdo e quina frontal
+        DrawLine(x + 1, y + 1, x + w - 3, y + 1, HueShiftHighlight(topCol, 0.36f));
+        DrawLine(x + 1, y + topH, x + w - 3, y + topH, HueShiftHighlight(frontCol, 0.26f));
+
+        // Contorno seletivo (NW mais suave, SE mais escuro)
+        var nwOutline = LerpColor(outlineCol, HueShiftShadow(topCol, 0.62f), 0.45f);
         for (var px = x; px < x + w; px++)
         {
-            BlendPixel(px, y, outlineCol);
+            BlendPixel(px, y, nwOutline);
             BlendPixel(px, y + topH + frontH - 1, outlineCol);
         }
         for (var py = y; py < y + topH + frontH; py++)
         {
-            BlendPixel(x, py, outlineCol);
+            BlendPixel(x, py, nwOutline);
             BlendPixel(x + w - 1, py, outlineCol);
         }
     }
 
     /// <summary>
-    /// Adiciona contorno "sel-out" (contorno colorido escurecido coerente com a cor do vizinho)
-    /// estilo pixel-art Tibia avançada, muito mais vivo que preto chapado!
+    /// Selective Outlining (Contorno Seletivo / Sel-Out) sensível à luz NW/SE estilo pixel-art Tibia:
+    /// - Bordas voltadas para a luz (topo/esquerda) recebem contorno colorido mais claro e harmonizado com o material.
+    /// - Bordas na sombra (base/direita) recebem contorno profundo e nítido para destacar a silhueta.
+    /// - Evita "doubles" grossos em diagonais e preserva halos translúcidos!
     /// </summary>
     public void AddOutlineInRect(int rx, int ry, int rw, int rh, Color outlineColor)
     {
+        AddSelectiveOutlineInRect(rx, ry, rw, rh, outlineColor);
+    }
+
+    public void AddSelectiveOutlineInRect(int rx, int ry, int rw, int rh, Color outlineColor)
+    {
+        rx = Math.Clamp(rx, 0, Width - 1);
+        ry = Math.Clamp(ry, 0, Height - 1);
+        rw = Math.Clamp(rw, 0, Width - rx);
+        rh = Math.Clamp(rh, 0, Height - ry);
+        if (rw <= 0 || rh <= 0) return;
+
         var copy = new Color[rw * rh];
         for (var y = 0; y < rh; y++)
             for (var x = 0; x < rw; x++)
@@ -421,18 +978,124 @@ public sealed class TibiaPixelCanvas
             {
                 if (copy[(y * rw) + x].A >= 160) continue;
 
-                Color sample = default;
-                var found = false;
-                if (y > 0 && copy[((y - 1) * rw) + x].A >= 160) { sample = copy[((y - 1) * rw) + x]; found = true; }
-                else if (x > 0 && copy[(y * rw) + x - 1].A >= 160) { sample = copy[(y * rw) + x - 1]; found = true; }
-                else if (x + 1 < rw && copy[(y * rw) + x + 1].A >= 160) { sample = copy[(y * rw) + x + 1]; found = true; }
-                else if (y + 1 < rh && copy[((y + 1) * rw) + x].A >= 160) { sample = copy[((y + 1) * rw) + x]; found = true; }
+                // Verifica 4-vizinhos ortogonais e mede direção da borda em relação à luz NW
+                var hasUp = y > 0 && copy[((y - 1) * rw) + x].A >= 160;
+                var hasDown = y + 1 < rh && copy[((y + 1) * rw) + x].A >= 160;
+                var hasLeft = x > 0 && copy[(y * rw) + x - 1].A >= 160;
+                var hasRight = x + 1 < rw && copy[(y * rw) + x + 1].A >= 160;
 
-                if (found)
+                if (!hasUp && !hasDown && !hasLeft && !hasRight)
+                    continue;
+
+                // Amostra o vizinho opaco prioritário
+                Color sample = hasDown ? copy[((y + 1) * rw) + x]
+                    : (hasRight ? copy[(y * rw) + x + 1]
+                    : (hasUp ? copy[((y - 1) * rw) + x] : copy[(y * rw) + x - 1]));
+
+                // Vetor normal apontando para fora do sprite:
+                // Se hasDown ou hasRight (o sprite está abaixo/à direita), este pixel de contorno está no lado NW (iluminado)!
+                var lightExposure = 0f;
+                if (hasDown) lightExposure += 0.55f;
+                if (hasRight) lightExposure += 0.45f;
+                if (hasUp) lightExposure -= 0.55f;
+                if (hasLeft) lightExposure -= 0.45f;
+
+                // Sel-out dinâmico:
+                // Lado NW iluminado -> 54% sombra profunda do próprio material + 46% contorno base (suave e luminoso!)
+                // Lado SE sombreado -> 20% sombra do material + 80% contorno profundo (silhueta firme e ancorada!)
+                var materialBlend = lightExposure > 0.1f ? 0.54f : (lightExposure < -0.1f ? 0.20f : 0.36f);
+                var shadowDepth = lightExposure > 0.1f ? 0.56f : 0.76f;
+                var tinted = LerpColor(outlineColor, HueShiftShadow(sample, shadowDepth), materialBlend);
+                SetPixel(rx + x, ry + y, new Color(tinted.R, tinted.G, tinted.B, (byte)255));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pixel Art Cleanup + Anti-Aliasing Interno (AA) de acabamento final em cada célula de sprite:
+    /// 1. Remove pixels órfãos isolados (ruído 1px cercado por outra cor uniforme).
+    /// 2. Suaviza degraus internos de alto contraste (jaggies) inserindo tom intermediário harmonizado
+    ///    estritamente dentro da silhueta opaca (sem borrar bordas transparentes!).
+    /// </summary>
+    public void RefinePixelArtInRect(int rx, int ry, int rw, int rh, bool applyInternalAA = true)
+    {
+        rx = Math.Clamp(rx, 1, Width - 2);
+        ry = Math.Clamp(ry, 1, Height - 2);
+        rw = Math.Clamp(rw, 0, Width - rx - 1);
+        rh = Math.Clamp(rh, 0, Height - ry - 1);
+        if (rw <= 2 || rh <= 2) return;
+
+        var copy = new Color[Width * Height];
+        Array.Copy(Pixels, copy, Pixels.Length);
+
+        static int ColorDistSq(Color a, Color b)
+        {
+            var dr = a.R - b.R;
+            var dg = a.G - b.G;
+            var db = a.B - b.B;
+            return dr * dr + dg * dg + db * db;
+        }
+
+        // Passo 1: Cleanup de pixels órfãos isolados (mantém detalhes intencionais como olhos/faíscas brilhantes)
+        for (var y = ry; y < ry + rh; y++)
+        {
+            for (var x = rx; x < rx + rw; x++)
+            {
+                var c = copy[(y * Width) + x];
+                if (c.A < 220) continue;
+
+                // Preserva realces especulares puros (olhos, brilho metálico 1px, estrelas)
+                var lum = (c.R * 3 + c.G * 6 + c.B) / 10;
+                if (lum > 235) continue;
+
+                var n = copy[((y - 1) * Width) + x];
+                var s = copy[((y + 1) * Width) + x];
+                var w = copy[(y * Width) + (x - 1)];
+                var e = copy[(y * Width) + (x + 1)];
+
+                if (n.A < 220 || s.A < 220 || w.A < 220 || e.A < 220)
+                    continue;
+
+                // Se os 4 vizinhos são muito similares entre si, mas o centro diverge moderadamente (ruído órfão),
+                // harmoniza o pixel órfão com o cluster vizinho
+                if (ColorDistSq(n, s) < 420 && ColorDistSq(w, e) < 420 && ColorDistSq(n, w) < 520)
                 {
-                    // Sel-out: mistura 62% da cor de contorno com 38% de uma sombra profunda do próprio objeto
-                    var tinted = LerpColor(outlineColor, HueShiftShadow(sample, 0.72f), 0.38f);
-                    SetPixel(rx + x, ry + y, new Color(tinted.R, tinted.G, tinted.B, (byte)255));
+                    var dCenter = ColorDistSq(c, n);
+                    if (dCenter is > 1600 and < 18000)
+                    {
+                        SetPixel(x, y, LerpColor(c, n, 0.65f));
+                    }
+                }
+            }
+        }
+
+        if (!applyInternalAA) return;
+
+        // Passo 2: Anti-Aliasing interno suave em cantos côncavos de alto contraste (reduz "escadinha" / jaggies)
+        Array.Copy(Pixels, copy, Pixels.Length);
+        for (var y = ry; y < ry + rh; y++)
+        {
+            for (var x = rx; x < rx + rw; x++)
+            {
+                var c = copy[(y * Width) + x];
+                if (c.A < 240) continue;
+
+                var n = copy[((y - 1) * Width) + x];
+                var s = copy[((y + 1) * Width) + x];
+                var w = copy[(y * Width) + (x - 1)];
+                var e = copy[(y * Width) + (x + 1)];
+                if (n.A < 240 || s.A < 240 || w.A < 240 || e.A < 240) continue;
+
+                // Detecta canto L de fronteira entre dois clusters distintos (ex.: N≈W ≠ S≈E e C≈S)
+                if (ColorDistSq(n, w) < 350 && ColorDistSq(s, e) < 350 && ColorDistSq(n, s) > 4800)
+                {
+                    if (ColorDistSq(c, s) < 600)
+                        SetPixel(x, y, LerpColor(c, n, 0.32f));
+                }
+                else if (ColorDistSq(n, e) < 350 && ColorDistSq(s, w) < 350 && ColorDistSq(n, s) > 4800)
+                {
+                    if (ColorDistSq(c, s) < 600)
+                        SetPixel(x, y, LerpColor(c, n, 0.32f));
                 }
             }
         }
