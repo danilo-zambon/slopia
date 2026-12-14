@@ -895,23 +895,35 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 break;
 
             case PropKind.Waystone:
-                // Obelisco Rúnico de Teleporte estilo Minecraft/Tibia com runas orbitando!
-                c.FillEllipseShaded(16, 40, 11, 5, new Color(148, 152, 162), new Color(104, 108, 118), new Color(64, 68, 78));
-                c.FillRect(10, 12, 12, 28, new Color(96, 104, 118));
-                c.FillRect(10, 12, 5, 28, new Color(138, 148, 166));
-                c.DrawLine(16, 6, 10, 13, new Color(162, 172, 190), 2);
-                c.DrawLine(16, 6, 21, 13, new Color(82, 90, 104), 2);
-                // Runas brilhantes pulsando
-                var glow = f is 1 or 2 ? new Color(132, 255, 255) : new Color(56, 212, 248);
-                c.FillRect(14, 16, 4, 4, glow);
-                c.FillRect(15, 23, 2, 7, glow);
-                c.SetPixel(16, 17, Color.White);
-                // Partícula rúnica orbitando
+                // Pedra de Teleporte (Waystone) com acabamento claro em pixel-art 3/4
+                var wLight = new Color(255, 255, 255);
+                var wMid = new Color(238, 240, 246);
+                var wDark = new Color(196, 200, 212);
+                var wRidge = new Color(176, 180, 194);
+
+                // Base esculpida
+                c.FillCircleShaded(11.5f, 38.5f, 5.2f, wLight, wMid, wDark);
+                c.FillCircleShaded(20.5f, 38.5f, 5.2f, wLight, wMid, wDark);
+
+                // Coluna central
+                c.FillRect(11, 14, 10, 24, wMid);
+                c.FillRect(11, 14, 3, 24, wLight);
+                c.FillRect(18, 14, 3, 24, wDark);
+                c.DrawLine(12, 16, 12, 35, Color.White);
+
+                // Capitel arredondado
+                c.FillEllipseShaded(16f, 11.5f, 6.2f, 5.2f, wLight, wMid, wDark);
+                c.DrawLine(11, 15, 20, 15, wRidge);
+                c.SetPixel(16, 7, wRidge);
+                c.SetPixel(16, 8, wRidge);
+                c.SetPixel(14, 9, Color.White);
+
+                // Partícula mágica orbitando
                 var ang = f * (MathF.PI * 0.5f);
                 var ox = (int)(16 + MathF.Cos(ang) * 10);
                 var oy = (int)(22 + MathF.Sin(ang) * 4);
-                c.FillCircle(ox, oy, 1.8f, new Color(255, 232, 124));
-                c.AddOutlineInRect(4, 5, 24, 41, outline);
+                c.FillCircle(ox, oy, 1.5f, f is 1 or 2 ? Color.White : new Color(180, 242, 255));
+                c.AddOutlineInRect(4, 4, 24, 42, outline);
                 break;
 
             case PropKind.TreasureChest:
