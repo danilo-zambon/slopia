@@ -5,9 +5,10 @@ using Slopia.Core.Sprites;
 namespace Slopia.Client.Graphics;
 
 /// <summary>
-/// Sintetizador RGBA 32-bit de sprites pixel-art 32×32 para TODOS os itens de Slopia
-/// (armas, escudos, armaduras, elmos, calças, botas, anéis, amuletos, poções e relíquias IA),
-/// renderizando diretamente a partir da GameSpriteBlueprint auditada pela IA de Coerência de Sprites.
+/// Sintetizador RGBA 32-bit de sprites pixel-art 32×32 estilo Tibia para TODOS os itens de Slopia:
+/// - Lâminas metálicas com fio especular NW + sulco central (fuller)
+/// - Materiais físicos distintos (Metal, Ouro, Madeira, Couro, Cristal, Vidro/Poção)
+/// - Color Ramping com Hue-Shifting, Pixel Clustering, Anti-Aliasing interno, Cleanup e Selective Outlining!
 /// </summary>
 public sealed class TibiaItemSpriteSynthesizer : IDisposable
 {
@@ -49,16 +50,19 @@ public sealed class TibiaItemSpriteSynthesizer : IDisposable
         var pri = TibiaPixelCanvas.FromHex(bp.PrimaryColorHex, new Color(180, 196, 214));
         var sec = TibiaPixelCanvas.FromHex(bp.SecondaryColorHex, new Color(224, 234, 246));
         var acc = TibiaPixelCanvas.FromHex(bp.AccentColorHex, Color.White);
-        var outl = TibiaPixelCanvas.FromHex(bp.OutlineColorHex, new Color(20, 18, 28));
-        var dark = TibiaPixelCanvas.AdjustBrightness(pri, -45);
-        var wood = new Color(128, 82, 42);
-        var woodDark = new Color(76, 46, 22);
-        var gold = new Color(235, 192, 68);
+        var outl = TibiaPixelCanvas.FromHex(bp.OutlineColorHex, new Color(20, 16, 26));
+        var dark = TibiaPixelCanvas.HueShiftShadow(pri, 0.42f);
+        var woodLit = new Color(164, 112, 62);
+        var wood = new Color(122, 78, 40);
+        var woodDark = new Color(68, 40, 20);
+        var goldLit = new Color(255, 236, 134);
+        var gold = new Color(226, 178, 54);
+        var goldDark = new Color(138, 94, 24);
 
         if (bp.HasAura)
         {
-            c.FillCircle(16, 16, 14f, new Color(pri.R, pri.G, pri.B, (byte)42));
-            c.DrawRing(16, 16, 13.5f, 11.8f, new Color(acc.R, acc.G, acc.B, (byte)90));
+            c.FillCircle(16, 16, 14f, new Color(pri.R, pri.G, pri.B, (byte)38));
+            c.DrawRing(16, 16, 13.5f, 12.0f, new Color(acc.R, acc.G, acc.B, (byte)85));
         }
 
         Enum.TryParse<ItemSpriteArchetype>(bp.Archetype, ignoreCase: true, out var arch);
@@ -66,47 +70,42 @@ public sealed class TibiaItemSpriteSynthesizer : IDisposable
         switch (arch)
         {
             case ItemSpriteArchetype.Sword:
-                c.DrawLine(8, 24, 24, 8, pri, 3);
-                c.DrawLine(9, 23, 24, 8, sec, 1);
-                c.DrawLine(7, 20, 12, 25, gold, 2);
+                c.DrawMetallicBlade(9, 23, 25, 7, 2.0f, pri, acc);
+                c.DrawLine(7, 19, 13, 25, gold, 2);
                 c.DrawLine(5, 27, 9, 23, wood, 2);
-                c.SetPixel(25, 7, acc);
+                c.FillCircleShaded(5, 27, 1.6f, goldLit, gold, goldDark, PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Greatsword:
-                c.DrawLine(6, 26, 26, 6, pri, 5);
-                c.DrawLine(8, 24, 26, 6, sec, 2);
-                c.DrawLine(6, 19, 13, 26, gold, 3);
+                c.DrawMetallicBlade(7, 25, 26, 6, 3.0f, pri, acc);
+                c.DrawLine(6, 18, 14, 26, gold, 3);
                 c.DrawLine(4, 28, 9, 23, woodDark, 2);
-                c.FillCircle(26, 6, 1.6f, acc);
+                c.FillCircleShaded(4, 28, 1.8f, goldLit, gold, goldDark, PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Katana:
-                c.DrawLine(7, 24, 25, 6, sec, 2);
-                c.DrawLine(8, 25, 26, 7, pri, 1);
+                c.DrawMetallicBlade(8, 24, 26, 6, 1.6f, sec, acc);
                 c.DrawLine(8, 21, 11, 24, gold, 2);
                 c.DrawLine(5, 27, 9, 23, dark, 2);
-                c.SetPixel(26, 6, acc);
                 break;
 
             case ItemSpriteArchetype.Dagger:
-                c.DrawLine(11, 21, 22, 10, pri, 2);
-                c.DrawLine(12, 20, 22, 10, sec, 1);
+                c.DrawMetallicBlade(11, 21, 23, 9, 1.5f, pri, acc);
                 c.DrawLine(9, 19, 13, 23, gold, 2);
-                c.DrawLine(8, 24, 11, 21, wood, 2);
+                c.DrawLine(7, 25, 11, 21, wood, 2);
                 break;
 
             case ItemSpriteArchetype.Axe:
-                c.DrawLine(7, 26, 22, 10, wood, 2);
-                c.FillCircleShaded(20, 11, 6.5f, sec, pri, dark);
+                c.FillTaperedCapsule(7, 26, 22, 10, 1.4f, 1.4f, woodLit, wood, woodDark, PixelMaterial.Wood);
+                c.FillCircleShaded(20, 11, 6.6f, sec, pri, dark, PixelMaterial.Metal);
                 c.FillCircle(17, 13, 3.2f, Color.Transparent);
                 c.DrawLine(24, 7, 25, 14, acc, 1);
                 break;
 
             case ItemSpriteArchetype.Staff:
-                c.DrawLine(7, 26, 22, 10, wood, 2);
-                c.FillCircleShaded(23, 9, 5f, acc, pri, dark);
-                c.FillCircle(22, 8, 2f, Color.White);
+                c.FillTaperedCapsule(6, 26, 22, 10, 1.3f, 1.5f, woodLit, wood, woodDark, PixelMaterial.Wood);
+                c.FillCircleShaded(23, 9, 5.2f, acc, pri, dark, PixelMaterial.Crystal);
+                c.FillCircle(21.5f, 7.5f, 1.6f, Color.White);
                 break;
 
             case ItemSpriteArchetype.Bow:
@@ -114,115 +113,115 @@ public sealed class TibiaItemSpriteSynthesizer : IDisposable
                 {
                     var bx = 13 + MathF.Cos(a) * 10f;
                     var by = 16 + MathF.Sin(a) * 11f;
-                    c.FillCircle(bx, by, 1.4f, pri);
+                    c.FillCircleShaded(bx, by, 1.4f, woodLit, pri, dark, PixelMaterial.Wood);
                 }
-                c.DrawLine(16, 6, 16, 26, sec, 1);
+                c.DrawLine(16, 6, 16, 26, new Color(238, 232, 214), 1);
                 c.DrawLine(10, 16, 25, 16, acc, 1);
                 break;
 
             case ItemSpriteArchetype.Spear:
-                c.DrawLine(6, 26, 22, 10, wood, 2);
-                c.FillTriangle(27, 5, 19, 9, 23, 13, pri);
+                c.FillTaperedCapsule(6, 26, 22, 10, 1.2f, 1.3f, woodLit, wood, woodDark, PixelMaterial.Wood);
+                c.FillTriangleShaded(27, 5, 19, 9, 23, 13, Color.White, sec, dark, PixelMaterial.Metal);
                 c.DrawLine(21, 11, 27, 5, acc, 1);
                 break;
 
             case ItemSpriteArchetype.Mace:
-                c.DrawLine(7, 25, 19, 13, wood, 2);
-                c.FillCircleShaded(22, 10, 5.5f, sec, pri, dark);
+                c.FillTaperedCapsule(7, 25, 19, 13, 1.4f, 1.5f, woodLit, wood, woodDark, PixelMaterial.Wood);
+                c.FillCircleShaded(22, 10, 5.6f, sec, pri, dark, PixelMaterial.Metal);
                 c.SetPixel(22, 4, acc);
                 c.SetPixel(28, 10, acc);
                 c.SetPixel(26, 6, acc);
                 break;
 
             case ItemSpriteArchetype.Scythe:
-                c.DrawLine(8, 27, 21, 7, woodDark, 2);
-                c.DrawLine(21, 7, 11, 9, pri, 3);
-                c.DrawLine(11, 9, 7, 15, sec, 2);
+                c.FillTaperedCapsule(8, 27, 21, 7, 1.3f, 1.4f, wood, woodDark, outl, PixelMaterial.Wood);
+                c.DrawMetallicBlade(21, 7, 7, 14, 2.0f, pri, acc);
                 break;
 
             case ItemSpriteArchetype.Grimoire:
-                c.FillRectShaded(8, 6, 16, 20, sec, pri, dark);
-                c.FillRect(8, 6, 3, 20, dark);
-                c.FillRect(12, 10, 9, 10, gold);
-                c.FillCircle(16, 15, 2.5f, acc);
+                c.FillRectShaded(8, 6, 16, 20, sec, pri, dark, material: PixelMaterial.Leather);
+                c.FillRectShaded(8, 6, 3, 20, pri, dark, outl, material: PixelMaterial.Leather);
+                c.FillRectShaded(12, 10, 9, 10, goldLit, gold, goldDark, material: PixelMaterial.Gold);
+                c.FillCircleShaded(16, 15, 2.5f, Color.White, acc, dark, PixelMaterial.Crystal);
                 break;
 
             case ItemSpriteArchetype.Gauntlets:
-                c.FillRectShaded(9, 12, 14, 12, sec, pri, dark);
-                c.FillRectShaded(9, 8, 3, 5, sec, pri, dark);
-                c.FillRectShaded(13, 7, 3, 6, sec, pri, dark);
-                c.FillRectShaded(17, 7, 3, 6, sec, pri, dark);
-                c.FillRectShaded(21, 9, 3, 5, sec, pri, dark);
-                c.FillRect(9, 21, 14, 3, gold);
+                c.FillRectShaded(9, 12, 14, 12, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(9, 8, 3, 5, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(13, 7, 3, 6, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(17, 7, 3, 6, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(21, 9, 3, 5, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(9, 21, 14, 3, goldLit, gold, goldDark, material: PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Instrument:
-                c.FillEllipseShaded(13, 20, 7f, 6f, sec, pri, dark);
-                c.DrawLine(17, 15, 25, 6, wood, 2);
+                c.FillEllipseShaded(13, 20, 7.2f, 6.2f, sec, pri, dark, PixelMaterial.Wood);
+                c.FillTaperedCapsule(17, 15, 25, 6, 1.4f, 1.1f, woodLit, wood, woodDark, PixelMaterial.Wood);
                 c.FillCircle(13, 20, 2.2f, dark);
                 c.DrawLine(12, 22, 24, 7, acc, 1);
                 break;
 
             case ItemSpriteArchetype.Shield:
-                c.FillRectShaded(8, 6, 16, 12, sec, pri, dark);
-                c.FillTriangle(8, 18, 24, 18, 16, 27, pri);
+                c.FillRectShaded(8, 6, 16, 12, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillTriangleShaded(8, 18, 24, 18, 16, 27, sec, pri, dark, PixelMaterial.Metal);
                 c.DrawLine(16, 8, 16, 24, gold, 2);
                 c.DrawLine(10, 14, 22, 14, gold, 2);
-                c.FillCircle(16, 14, 2.2f, acc);
+                c.FillCircleShaded(16, 14, 2.3f, Color.White, acc, dark, PixelMaterial.Crystal);
                 break;
 
             case ItemSpriteArchetype.OffhandFocus:
-                c.FillCircleShaded(16, 16, 8.5f, acc, pri, dark);
+                c.FillCircleShaded(16, 16, 8.5f, acc, pri, dark, PixelMaterial.Crystal);
                 c.DrawRing(16, 16, 11f, 9.5f, gold);
-                c.FillCircle(14, 13, 2.5f, Color.White);
+                c.FillCircle(13.5f, 12.5f, 2.2f, Color.White);
                 break;
 
             case ItemSpriteArchetype.Helmet:
-                c.FillCircleShaded(16, 15, 9f, sec, pri, dark);
-                c.FillRect(8, 15, 16, 10, pri);
-                c.FillRect(11, 17, 10, 3, new Color(18, 20, 28));
-                c.FillRect(15, 6, 2, 11, gold);
+                c.FillCircleShaded(16, 15, 9f, sec, pri, dark, PixelMaterial.Metal);
+                c.FillRectShaded(8, 15, 16, 10, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRect(11, 17, 10, 3, new Color(18, 16, 26));
+                c.FillRectShaded(15, 6, 2, 11, goldLit, gold, goldDark, material: PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Armor:
-                c.FillRectShaded(8, 7, 16, 18, sec, pri, dark);
-                c.FillRectShaded(5, 8, 4, 7, sec, pri, dark);
-                c.FillRectShaded(23, 8, 4, 7, sec, pri, dark);
-                c.FillRect(12, 7, 8, 3, new Color(24, 22, 30));
-                c.FillRect(8, 19, 16, 2, gold);
+                c.FillTaperedTorso(16, 7, 8, 6, 18, sec, pri, dark, PixelMaterial.Metal);
+                c.FillEllipseShaded(7, 10, 3.2f, 3.6f, sec, pri, dark, PixelMaterial.Metal);
+                c.FillEllipseShaded(25, 10, 3.2f, 3.6f, sec, pri, dark, PixelMaterial.Metal);
+                c.FillRect(12, 7, 8, 3, new Color(24, 20, 30));
+                c.FillRectShaded(9, 19, 14, 2, goldLit, gold, goldDark, material: PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Pants:
-                c.FillRectShaded(9, 7, 14, 6, sec, pri, dark);
-                c.FillRectShaded(9, 13, 6, 13, sec, pri, dark);
-                c.FillRectShaded(17, 13, 6, 13, sec, pri, dark);
-                c.FillRect(9, 7, 14, 2, gold);
+                c.FillRectShaded(9, 7, 14, 6, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(9, 13, 6, 13, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(17, 13, 6, 13, sec, pri, dark, material: PixelMaterial.Metal);
+                c.FillRectShaded(9, 7, 14, 2, goldLit, gold, goldDark, material: PixelMaterial.Gold);
                 break;
 
             case ItemSpriteArchetype.Boots:
-                c.FillRectShaded(7, 10, 7, 12, sec, pri, dark);
-                c.FillRectShaded(7, 20, 10, 5, pri, dark, outl);
-                c.FillRectShaded(17, 11, 7, 11, sec, pri, dark);
-                c.FillRectShaded(17, 20, 10, 5, pri, dark, outl);
+                c.FillRectShaded(7, 10, 7, 12, sec, pri, dark, material: PixelMaterial.Leather);
+                c.FillRectShaded(7, 20, 10, 5, pri, dark, outl, material: PixelMaterial.Leather);
+                c.FillRectShaded(17, 11, 7, 11, sec, pri, dark, material: PixelMaterial.Leather);
+                c.FillRectShaded(17, 20, 10, 5, pri, dark, outl, material: PixelMaterial.Leather);
                 break;
 
             case ItemSpriteArchetype.Ring:
                 c.DrawRing(16, 17, 8.5f, 5.2f, gold);
-                c.FillCircleShaded(16, 9, 3.8f, acc, pri, dark);
+                c.DrawRing(15.5f, 16.5f, 7.6f, 6.2f, goldLit);
+                c.FillCircleShaded(16, 9, 3.8f, acc, pri, dark, PixelMaterial.Crystal);
                 c.SetPixel(15, 8, Color.White);
                 break;
 
             case ItemSpriteArchetype.Amulet or ItemSpriteArchetype.ProtectionAmulet:
                 c.DrawRing(16, 12, 7.5f, 6.2f, gold);
-                c.FillCircleShaded(16, 21, 6f, acc, pri, dark);
-                c.FillCircle(15, 19, 2f, Color.White);
+                c.FillCircleShaded(16, 21, 6.2f, acc, pri, dark, PixelMaterial.Crystal);
+                c.FillCircle(14.5f, 18.5f, 1.8f, Color.White);
                 break;
 
             case ItemSpriteArchetype.PotionHp or ItemSpriteArchetype.PotionMp or ItemSpriteArchetype.Elixir:
-                c.FillRect(13, 6, 6, 3, wood);
-                c.FillRect(12, 9, 8, 3, new Color(210, 225, 240));
-                c.FillCircleShaded(16, 19, 8.2f, sec, pri, dark);
-                c.FillCircle(13, 16, 2.2f, acc);
+                c.FillRectShaded(13, 6, 6, 3, woodLit, wood, woodDark, material: PixelMaterial.Wood);
+                c.FillRectShaded(12, 9, 8, 3, Color.White, new Color(210, 226, 244), new Color(132, 152, 178), material: PixelMaterial.Crystal);
+                c.FillCircleShaded(16, 19, 8.2f, sec, pri, dark, PixelMaterial.Slime);
+                c.FillEllipse(13, 15.5f, 2.4f, 1.4f, new Color(255, 255, 255, 225));
                 if (arch == ItemSpriteArchetype.Elixir)
                 {
                     c.DrawRing(16, 19, 9.2f, 8.0f, gold);
@@ -230,11 +229,12 @@ public sealed class TibiaItemSpriteSynthesizer : IDisposable
                 break;
 
             default:
-                c.FillCircleShaded(16, 16, 8f, sec, pri, dark);
+                c.FillCircleShaded(16, 16, 8f, sec, pri, dark, PixelMaterial.Crystal);
                 break;
         }
 
-        c.AddOutlineInRect(1, 1, IconSize - 2, IconSize - 2, outl);
+        c.RefinePixelArtInRect(1, 1, IconSize - 2, IconSize - 2, applyInternalAA: true);
+        c.AddSelectiveOutlineInRect(1, 1, IconSize - 2, IconSize - 2, outl);
         return c;
     }
 

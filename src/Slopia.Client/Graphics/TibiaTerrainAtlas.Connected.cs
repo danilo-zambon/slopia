@@ -593,6 +593,7 @@ public sealed partial class TibiaTerrainAtlas
             {
                 var cell = new TibiaPixelCanvas(GiantPropWidth, GiantPropHeight);
                 PaintGiantProp64x96(cell, kind, f);
+                cell.RefinePixelArtInRect(1, 1, GiantPropWidth - 2, GiantPropHeight - 2, applyInternalAA: true);
                 atlas.BlitFrom(cell, f * GiantPropWidth, row * GiantPropHeight);
             }
         }

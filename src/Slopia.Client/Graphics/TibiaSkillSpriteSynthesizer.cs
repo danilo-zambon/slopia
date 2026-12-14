@@ -73,7 +73,8 @@ public sealed class TibiaSkillSpriteSynthesizer : IDisposable
             var cell = new TibiaPixelCanvas(FrameSize, FrameSize);
             var t = f / (float)(FrameCount - 1);
             PaintSkillFrame(cell, bp, t, f, primary, secondary, accent, outline);
-            cell.AddOutlineInRect(1, 1, FrameSize - 2, FrameSize - 2, new Color(outline.R, outline.G, outline.B, (byte)205));
+            cell.RefinePixelArtInRect(1, 1, FrameSize - 2, FrameSize - 2, applyInternalAA: true);
+            cell.AddSelectiveOutlineInRect(1, 1, FrameSize - 2, FrameSize - 2, new Color(outline.R, outline.G, outline.B, (byte)215));
             sheet.BlitFrom(cell, f * FrameSize, 0);
         }
 

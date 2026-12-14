@@ -689,6 +689,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
             {
                 var cell = new TibiaPixelCanvas(PropWidth, PropHeight);
                 PaintProp(cell, kind, frame);
+                cell.RefinePixelArtInRect(1, 1, PropWidth - 2, PropHeight - 2, applyInternalAA: true);
                 atlas.BlitFrom(cell, frame * PropWidth, row * PropHeight);
             }
         }
