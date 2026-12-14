@@ -737,7 +737,7 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
                 c.FillRectShaded(27, 28 + bob, 10, 19, TibiaPixelCanvas.HueShiftHighlight(royalBlue, 0.25f), royalBlue, TibiaPixelCanvas.HueShiftShadow(royalBlue, 0.35f), material: PixelMaterial.Cloth);
                 c.FillCircleShaded(32, 35 + bob, 3.2f, goldLit, goldMid, goldDark, PixelMaterial.Gold);
                 c.FillRectShaded(21, 39 + bob, 22, 4, leatherLit, leatherMid, leatherDark, material: PixelMaterial.Leather);
-                c.FillRectShaded(29, 38 + bob, 6, 5, goldLit, goldMid, goldDark, PixelMaterial.Gold);
+                c.FillRectShaded(29, 38 + bob, 6, 5, goldLit, goldMid, goldDark, material: PixelMaterial.Gold);
 
                 // Ombreiras de aço + Braços
                 c.FillTaperedCapsule(20, 30 + bob, 14, 40 + bob, 3.8f, 3.2f, steelLit, steelMid, steelDark, PixelMaterial.Metal);
@@ -1193,7 +1193,6 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
 
     private static void PaintDetailedSpider(TibiaPixelCanvas c, MonsterSpriteKind kind, int f, float s)
     {
-        int S(float v) => (int)MathF.Round(v * s);
         float F(float v) => v * s;
         var (hi, mid, dark, mark) = kind switch
         {
