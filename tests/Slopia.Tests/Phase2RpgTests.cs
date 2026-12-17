@@ -191,8 +191,10 @@ public sealed class Phase2RpgTests
             // Aloca +1 em MAG
             sim.EnqueueCommand(player.Record.Id, new AllocateStatIntent(StatKind.Mag));
 
-            // Desbloqueia nó nível 2 da classe especializada (cronomante_t1_child1)
-            sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent("cronomante_t1_child1"));
+            // Desbloqueia nó conectado do Anel 1 da Constelação Unificada
+            var ring1Node = sheet.AvailableTreeNodes.First(n => n.Ring == 1 && n.RequiredLevel <= 2);
+            player.Record.Level = Math.Max(2, ring1Node.RequiredLevel);
+            sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent(ring1Node.NodeId));
 
             // Adiciona item na mochila e equipa
             var drop = ProceduralItemGenerator.RollLootDrop(level: 2, new Random(99));
@@ -204,14 +206,14 @@ public sealed class Phase2RpgTests
             Assert.Equal(magBefore + 1, player.Record.Stats.Mag);
             Assert.Equal(0, player.Record.UnspentStatPoints);
             Assert.Equal(0, player.Record.UnspentSkillPoints);
-            Assert.Contains("cronomante_t1_child1", player.Record.UnlockedNodeIds);
+            Assert.Contains(ring1Node.NodeId, player.Record.UnlockedNodeIds);
             Assert.Contains(player.Record.Equipment.Equipped.Values, i => i.Id == drop.Id);
 
             // Verifica persistência ao recarregar do SQLite WAL
             sim.DisconnectPlayer(player.Record.Id);
             var reloaded = db.LoadOrCreatePlayer("MagoTeste", sim.Map.TownSpawn, classes, null, new Random(1));
             Assert.Equal(magBefore + 1, reloaded.Stats.Mag);
-            Assert.Contains("cronomante_t1_child1", reloaded.UnlockedNodeIds);
+            Assert.Contains(ring1Node.NodeId, reloaded.UnlockedNodeIds);
             Assert.Contains(reloaded.Equipment.Equipped.Values, i => i.Id == drop.Id);
         }
         finally

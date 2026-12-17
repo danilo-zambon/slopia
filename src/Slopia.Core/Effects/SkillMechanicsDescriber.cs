@@ -359,6 +359,55 @@ public static class SkillMechanicsDescriber
             case EffectOp.PhaseShiftRule:
                 return "Paradoxo 3 Ramos: rouba Dominio inimigo (+2t) | OU +1.65x dano + Paralisia em Dominio aliado | OU converte cargas em Escudo + Gravidade";
 
+            case EffectOp.MultiHit:
+                return hasUp
+                    ? $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x cada, {elemPt})"
+                    : $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x cada, {elemPt})";
+
+            case EffectOp.ComboTagApply:
+                return $"Setup de Combo: aplica [{cur.ComboTag ?? "brecha_combo"}] por {Math.Clamp(cur.DurationTurns, 1, 5)}t";
+
+            case EffectOp.ComboTagConsume:
+                return hasUp
+                    ? $"Finalizador de Combo: consome [{cur.ComboTag ?? "brecha_combo"}] ({cur.Multiplier:F2}x->{next!.Multiplier:F2}x, +65% se consumir)"
+                    : $"Finalizador de Combo: consome [{cur.ComboTag ?? "brecha_combo"}] ({cur.Multiplier:F2}x, +65% se consumir)";
+
+            case EffectOp.ConditionalBranch:
+                return $"Condicional ({cur.Condition}): dispara efeito bonus quando a condicao for atendida";
+
+            case EffectOp.ClassResourceOp:
+                return $"Mecanica de {res}: {cur.ClassResourceAction} ({Math.Max(1, cur.Amount)})";
+
+            case EffectOp.ClassModeShift:
+                return $"Troca de Postura/Modo: entra em [{cur.ClassModeId ?? "avancado"}] por {Math.Clamp(cur.DurationTurns, 2, 5)}t";
+
+            case EffectOp.ResourceConvert:
+                return $"Conversao de Recurso: {cur.ConvertKind}";
+
+            case EffectOp.DelayTrigger:
+                return $"Eco Retardado ({Math.Clamp(cur.DelayTurns, 1, 3)}t): detona efeitos agendados ao expirar";
+
+            case EffectOp.AllyLinkBuff:
+                return $"Vinculo Aliado ({Math.Clamp(cur.DurationTurns, 2, 5)}t): escudo compartilhado e protecao mutua";
+
+            case EffectOp.TargetDisplace:
+                return $"Deslocamento: atrasa BTA em -{Math.Clamp(cur.Delta != 0 ? Math.Abs(cur.Delta) : 220, 80, 450)} e quebra conjuracoes";
+
+            case EffectOp.StealBuff:
+                return $"Usurpacao: rouba ate {Math.Clamp(cur.Count, 1, 2)} efeito(s) positivo(s) do alvo";
+
+            case EffectOp.OverworldSkillMod:
+                return $"Gameplay de Mundo ({cur.WorldModKind}): aprimora a mecanica fora de combate (+{cur.WorldModValue:0.##})";
+
+            case EffectOp.PhenomenonSeed:
+                return $"Semente de Fenomeno [{cur.Phenomenon}] ({Math.Clamp(cur.DurationTurns, 2, 5)}t): arma Ressonancia Cooperativa";
+
+            case EffectOp.InnatePulse:
+                return $"Pulso da Individualidade: gera +{Math.Max(1, cur.Amount)} pilha(s) e acelera sobrecarga pessoal";
+
+            case EffectOp.KeystoneRuleMod:
+                return $"Pedra Angular [{cur.KeystoneRule}]: altera regra estrutural do personagem";
+
             default:
                 return "Efeito Especial";
         }

@@ -88,6 +88,82 @@ public sealed partial class SlopiaRootScreen
             }
         }
 
+        // Interação completa com a Constelação Radial GPU 60 FPS (Hover, Pan, Clique Esq selecionar/desbloquear, Clique Dir Planejar Rota)
+        if (_network.IsConnected && _overlay == ActiveOverlay.SkillTree && snap.Sheet is not null && _constellationSurface.IsVisible)
+        {
+            var relX = _mouseScreenPos.X - _constellationSurface.Position.X;
+            var relY = _mouseScreenPos.Y - _constellationSurface.Position.Y;
+            var surfPxW = _constellationSurface.Surface.Width * _constellationSurface.FontSize.X;
+            var surfPxH = _constellationSurface.Surface.Height * _constellationSurface.FontSize.Y;
+            var insideCanvas = relX >= 0 && relX < surfPxW && relY >= 0 && relY < surfPxH;
+
+            if (insideCanvas)
+            {
+                var picked = _constellationRenderer.PickNodeAtPixel(relX, relY);
+                _hoveredConstellationNodeId = picked?.NodeId;
+
+                if (state.Mouse.RightClicked)
+                {
+                    if (picked is not null)
+                    {
+                        _selectedConstellationNodeId = picked.NodeId;
+                        _constellationRenderer.PlanPathToNode(snap.Sheet, picked.NodeId);
+                        _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.72f);
+                    }
+                    else
+                    {
+                        _constellationRenderer.ClearPlannedPath();
+                    }
+                    return true;
+                }
+
+                if (state.Mouse.LeftClicked)
+                {
+                    if (picked is not null)
+                    {
+                        if (string.Equals(_selectedConstellationNodeId, picked.NodeId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _network.EnqueueSend(new UnlockSkillNodeIntent(picked.NodeId));
+                        }
+                        else
+                        {
+                            _selectedConstellationNodeId = picked.NodeId;
+                        }
+                        _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.60f);
+                        return true;
+                    }
+
+                    _constellationDragging = true;
+                    _constellationDragLastScreenPos = _mouseScreenPos;
+                    return true;
+                }
+
+                if (state.Mouse.LeftButtonDown && _constellationDragging)
+                {
+                    var dpx = _mouseScreenPos.X - _constellationDragLastScreenPos.X;
+                    var dpy = _mouseScreenPos.Y - _constellationDragLastScreenPos.Y;
+                    if (dpx != 0 || dpy != 0)
+                    {
+                        _constellationRenderer.PanByPixels(dpx, dpy);
+                        _constellationDragLastScreenPos = _mouseScreenPos;
+                    }
+                    return true;
+                }
+            }
+            else
+            {
+                _hoveredConstellationNodeId = null;
+            }
+
+            if (!state.Mouse.LeftButtonDown)
+                _constellationDragging = false;
+        }
+        else
+        {
+            _hoveredConstellationNodeId = null;
+            _constellationDragging = false;
+        }
+
         if (state.Mouse.LeftClicked)
         {
             _hoverTrackStartSeconds = _elapsedSeconds;
@@ -184,7 +260,7 @@ public sealed partial class SlopiaRootScreen
                 }
                 break;
             case ActiveOverlay.SkillTree:
-                ScrollHeroSiegeTree(delta);
+                _constellationRenderer.AdjustZoom(delta > 0 ? -0.16f : 0.16f);
                 break;
             case ActiveOverlay.NpcDialog when snap.ActiveNpcDialog is { ShopOffers.Count: > 0 }:
                 _shopCursor = (_shopCursor + delta + snap.ActiveNpcDialog.ShopOffers.Count) % snap.ActiveNpcDialog.ShopOffers.Count;

@@ -691,16 +691,32 @@ public sealed partial class WorldSimulation
                 _triggeredWorldTraps[pos3] = CurrentTick + 1200; // rearma em 60s
                 Map.SetDynamicTile(x, y, z, TileType.DungeonFloor);
 
-                var dodgeChance = Math.Clamp(0.25 + (player.TotalStats.Dex * 0.01) + (player.TotalStats.Lck * 0.005), 0.25, 0.85);
-                if (_rng.NextDouble() <= dodgeChance)
+                var pWorldMods = GetPlayerWorldModifiersLocked(player);
+                if (pWorldMods.TrapImmunity)
                 {
-                    outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "[Armadilha] Voce percebeu o mecanismo e desviou agilmente!")));
+                    if (pWorldMods.ExtraTrapYieldGold > 0)
+                    {
+                        player.Record.Gold += pWorldMods.ExtraTrapYieldGold;
+                        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"[Oficina Portátil] Você desarmou a armadilha e colheu +{pWorldMods.ExtraTrapYieldGold}g em peças!")));
+                    }
+                    else
+                    {
+                        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "[Armadilha] Sua mecânica de classe neutralizou a armadilha sem sofrer dano!")));
+                    }
                 }
                 else
                 {
-                    var dmg = Math.Max(8, (int)Math.Round(player.Derived.MaxHp * 0.12));
-                    player.Record.Hp = Math.Max(1, player.Record.Hp - dmg);
-                    outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("combat", $"[Armadilha] Dardos ocultos atingiram voce causando {dmg} de dano!")));
+                    var dodgeChance = Math.Clamp(0.25 + (player.TotalStats.Dex * 0.01) + (player.TotalStats.Lck * 0.005), 0.25, 0.85);
+                    if (_rng.NextDouble() <= dodgeChance)
+                    {
+                        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", "[Armadilha] Voce percebeu o mecanismo e desviou agilmente!")));
+                    }
+                    else
+                    {
+                        var dmg = Math.Max(8, (int)Math.Round(player.Derived.MaxHp * 0.12));
+                        player.Record.Hp = Math.Max(1, player.Record.Hp - dmg);
+                        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("combat", $"[Armadilha] Dardos ocultos atingiram voce causando {dmg} de dano!")));
+                    }
                 }
             }
         }
@@ -750,12 +766,14 @@ public sealed partial class WorldSimulation
             }
         }
 
-        // 3. Abrir Baú de Tesouro ($) físico no mapa (em Masmorras, Ruínas, Aldeias Inimigas, Minas ou Homenagens!)
-        for (var dy = -1; dy <= 1; dy++)
+        // 3. Abrir Baú de Tesouro ($) físico no mapa (alcance ampliado por Telecinese / Avatar / Olho de Águia + Arrombamento do Ladino!)
+        var interactMods = GetPlayerWorldModifiersLocked(player);
+        var chestReach = 1 + interactMods.InteractRangeBonus;
+        for (var dy = -chestReach; dy <= chestReach; dy++)
         {
-            for (var dx = -1; dx <= 1; dx++)
+            for (var dx = -chestReach; dx <= chestReach; dx++)
             {
-                if (Math.Abs(dx) + Math.Abs(dy) > 1) continue;
+                if (Math.Abs(dx) + Math.Abs(dy) > chestReach) continue;
                 var cx = px + dx;
                 var cy = py + dy;
                 if (Map.GetTile(cx, cy, pz) == TileType.TreasureChest)
@@ -766,7 +784,7 @@ public sealed partial class WorldSimulation
                         .Where(m => m.InstanceId is null && m.Z == pz && m.Hp > 0 && m.GuardedChestPos == cPos2)
                         .ToList();
 
-                    if (livingGuards.Count > 0)
+                    if (livingGuards.Count > 0 && !interactMods.BypassChestGuards)
                     {
                         outbox.Add(new OutboundMessage(
                             player.Record.Id,
@@ -785,7 +803,7 @@ public sealed partial class WorldSimulation
 
                     var spawnInfo = Map.Structures.ChestSpawns.FirstOrDefault(c => c.X == cx && c.Y == cy && c.Z == pz);
                     var rewardLv = spawnInfo?.RewardLevel ?? Math.Clamp(Map.GetRecommendedLevelRange(cx, cy, Map.GetBiome(cx, cy, pz), pz).MaxLevel, 5, 100);
-                    var gold = 80 + (rewardLv * 20);
+                    var gold = (int)Math.Round((80 + (rewardLv * 20)) * (1.0 + interactMods.ExtraGoldPercent));
                     player.Record.Gold += gold;
 
                     var itemsWon = new List<ItemInstance>();
@@ -988,7 +1006,8 @@ public sealed partial class WorldSimulation
         }
 
         var nearWaystone = IsNearAnyWaystoneLocked(player);
-        var cost = nearWaystone ? 0 : RemoteWaystoneTeleportCost;
+        var wsMods = GetPlayerWorldModifiersLocked(player);
+        var cost = (nearWaystone || wsMods.RemoteWaystoneFree) ? 0 : RemoteWaystoneTeleportCost;
         // Garante que o jogador nunca fique preso sem ouro para voltar a Vila de Slopia!
         if (cost > 0 && targetWs.Id.Equals("ws_vila_slopia", StringComparison.OrdinalIgnoreCase) && player.Record.Gold < cost)
             cost = 0;

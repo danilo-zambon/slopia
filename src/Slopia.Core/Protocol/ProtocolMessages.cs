@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Slopia.Core.Effects;
 using Slopia.Core.Models;
+using Slopia.Core.World.ClassWorldMechanics;
 
 namespace Slopia.Core.Protocol;
 
@@ -32,6 +33,10 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(DeleteCharacterIntent), "delete_character")]
 [JsonDerivedType(typeof(TeleportWaystoneIntent), "teleport_waystone")]
 [JsonDerivedType(typeof(RespawnIntent), "respawn")]
+[JsonDerivedType(typeof(UseClassFieldSkillIntent), "use_class_field_skill")]
+[JsonDerivedType(typeof(ToggleBindingVowIntent), "toggle_binding_vow")]
+[JsonDerivedType(typeof(RespecSkillTreeIntent), "respec_skill_tree")]
+[JsonDerivedType(typeof(InspectGrimoireIntent), "inspect_grimoire")]
 public abstract record ClientMessage;
 
 public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null, string? Password = null) : ClientMessage;
@@ -60,6 +65,10 @@ public sealed record ToggleEquipSkillIntent(string SkillId) : ClientMessage;
 public sealed record DeleteCharacterIntent(string ConfirmationText) : ClientMessage;
 public sealed record TeleportWaystoneIntent(string WaystoneId) : ClientMessage;
 public sealed record RespawnIntent(string? WaystoneId = null) : ClientMessage;
+public sealed record UseClassFieldSkillIntent(int SlotIndex, int DirX = 0, int DirY = 0) : ClientMessage;
+public sealed record ToggleBindingVowIntent(BuildBindingVowId VowId, bool Enable) : ClientMessage;
+public sealed record RespecSkillTreeIntent(string NpcId) : ClientMessage;
+public sealed record InspectGrimoireIntent(string TargetPlayerId) : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -79,6 +88,9 @@ public sealed record RespawnIntent(string? WaystoneId = null) : ClientMessage;
 [JsonDerivedType(typeof(PlayerDiedMessage), "player_died")]
 [JsonDerivedType(typeof(WaystonesStateMessage), "waystones_state")]
 [JsonDerivedType(typeof(SpeechBubbleMessage), "speech_bubble")]
+[JsonDerivedType(typeof(FieldEffectEventMessage), "field_effect_event")]
+[JsonDerivedType(typeof(AwakeningProgressMessage), "awakening_progress")]
+[JsonDerivedType(typeof(GrimoireInspectMessage), "grimoire_inspect")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -118,7 +130,14 @@ public sealed record WorldSnapshotMessage(
     bool NearWaystone = false,
     string? NearbyStructureName = null,
     DeathStateDto? PendingDeath = null,
-    string[]? ViewportBiomeRows = null) : ServerMessage;
+    string[]? ViewportBiomeRows = null,
+    List<RadarPingDto>? RadarPings = null,
+    bool IsStealthed = false,
+    int FieldSlot0CooldownSec = 0,
+    int FieldSlot1CooldownSec = 0,
+    string? FieldSlot0Label = null,
+    string? FieldSlot1Label = null,
+    bool ClearSubsoilVignette = false) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -143,7 +162,11 @@ public sealed record CharacterSheetMessage(
     int Gold = 0,
     Dictionary<string, int>? SkillNodeRanks = null,
     List<string>? EquippedActiveSkillIds = null,
-    List<CapturedCompanion>? CapturedCompanions = null) : ServerMessage;
+    List<CapturedCompanion>? CapturedCompanions = null,
+    CharacterInnateMechanic? Individuality = null,
+    List<BuildBindingVowId>? ActiveBuildVows = null,
+    int RespecCount = 0,
+    int NextRespecGoldCost = 200) : ServerMessage;
 
 public sealed record BattleStateMessage(BattleSnapshotDto Battle) : ServerMessage;
 
@@ -203,6 +226,32 @@ public sealed record SpeechBubbleMessage(
     int Z,
     ChatChannel Channel,
     bool IsNpc = false) : ServerMessage;
+
+public sealed record FieldEffectEventMessage(
+    string PlayerId,
+    string ClassId,
+    string AbilityName,
+    FieldAbilityEffectKind EffectKind,
+    int X,
+    int Y,
+    int Z,
+    string Message,
+    int CooldownSecondsRemaining,
+    List<RadarPingDto>? RadarPings = null) : ServerMessage;
+
+public sealed record AwakeningProgressMessage(
+    string Stage,
+    int Percent,
+    string Message,
+    bool Completed = false) : ServerMessage;
+
+public sealed record GrimoireInspectMessage(
+    string PlayerId,
+    string PlayerName,
+    string BirthClassName,
+    string SpecializedClassName,
+    CharacterInnateMechanic Individuality,
+    List<BuildBindingVowId> ActiveBuildVows) : ServerMessage;
 
 public static class ProtocolSerializer
 {

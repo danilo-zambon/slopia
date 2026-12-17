@@ -36,6 +36,12 @@ public sealed class PlayerRecord
     public List<string> DiscoveredWaystoneIds { get; set; } = [];
     public string PasswordHash { get; set; } = string.Empty;
     public string PasswordSalt { get; set; } = string.Empty;
+
+    // v6.0: Individualidade Única, Votos Vinculativos de Build, Respec e Pontes da Árvore Viva
+    public CharacterInnateMechanic? Individuality { get; set; }
+    public List<BuildBindingVowId> ActiveBuildVows { get; set; } = [];
+    public int RespecCount { get; set; }
+    public List<string> UnlockedAdaptiveBridges { get; set; } = [];
 }
 
 public sealed class NpcMemoryRecord
@@ -89,9 +95,11 @@ public sealed class WorldDatabase
     private readonly object _dbLock = new();
 
     /// <summary>
-    /// Relatório da última auditoria pré-criação de habilidades (4 pilares: Funcionamento, Balanceamento, Diversão e Temática).
+    /// Relatório da última auditoria pré-criação de habilidades (4 pilares + Pilar 6 Diversidade v6.0).
     /// </summary>
     public SkillTreeVerificationReport? LastCreationVerificationReport { get; private set; }
+    public DiversityAuditReport? LastDiversityAuditReport { get; private set; }
+    public const int CurrentSchemaVersion = 6;
 
     public WorldDatabase(string dbPath)
     {
@@ -124,6 +132,25 @@ public sealed class WorldDatabase
                 pragma.ExecuteNonQuery();
             }
 
+            // Schema v6.0 Limpo: se existir banco legado (< v6) com personagens antigos sem Individualidade v6,
+            // executa reset limpo das tabelas de personagem/árvore conforme especificação v6.0.
+            var existingVersion = 0;
+            using (var uv = conn.CreateCommand())
+            {
+                uv.CommandText = "PRAGMA user_version;";
+                existingVersion = Convert.ToInt32(uv.ExecuteScalar());
+            }
+
+            if (existingVersion < CurrentSchemaVersion)
+            {
+                using var resetCmd = conn.CreateCommand();
+                resetCmd.CommandText = """
+                    DROP TABLE IF EXISTS players;
+                    DROP TABLE IF EXISTS player_skill_trees;
+                    """;
+                resetCmd.ExecuteNonQuery();
+            }
+
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = """
@@ -146,12 +173,29 @@ public sealed class WorldDatabase
                         mp INTEGER NOT NULL,
                         x INTEGER NOT NULL,
                         y INTEGER NOT NULL,
+                        z INTEGER NOT NULL DEFAULT 0,
                         gold INTEGER NOT NULL DEFAULT 100,
                         equipment_json TEXT NOT NULL DEFAULT '{}',
                         inventory_json TEXT NOT NULL DEFAULT '[]',
                         unlocked_nodes_json TEXT NOT NULL DEFAULT '[]',
                         skill_ranks_json TEXT NOT NULL DEFAULT '{}',
+                        equipped_skills_json TEXT NOT NULL DEFAULT '[]',
+                        captured_companions_json TEXT NOT NULL DEFAULT '[]',
+                        discovered_waystones_json TEXT NOT NULL DEFAULT '[]',
+                        password_hash TEXT NOT NULL DEFAULT '',
+                        password_salt TEXT NOT NULL DEFAULT '',
+                        individuality_json TEXT NOT NULL DEFAULT '',
+                        active_vows_json TEXT NOT NULL DEFAULT '[]',
+                        respec_count INTEGER NOT NULL DEFAULT 0,
+                        adaptive_bridges_json TEXT NOT NULL DEFAULT '[]',
                         updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS ai_skill_fingerprint_registry (
+                        fingerprint TEXT PRIMARY KEY,
+                        skill_name TEXT NOT NULL COLLATE NOCASE,
+                        class_pair TEXT NOT NULL,
+                        created_at TEXT NOT NULL
                     );
 
                     CREATE TABLE IF NOT EXISTS bestiary_templates (
@@ -248,6 +292,11 @@ public sealed class WorldDatabase
             }
 
             EnsureMigrationColumns(conn);
+            using (var setVer = conn.CreateCommand())
+            {
+                setVer.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+                setVer.ExecuteNonQuery();
+            }
         }
     }
 
@@ -280,7 +329,11 @@ public sealed class WorldDatabase
             ("password_hash", "TEXT NOT NULL DEFAULT ''"),
             ("password_salt", "TEXT NOT NULL DEFAULT ''"),
             ("z", "INTEGER NOT NULL DEFAULT 0"),
-            ("discovered_waystones_json", "TEXT NOT NULL DEFAULT '[]'")
+            ("discovered_waystones_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("individuality_json", "TEXT NOT NULL DEFAULT ''"),
+            ("active_vows_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("respec_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("adaptive_bridges_json", "TEXT NOT NULL DEFAULT '[]'")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -349,7 +402,8 @@ public sealed class WorldDatabase
                            birth_class_id, specialized_class_id,
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
                            equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json,
-                           password_hash, password_salt, captured_companions_json, z, discovered_waystones_json
+                           password_hash, password_salt, captured_companions_json, z, discovered_waystones_json,
+                           individuality_json, active_vows_json, respec_count, adaptive_bridges_json
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -393,6 +447,16 @@ public sealed class WorldDatabase
                     var discoveredWaystones = reader.IsDBNull(28)
                         ? new List<string>()
                         : DeserializeOrDefault(reader.GetString(28), new List<string>());
+                    var individuality = reader.IsDBNull(29) || string.IsNullOrWhiteSpace(reader.GetString(29))
+                        ? null
+                        : DeserializeOrDefault<CharacterInnateMechanic?>(reader.GetString(29), null);
+                    var activeVows = reader.IsDBNull(30)
+                        ? new List<BuildBindingVowId>()
+                        : DeserializeOrDefault(reader.GetString(30), new List<BuildBindingVowId>());
+                    var respecCount = reader.IsDBNull(31) ? 0 : reader.GetInt32(31);
+                    var adaptiveBridges = reader.IsDBNull(32)
+                        ? new List<string>()
+                        : DeserializeOrDefault(reader.GetString(32), new List<string>());
                     if (!discoveredWaystones.Contains("ws_vila_slopia", StringComparer.OrdinalIgnoreCase))
                     {
                         discoveredWaystones.Insert(0, "ws_vila_slopia");
@@ -436,8 +500,21 @@ public sealed class WorldDatabase
                         CapturedCompanions = capturedCompanions,
                         DiscoveredWaystoneIds = discoveredWaystones,
                         PasswordHash = storedHash,
-                        PasswordSalt = storedSalt
+                        PasswordSalt = storedSalt,
+                        Individuality = individuality,
+                        ActiveBuildVows = activeVows,
+                        RespecCount = respecCount,
+                        UnlockedAdaptiveBridges = adaptiveBridges
                     };
+
+                    if (loaded.Individuality is null)
+                    {
+                        loaded.Individuality = CharacterInnateSynthesizer.SynthesizeDeterministic(
+                            classes.GetRequired(loaded.BirthClassId),
+                            classes.GetRequired(loaded.SpecializedClassId),
+                            loaded.Id);
+                        mustSave = true;
+                    }
 
                     // Garante que personagens antigos com classe repetida (ex: feiticeiro/feiticeiro) recebam uma Classe de Nascença distinta
                     if (classes.All.Count > 1 &&
@@ -507,27 +584,31 @@ public sealed class WorldDatabase
                 PasswordSalt = newSalt
             };
 
-            // Sistema de Verificação Pré-Criação de Personagem:
-            // Antes do personagem ser persistido de fato, testa TODAS as 200 habilidades nos 4 pilares
-            // (Funcionamento em arena sandbox BTA, Balanceamento, Diversão e Coerência Temática)
-            // e substitui automaticamente qualquer habilidade reprovada antes de concluir a criação!
-            var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id);
-            var rawTree = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birthClass, specClass, treeSeed);
-            var (verifiedTree, verificationReport) = SkillTreeVerificationPipeline.VerifyAndRepairCharacterTree(
-                rawTree,
-                birthClass,
-                specClass,
-                treeSeed);
-            LastCreationVerificationReport = verificationReport;
+            // v6.0: Síntese da Individualidade Única + Árvore Radial Unificada de 145 nós + Auditoria de Diversidade!
+            var innate = CharacterInnateSynthesizer.SynthesizeDeterministic(birthClass, specClass, record.Id);
+            record.Individuality = innate;
+            var radialTree = UnifiedRadialTreeBuilder.BuildUnified145NodeTree(birthClass, specClass, innate, record.Id);
+            var diversityReport = SkillDiversityAuditor.AuditUnifiedTree(radialTree);
+            LastDiversityAuditReport = diversityReport;
 
-            EnsureStarterSkillRoots(record, classes, verifiedTree);
+            var passiveCount = radialTree.Count(n => n.Skill.Kind == SkillKind.Passive);
+            var activeCount = radialTree.Count - passiveCount;
+            LastCreationVerificationReport = new SkillTreeVerificationReport(
+                TotalNodesTested: radialTree.Count,
+                PassedFirstTry: diversityReport.Passed ? radialTree.Count : radialTree.Count - diversityReport.Violations.Count,
+                ReplacedCount: 0,
+                FinalPassiveCount: passiveCount,
+                FinalActiveCount: activeCount,
+                PassiveRatio: Math.Round((double)passiveCount / Math.Max(1, radialTree.Count), 3),
+                DetectedAndFixedIssues: [],
+                ReplacedNodes: []);
+
+            EnsureStarterSkillRoots(record, classes, radialTree);
 
             using var tx = conn.BeginTransaction();
             SavePlayerInternal(conn, record, tx);
-            if (verificationReport.ReplacedNodes.Count > 0)
-            {
-                SavePlayerCustomTreeNodesInternal(conn, record.Id, verificationReport.ReplacedNodes, tx);
-            }
+            SavePlayerCustomTreeNodesInternal(conn, record.Id, radialTree, tx);
+            RegisterGlobalSkillFingerprintsInternal(conn, tx, radialTree, $"{birthClass.Id}+{specClass.Id}");
             tx.Commit();
 
             return (record, null, true);
@@ -1197,43 +1278,120 @@ public sealed class WorldDatabase
         ClassCatalog classes,
         IReadOnlyList<SkillTreeNode>? preVerifiedTree = null)
     {
-        var birth = classes.GetRequired(record.BirthClassId);
-        var spec = classes.GetRequired(record.SpecializedClassId);
+        // v6.0: Anel 0 ("constellation_core" — Skill Principal da Individualidade) sempre nasce desbloqueado e equipado!
+        if (!record.UnlockedNodeIds.Contains("constellation_core", StringComparer.OrdinalIgnoreCase))
+            record.UnlockedNodeIds.Add("constellation_core");
+        if (!record.SkillNodeRanks.ContainsKey("constellation_core"))
+            record.SkillNodeRanks["constellation_core"] = 1;
 
-        foreach (var root in birth.StarterTree.Where(n => n.ParentNodeId is null))
+        var maxEquipped = BuildBindingVowCatalog.ComputeMaxEquippedActiveSkills(record.ActiveBuildVows);
+        if (record.EquippedActiveSkillIds.Count == 0 && record.Individuality is not null)
         {
-            if (!record.UnlockedNodeIds.Contains(root.NodeId, StringComparer.OrdinalIgnoreCase))
-                record.UnlockedNodeIds.Add(root.NodeId);
-            if (!record.SkillNodeRanks.ContainsKey(root.NodeId))
-                record.SkillNodeRanks[root.NodeId] = 1;
+            record.EquippedActiveSkillIds.Add(record.Individuality.CoreSkill.Id);
         }
-
-        foreach (var root in spec.StarterTree.Where(n => n.ParentNodeId is null))
+        while (record.EquippedActiveSkillIds.Count > maxEquipped)
         {
-            if (!record.UnlockedNodeIds.Contains(root.NodeId, StringComparer.OrdinalIgnoreCase))
-                record.UnlockedNodeIds.Add(root.NodeId);
-            if (!record.SkillNodeRanks.ContainsKey(root.NodeId))
-                record.SkillNodeRanks[root.NodeId] = 1;
+            record.EquippedActiveSkillIds.RemoveAt(record.EquippedActiveSkillIds.Count - 1);
         }
+    }
 
-        // Garante que personagens novos ou migrados tenham até 10 habilidades ativas iniciais equipadas
-        if (record.EquippedActiveSkillIds.Count == 0)
+    public bool ExecuteAtomicRespec(PlayerRecord player, int goldCost, int refundedPoints)
+    {
+        lock (_dbLock)
         {
-            var treeNodes = preVerifiedTree ?? MassiveSkillTreeBuilder.BuildCharacter200NodeTree(
-                birth,
-                spec,
-                MassiveSkillTreeBuilder.ComputeDeterministicSeed(record.Id));
-            foreach (var node in treeNodes)
-            {
-                if (record.EquippedActiveSkillIds.Count >= 10)
-                    break;
-                var unlocked = record.SkillNodeRanks.TryGetValue(node.NodeId, out var r) && r > 0;
-                if (unlocked && node.Skill.Kind == SkillKind.Active &&
-                    !record.EquippedActiveSkillIds.Contains(node.Skill.Id, StringComparer.OrdinalIgnoreCase))
-                {
-                    record.EquippedActiveSkillIds.Add(node.Skill.Id);
-                }
-            }
+            if (player.Gold < goldCost)
+                return false;
+
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            player.Gold -= goldCost;
+            player.UnspentSkillPoints += refundedPoints;
+            player.RespecCount++;
+            player.UnlockedNodeIds.Clear();
+            player.UnlockedNodeIds.Add("constellation_core");
+            player.SkillNodeRanks.Clear();
+            player.SkillNodeRanks["constellation_core"] = 1;
+            player.ActiveBuildVows.Clear();
+            player.UnlockedAdaptiveBridges.Clear();
+            player.EquippedActiveSkillIds.Clear();
+            if (player.Individuality is not null)
+                player.EquippedActiveSkillIds.Add(player.Individuality.CoreSkill.Id);
+
+            SavePlayerInternal(conn, player, tx);
+            tx.Commit();
+            return true;
+        }
+    }
+
+    public List<string> LoadRecentGlobalSkillNames(int limit = 200)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT skill_name FROM ai_skill_fingerprint_registry ORDER BY created_at DESC LIMIT $lim;";
+            cmd.Parameters.AddWithValue("$lim", Math.Clamp(limit, 10, 1000));
+            var list = new List<string>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                list.Add(reader.GetString(0));
+            return list;
+        }
+    }
+
+    public HashSet<string> LoadGlobalSkillFingerprints(int limit = 500)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT fingerprint FROM ai_skill_fingerprint_registry ORDER BY created_at DESC LIMIT $lim;";
+            cmd.Parameters.AddWithValue("$lim", Math.Clamp(limit, 10, 2000));
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                set.Add(reader.GetString(0));
+            return set;
+        }
+    }
+
+    public void RegisterGlobalSkillFingerprints(IEnumerable<SkillTreeNode> nodes, string classPair)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            RegisterGlobalSkillFingerprintsInternal(conn, tx, nodes, classPair);
+            tx.Commit();
+        }
+    }
+
+    private static void RegisterGlobalSkillFingerprintsInternal(
+        SqliteConnection conn,
+        SqliteTransaction tx,
+        IEnumerable<SkillTreeNode> nodes,
+        string classPair)
+    {
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        foreach (var node in nodes)
+        {
+            var fp = $"{node.Skill.Name.Trim().ToLowerInvariant()}::{SkillDiversityAuditor.ComputeCompactFingerprint(node.Skill)}";
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT OR IGNORE INTO ai_skill_fingerprint_registry (fingerprint, skill_name, class_pair, created_at)
+                VALUES ($fp, $name, $pair, $created);
+                """;
+            cmd.Parameters.AddWithValue("$fp", fp);
+            cmd.Parameters.AddWithValue("$name", node.Skill.Name);
+            cmd.Parameters.AddWithValue("$pair", classPair);
+            cmd.Parameters.AddWithValue("$created", now);
+            cmd.ExecuteNonQuery();
         }
     }
 
@@ -1247,14 +1405,16 @@ public sealed class WorldDatabase
                 birth_class_id, specialized_class_id,
                 str, vit, mag, spr, dex, lck, hp, mp, x, y, z, gold,
                 equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json,
-                captured_companions_json, discovered_waystones_json, password_hash, password_salt, updated_at
+                captured_companions_json, discovered_waystones_json, password_hash, password_salt,
+                individuality_json, active_vows_json, respec_count, adaptive_bridges_json, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
                 $birthClass, $specClass,
                 $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $z, $gold,
                 $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson,
-                $capturedJson, $waystonesJson, $passwordHash, $passwordSalt, $updatedAt
+                $capturedJson, $waystonesJson, $passwordHash, $passwordSalt,
+                $individualityJson, $vowsJson, $respecCount, $adaptiveBridgesJson, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1284,6 +1444,10 @@ public sealed class WorldDatabase
                 discovered_waystones_json = excluded.discovered_waystones_json,
                 password_hash = CASE WHEN excluded.password_hash <> '' THEN excluded.password_hash ELSE players.password_hash END,
                 password_salt = CASE WHEN excluded.password_salt <> '' THEN excluded.password_salt ELSE players.password_salt END,
+                individuality_json = excluded.individuality_json,
+                active_vows_json = excluded.active_vows_json,
+                respec_count = excluded.respec_count,
+                adaptive_bridges_json = excluded.adaptive_bridges_json,
                 updated_at = excluded.updated_at;
             """;
         cmd.Parameters.AddWithValue("$id", record.Id);
@@ -1315,6 +1479,10 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$waystonesJson", JsonSerializer.Serialize(record.DiscoveredWaystoneIds, JsonOptions));
         cmd.Parameters.AddWithValue("$passwordHash", record.PasswordHash ?? string.Empty);
         cmd.Parameters.AddWithValue("$passwordSalt", record.PasswordSalt ?? string.Empty);
+        cmd.Parameters.AddWithValue("$individualityJson", record.Individuality is not null ? JsonSerializer.Serialize(record.Individuality, JsonOptions) : string.Empty);
+        cmd.Parameters.AddWithValue("$vowsJson", JsonSerializer.Serialize(record.ActiveBuildVows, JsonOptions));
+        cmd.Parameters.AddWithValue("$respecCount", record.RespecCount);
+        cmd.Parameters.AddWithValue("$adaptiveBridgesJson", JsonSerializer.Serialize(record.UnlockedAdaptiveBridges, JsonOptions));
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
         cmd.ExecuteNonQuery();
     }

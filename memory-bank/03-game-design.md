@@ -1,7 +1,7 @@
 # 03 — Game Design (Sistemas RPG, Combate, Mundo e Multiplayer)
 
-> **Status:** Todos os Sistemas de Game Design Implementados e Validados (Fases 1–5 concluídas)  
-> **Última atualização:** 2026-12-12
+> **Status:** Todos os Sistemas de Game Design Implementados e Validados (Fases 1–5 + Atualização v6.0 concluídas)  
+> **Última atualização:** 2026-12-17
 
 ---
 
@@ -150,3 +150,27 @@ Cada classe possui arquivo estruturado contendo: lore, palavras-chave temáticas
 - **Chat Segmentado:** Local (área atual), Grupo (Party), Global, Sussurro (Whisper) e Log de Combate/Eventos.
 - **Sistema de Grupo (Party):** Convite, barra de HP/MP/BTA dos aliados sempre visível, entrada conjunta em masmorras e Raids.
 - **Troca Segura (Trade):** Janela bilateral com bloqueio (`Lock`) + confirmação final (`Confirm`) executada em transação atômica no banco de dados.
+
+---
+
+## 7. Sistemas de Classe, Individualidade & Constelação v6.0 *(Implementado — v6.0)*
+
+### 7.1 36 Classes com 3+ Mecânicas Únicas (Combate + Gameplay de Mundo)
+- **Motores de Combate (`IClassMechanicEngine` — 36 motores C# dedicados):** Cada classe possui recurso próprio, regra stateful de geração/consumo e comportamento exclusivo nos hooks do `BtaEngine` (sem reskins de multiplicadores genéricos), exibido em tempo real na HUD da Arena BTA.
+- **Motores de Gameplay Overworld (`IWorldClassMechanic` — 36 motores C# dedicados):** Cada classe também transforma o jogo fora de combate com passiva de mundo + **Habilidade de Campo acionável** (`[F]` Classe de Nascença, `[G]` Classe Especializada) com cooldown autoritativo no servidor (ex.: furtividade/sem aggro, travessia de água/lava, interação à distância, radar de baús/chefes/raros, Waystone remoto gratuito, bônus de ouro/desconto, mitigação de armadilhas e penalidade de morte).
+
+### 7.2 Individualidade Única & Despertares em Marcos (Nv. 1 / 30 / 60 / 90)
+- Todo personagem nasce com **1 Individualidade exclusiva** (`CharacterInnateMechanic`) 100% declarativa na Effect DSL v6 fundindo suas 2 classes + salt pessoal: Recurso Pessoal, Gatilho, Regra de Payoff, Restrição Temática, Tags de Fenômeno e Identidade Visual (paleta de 3 cores + aura 60 FPS + partículas).
+- **Marcos de Despertar** (pré-gerados em background nos níveis `27`, `57` e `87` para 0ms de lag):
+  - **Nv. 1:** Individualidade base + Skill Principal do Centro (Anel 0 gratuita).
+  - **Nv. 30 (Técnica Derivada):** Mutação permanente moldada pelas rotas escolhidas até o Nv. 30.
+  - **Nv. 60 (Forma Desperta):** Sobrecarga pessoal com sprite-sheet animada exclusiva de 6 quadros.
+  - **Nv. 90 (Domínio Pessoal):** Expansão de Domínio exclusiva transformando a arena 60 FPS e aplicando regra própria.
+- **Grimório `[V]` & Mistério PvP:** Aliados em cidades/grupos podem inspecionar o Grimório; em PvP/Duelos, a Individualidade adversária inicia oculta (`???`) e é revelada progressivamente durante a luta.
+
+### 7.3 Árvore Radial Unificada (~145 Nós), Votos Vinculativos, Ressonância Co-op & Respec
+- **Constelação Radial Unificada `[K]`:** 1 Centro (Anel 0, Nv. 1) + **6 Rotas Radiais** (2 Nascença, 2 Especializada, 2 Híbridas/Individualidade com combos *Setup → Amplificador → Finalizador*) + **12 Pontes de Sinergia** + **Árvore Viva (*Adaptive Apex*)** que sintoniza os nós bloqueados dos Anéis 5–6 ao cruzar Pontes do Anel 3.
+- **Variedade Real & Raridades:** Motor Combinatório 6-Eixos + `SkillDiversityAuditor` garantem alta diversidade real inclusive entre dois personagens com as mesmas duas classes; todas as **7 raridades** (`Comum`..`Anomalia`, com 1–2 Anomalias garantidas) são desacopladas do nível.
+- **Economia `1/2 pts` & Respec Atômico:** `1 pt` por nível (`99` pts até Nv. 100 + centro grátis); nós normais custam `1 pt`, Ápices/Keystones/Míticas/Anomalias custam `2 pts`. Respec pago em ouro na vila devolve 100% dos pontos e limpa votos/equipamentos inválidos em transação atômica SQLite.
+- **Votos Vinculativos (até 2 ativos):** Contratos voluntários de alto risco/recompensa ativáveis na Constelação `[K]` e validados pelo servidor (ex.: Deck de 5 Ativas → `+25%` BTA e `+1` pilha inicial; Proibir Autocura → `+40%` Individualidade + Escudo; Revelar Turno 1 → `-30%` MP e `+2` pilhas).
+- **Ressonância Cooperativa Multiplayer:** Matriz `O(1)` 12×12 no `BtaEngine` dispara reações combinadas + banner cinematográfico curto (`0.48s`, sem pausar BTA) quando Individualidades de jogadores diferentes interagem no mesmo combate/Raid.

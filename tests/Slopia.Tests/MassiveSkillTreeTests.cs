@@ -121,19 +121,18 @@ public sealed class MassiveSkillTreeTests
             var (player, init) = sim.ConnectPlayer("DeckMaster", specializedClassId: "feiticeiro");
             var sheet = init.Select(m => m.Message).OfType<CharacterSheetMessage>().First();
 
-            Assert.Equal(200, sheet.AvailableTreeNodes.Count);
+            Assert.Equal(UnifiedRadialTreeBuilder.TotalUnifiedNodes, sheet.AvailableTreeNodes.Count);
             Assert.NotNull(sheet.EquippedActiveSkillIds);
             Assert.NotEmpty(sheet.EquippedActiveSkillIds!);
 
-            // Dá nível alto e pontos para desbloquear vários nós ativos conectados a partir do centro (árvore 60% passivas / 40% ativas)
+            // Dá nível alto e pontos para desbloquear vários nós ativos conectados a partir do centro
             player.Record.Level = 95;
-            player.Record.UnspentSkillPoints = 70;
+            player.Record.UnspentSkillPoints = 95;
 
             var tree0 = sheet.AvailableTreeNodes
-                .Where(n => n.TreeSlot == 0)
-                .OrderBy(n => MassiveSkillTreeBuilder.RingDistance(n.BranchIndex, n.RowIndex))
-                .ThenBy(n => n.BranchIndex)
-                .ThenBy(n => n.RowIndex)
+                .OrderBy(n => n.Ring)
+                .ThenBy(n => n.RouteIndex)
+                .ThenBy(n => n.NodeId, StringComparer.Ordinal)
                 .ToList();
 
             var unlockedActives = new List<SkillTreeNode>();

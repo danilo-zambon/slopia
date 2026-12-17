@@ -26,6 +26,24 @@ public sealed class SkillTreeNode
     public bool IsRareAnomaly { get; init; }
     public bool IsSignatureSkill { get; init; }
 
+    // Metadados v6.0 — Constelação Radial Unificada (~145 nós), Rotas, Combos, Custo (1/2 pts) & Árvore Viva
+    public int Ring { get; init; }
+    public int RouteIndex { get; init; } = -1; // -1 = Centro, 0..5 = Rotas Radiais, -2 = Ponte
+    public string RouteId { get; init; } = "center";
+    public double AngleRad { get; init; }
+    public double PosX { get; init; }
+    public double PosY { get; init; }
+    public ComboRole ComboRole { get; init; } = ComboRole.Core;
+    public List<string>? ComboWithNodeIds { get; init; }
+    public List<string>? ComboTagsProduced { get; init; }
+    public List<string>? ComboTagsConsumed { get; init; }
+    public int PointCost { get; init; } = 1; // 0 = Centro, 1 = Normal, 2 = Keystone/Ápice/Mítica/Anomalia
+    public bool IsAdaptiveApex { get; init; }
+    public bool IsWorldGameplayNode { get; init; }
+    public bool IsBridgeNode { get; init; }
+    public bool IsRefinedByAi { get; init; }
+    public string StructuralSignature { get; init; } = string.Empty;
+
     public IEnumerable<string> GetEffectiveParentIds()
     {
         if (ParentNodeIds is { Count: > 0 })

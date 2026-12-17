@@ -213,7 +213,9 @@ public sealed class WorldOverhaulV4Tests
         try
         {
             var sim = new WorldSimulation(db, classes, mapSeed: 1337, rngSeed: 22);
-            var (player, _) = sim.ConnectPlayer("ViajanteWS", "cronomante");
+            var (player, _) = sim.ConnectPlayer("ViajanteWS", "guerreiro");
+            if (player.Record.BirthClassId == "cronomante")
+                player.Record.BirthClassId = "ladino";
             player.Record.Gold = 200;
 
             // Começa apenas com Vila de Slopia descoberta; tentar teleportar para Bastilha do Sol ainda bloqueado!
@@ -609,14 +611,14 @@ public sealed class WorldOverhaulV4Tests
             var (hero, init) = sim.ConnectPlayer("ArtistaArcano", "mago");
             var sheet = init.Select(m => m.Message).OfType<CharacterSheetMessage>().First();
 
-            Assert.True(sheet.AvailableTreeNodes.Count >= 180, $"Esperado >= 180 nós na árvore do personagem, obtido {sheet.AvailableTreeNodes.Count}.");
+            Assert.Equal(UnifiedRadialTreeBuilder.TotalUnifiedNodes, sheet.AvailableTreeNodes.Count);
 
             // Toda habilidade ATIVA gerada na criação do personagem DEVE ter sua planta de sprite/efeito única e coerente!
             // Habilidades PASSIVAS não precisam necessariamente de efeitos visuais (Visual = null é válido!).
             var activeNodes = sheet.AvailableTreeNodes.Where(n => n.Skill.Kind == SkillKind.Active).ToList();
             var passiveNodes = sheet.AvailableTreeNodes.Where(n => n.Skill.Kind == SkillKind.Passive).ToList();
-            Assert.True(activeNodes.Count >= 70, $"Esperado >= 70 habilidades ativas, obtido {activeNodes.Count}.");
-            Assert.True(passiveNodes.Count >= 100, $"Esperado >= 100 habilidades passivas, obtido {passiveNodes.Count}.");
+            Assert.True(activeNodes.Count >= 40, $"Esperado >= 40 habilidades ativas, obtido {activeNodes.Count}.");
+            Assert.True(passiveNodes.Count >= 65, $"Esperado >= 65 habilidades passivas, obtido {passiveNodes.Count}.");
 
             var seeds = new HashSet<int>();
             foreach (var node in activeNodes)

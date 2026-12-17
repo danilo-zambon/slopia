@@ -1391,10 +1391,11 @@ public sealed class MajorOverhaulTests
             var (player, _) = sim.ConnectPlayer("Auditado", specializedClassId: "feiticeiro");
 
             Assert.NotNull(db.LastCreationVerificationReport);
-            Assert.Equal(200, db.LastCreationVerificationReport!.TotalNodesTested);
-            Assert.Equal(120, db.LastCreationVerificationReport.FinalPassiveCount);
-            Assert.Equal(80, db.LastCreationVerificationReport.FinalActiveCount);
-            Assert.Equal(0.60, db.LastCreationVerificationReport.PassiveRatio, 2);
+            Assert.Equal(UnifiedRadialTreeBuilder.TotalUnifiedNodes, db.LastCreationVerificationReport!.TotalNodesTested);
+            Assert.True(db.LastCreationVerificationReport.FinalPassiveCount >= 60);
+            Assert.True(db.LastCreationVerificationReport.FinalActiveCount >= 40);
+            Assert.NotNull(db.LastDiversityAuditReport);
+            Assert.True(db.LastDiversityAuditReport!.Passed);
 
             // Executa a auditoria completa (incluindo sandbox BtaEngine real) em todas as 36 classes!
             foreach (var cls in classes.All)

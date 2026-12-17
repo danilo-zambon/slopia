@@ -6,6 +6,7 @@ using Slopia.Core.Items;
 using Slopia.Core.Models;
 using Slopia.Core.Protocol;
 using Slopia.Core.Sprites;
+using Slopia.Core.World.ClassWorldMechanics;
 using Slopia.Server.AI;
 using Slopia.Server.Persistence;
 
@@ -17,6 +18,8 @@ public sealed class ConnectedPlayer
     public DerivedStats Derived { get; set; } = StatsCalculator.CalculateDerived(1, PrimaryStats.CreateDefaultLevel1());
     public PrimaryStats TotalStats { get; set; } = PrimaryStats.CreateDefaultLevel1();
     public List<SkillTreeNode> CustomTreeNodes { get; } = [];
+    public List<SkillTreeNode>? CachedUnifiedTreeNodes { get; set; }
+    public Dictionary<WorldSkillModKind, double>? CachedTreeWorldMods { get; set; }
     public string? InBattleId { get; set; }
     public string? PartyId { get; set; }
     public string? InstanceId { get; set; }
@@ -32,6 +35,19 @@ public sealed class ConnectedPlayer
     public bool MovedThisTick { get; set; }
     public bool IsDirty { get; set; } = true;
     public DeathStateDto? PendingDeath { get; set; }
+
+    // v6.0: Estado de Gameplay Fora de Combate (IWorldClassMechanic + Ações [F]/[G])
+    public int LastFacingDx { get; set; }
+    public int LastFacingDy { get; set; } = 1;
+    public long StealthUntilTick { get; set; }
+    public long SpeedBuffUntilTick { get; set; }
+    public long FieldSlot0CooldownUntilTick { get; set; }
+    public long FieldSlot1CooldownUntilTick { get; set; }
+    public int PendingPreBattleShield { get; set; }
+    public int PendingPreBattleAtbBonus { get; set; }
+    public long TemporaryRadarUntilTick { get; set; }
+    public WorldRadarFlags TemporaryRadarFlags { get; set; }
+    public int TemporaryRadarRadius { get; set; }
 
     public PlayerSummaryDto ToSummary(ClassCatalog classes, int combatLockSeconds = 0) => new(
         Record.Id,
@@ -319,6 +335,28 @@ public sealed partial class WorldSimulation
             BroadcastLogLocked(outbox, "system", $"{record.Name} ({specName}) entrou em {Map.ZoneName}.", excludePlayerId: record.Id);
             outbox.Add(new OutboundMessage(record.Id, BuildCharacterSheetLocked(player)));
             outbox.Add(new OutboundMessage(record.Id, BuildWorldSnapshotLocked(player)));
+
+            // v6.0: Para personagem recém-criado, dispara tela "Despertando sua Individualidade..." e enfileira
+            // o pipeline assíncrono em 4 etapas (Gerador -> Crítico) sem jamais travar o tick loop de 20 Hz!
+            if (isNewCharacter && record.Individuality is not null)
+            {
+                if (_aiDispatcher is not null)
+                {
+                    outbox.Add(new OutboundMessage(record.Id, new AwakeningProgressMessage("Despertar", 10, "Despertando sua Individualidade...", Completed: false)));
+                    _aiDispatcher.TryEnqueue(
+                        new GenerateFullCreationAwakeningJob(
+                            record.Id,
+                            record.BirthClassId,
+                            record.SpecializedClassId,
+                            record.Individuality,
+                            GetPlayerClassTreeNodes(player)),
+                        $"awaken_create:{record.Id}");
+                }
+                else
+                {
+                    outbox.Add(new OutboundMessage(record.Id, new AwakeningProgressMessage("Despertar Concluído", 100, $"Individualidade [{record.Individuality.Name}] desperta!", Completed: true)));
+                }
+            }
             if (player.InBattleId is not null && _battles.TryGetValue(player.InBattleId, out var ongoing))
             {
                 outbox.Add(new OutboundMessage(record.Id, new BattleStateMessage(ongoing.ToSnapshot())));
@@ -621,6 +659,22 @@ public sealed partial class WorldSimulation
             case RespawnIntent respawn:
                 HandleRespawnLocked(player, respawn.WaystoneId, outbox);
                 break;
+
+            case UseClassFieldSkillIntent fieldIntent:
+                HandleUseClassFieldSkillLocked(player, fieldIntent, outbox);
+                break;
+
+            case ToggleBindingVowIntent vowIntent:
+                HandleToggleBindingVowLocked(player, vowIntent, outbox);
+                break;
+
+            case RespecSkillTreeIntent respecIntent:
+                HandleRespecSkillTreeLocked(player, respecIntent.NpcId, outbox);
+                break;
+
+            case InspectGrimoireIntent grimoireIntent:
+                HandleInspectGrimoireLocked(player, grimoireIntent.TargetPlayerId, outbox);
+                break;
         }
     }
 
@@ -792,6 +846,48 @@ public sealed partial class WorldSimulation
             case SkillSpriteAuditedEvent skillSpriteAudited:
                 ApplySkillSpriteAuditedLocked(skillSpriteAudited, outbox);
                 break;
+
+            case AwakeningProgressAiEvent awakenEvt:
+                if (_players.TryGetValue(awakenEvt.PlayerId, out var awPlayer))
+                {
+                    if (awakenEvt.UpdatedInnate is not null)
+                    {
+                        awPlayer.Record.Individuality = awakenEvt.UpdatedInnate;
+                        if (!awPlayer.Record.EquippedActiveSkillIds.Contains(awakenEvt.UpdatedInnate.CoreSkill.Id, StringComparer.OrdinalIgnoreCase))
+                        {
+                            if (awPlayer.Record.EquippedActiveSkillIds.Count > 0)
+                                awPlayer.Record.EquippedActiveSkillIds[0] = awakenEvt.UpdatedInnate.CoreSkill.Id;
+                            else
+                                awPlayer.Record.EquippedActiveSkillIds.Add(awakenEvt.UpdatedInnate.CoreSkill.Id);
+                        }
+                        _database.SavePlayer(awPlayer.Record);
+                    }
+                    if (awakenEvt.RefinedNodes is { Count: > 0 })
+                    {
+                        foreach (var rn in awakenEvt.RefinedNodes)
+                        {
+                            var idx = awPlayer.CustomTreeNodes.FindIndex(n => n.NodeId.Equals(rn.NodeId, StringComparison.OrdinalIgnoreCase));
+                            if (idx >= 0) awPlayer.CustomTreeNodes[idx] = rn;
+                            else awPlayer.CustomTreeNodes.Add(rn);
+                        }
+                        awPlayer.CachedUnifiedTreeNodes = null;
+                        awPlayer.CachedTreeWorldMods = null;
+                    }
+                    outbox.Add(new OutboundMessage(awPlayer.Record.Id, new AwakeningProgressMessage(awakenEvt.Stage, awakenEvt.Percent, awakenEvt.Message, awakenEvt.Completed)));
+                    if (awakenEvt.Completed)
+                    {
+                        outbox.Add(new OutboundMessage(awPlayer.Record.Id, BuildCharacterSheetLocked(awPlayer)));
+                    }
+                }
+                break;
+
+            case AwakeningMilestonePreGeneratedEvent msEvt:
+                if (_players.TryGetValue(msEvt.PlayerId, out var msPlayer) && msPlayer.Record.Individuality is not null)
+                {
+                    msPlayer.Record.Individuality.PreGeneratedMilestones[msEvt.MilestoneLevel] = msEvt.Milestone;
+                    _database.SavePlayer(msPlayer.Record);
+                }
+                break;
         }
     }
 
@@ -863,34 +959,48 @@ public sealed partial class WorldSimulation
         }
 
         var nextRank = currentRank + 1;
-        player.Record.UnspentSkillPoints--;
+        var pointCost = currentRank == 0 ? Math.Max(0, node.PointCost) : 1;
+        if (player.Record.UnspentSkillPoints < pointCost)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"[{node.Skill.Name}] custa {pointCost} ponto(s) de habilidade (você possui {player.Record.UnspentSkillPoints}).")));
+            return;
+        }
+
+        player.Record.UnspentSkillPoints -= pointCost;
         player.Record.SkillNodeRanks[node.NodeId] = nextRank;
         if (!player.Record.UnlockedNodeIds.Contains(node.NodeId, StringComparer.OrdinalIgnoreCase))
         {
             player.Record.UnlockedNodeIds.Add(node.NodeId);
         }
 
+        var maxDeck = BuildBindingVowCatalog.ComputeMaxEquippedActiveSkills(player.Record.ActiveBuildVows);
         var equipNote = "";
         if (nextRank == 1 && node.Skill.Kind == SkillKind.Active)
         {
             if (!player.Record.EquippedActiveSkillIds.Contains(node.Skill.Id, StringComparer.OrdinalIgnoreCase))
             {
-                if (player.Record.EquippedActiveSkillIds.Count < MaxEquippedActiveSkills)
+                if (player.Record.EquippedActiveSkillIds.Count < maxDeck)
                 {
                     player.Record.EquippedActiveSkillIds.Add(node.Skill.Id);
-                    equipNote = $" [Equipada {player.Record.EquippedActiveSkillIds.Count}/{MaxEquippedActiveSkills}]";
+                    equipNote = $" [Equipada {player.Record.EquippedActiveSkillIds.Count}/{maxDeck}]";
                 }
                 else
                 {
-                    equipNote = $" (Salva na biblioteca! Equipe ate {MaxEquippedActiveSkills} em [I] Inventario -> Habilidades)";
+                    equipNote = $" (Salva na biblioteca! Limite atual: {maxDeck} em [I] -> Habilidades)";
                 }
             }
         }
 
+        if (nextRank == 1 && node.IsBridgeNode && node.Ring == 3)
+        {
+            TriggerAdaptiveApexOnRing3BridgeLocked(player, node, outbox);
+        }
+
+        player.CachedTreeWorldMods = null;
         _database.SavePlayer(player.Record);
 
         var verb = nextRank == 1 ? "desbloqueada" : "evoluída";
-        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade {verb}: [{node.Skill.Name}] (Nível {nextRank}/{node.MaxRank}){equipNote}")));
+        outbox.Add(new OutboundMessage(player.Record.Id, new LogMessage("system", $"Habilidade {verb} (-{pointCost} pt): [{node.Skill.Name}] (Nível {nextRank}/{node.MaxRank}){equipNote}")));
         outbox.Add(new OutboundMessage(player.Record.Id, BuildCharacterSheetLocked(player)));
     }
 
@@ -917,9 +1027,10 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (player.Record.EquippedActiveSkillIds.Count >= MaxEquippedActiveSkills)
+        var maxDeck = BuildBindingVowCatalog.ComputeMaxEquippedActiveSkills(player.Record.ActiveBuildVows);
+        if (player.Record.EquippedActiveSkillIds.Count >= maxDeck)
         {
-            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"Limite máximo de {MaxEquippedActiveSkills} habilidades ativas equipadas! Desequipe uma antes.")));
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage($"Limite máximo de {maxDeck} habilidades ativas equipadas! Desequipe uma antes.")));
             return;
         }
 
@@ -1014,7 +1125,12 @@ public sealed partial class WorldSimulation
             return;
 
         var isDiagonal = stepX != 0 && stepY != 0;
-        var moveCooldown = isDiagonal ? DiagonalMoveCooldownTicks : NormalMoveCooldownTicks;
+        var worldMods = GetPlayerWorldModifiersLocked(player);
+        var baseCooldown = (isDiagonal && !worldMods.IgnoreDiagonalPenalty) ? DiagonalMoveCooldownTicks : NormalMoveCooldownTicks;
+        var speedDelta = worldMods.MoveCooldownDelta + (CurrentTick < player.SpeedBuffUntilTick ? -1 : 0);
+        var moveCooldown = Math.Max(1, baseCooldown + speedDelta);
+        player.LastFacingDx = stepX;
+        player.LastFacingDy = stepY;
 
         var targetX = player.Record.X + stepX;
         var targetY = player.Record.Y + stepY;
@@ -1045,7 +1161,10 @@ public sealed partial class WorldSimulation
             return;
         }
 
-        if (!Map.IsWalkable(targetX, targetY, player.Record.Z))
+        var targetTile = Map.GetTile(targetX, targetY, player.Record.Z);
+        var canTraverseHazard = (targetTile is TileType.Water or TileType.DeepWater && worldMods.CanWalkWater)
+                                || (targetTile == TileType.Lava && worldMods.CanWalkLava);
+        if (!Map.IsWalkable(targetX, targetY, player.Record.Z) && !canTraverseHazard)
             return;
 
         // Só bloqueia diagonal quando ambos os lados são paredes fechadas (permite passar na diagonal entre duas árvores!)
@@ -1232,7 +1351,9 @@ public sealed partial class WorldSimulation
             RaidId = primaryMonster.RaidId
         };
 
-        battle.Combatants.Add(CreatePlayerCombatant(starter, initialAtb: 350));
+        var starterMods = GetPlayerWorldModifiersLocked(starter);
+        var playerCombatant = CreatePlayerCombatant(starter, initialAtb: Math.Min(900, 350 + starterMods.InitialBattleAtbBonus));
+        battle.Combatants.Add(playerCombatant);
         starter.InBattleId = battleId;
 
         // Se Capitã Valeria (NPC) jurou acompanhar o jogador, entra como aliada controlada por IA!
@@ -1245,7 +1366,7 @@ public sealed partial class WorldSimulation
         }
 
         var enemies = new List<WorldMonster> { primaryMonster };
-        if (!primaryMonster.IsRaidBoss && !(starter.Record.Level <= 3 && primaryMonster.Level <= 4))
+        if (!primaryMonster.IsRaidBoss && !starterMods.PreventExtraMobPull && !(starter.Record.Level <= 3 && primaryMonster.Level <= 4))
         {
             var extra = _monsters.Values.FirstOrDefault(m =>
                 m.Id != primaryMonster.Id &&
@@ -1287,6 +1408,8 @@ public sealed partial class WorldSimulation
             enemyCombatant.Skills.AddRange(monster.Skills);
             battle.Combatants.Add(enemyCombatant);
         }
+
+        ApplyPreBattleWorldMechanicBonusesLocked(starter, battle, playerCombatant, battle.Combatants.Where(c => c.Side == CombatantSide.Enemies).ToList());
 
         var enemyNames = string.Join(", ", enemies.Select(e => $"{e.Name} (Lv.{e.Level})"));
         battle.AddLog($"Combate BTA iniciado contra {enemyNames}!");
@@ -1472,10 +1595,17 @@ public sealed partial class WorldSimulation
             string summary;
             if (battle.Outcome == BattleOutcome.AlliesWon)
             {
+                var pWorldMods = GetPlayerWorldModifiersLocked(player);
                 var baseXpGain = Math.Max(15, totalXp / Math.Max(1, allyPlayers.Count));
                 var xpGain = hasPartyBonus ? (int)Math.Round(baseXpGain * 1.10) : baseXpGain;
-                var goldGain = Math.Max(8, totalGold / Math.Max(1, allyPlayers.Count));
+                var rawGold = Math.Max(8, totalGold / Math.Max(1, allyPlayers.Count));
+                var goldGain = (int)Math.Round(rawGold * (1.0 + pWorldMods.ExtraGoldPercent));
                 player.Record.Gold += goldGain;
+
+                if (pWorldMods.PostBattleHealPercent > 0 && player.Record.Hp > 0)
+                {
+                    player.Record.Hp = Math.Min(player.Derived.MaxHp, player.Record.Hp + Math.Max(10, (int)Math.Round(player.Derived.MaxHp * pWorldMods.PostBattleHealPercent)));
+                }
 
                 var levelsGained = GrantXpLocked(player, xpGain);
 
@@ -1524,8 +1654,10 @@ public sealed partial class WorldSimulation
                 var deathZ = player.Record.Z;
                 var killerName = enemyCombatants.FirstOrDefault()?.Name ?? "Criatura Selvagem";
 
-                var lostXp = player.Record.Xp > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Xp * 0.20)) : 0;
-                var lostGold = player.Record.Gold > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Gold * 0.15)) : 0;
+                var deathMods = GetPlayerWorldModifiersLocked(player);
+                var penaltyFactor = Math.Clamp(1.0 - deathMods.DeathPenaltyReduction, 0.35, 1.0);
+                var lostXp = player.Record.Xp > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Xp * 0.20 * penaltyFactor)) : 0;
+                var lostGold = player.Record.Gold > 0 ? Math.Max(1, (int)Math.Floor(player.Record.Gold * 0.15 * penaltyFactor)) : 0;
                 player.Record.Xp = Math.Max(0, player.Record.Xp - lostXp);
                 player.Record.Gold = Math.Max(0, player.Record.Gold - lostGold);
 
@@ -1671,6 +1803,7 @@ public sealed partial class WorldSimulation
             RecalculatePlayerStats(player, clampVitals: false);
             player.Record.Hp = player.Derived.MaxHp;
             player.Record.Mp = player.Derived.MaxMp;
+            CheckAndApplyAwakeningMilestonesLocked(player, outbox: null);
             EnsureUpcomingSkillTreeTiersQueuedLocked(player);
         }
 
@@ -1801,14 +1934,17 @@ public sealed partial class WorldSimulation
 
     private List<SkillTreeNode> GetPlayerClassTreeNodes(ConnectedPlayer player)
     {
+        if (player.CachedUnifiedTreeNodes is { Count: > 0 })
+            return player.CachedUnifiedTreeNodes;
+
         var birth = _classes.GetRequired(player.Record.BirthClassId);
         var spec = _classes.GetRequired(player.Record.SpecializedClassId);
 
-        // Árvore Ramificada de 200 nós (100 Nascença + 100 Especializada/Maestria — 5 caminhos × 20 linhas + anomalias raras por personagem)
-        var treeSeed = MassiveSkillTreeBuilder.ComputeDeterministicSeed(player.Record.Id);
-        var nodes = MassiveSkillTreeBuilder.BuildCharacter200NodeTree(birth, spec, treeSeed);
+        // v6.0: Árvore Radial Unificada de 145 nós (Anel 0 Centro + 6 Rotas × 22 nós + 12 Pontes de Sinergia)
+        player.Record.Individuality ??= CharacterInnateSynthesizer.SynthesizeDeterministic(birth, spec, player.Record.Id);
+        var nodes = UnifiedRadialTreeBuilder.BuildUnified145NodeTree(birth, spec, player.Record.Individuality, player.Record.Id);
 
-        // Sobrescreve in-place nós substituídos pela verificação pré-criação ou personalizados por IA local (Ollama)
+        // Sobrescreve in-place nós refinados pela IA em 2 passos ou sintonizados pela Árvore Viva (Adaptive Apex)
         foreach (var custom in player.CustomTreeNodes)
         {
             var existingIdx = nodes.FindIndex(n => n.NodeId.Equals(custom.NodeId, StringComparison.OrdinalIgnoreCase));
@@ -1816,12 +1952,9 @@ public sealed partial class WorldSimulation
             {
                 nodes[existingIdx] = custom;
             }
-            else
-            {
-                nodes.Add(custom);
-            }
         }
 
+        player.CachedUnifiedTreeNodes = nodes;
         return nodes;
     }
 
@@ -1881,7 +2014,10 @@ public sealed partial class WorldSimulation
             Name = player.Record.Name,
             Glyph = '@',
             ClassId = player.Record.SpecializedClassId,
+            BirthClassId = player.Record.BirthClassId,
+            SpecializedClassId = player.Record.SpecializedClassId,
             IsPlayer = true,
+            IsInSubterraneanZone = player.Record.Z < 0 || player.InstanceId is not null,
             ResourceName = string.IsNullOrWhiteSpace(specClass.ResourceName) ? "Energia" : specClass.ResourceName,
             Side = side,
             Level = player.Record.Level,
@@ -1891,8 +2027,10 @@ public sealed partial class WorldSimulation
             MaxHp = player.Derived.MaxHp,
             Mp = player.Record.Mp,
             MaxMp = player.Derived.MaxMp,
-            Atb = initialAtb
+            Atb = initialAtb,
+            Innate = player.Record.Individuality
         };
+        combatant.BuildVows.AddRange(player.Record.ActiveBuildVows);
         combatant.CapturedCompanions.AddRange(player.Record.CapturedCompanions);
         combatant.Skills.AddRange(ResolveActiveAndPassiveSkills(player));
         return combatant;
@@ -1983,8 +2121,14 @@ public sealed partial class WorldSimulation
                     if (inst is null && Map.GetZoneType(p.Record.X, p.Record.Y, p.Record.Z) == ZoneType.SafeTown)
                         continue;
 
+                    // Furtividade ativa (Manto de Furtividade / Bomba de Fumaça / Isca / Passo Relâmpago) torna o jogador invisível contra monstros!
+                    if (CurrentTick < p.StealthUntilTick)
+                        continue;
+
+                    var pMods = GetPlayerWorldModifiersLocked(p);
+                    var effectiveAggro = Math.Max(1, (int)Math.Round(monster.AggroRadius * pMods.AggroRadiusMultiplier));
                     var dist = WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.TileFootprint, p.Record.X, p.Record.Y);
-                    if (dist <= monster.AggroRadius && dist < bestDist)
+                    if (dist <= effectiveAggro && dist < bestDist)
                     {
                         // Guardiões de Baú não abandonam o baú longe demais!
                         if (monster.GuardedChestPos is { } chestPos &&
@@ -2127,7 +2271,11 @@ public sealed partial class WorldSimulation
             player.Record.Gold,
             new Dictionary<string, int>(player.Record.SkillNodeRanks, StringComparer.OrdinalIgnoreCase),
             new List<string>(player.Record.EquippedActiveSkillIds),
-            new List<CapturedCompanion>(player.Record.CapturedCompanions));
+            new List<CapturedCompanion>(player.Record.CapturedCompanions),
+            player.Record.Individuality,
+            new List<BuildBindingVowId>(player.Record.ActiveBuildVows),
+            player.Record.RespecCount,
+            ComputeRespecGoldCost(player.Record.RespecCount));
     }
 
     private WorldSnapshotMessage BuildWorldSnapshotLocked(ConnectedPlayer viewer)
@@ -2198,6 +2346,14 @@ public sealed partial class WorldSimulation
         }
 
         var nearbyStructure = inst is null ? Map.Structures.FindStructureAt(viewer.Record.X, viewer.Record.Y, viewerZ)?.Name : null;
+        var viewerMods = GetPlayerWorldModifiersLocked(viewer);
+        var radarFlags = viewerMods.RadarFlags | (CurrentTick < viewer.TemporaryRadarUntilTick ? viewer.TemporaryRadarFlags : WorldRadarFlags.None);
+        var radarRad = Math.Max(viewerMods.RadarRadius, CurrentTick < viewer.TemporaryRadarUntilTick ? viewer.TemporaryRadarRadius : 0);
+        var radarPings = radarFlags != WorldRadarFlags.None ? BuildRadarPingsLocked(viewer, radarRad, radarFlags) : null;
+        var slot0Mech = WorldClassMechanicRegistry.GetOrNull(viewer.Record.BirthClassId);
+        var slot1Mech = WorldClassMechanicRegistry.GetOrNull(viewer.Record.SpecializedClassId);
+        var slot0Cd = CurrentTick < viewer.FieldSlot0CooldownUntilTick ? Math.Max(1, (int)Math.Ceiling((viewer.FieldSlot0CooldownUntilTick - CurrentTick) / 20.0)) : 0;
+        var slot1Cd = CurrentTick < viewer.FieldSlot1CooldownUntilTick ? Math.Max(1, (int)Math.Ceiling((viewer.FieldSlot1CooldownUntilTick - CurrentTick) / 20.0)) : 0;
 
         return new WorldSnapshotMessage(
             CurrentTick,
@@ -2227,7 +2383,14 @@ public sealed partial class WorldSimulation
             IsNearAnyWaystoneLocked(viewer),
             nearbyStructure,
             viewer.PendingDeath,
-            vpBiomeRows);
+            vpBiomeRows,
+            radarPings,
+            CurrentTick < viewer.StealthUntilTick,
+            slot0Cd,
+            slot1Cd,
+            slot0Mech?.FieldAbilityName,
+            slot1Mech?.FieldAbilityName,
+            viewerMods.ClearSubsoilVignette);
     }
 
     private void BroadcastLogLocked(List<OutboundMessage> outbox, string category, string text, string? excludePlayerId = null)

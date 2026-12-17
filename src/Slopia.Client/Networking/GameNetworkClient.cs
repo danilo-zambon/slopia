@@ -29,7 +29,10 @@ public sealed record ClientStateSnapshot(
     DeathStateDto? PendingDeath,
     List<WaystoneDto> DiscoveredWaystones,
     bool NearWaystone,
-    int WaystoneOpenVersion);
+    int WaystoneOpenVersion,
+    AwakeningProgressMessage? LatestAwakening = null,
+    GrimoireInspectMessage? InspectedGrimoire = null,
+    FieldEffectEventMessage? LatestFieldEffect = null);
 
 /// <summary>
 /// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
@@ -72,6 +75,12 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public List<WaystoneDto> DiscoveredWaystones { get; private set; } = [];
     public bool NearWaystone { get; private set; }
     public int WaystoneOpenVersion { get; private set; }
+    public AwakeningProgressMessage? LatestAwakening { get; private set; }
+    public GrimoireInspectMessage? InspectedGrimoire { get; private set; }
+    public FieldEffectEventMessage? LatestFieldEffect { get; private set; }
+
+    public void DismissAwakening() { lock (_stateLock) LatestAwakening = null; }
+    public void ClearInspectedGrimoire() { lock (_stateLock) InspectedGrimoire = null; }
 
     public void Connect(string serverUrl, string playerName, string password, string? specializedClassId = null)
     {
@@ -130,6 +139,9 @@ public sealed class GameNetworkClient : IAsyncDisposable
             PendingDeath = null;
             DiscoveredWaystones = [];
             NearWaystone = false;
+            LatestAwakening = null;
+            InspectedGrimoire = null;
+            LatestFieldEffect = null;
         }
 
         while (_logs.TryDequeue(out _)) { }
@@ -195,7 +207,10 @@ public sealed class GameNetworkClient : IAsyncDisposable
                 PendingDeath,
                 DiscoveredWaystones,
                 NearWaystone,
-                WaystoneOpenVersion);
+                WaystoneOpenVersion,
+                LatestAwakening,
+                InspectedGrimoire,
+                LatestFieldEffect);
         }
     }
 
@@ -414,6 +429,18 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case SpeechBubbleMessage bubble:
                     _speechBubbles.Enqueue(bubble);
+                    break;
+
+                case AwakeningProgressMessage awaken:
+                    LatestAwakening = awaken;
+                    break;
+
+                case GrimoireInspectMessage grimoire:
+                    InspectedGrimoire = grimoire;
+                    break;
+
+                case FieldEffectEventMessage fieldEvt:
+                    LatestFieldEffect = fieldEvt;
                     break;
 
                 case LogMessage log:

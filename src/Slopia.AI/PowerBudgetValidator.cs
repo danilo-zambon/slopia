@@ -55,8 +55,8 @@ public static class PowerBudgetValidator
         var wasClamped = false;
 
         var safeId = SanitizeSlug(raw.Id, $"ai_skill_{Guid.NewGuid():N}"[..16]);
-        var safeName = ClampText(raw.Name, 32, "Habilidade Arcana");
-        var safeDesc = ClampText(raw.Description, 110, "Técnica moldada pelas energias de Slopia.");
+        var safeName = ClampText(raw.Name, 44, "Habilidade Arcana");
+        var safeDesc = ClampText(raw.Description, 210, "Técnica moldada pelas energias de Slopia.");
 
         var isPassive = raw.Kind == SkillKind.Passive;
         var safeTarget = isPassive ? SkillTarget.Self : raw.Target;
@@ -255,6 +255,16 @@ public static class PowerBudgetValidator
             wasClamped = true;
         }
 
+        List<EffectOperation>? clampedTriggered = null;
+        if (op.TriggeredEffects is not null && op.Op is EffectOp.ConditionalBranch or EffectOp.DelayTrigger or EffectOp.ComboTagConsume)
+        {
+            clampedTriggered = [];
+            foreach (var sub in op.TriggeredEffects.Where(s => s.Op != EffectOp.PassiveTrigger).Take(2))
+            {
+                clampedTriggered.Add(ClampAtomicOp(sub, ref wasClamped));
+            }
+        }
+
         return new EffectOperation
         {
             Op = op.Op,
@@ -283,7 +293,20 @@ public static class PowerBudgetValidator
             TrapName = op.TrapName,
             CaptureMode = op.CaptureMode,
             VowKind = op.VowKind,
-            SealName = op.SealName
+            SealName = op.SealName,
+            HitCount = Math.Clamp(op.HitCount, 2, 4),
+            ComboTag = op.ComboTag,
+            Condition = op.Condition,
+            Mutator = op.Mutator,
+            DelayTurns = Math.Clamp(op.DelayTurns, 1, 3),
+            Phenomenon = op.Phenomenon,
+            WorldModKind = op.WorldModKind,
+            WorldModValue = Math.Clamp(op.WorldModValue, 0.0, 50.0),
+            ClassResourceAction = op.ClassResourceAction,
+            ClassModeId = op.ClassModeId,
+            ConvertKind = op.ConvertKind,
+            KeystoneRule = op.KeystoneRule,
+            TriggeredEffects = clampedTriggered
         };
     }
 
@@ -328,7 +351,20 @@ public static class PowerBudgetValidator
             TrapName = op.TrapName,
             CaptureMode = op.CaptureMode,
             VowKind = op.VowKind,
-            SealName = op.SealName
+            SealName = op.SealName,
+            HitCount = op.HitCount,
+            ComboTag = op.ComboTag,
+            Condition = op.Condition,
+            Mutator = op.Mutator,
+            DelayTurns = op.DelayTurns,
+            Phenomenon = op.Phenomenon,
+            WorldModKind = op.WorldModKind,
+            WorldModValue = op.WorldModValue,
+            ClassResourceAction = op.ClassResourceAction,
+            ClassModeId = op.ClassModeId,
+            ConvertKind = op.ConvertKind,
+            KeystoneRule = op.KeystoneRule,
+            TriggeredEffects = op.TriggeredEffects?.Select(sub => ScaleOperation(sub, scale)).ToList()
         };
     }
 
@@ -376,6 +412,21 @@ public static class PowerBudgetValidator
         EffectOp.FateSwap => 18.0 + (op.Percent * 30.0),
         EffectOp.EchoLoop => 18.0 + (op.Percent * 32.0) + (op.DurationTurns * 4.0),
         EffectOp.PhaseShiftRule => 22.0 + (op.Multiplier * 16.0),
+        EffectOp.MultiHit => Math.Clamp(op.HitCount, 2, 4) * op.Multiplier * 13.5,
+        EffectOp.ComboTagApply => 10.0 + (op.DurationTurns * 2.0),
+        EffectOp.ComboTagConsume => 16.0 + (op.Multiplier * 15.0) + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 0.45),
+        EffectOp.ConditionalBranch => 12.0 + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 10.0) * 0.65),
+        EffectOp.ClassResourceOp => 12.0 + (Math.Clamp(op.Amount, 1, 4) * 3.5),
+        EffectOp.ClassModeShift => 14.0 + (op.DurationTurns * 2.5),
+        EffectOp.ResourceConvert => 15.0 + (op.Percent * 24.0),
+        EffectOp.DelayTrigger => 13.0 + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0) * 0.70),
+        EffectOp.AllyLinkBuff => 15.0 + (op.DurationTurns * 3.0),
+        EffectOp.TargetDisplace => 12.0 + (Math.Abs(op.Delta) * 0.03),
+        EffectOp.StealBuff => 16.0 + (Math.Clamp(op.Count, 1, 2) * 7.0),
+        EffectOp.OverworldSkillMod => 10.0,
+        EffectOp.PhenomenonSeed => 13.0 + (op.DurationTurns * 2.0),
+        EffectOp.InnatePulse => 18.0 + (Math.Clamp(op.Amount, 1, 3) * 4.5),
+        EffectOp.KeystoneRuleMod => 20.0,
         EffectOp.PassiveTrigger => op.Chance * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 1.35,
         _ => 5.0
     };

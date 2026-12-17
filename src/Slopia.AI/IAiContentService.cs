@@ -81,6 +81,9 @@ public sealed class LocalAiContentService : IAiContentService
 
     public bool IsAvailable { get; private set; }
 
+    public TwoStepSkillAiOrchestrator CreateTwoStepOrchestrator() =>
+        new(_llm, _options);
+
     public LocalAiContentService(ILocalLlmClient llm, PromptRegistry prompts, AiOptions options)
     {
         _llm = llm;

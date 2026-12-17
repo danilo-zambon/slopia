@@ -81,6 +81,9 @@ public sealed class TibiaBattleRenderer
     private double _elapsed;
     private float _shakeTimer;
     private float _domainFlashTimer;
+    private float _cinematicBannerTimer;
+    private string _cinematicBannerTitle = string.Empty;
+    private Color _cinematicBannerColor = Color.Gold;
     private Color _domainFlashColor = new(92, 34, 148);
 
     // Snapshot atual da batalha para o callback GPU Composing()
@@ -142,6 +145,7 @@ public sealed class TibiaBattleRenderer
 
         if (_shakeTimer > 0f) _shakeTimer = MathF.Max(0f, _shakeTimer - dt);
         if (_domainFlashTimer > 0f) _domainFlashTimer = MathF.Max(0f, _domainFlashTimer - dt);
+        if (_cinematicBannerTimer > 0f) _cinematicBannerTimer = MathF.Max(0f, _cinematicBannerTimer - dt);
 
         foreach (var u in _units.Values)
         {
@@ -257,6 +261,16 @@ public sealed class TibiaBattleRenderer
             var fadeAlpha = frac > 0.72 ? (byte)Math.Clamp((int)((1.0 - ((frac - 0.72) / 0.28)) * 255), 40, 255) : (byte)255;
             var fg = new SadColor(pop.Color.R, pop.Color.G, pop.Color.B, fadeAlpha);
             popupSurface.Print(x, y, txt, fg, SadColor.Transparent);
+        }
+
+        // Destaque cinematográfico curto (0.48s, sem pausar BTA!) para Míticas, Anomalias, Despertar e Ressonância Co-op
+        if (_cinematicBannerTimer > 0f && !string.IsNullOrWhiteSpace(_cinematicBannerTitle))
+        {
+            var bannerTxt = AsciiUiHelpers.ToSafeAscii(_cinematicBannerTitle);
+            var bx = Math.Max(0, (popupSurface.Width - bannerTxt.Length) / 2);
+            var by = popupSurface.Height / 2;
+            var bCol = new SadColor(_cinematicBannerColor.R, _cinematicBannerColor.G, _cinematicBannerColor.B, (byte)255);
+            popupSurface.Print(bx, by, bannerTxt, bCol, SadColor.Transparent);
         }
         popupSurface.IsDirty = true;
 
@@ -479,6 +493,37 @@ public sealed class TibiaBattleRenderer
                 new Rectangle((int)(p.X * pixelWidth) + shakeX, (int)(p.Y * pixelHeight), sz, sz),
                 col);
         }
+
+        // ===================== 5. AURAS 60 FPS DA INDIVIDUALIDADE & BANNER CINEMATOGRÁFICO =====================
+        foreach (var c in battle.Combatants)
+        {
+            if (!c.IsAlive || c.InnateHud is null || c.InnateHud.IsHiddenInPvp) continue;
+            if (!_currentSlotPositions.TryGetValue(c.Id, out var slotPos)) continue;
+            var cx = (int)(((slotPos.X + 0.5f) / Math.Max(1, renderCols)) * pixelWidth) + shakeX;
+            var cy = (int)(((slotPos.Y + 0.5f) / StageRows) * pixelHeight);
+            var auraCol = TibiaPixelCanvas.FromHex(c.InnateHud.PrimaryColorHex, Color.MediumPurple);
+            var pulse = 0.85f + 0.25f * MathF.Sin((float)_elapsed * 4.5f);
+            var rad = (int)((c.InnateHud.IsAwakenedFormActive ? 46f : 32f) * pulse);
+            sb.Draw(_gfx.Terrain.LightHaloTexture,
+                new Rectangle(cx - rad, cy - rad, rad * 2, rad * 2),
+                new Color(auraCol.R, auraCol.G, auraCol.B, (byte)(c.InnateHud.IsAwakenedFormActive ? 145 : 85)));
+        }
+
+        if (_cinematicBannerTimer > 0f)
+        {
+            var frac = Math.Clamp(_cinematicBannerTimer / 0.48f, 0f, 1f);
+            var bandH = Math.Max(26, pixelHeight / 7);
+            var bandY = (pixelHeight - bandH) / 2;
+            sb.Draw(_gfx.Terrain.WhitePixelTexture,
+                new Rectangle(0, bandY, pixelWidth, bandH),
+                new Color((byte)10, (byte)8, (byte)18, (byte)(185 * frac)));
+            sb.Draw(_gfx.Terrain.WhitePixelTexture,
+                new Rectangle(0, bandY, pixelWidth, 3),
+                new Color(_cinematicBannerColor.R, _cinematicBannerColor.G, _cinematicBannerColor.B, (byte)(240 * frac)));
+            sb.Draw(_gfx.Terrain.WhitePixelTexture,
+                new Rectangle(0, bandY + bandH - 3, pixelWidth, 3),
+                new Color(_cinematicBannerColor.R, _cinematicBannerColor.G, _cinematicBannerColor.B, (byte)(240 * frac)));
+        }
     }
 
     private void DrawBiomeArenaBackdrop(SpriteBatch sb, int pw, int ph, int renderCols, float tileW, float tileH, int shakeX, BattleSnapshotDto battle)
@@ -613,10 +658,16 @@ public sealed class TibiaBattleRenderer
                 _shakeTimer = 0.28f;
         }
 
-        if (ev.Kind is "domain" or "anomaly")
+        if (ev.Kind is "domain" or "anomaly" or "coop_resonance" or "innate_payoff" or "awakened_form" or "personal_domain")
         {
             _domainFlashTimer = 0.55f;
             _domainFlashColor = TibiaPixelCanvas.FromHex(bp.PrimaryColorHex, new Color(118, 36, 178));
+            _cinematicBannerTimer = 0.48f;
+            _cinematicBannerTitle = string.IsNullOrWhiteSpace(ev.Label) ? "MANIFESTAÇÃO SUPREMA!" : ev.Label;
+            _cinematicBannerColor = ev.Kind == "coop_resonance" ? new Color(255, 224, 82)
+                : ev.Kind == "awakened_form" ? new Color(100, 240, 255)
+                : ev.Kind == "personal_domain" ? new Color(235, 110, 255)
+                : new Color(255, 96, 132);
         }
 
         _activeSkillFx.Add(new ActiveSkillSpriteFx

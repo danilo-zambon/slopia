@@ -1,7 +1,7 @@
 # 04 — Arquitetura de IA Local, Prompts e Guardrails
 
-> **Status:** Implementado e Validado nas Fases 3–5 + v5.2 (`Slopia.AI`, `data/ai-prompts/00..06`, `AiJobDispatcher`, `AiWorkerHostedService`, `NpcDialogueJob`, `AuditSpriteCoherenceJob`, `AuditSkillSpriteJob`)  
-> **Última atualização:** 2026-12-13
+> **Status:** Implementado e Validado nas Fases 3–5 + v5.2 + v6.0 (`Slopia.AI`, `SkillAiPipelineV6`, `data/ai-prompts/00..09`, `AiJobDispatcher`, `AiWorkerHostedService`, `GenerateFullCreationAwakeningJob`, `GenerateAwakeningMilestoneJob`, `RefineAdaptiveApexJob`)  
+> **Última atualização:** 2026-12-17
 
 ## 1. Princípios Invioláveis da IA no Slopia
 1. **Exclusiva do Servidor:** Apenas `slopia-server` acessa o runtime de IA local (`Ollama` / `llama.cpp`). Clientes nunca possuem credenciais nem acesso direto ao LLM.
@@ -98,3 +98,17 @@ Antes de qualquer JSON gerado pela IA entrar no jogo, o `PowerBudgetValidator` e
 - **Idioma Obrigatório:** Todos os prompts, exemplos few-shot e saídas textuais (`name`, `description`, lore e falas de NPC) são exclusivamente em **Português (PT-BR)**, enquanto chaves JSON e enums da DSL permanecem em inglês técnico (`scaling_stat`, `single_enemy`, `apply_status`) para máxima precisão de aderência ao JSON Schema.
 - **Modelo Baseline:** `Qwen2.5-14B-Instruct` (`Q4_K_M`) via Ollama local (~9–10 GB VRAM), mantendo contexto de `8192` tokens e folga de VRAM para concorrência segura na fila de workers.
 - **Concorrência da Fila:** Inicialmente `1` a `2` requisições simultâneas ao Ollama com fila priorizada (Diálogo NPC / Identificação > Masmorra/Evento > Pool Background) para evitar contenção de GPU.
+
+---
+
+## 7. Pipeline de IA Multi-Parâmetro em 2 Passos v6.0 (`Gerador → Crítico × até 3 Rodadas`)
+
+Para garantir habilidades e Individualidades genuinamente únicas (inclusive entre personagens com exatamente as mesmas duas classes), a v6.0 elevou a camada de IA local (`SkillAiPipelineV6.cs`, `AiOptions.cs`, `LocalLlmClient.cs`) mantendo 0ms de bloqueio no tick loop de 20 Hz:
+
+1. **Dossiê Rico de 12 Parâmetros (`SkillAiContextPacket`):** Passado a cada chamada estruturada — Classes (Nascença + Especializada + Scripts temáticos), Individualidade (nome/recurso/fenômenos/restrição), assinaturas estruturais proibidas (`BannedSignatures`), nomes já existentes na árvore e no servidor (`BannedNames`), cota exata de raridade, papel de combo (*Setup/Amplificador/Finalizador/Ponte/Ápice*), faixa de nível, orçamento de poder, elementos afins e palavras-chave proibidas.
+2. **Perfis Dedicados de Inferência por Estágio (`AiGenerationProfile`):** Controle fino de `Temperature`, `TopP`, `TopK`, `RepeatPenalty`, `PresencePenalty`, `FrequencyPenalty`, `MaxTokens`, `NumCtx` (`16384`), `Seed` derivado do personagem e `TimeoutSeconds` elevado por papel:
+   - **Individualidade + Skill Central (`07-innate-awakening-contract.md`):** alta criatividade controlada (`Temp 0.92`, `TopP 0.94`, `RepeatPenalty 1.18`).
+   - **Agente Gerador de Rota (`08-route-generator-contract.md`):** gera lotes de 15–25 nós por rota (`Temp 0.85`, `PresencePenalty 0.55`, `FrequencyPenalty 0.45`).
+   - **Agente Crítico/Auditor (`09-route-critic-contract.md`):** temperatura analítica baixa (`Temp 0.30`, `TopP 0.85`), detecta skills genéricas, verifica fechamento de combos *Setup → Amplificador → Finalizador* e Pontes na DSL, exige diversidade estrutural e dispara até **3 rodadas de reescrita** antes do `PowerBudgetValidator` + `SkillComplexityEvaluator` + `SkillDiversityAuditor`.
+3. **Unicidade Global Persistida (`ai_skill_fingerprint_registry` no SQLite v6):** Cada skill/Individualidade validada grava sua assinatura estrutural e nome normalizado no banco SQLite, alimentando `BannedSignatures` e `BannedNames` de futuros personagens para evitar repetição cross-personagem.
+4. **Criação Assíncrona em 4 Estágios (`GenerateFullCreationAwakeningJob`):** Emite `AwakeningProgressMessage` em tempo real para a tela `"Despertando sua Individualidade..."` (Individualidade → Rotas → Crítico/Auditoria → Persistência/Conclusão), além de pré-geração automática de Despertares nos níveis `27`, `57` e `87` (`GenerateAwakeningMilestoneJob`) e sintonização de Ápices Adaptativos (`RefineAdaptiveApexJob`), com fallback combinatório determinístico instantâneo quando o Ollama está offline.

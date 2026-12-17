@@ -94,6 +94,33 @@ public sealed record AuditSkillSpriteJob(
     bool IsAnomaly = false,
     int ExtraSeed = 0) : AiJob(AiJobPriority.Low);
 
+/// <summary>
+/// Pipeline assíncrono em 4 etapas da criação do personagem (v6.0):
+/// Individualidade (Gerador->Crítico) -> Rotas Híbridas -> Rotas de Classe -> Auditoria Global.
+/// Roda 100% no AiWorkerHostedService sem jamais bloquear o tick loop de 20 Hz!
+/// </summary>
+public sealed record GenerateFullCreationAwakeningJob(
+    string PlayerId,
+    string BirthClassId,
+    string SpecializedClassId,
+    CharacterInnateMechanic InitialInnate,
+    List<SkillTreeNode> InitialTree) : AiJob(AiJobPriority.High);
+
+public sealed record GenerateAwakeningMilestoneJob(
+    string PlayerId,
+    CharacterInnateMechanic Innate,
+    int MilestoneLevel,
+    string ChosenRouteSignature,
+    StatKind PrimaryStat) : AiJob(AiJobPriority.High);
+
+public sealed record RefineAdaptiveApexJob(
+    string PlayerId,
+    string BridgeNodeId,
+    BaseClassDefinition BirthClass,
+    BaseClassDefinition SpecializedClass,
+    CharacterInnateMechanic Innate,
+    List<SkillTreeNode> TunedApexNodes) : AiJob(AiJobPriority.Medium);
+
 public abstract record AiJobCompletedEvent;
 
 public sealed record ItemIdentifiedEvent(
@@ -147,6 +174,20 @@ public sealed record SkillSpriteAuditedEvent(
     int RegenerationCount,
     int TotalAnalysesPerformed,
     bool EvaluatedByLlm) : AiJobCompletedEvent;
+
+public sealed record AwakeningProgressAiEvent(
+    string PlayerId,
+    string Stage,
+    int Percent,
+    string Message,
+    bool Completed,
+    CharacterInnateMechanic? UpdatedInnate = null,
+    List<SkillTreeNode>? RefinedNodes = null) : AiJobCompletedEvent;
+
+public sealed record AwakeningMilestonePreGeneratedEvent(
+    string PlayerId,
+    int MilestoneLevel,
+    InnateAwakeningMilestone Milestone) : AiJobCompletedEvent;
 
 /// <summary>
 /// Fila priorizada assíncrona entre o tick loop de 20 Hz e os workers da IA local.
@@ -477,11 +518,140 @@ public sealed class AiJobDispatcher
                         skillAuditResult.TotalAnalysesPerformed,
                         skillAuditResult.FinalVerdict.EvaluatedByLlm));
                     break;
+
+                case GenerateFullCreationAwakeningJob createJob:
+                    dedupeKey = $"awaken_create:{createJob.PlayerId}";
+                    await ProcessFullCreationAwakeningAsync(createJob, ai, classes, database, ct);
+                    break;
+
+                case GenerateAwakeningMilestoneJob msJob:
+                    dedupeKey = $"awaken_ms:{msJob.PlayerId}:{msJob.MilestoneLevel}";
+                    await ProcessAwakeningMilestoneAsync(msJob, ai, ct);
+                    break;
+
+                case RefineAdaptiveApexJob apexJob:
+                    dedupeKey = $"apex:{apexJob.PlayerId}:{apexJob.BridgeNodeId}";
+                    await ProcessAdaptiveApexRefineAsync(apexJob, ai, database, ct);
+                    break;
             }
         }
         finally
         {
             MarkKeyFinished(dedupeKey);
+        }
+    }
+
+    private async Task ProcessFullCreationAwakeningAsync(
+        GenerateFullCreationAwakeningJob job,
+        IAiContentService ai,
+        ClassCatalog classes,
+        WorldDatabase database,
+        CancellationToken ct)
+    {
+        var birth = classes.GetRequired(job.BirthClassId);
+        var spec = classes.GetRequired(job.SpecializedClassId);
+        var orchestrator = ai is LocalAiContentService local ? local.CreateTwoStepOrchestrator() : null;
+        if (orchestrator is null)
+        {
+            PublishCompleted(new AwakeningProgressAiEvent(job.PlayerId, "Despertar Concluído", 100, "Individualidade despertada via síntese determinística.", true));
+            return;
+        }
+
+        PublishCompleted(new AwakeningProgressAiEvent(job.PlayerId, "Etapa 1/4", 15, "Forjando Individualidade Única & Técnica Central (Gerador -> Crítico)...", false));
+        var forbiddenNames = database.LoadRecentGlobalSkillNames(250);
+        var forbiddenFps = database.LoadGlobalSkillFingerprints(400);
+
+        var innateRes = await orchestrator.GenerateInnateAndCoreTwoStepAsync(birth, spec, job.PlayerId, forbiddenNames, ct);
+        var innate = innateRes.Individuality;
+
+        var refinedAll = new List<SkillTreeNode>();
+        var routeGroups = job.InitialTree.Where(n => n.RouteIndex >= 0).GroupBy(n => n.RouteId).ToList();
+        var doneRoutes = 0;
+
+        foreach (var grp in routeGroups)
+        {
+            doneRoutes++;
+            var pct = 20 + (int)Math.Round(doneRoutes * 65.0 / Math.Max(1, routeGroups.Count));
+            var stageLabel = doneRoutes <= 2 ? "Etapa 2/4" : "Etapa 3/4";
+            PublishCompleted(new AwakeningProgressAiEvent(job.PlayerId, stageLabel, pct, $"Refinando {grp.Key} com Gerador -> Crítico ({doneRoutes}/{routeGroups.Count})...", false));
+
+            var routeNodes = grp.ToList();
+            var packet = new SkillAiContextPacket(
+                birth,
+                spec,
+                innate,
+                grp.Key,
+                routeNodes[0].BranchName,
+                routeNodes[0].ComboTagsProduced?.FirstOrDefault() ?? "brecha_combo",
+                routeNodes,
+                forbiddenNames,
+                forbiddenFps,
+                job.PlayerId,
+                0.88,
+                2);
+
+            var routeRes = await orchestrator.RefineRouteTwoStepAsync(packet, ct);
+            if (routeRes.GeneratedByLlm)
+            {
+                refinedAll.AddRange(routeRes.RefinedNodes);
+                foreach (var rn in routeRes.RefinedNodes)
+                    forbiddenNames.Add(rn.Skill.Name);
+            }
+        }
+
+        PublishCompleted(new AwakeningProgressAiEvent(job.PlayerId, "Etapa 4/4", 95, "Auditando Unicidade Global & Persistindo Constelação...", false));
+        if (refinedAll.Count > 0)
+        {
+            database.SavePlayerCustomTreeNodes(job.PlayerId, refinedAll);
+            database.RegisterGlobalSkillFingerprints(refinedAll, $"{birth.Id}+{spec.Id}");
+        }
+
+        PublishCompleted(new AwakeningProgressAiEvent(
+            job.PlayerId,
+            "Despertar Concluído",
+            100,
+            $"Individualidade [{innate.Name}] desperta!",
+            true,
+            innate,
+            refinedAll.Count > 0 ? refinedAll : null));
+    }
+
+    private async Task ProcessAwakeningMilestoneAsync(GenerateAwakeningMilestoneJob job, IAiContentService ai, CancellationToken ct)
+    {
+        var orchestrator = ai is LocalAiContentService local ? local.CreateTwoStepOrchestrator() : null;
+        var milestone = orchestrator is not null
+            ? await orchestrator.GenerateAwakeningMilestoneTwoStepAsync(job.Innate, job.MilestoneLevel, job.ChosenRouteSignature, job.PrimaryStat, ct)
+            : CharacterInnateSynthesizer.SynthesizeMilestoneDeterministic(job.Innate, job.MilestoneLevel, job.ChosenRouteSignature, job.PrimaryStat);
+
+        PublishCompleted(new AwakeningMilestonePreGeneratedEvent(job.PlayerId, job.MilestoneLevel, milestone));
+    }
+
+    private async Task ProcessAdaptiveApexRefineAsync(RefineAdaptiveApexJob job, IAiContentService ai, WorldDatabase database, CancellationToken ct)
+    {
+        var orchestrator = ai is LocalAiContentService local ? local.CreateTwoStepOrchestrator() : null;
+        if (orchestrator is null || job.TunedApexNodes.Count == 0)
+            return;
+
+        var packet = new SkillAiContextPacket(
+            job.BirthClass,
+            job.SpecializedClass,
+            job.Innate,
+            $"apex_{job.BridgeNodeId}",
+            $"Ápice Vivo ({job.BridgeNodeId})",
+            job.TunedApexNodes[0].ComboTagsConsumed?.FirstOrDefault() ?? "brecha_combo",
+            job.TunedApexNodes,
+            database.LoadRecentGlobalSkillNames(200),
+            database.LoadGlobalSkillFingerprints(300),
+            $"{job.PlayerId}_{job.BridgeNodeId}",
+            0.90,
+            2);
+
+        var res = await orchestrator.RefineRouteTwoStepAsync(packet, ct);
+        if (res.GeneratedByLlm && res.RefinedNodes.Count > 0)
+        {
+            database.SavePlayerCustomTreeNodes(job.PlayerId, res.RefinedNodes);
+            database.RegisterGlobalSkillFingerprints(res.RefinedNodes, $"{job.BirthClass.Id}+{job.SpecializedClass.Id}");
+            PublishCompleted(new AwakeningProgressAiEvent(job.PlayerId, "Árvore Viva", 100, "Ápices dos Anéis 5–6 refinados pela IA!", true, null, res.RefinedNodes));
         }
     }
 

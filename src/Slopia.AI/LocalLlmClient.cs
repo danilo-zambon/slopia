@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 
 namespace Slopia.AI;
@@ -8,10 +7,17 @@ public interface ILocalLlmClient
 {
     Task<(bool Available, string Detail)> CheckHealthAsync(CancellationToken ct = default);
     Task<string?> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken ct = default);
+
+    Task<string?> CompleteJsonAsync(
+        string systemPrompt,
+        string userPrompt,
+        AiGenerationProfile profile,
+        CancellationToken ct = default) => CompleteJsonAsync(systemPrompt, userPrompt, ct);
 }
 
 /// <summary>
-/// Cliente HTTP para runtime de IA local compatível com OpenAI (Ollama / llama.cpp server).
+/// Cliente HTTP para runtime de IA local compatível com OpenAI / Ollama (/v1/chat/completions).
+/// Suporta perfis avançados de inferência (temperature, top_p, top_k, repeat_penalty, presence/frequency_penalty, num_ctx, seed).
 /// Nunca lança exceções não tratadas para o loop do servidor; falhas retornam null para fallback limpo.
 /// </summary>
 public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
@@ -23,7 +29,7 @@ public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
     {
         _http = http;
         _options = options;
-        _http.Timeout = TimeSpan.FromSeconds(Math.Clamp(options.RequestTimeoutSeconds, 5, 120));
+        _http.Timeout = TimeSpan.FromSeconds(Math.Clamp(Math.Max(options.RequestTimeoutSeconds, options.CreationTimeoutSeconds), 10, 300));
     }
 
     public async Task<(bool Available, string Detail)> CheckHealthAsync(CancellationToken ct = default)
@@ -40,7 +46,7 @@ public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
             using var resp = await _http.GetAsync($"{baseUrl}/v1/models", shortCts.Token);
             if (resp.IsSuccessStatusCode)
             {
-                return (true, $"IA Local pronta em {baseUrl} (modelo: {_options.Model}).");
+                return (true, $"IA Local pronta em {baseUrl} (modelo: {_options.Model}, ctx: {_options.NumCtx}).");
             }
 
             return (false, $"Runtime local respondeu HTTP {(int)resp.StatusCode} (usando Fallback Procedural).");
@@ -51,19 +57,57 @@ public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
         }
     }
 
-    public async Task<string?> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken ct = default)
+    public Task<string?> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken ct = default) =>
+        CompleteJsonAsync(
+            systemPrompt,
+            userPrompt,
+            new AiGenerationProfile(
+                _options.Temperature,
+                0.90,
+                40,
+                1.10,
+                0.20,
+                0.15,
+                2048,
+                _options.NumCtx,
+                0,
+                _options.RequestTimeoutSeconds),
+            ct);
+
+    public async Task<string?> CompleteJsonAsync(
+        string systemPrompt,
+        string userPrompt,
+        AiGenerationProfile profile,
+        CancellationToken ct = default)
     {
         if (!_options.Enabled)
             return null;
 
         try
         {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(profile.TimeoutSeconds, 5, 300)));
+
             var endpoint = $"{_options.BaseUrl.TrimEnd('/')}/v1/chat/completions";
             var payload = new
             {
                 model = _options.Model,
-                temperature = _options.Temperature,
+                temperature = profile.Temperature,
+                top_p = profile.TopP,
+                presence_penalty = profile.PresencePenalty,
+                frequency_penalty = profile.FrequencyPenalty,
+                max_tokens = profile.MaxTokens,
+                seed = profile.Seed != 0 ? profile.Seed : (int?)null,
                 response_format = new { type = "json_object" },
+                options = new
+                {
+                    top_k = profile.TopK,
+                    repeat_penalty = profile.RepeatPenalty,
+                    num_ctx = profile.NumCtx,
+                    temperature = profile.Temperature,
+                    top_p = profile.TopP,
+                    seed = profile.Seed != 0 ? profile.Seed : (int?)null
+                },
                 messages = new[]
                 {
                     new { role = "system", content = systemPrompt },
@@ -71,11 +115,11 @@ public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
                 }
             };
 
-            using var resp = await _http.PostAsJsonAsync(endpoint, payload, ct);
+            using var resp = await _http.PostAsJsonAsync(endpoint, payload, timeoutCts.Token);
             if (!resp.IsSuccessStatusCode)
                 return null;
 
-            using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(timeoutCts.Token), cancellationToken: timeoutCts.Token);
             var content = doc.RootElement
                 .GetProperty("choices")[0]
                 .GetProperty("message")

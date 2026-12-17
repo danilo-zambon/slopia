@@ -1,3 +1,4 @@
+using Slopia.Core.Combat.ClassMechanics;
 using Slopia.Core.Effects;
 
 namespace Slopia.Core.Models;
@@ -52,6 +53,8 @@ public sealed class CombatantState
     public required string Name { get; init; }
     public char Glyph { get; init; } = '@';
     public string? ClassId { get; init; }
+    public string? BirthClassId { get; init; }
+    public string? SpecializedClassId { get; init; }
     public bool IsPlayer { get; init; }
     public bool IsNpcAlly { get; init; }
     public bool IsSummon { get; init; }
@@ -92,6 +95,28 @@ public sealed class CombatantState
     public string? AdaptedRevengeTargetId { get; set; }
     public int EchoLoopTurns { get; set; }
     public double EchoPotency { get; set; }
+
+    // v6.0: Individualidade Única, Votos Vinculativos de Build, Combos, Delays, Fenômenos & Keystones
+    public CharacterInnateMechanic? Innate { get; set; }
+    public int InnateStacks { get; set; }
+    public bool InnateAwakenedFormActive { get; set; }
+    public int InnateAwakenedFormTurns { get; set; }
+    public bool InnateDomainUsedInBattle { get; set; }
+    public List<BuildBindingVowId> BuildVows { get; init; } = [];
+    public Dictionary<string, int> ActiveComboTags { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<PendingDelayedTrigger> PendingDelayedTriggers { get; } = [];
+    public Dictionary<PhenomenonTag, PhenomenonMarkState> PhenomenonMarks { get; } = [];
+    public HashSet<KeystoneRuleKind> ActiveKeystones { get; } = [];
+    public bool LastActionWasSetup { get; set; }
+    public int TurnsTaken { get; set; }
+    public string? LinkedAllyId { get; set; }
+    public int LinkedAllyTurns { get; set; }
+    public bool IsInSubterraneanZone { get; set; }
+    public string? ActiveClassModeId { get; set; }
+    public int ActiveClassModeTurns { get; set; }
+    public bool NextSetupZeroMp { get; set; }
+    public Dictionary<string, ClassRuntimeState> ClassStates { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public ActionModifierContext? PendingActionMod { get; set; }
 
     public bool IsRaidBoss { get; init; }
     public int BossPhase { get; set; } = 1;
@@ -149,6 +174,46 @@ public sealed class CombatantState
         }
     }
 }
+
+public sealed class PendingDelayedTrigger
+{
+    public required string SourceActorId { get; init; }
+    public required string SkillName { get; init; }
+    public int RemainingTurns { get; set; } = 1;
+    public List<EffectOperation> Effects { get; init; } = [];
+    public ElementType Element { get; init; } = ElementType.Arcane;
+}
+
+public sealed class PhenomenonMarkState
+{
+    public PhenomenonTag Tag { get; init; }
+    public required string OwnerId { get; init; }
+    public CombatantSide OwnerSide { get; init; }
+    public int RemainingTurns { get; set; } = 3;
+}
+
+public sealed record InnateCombatHudDto(
+    string Name,
+    string ResourceName,
+    int Stacks,
+    int MaxStacks,
+    int AwakeningStage,
+    bool IsAwakenedFormActive,
+    List<PhenomenonTag> PhenomenonTags,
+    string PrimaryColorHex,
+    string SecondaryColorHex,
+    string AccentColorHex,
+    InnateAuraShape AuraShape,
+    bool IsHiddenInPvp,
+    string RevealedSummary);
+
+public sealed record ClassHudSummaryDto(
+    string ClassId,
+    string ResourceName,
+    int ResourceValue,
+    int MaxResource,
+    string ModeLabel,
+    string StatusSummary);
 
 public sealed class ActiveDelayedSeal
 {
@@ -211,6 +276,7 @@ public sealed class BattleState
     public ActiveArenaDomain? ActiveDomain { get; set; }
     public List<ActiveTrapState> ActiveTraps { get; } = [];
     public List<BattleCaptureRecord> CapturedInBattle { get; } = [];
+    public Dictionary<string, HashSet<string>> RevealedPvpFacts { get; } = new(StringComparer.Ordinal);
     public int PassiveTriggerDepth { get; set; }
     public long Tick { get; set; }
     public BattleOutcome Outcome { get; set; } = BattleOutcome.Ongoing;
@@ -254,9 +320,73 @@ public sealed class BattleState
         }
     }
 
-    public BattleSnapshotDto ToSnapshot()
+    public void RevealPvpFact(string targetCombatantId, string factKey)
     {
-        var list = Combatants.Select(c => new CombatantSnapshotDto(
+        if (!RevealedPvpFacts.TryGetValue(targetCombatantId, out var set))
+        {
+            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            RevealedPvpFacts[targetCombatantId] = set;
+        }
+        set.Add(factKey);
+    }
+
+    private static List<ClassHudSummaryDto> BuildClassMechanicsHud(CombatantState c)
+    {
+        var list = new List<ClassHudSummaryDto>(2);
+        foreach (var (cid, state) in c.ClassStates)
+        {
+            var eng = ClassMechanicRegistry.GetOrNull(cid);
+            if (eng is not null)
+                list.Add(eng.GetHudSummary(c, state));
+        }
+        return list;
+    }
+
+    public BattleSnapshotDto ToSnapshot(string? viewerId = null)
+    {
+        var viewer = !string.IsNullOrWhiteSpace(viewerId)
+            ? Combatants.FirstOrDefault(c => c.Id == viewerId)
+            : null;
+
+        var list = Combatants.Select(c =>
+        {
+            InnateCombatHudDto? innateHud = null;
+            if (c.Innate is not null)
+            {
+                var hideInPvp = IsPvp && viewer is not null && viewer.Side != c.Side;
+                var revealed = RevealedPvpFacts.TryGetValue(c.Id, out var facts) ? facts : null;
+                var revealAll = !hideInPvp || c.BuildVows.Contains(BuildBindingVowId.TurnOneRevealMastery);
+                var showName = revealAll || (revealed?.Contains("name") == true);
+                var showResource = revealAll || (revealed?.Contains("resource") == true);
+                var showPayoff = revealAll || (revealed?.Contains("payoff") == true);
+                var showTags = revealAll || (revealed?.Contains("phenomenon") == true);
+
+                var maxStacks = c.Innate.MaxStacks + c.BuildVows.Sum(v => BuildBindingVowCatalog.GetRequired(v).InnateMaxStacksBonus);
+                var summary = revealAll
+                    ? $"{c.Innate.Title} (Estágio Nv.{c.Innate.AwakeningStage})"
+                    : showPayoff
+                        ? $"Revelado: {c.Innate.Name} | Gatilho: {c.Innate.TriggerEvent}"
+                        : showResource
+                            ? $"Recurso detectado: {c.Innate.ResourceName}"
+                            : "Individualidade Oculta (???) — observe ações em combate";
+
+                innateHud = new InnateCombatHudDto(
+                    showName ? c.Innate.Name : "???",
+                    showResource ? c.Innate.ResourceName : "???",
+                    showResource ? c.InnateStacks : 0,
+                    showResource ? maxStacks : 0,
+                    revealAll ? c.Innate.AwakeningStage : 0,
+                    c.InnateAwakenedFormActive,
+                    showTags ? [.. c.Innate.PhenomenonTags] : [],
+                    c.Innate.VisualIdentity.PrimaryColorHex,
+                    c.Innate.VisualIdentity.SecondaryColorHex,
+                    c.Innate.VisualIdentity.AccentColorHex,
+                    c.Innate.VisualIdentity.AuraShape,
+                    hideInPvp && !showName,
+                    summary);
+            }
+
+            return new CombatantSnapshotDto(
             c.Id,
             c.Name,
             c.Glyph,
@@ -303,10 +433,15 @@ public sealed class BattleState
             c.ArmorBrokenTurns > 0,
             ActiveTraps.Any(t => t.OwnerId == c.Id && t.RemainingTurns > 0),
             c.DelayedSeal is { RemainingTurns: > 0 },
-            c.BindingVowTurns > 0,
+            c.BindingVowTurns > 0 || c.BuildVows.Count > 0,
             c.AdaptiveWheelTurns > 0,
             c.EchoLoopTurns > 0,
-            c.ClassId)).ToList();
+            c.ClassId,
+            innateHud,
+            [.. c.BuildVows],
+            [.. c.PhenomenonMarks.Keys],
+            BuildClassMechanicsHud(c));
+        }).ToList();
 
         BossPhaseDto? bossDto = null;
         var boss = Combatants.FirstOrDefault(c => c.IsRaidBoss && c.IsAlive)
@@ -411,7 +546,11 @@ public sealed record CombatantSnapshotDto(
     bool HasBindingVow = false,
     bool HasAdaptiveWheel = false,
     bool HasEchoLoop = false,
-    string? ClassId = null);
+    string? ClassId = null,
+    InnateCombatHudDto? InnateHud = null,
+    List<BuildBindingVowId>? ActiveBuildVows = null,
+    List<PhenomenonTag>? ActivePhenomenonMarks = null,
+    List<ClassHudSummaryDto>? ClassMechanicsHud = null);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

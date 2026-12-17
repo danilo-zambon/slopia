@@ -1,3 +1,4 @@
+using Slopia.Core.Combat.ClassMechanics;
 using Slopia.Core.Effects;
 using Slopia.Core.Models;
 
@@ -7,7 +8,7 @@ namespace Slopia.Core.Combat;
 /// Motor determinístico de Combate BTA (Batalha em Tempo Ativo) multiplayer + Executor da Effect DSL v1.
 /// Executado exclusivamente pelo servidor a cada tick (20 Hz).
 /// </summary>
-public static class BtaEngine
+public static partial class BtaEngine
 {
     public const int AntiAfkTicks = 300; // 15s a 20 Hz
     public const int MaxQueuedActions = 3;
@@ -110,6 +111,7 @@ public static class BtaEngine
         ally.ActionQueue.Clear();
         ally.SyncLegacyQueuedFields();
         battle.Combatants.Add(ally);
+        InitializeCombatantV6(battle, ally);
         battle.AddLog($">>> {ally.Name} entrou na batalha para ajudar!");
         return true;
     }
@@ -119,6 +121,9 @@ public static class BtaEngine
         var tickEvents = new List<string>();
         if (battle.Outcome != BattleOutcome.Ongoing)
             return tickEvents;
+
+        if (battle.Tick == 0)
+            InitializeBattleV6(battle, rng);
 
         battle.Tick++;
 
@@ -207,7 +212,7 @@ public static class BtaEngine
             if (actor.ActionQueue.Count > 0)
                 actor.ActionQueue.RemoveAt(0);
             actor.SyncLegacyQueuedFields();
-            DecrementTurnStatuses(actor);
+            DecrementTurnStatuses(actor, battle, tickEvents, rng);
             return;
         }
 
@@ -220,7 +225,7 @@ public static class BtaEngine
             ExecutePlayerTurn(battle, actor, rng, tickEvents);
         }
 
-        DecrementTurnStatuses(actor, battle, tickEvents);
+        DecrementTurnStatuses(actor, battle, tickEvents, rng);
     }
 
     private static void ExecutePlayerTurn(BattleState battle, CombatantState actor, Random rng, List<string> tickEvents)
@@ -254,16 +259,29 @@ public static class BtaEngine
                 var target = ResolveSingleTarget(battle, OppositeSide(actor.Side), targetId);
                 if (target is not null)
                 {
-                    ApplyDamageOperation(battle, actor, target, new EffectOperation
+                    var atkMod = InvokeClassEnginesBeforeAction(battle, actor, null, target, rng, tickEvents);
+                    actor.PendingActionMod = atkMod;
+                    try
                     {
-                        Op = EffectOp.Damage,
-                        ScalingStat = StatKind.Str,
-                        Multiplier = 1.0,
-                        DamageType = DamageType.Physical,
-                        Element = ElementType.Physical
-                    }, rng, tickEvents, skillName: null);
+                        ApplyDamageOperation(battle, actor, target, new EffectOperation
+                        {
+                            Op = EffectOp.Damage,
+                            ScalingStat = StatKind.Str,
+                            Multiplier = 1.0,
+                            DamageType = DamageType.Physical,
+                            Element = ElementType.Physical
+                        }, rng, tickEvents, skillName: null);
+                    }
+                    finally
+                    {
+                        actor.PendingActionMod = null;
+                    }
+                    actor.Atb = atkMod.BonusAtbAfterAction > 0 ? Math.Min(StatsCalculator.AtbMax, atkMod.BonusAtbAfterAction) : 0;
                 }
-                actor.Atb = 0;
+                else
+                {
+                    actor.Atb = 0;
+                }
                 break;
 
             case BattleActionType.Defend:
@@ -520,9 +538,24 @@ public static class BtaEngine
             return;
         }
 
-        var effectiveMpCost = (actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.GlassCannonOverclock)
+        var baseMpCost = (actor.BindingVowTurns > 0 && actor.ActiveVow == BindingVowKind.GlassCannonOverclock)
             ? Math.Max(0, skill.MpCost / 2)
             : skill.MpCost;
+        var vowDiscount = GetBuildVowMpDiscount(actor);
+        var effectiveMpCost = Math.Max(0, (int)Math.Round(baseMpCost * (1.0 - vowDiscount)));
+        var isSetupSkill = skill.Effects.Any(e => e.Op is EffectOp.ComboTagApply or EffectOp.MarkTarget or EffectOp.ClassModeShift or EffectOp.PhenomenonSeed);
+        if (isSetupSkill && actor.NextSetupZeroMp)
+        {
+            effectiveMpCost = 0;
+            actor.NextSetupZeroMp = false;
+        }
+
+        var targets = ResolveSkillTargets(battle, actor, skill.Target, preferredTargetId);
+        if (targets.Count == 0)
+            return;
+
+        var actionMod = InvokeClassEnginesBeforeAction(battle, actor, skill, targets.FirstOrDefault(), rng, tickEvents);
+        effectiveMpCost = Math.Max(0, (int)Math.Round(effectiveMpCost * actionMod.MpCostMultiplier));
 
         if (actor.Mp < effectiveMpCost)
         {
@@ -531,21 +564,28 @@ public static class BtaEngine
         }
 
         actor.Mp -= effectiveMpCost;
-        var targets = ResolveSkillTargets(battle, actor, skill.Target, preferredTargetId);
-        if (targets.Count == 0)
-            return;
+        if (battle.IsPvp && actor.Innate is not null && skill.Id.Equals(actor.Innate.CoreSkill.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            battle.RevealPvpFact(actor.Id, "name");
+            battle.RevealPvpFact(actor.Id, "resource");
+        }
 
         RecordLog(battle, tickEvents, $"{actor.Name} usou [{skill.Name}]!");
         var skillFx = ResolveSkillVisualFx(skill);
 
         var prevCasting = battle.CurrentCastingSkill;
         battle.CurrentCastingSkill = skill;
+        actor.PendingActionMod = actionMod;
         try
         {
             ExecuteSkillEffectsPass(battle, actor, skill, targets, rng, tickEvents, skillFx, isEcho: false);
+            actor.LastActionWasSetup = isSetupSkill;
+            if (actionMod.BonusAtbAfterAction > 0)
+                actor.Atb = Math.Min(StatsCalculator.AtbMax, actor.Atb + actionMod.BonusAtbAfterAction);
         }
         finally
         {
+            actor.PendingActionMod = null;
             battle.CurrentCastingSkill = prevCasting;
         }
 
@@ -755,9 +795,9 @@ public static class BtaEngine
 
             case EffectOp.Heal:
             {
-                if (target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.NoHealDoublePower)
+                if ((target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.NoHealDoublePower) || IsDirectSelfHealForbidden(actor, target))
                 {
-                    RecordLog(battle, tickEvents, $"  -> [VOTO VINCULATIVO] {target.Name} abriu mão de curas em troca de poder extremo!");
+                    RecordLog(battle, tickEvents, $"  -> [VOTO VINCULATIVO] {target.Name} abriu mão de autocura direta em troca de poder extremo!");
                     return 0;
                 }
                 var statVal = GetEffectiveStat(actor, op.ScalingStat);
@@ -766,6 +806,11 @@ public static class BtaEngine
                 var before = target.Hp;
                 target.Hp = Math.Min(target.MaxHp, target.Hp + amount);
                 var actual = target.Hp - before;
+                var overheal = Math.Max(0, amount - actual);
+                if (overheal > 0 && (op.Mutator == SkillMutatorKind.ConvertOverhealToShield || target.ActiveKeystones.Contains(KeystoneRuleKind.OverhealBecomesShield)))
+                {
+                    target.ShieldHp += overheal;
+                }
                 actor.Threat += actual * 0.5;
                 battle.AddVisualEvent(actor.Id, target.Id, "heal", actual, false, $"+{actual} VIDA", ElementType.Holy);
                 RecordLog(battle, tickEvents, $"  -> {target.Name} recuperou +{actual} de Vida.");
@@ -1899,7 +1944,7 @@ public static class BtaEngine
             }
 
             default:
-                return 0;
+                return ExecuteOperationV6(battle, actor, target, op, accumulatedDamage, rng, tickEvents, skillName, skillFx);
         }
     }
 
@@ -2053,6 +2098,10 @@ public static class BtaEngine
         var vowOffMult = (attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.NoHealDoublePower) ? 1.55 : 1.0;
         var revengeMult = (attacker.AdaptiveWheelTurns > 0 && attacker.AdaptedRevengeTargetId == target.Id) ? 1.30 : 1.0;
         var vowDefMult = (target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.GlassCannonOverclock) ? 1.30 : 1.0;
+        if (target.TurnsTaken == 0 && target.BuildVows.Contains(BuildBindingVowId.TurnOneRevealMastery))
+            vowDefMult *= 1.15;
+        if (target.ShieldHp <= 0 && target.BuildVows.Contains(BuildBindingVowId.DualClassFocus))
+            vowDefMult *= 1.15;
         var adaptiveMult = (target.AdaptiveWheelTurns > 0 && target.AdaptedElements.Contains(op.Element))
             ? (1.0 - Math.Clamp(target.AdaptiveDamageReduction, 0.25, 0.60))
             : 1.0;
@@ -2076,14 +2125,18 @@ public static class BtaEngine
         }
         var markMult = target.MarkedRemainingTurns > 0 ? 1.0 + target.MarkedBonusDamage : 1.0;
 
-        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * transformMult * vowOffMult * revengeMult * vowDefMult * adaptiveMult * domainMult * markMult * trapDamageReduction);
+        var classActionMod = attacker.PendingActionMod;
+        var classOffMult = classActionMod?.DamageMultiplier ?? 1.0;
+        var baseDamage = Math.Max(3.0, ((offensivePower * 2.1) - defensivePower) * Math.Max(0.25, op.Multiplier) * classOffMult * transformMult * vowOffMult * revengeMult * vowDefMult * adaptiveMult * domainMult * markMult * trapDamageReduction);
         var variance = 0.92 + (rng.NextDouble() * 0.16);
         var domainCritBonus = (activeDom is { Rule: DomainRuleKind.SensoryOverload } && activeDom.OwnerSide == attacker.Side) ? 0.15 : 0.0;
         var vowCritBonus = (attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.NoHealDoublePower) ? 0.25 : 0.0;
         var absoluteExecActive = attacker.BindingVowTurns > 0 && attacker.ActiveVow == BindingVowKind.AbsoluteExecution && ((double)target.Hp / Math.Max(1, target.MaxHp) <= 0.50);
-        var effectiveCritChance = attacker.Derived.CritChance + (target.MarkedRemainingTurns > 0 ? 0.12 : 0.0) + domainCritBonus + vowCritBonus;
-        var isCrit = absoluteExecActive || rng.NextDouble() < Math.Min(0.85, effectiveCritChance);
+        var effectiveCritChance = attacker.Derived.CritChance + (target.MarkedRemainingTurns > 0 ? 0.12 : 0.0) + domainCritBonus + vowCritBonus + (classActionMod?.BonusCritChance ?? 0.0);
+        var isCrit = absoluteExecActive || (classActionMod?.GuaranteedCrit == true) || rng.NextDouble() < Math.Min(0.85, effectiveCritChance);
         var damage = baseDamage * variance * (isCrit ? 1.60 : 1.0);
+        if (isCrit && target.BuildVows.Contains(BuildBindingVowId.GlassPhenomenon))
+            damage *= 1.20;
 
         if (target.IsDefending)
             damage *= 0.55;
@@ -2112,9 +2165,33 @@ public static class BtaEngine
             }
         }
 
+        var preInterceptDamage = Math.Max(1, (int)Math.Round(damage));
+        var classIntercept = allowCounter && attacker.Side != target.Side
+            ? InvokeClassEnginesOnDamaged(battle, target, attacker, preInterceptDamage, op.Element, rng, tickEvents)
+            : new DamageInterceptContext();
+
+        if (classIntercept.GrantSelfShield > 0)
+            target.ShieldHp += classIntercept.GrantSelfShield;
+        if (classIntercept.HealSelf > 0 && !(target.BindingVowTurns > 0 && target.ActiveVow == BindingVowKind.NoHealDoublePower))
+            target.Hp = Math.Min(target.MaxHp, target.Hp + classIntercept.HealSelf);
+        if (classIntercept.RestoreSelfMp > 0)
+            target.Mp = Math.Min(target.MaxMp, target.Mp + classIntercept.RestoreSelfMp);
+        if (classIntercept.CounterDamage > 0 && attacker.IsAlive)
+        {
+            attacker.Hp = Math.Max(0, attacker.Hp - classIntercept.CounterDamage);
+            battle.AddVisualEvent(target.Id, attacker.Id, "counter", classIntercept.CounterDamage, false, $"{classIntercept.CounterLabel ?? "REVIDE"} -{classIntercept.CounterDamage}", classIntercept.CounterElement);
+        }
+        if (classIntercept.NegateHitCompletely)
+        {
+            battle.AddVisualEvent(attacker.Id, target.Id, "miss", 0, false, "ANULADO!", op.Element);
+            return 0;
+        }
+
+        damage *= classIntercept.IncomingDamageMultiplier;
         var finalDamage = Math.Max(1, (int)Math.Round(damage));
         var absorbed = 0;
-        if (target.ShieldHp > 0)
+        var ignoreShields = op.Mutator == SkillMutatorKind.IgnoreShields || (classActionMod?.IgnoreShields == true);
+        if (target.ShieldHp > 0 && !ignoreShields)
         {
             absorbed = Math.Min(target.ShieldHp, finalDamage);
             target.ShieldHp -= absorbed;
@@ -2123,6 +2200,18 @@ public static class BtaEngine
 
         target.Hp = Math.Max(0, target.Hp - finalDamage);
         attacker.Threat += finalDamage + absorbed;
+
+        // Voto Vinculativo: conversão parcial de dano em Escudo + Pedra Angular de Crítico->Escudo
+        var dmgToShieldPct = GetBuildVowDamageToShieldPercent(attacker);
+        if (dmgToShieldPct > 0 && finalDamage > 0 && attacker.IsAlive)
+        {
+            var vowShield = Math.Max(2, (int)Math.Round(finalDamage * dmgToShieldPct));
+            attacker.ShieldHp += vowShield;
+        }
+        if (isCrit && attacker.IsAlive && attacker.ActiveKeystones.Contains(KeystoneRuleKind.CritsGrantShield))
+        {
+            attacker.ShieldHp += Math.Max(6, (int)Math.Round(finalDamage * 0.25));
+        }
 
         // Sentença Retardada (DelayedSeal): grava todo dano recebido de qualquer aliado para detonação futura!
         if (target.DelayedSeal is { RemainingTurns: > 0 } seal && finalDamage > 0)
@@ -2158,13 +2247,19 @@ public static class BtaEngine
 
         RecordLog(battle, tickEvents, $"{attacker.Name} {actionLabel} {target.Name} causando {finalDamage} de dano{critTag}{shieldTag}{defTag}.");
 
-        // Dispara passivas reativas
+        // Dispara passivas reativas, Motores de Classe e Individualidade (OnHit / OnCrit / OnDamaged)
+        InvokeClassEnginesOnAfterDamage(battle, attacker, target, finalDamage, isCrit, op.Element, rng, tickEvents);
         TriggerPassives(battle, attacker, target, PassiveTriggerEvent.OnHit, rng, tickEvents);
+        TryTriggerInnateOnEvent(battle, attacker, target, PassiveTriggerEvent.OnHit, rng, tickEvents);
         if (isCrit)
+        {
             TriggerPassives(battle, attacker, target, PassiveTriggerEvent.OnCrit, rng, tickEvents);
+            TryTriggerInnateOnEvent(battle, attacker, target, PassiveTriggerEvent.OnCrit, rng, tickEvents);
+        }
         if (finalDamage > 0 && target.IsAlive)
         {
             TriggerPassives(battle, target, attacker, PassiveTriggerEvent.OnDamaged, rng, tickEvents);
+            TryTriggerInnateOnEvent(battle, target, attacker, PassiveTriggerEvent.OnDamaged, rng, tickEvents);
             CheckBossPhaseTransitions(battle, target, tickEvents);
         }
 
@@ -2231,7 +2326,13 @@ public static class BtaEngine
                 }
             }
 
+            InvokeClassEnginesOnKill(battle, attacker, target, rng, tickEvents);
             TriggerPassives(battle, attacker, target, PassiveTriggerEvent.OnKill, rng, tickEvents);
+            TryTriggerInnateOnEvent(battle, attacker, target, PassiveTriggerEvent.OnKill, rng, tickEvents);
+            if (attacker.ActiveKeystones.Contains(KeystoneRuleKind.DomainExtendsOnKill) && battle.ActiveDomain is { RemainingTurns: > 0 } kDom && kDom.OwnerSide == attacker.Side)
+            {
+                kDom.RemainingTurns = Math.Min(7, kDom.RemainingTurns + 1);
+            }
         }
 
         return finalDamage;
@@ -2421,7 +2522,9 @@ public static class BtaEngine
             actor.ClassCharges = Math.Min(CombatantState.MaxClassCharges, actor.ClassCharges + 2);
         }
 
+        InvokeClassEnginesTurnStart(battle, actor, rng, tickEvents);
         TriggerPassives(battle, actor, actor, PassiveTriggerEvent.OnTurnStart, rng, tickEvents);
+        TryTriggerInnateOnEvent(battle, actor, actor, PassiveTriggerEvent.OnTurnStart, rng, tickEvents);
     }
 
     private static double GetAtbSpeedMultiplier(CombatantState combatant, BattleState? battle = null)
@@ -2429,7 +2532,9 @@ public static class BtaEngine
         if (combatant.HasStatus(StatusEffectKind.Stop))
             return 0.0;
 
-        var mult = 1.0;
+        var mult = 1.0 + GetBuildVowAtbBonus(combatant);
+        if (battle is not null)
+            mult *= GetClassEnginesAtbMultiplier(battle, combatant);
         if (combatant.HasStatus(StatusEffectKind.Haste))
             mult *= 1.50;
         if (combatant.HasStatus(StatusEffectKind.Slow))
@@ -2484,8 +2589,9 @@ public static class BtaEngine
         }
     }
 
-    private static void DecrementTurnStatuses(CombatantState combatant, BattleState? battle = null, List<string>? tickEvents = null)
+    private static void DecrementTurnStatuses(CombatantState combatant, BattleState? battle = null, List<string>? tickEvents = null, Random? rng = null)
     {
+        DecrementV6TurnState(combatant, battle, rng, tickEvents);
         for (var i = combatant.Statuses.Count - 1; i >= 0; i--)
         {
             combatant.Statuses[i].RemainingTurns--;

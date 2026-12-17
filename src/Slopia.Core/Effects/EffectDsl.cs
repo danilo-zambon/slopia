@@ -159,6 +159,142 @@ public enum BindingVowKind : byte
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ComboRole : byte
+{
+    Core = 0,
+    Setup = 1,
+    Amplifier = 2,
+    Finisher = 3,
+    Bridge = 4,
+    Keystone = 5
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PhenomenonTag : byte
+{
+    Gravidade = 0,
+    Espelho = 1,
+    Sangue = 2,
+    Tempo = 3,
+    Sombra = 4,
+    Chama = 5,
+    Som = 6,
+    Corte = 7,
+    Vazio = 8,
+    Cristal = 9,
+    Trovao = 10,
+    Veneno = 11
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SkillConditionKind : byte
+{
+    None = 0,
+    TargetMarked = 1,
+    TargetHasComboTag = 2,
+    TargetHasAnyDebuff = 3,
+    TargetHasBurnOrPoison = 4,
+    TargetHasShield = 5,
+    TargetBelow50Hp = 6,
+    TargetBelow30Hp = 7,
+    TargetAbove80Hp = 8,
+    TargetChannelingTelegraph = 9,
+    SelfBelow50Hp = 10,
+    SelfHasShield = 11,
+    SelfClassResourceAtLeast = 12,
+    SelfInnateStacksAtLeast = 13,
+    SelfInClassMode = 14,
+    DomainActiveAlly = 15,
+    DomainActiveEnemy = 16,
+    AllyCountAtLeast = 17,
+    EnemyCountAtLeast = 18,
+    LastActionWasSetup = 19,
+    InSubterraneanOrDungeon = 20
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SkillMutatorKind : byte
+{
+    None = 0,
+    ConvertElement = 1,
+    PayWithHpInsteadOfMp = 2,
+    BonusCritOnMarked = 3,
+    RefundMpOnKill = 4,
+    SpreadDebuffOnKill = 5,
+    AtbAdvanceOnSetup = 6,
+    IgnoreShields = 7,
+    EchoAtHalfPower = 8,
+    ShareBuffWithLowestHpAlly = 9,
+    TriggerClassMechanicTwice = 10,
+    ReduceFieldAbilityCooldownOnKill = 11,
+    ExtendDomainOnCrit = 12,
+    DetonateTrapImmediately = 13,
+    ConvertOverhealToShield = 14,
+    DoublePhenomenonSeed = 15,
+    StealAtbOnHit = 16,
+    ArmorShredOnMultiHit = 17,
+    GlassCannonBonus = 18
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WorldSkillModKind : byte
+{
+    None = 0,
+    FieldCooldownReduction = 1,
+    StealthAggroReduction = 2,
+    RadarRangeBonus = 3,
+    MoveSpeedBonus = 4,
+    ShopDiscountBonus = 5,
+    LootGoldBonus = 6,
+    TrapDisarmYield = 7,
+    WaystoneCostReduction = 8,
+    AmbushAtbBonus = 9,
+    FleeChanceBonus = 10,
+    OverworldPartyRegen = 11,
+    ChestBonusLoot = 12,
+    InteractRangeBonus = 13,
+    DeathPenaltyReduction = 14,
+    FieldRangeBonus = 15,
+    CaptureBonusChance = 16
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ClassResourceActionKind : byte
+{
+    Generate = 0,
+    SpendUpTo = 1,
+    Overcharge = 2,
+    TransferToAlly = 3,
+    ConvertToShield = 4
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ResourceConvertKind : byte
+{
+    HpToMp = 0,
+    MpToShield = 1,
+    ShieldToDamage = 2,
+    ClassResourceToAtb = 3,
+    DebuffsToCharges = 4
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum KeystoneRuleKind : byte
+{
+    None = 0,
+    CritsGrantShield = 1,
+    SetupSkillsZeroMpOnModeShift = 2,
+    KillPassivesOnArmorBreak = 3,
+    OverhealBecomesShield = 4,
+    InnateTriggersAtHalfThreshold = 5,
+    MultiHitShredsDefense = 6,
+    DomainExtendsOnKill = 7,
+    PhenomenonDoubleResonance = 8,
+    ReflectAppliesBurn = 9,
+    LowHpAutoOverdrive = 10
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum EffectOp : byte
 {
     Damage,
@@ -203,11 +339,27 @@ public enum EffectOp : byte
     AdaptiveWheel,
     FateSwap,
     EchoLoop,
-    PhaseShiftRule
+    PhaseShiftRule,
+    // Effect DSL v6 (+15 operações: 58 operações determinísticas totais)
+    MultiHit,
+    ComboTagApply,
+    ComboTagConsume,
+    ConditionalBranch,
+    ClassResourceOp,
+    ClassModeShift,
+    ResourceConvert,
+    DelayTrigger,
+    AllyLinkBuff,
+    TargetDisplace,
+    StealBuff,
+    OverworldSkillMod,
+    PhenomenonSeed,
+    InnatePulse,
+    KeystoneRuleMod
 }
 
 /// <summary>
-/// Operação atômica da Effect DSL v2 (suporta 37 operações executáveis determinísticas pelo servidor).
+/// Operação atômica da Effect DSL v6 (58 operações executáveis determinísticas pelo servidor).
 /// </summary>
 public sealed class EffectOperation
 {
@@ -235,7 +387,7 @@ public sealed class EffectOperation
     // AtbShift (-500 .. +500)
     public int Delta { get; init; }
 
-    // PassiveTrigger
+    // PassiveTrigger / ConditionalBranch / DelayTrigger / ComboTagConsume
     public PassiveTriggerEvent TriggerEvent { get; init; } = PassiveTriggerEvent.OnHit;
     public List<EffectOperation>? TriggeredEffects { get; init; }
 
@@ -256,6 +408,20 @@ public sealed class EffectOperation
     // Mecânicas Complexas de Alta Raridade (DelayedJudgment / BindingVow / AdaptiveWheel / FateSwap / EchoLoop / PhaseShiftRule)
     public BindingVowKind VowKind { get; init; } = BindingVowKind.NoHealDoublePower;
     public string? SealName { get; init; }
+
+    // Effect DSL v6: Combos, Condições, Mutadores, Mecânicas de Classe, Gameplay Overworld, Fenômenos & Keystones
+    public int HitCount { get; init; } = 2;
+    public string? ComboTag { get; init; }
+    public SkillConditionKind Condition { get; init; } = SkillConditionKind.None;
+    public SkillMutatorKind Mutator { get; init; } = SkillMutatorKind.None;
+    public int DelayTurns { get; init; } = 1;
+    public PhenomenonTag Phenomenon { get; init; } = PhenomenonTag.Corte;
+    public WorldSkillModKind WorldModKind { get; init; } = WorldSkillModKind.None;
+    public double WorldModValue { get; init; }
+    public ClassResourceActionKind ClassResourceAction { get; init; } = ClassResourceActionKind.Generate;
+    public string? ClassModeId { get; init; }
+    public ResourceConvertKind ConvertKind { get; init; } = ResourceConvertKind.HpToMp;
+    public KeystoneRuleKind KeystoneRule { get; init; } = KeystoneRuleKind.None;
 }
 
 /// <summary>
@@ -370,7 +536,20 @@ public static class SkillRankScaler
             TrapName = op.TrapName,
             CaptureMode = op.CaptureMode,
             VowKind = op.VowKind,
-            SealName = op.SealName
+            SealName = op.SealName,
+            HitCount = op.HitCount,
+            ComboTag = op.ComboTag,
+            Condition = op.Condition,
+            Mutator = op.Mutator,
+            DelayTurns = op.DelayTurns,
+            Phenomenon = op.Phenomenon,
+            WorldModKind = op.WorldModKind,
+            WorldModValue = op.WorldModValue > 0 ? Math.Round(op.WorldModValue * mult, 2) : 0,
+            ClassResourceAction = op.ClassResourceAction,
+            ClassModeId = op.ClassModeId,
+            ConvertKind = op.ConvertKind,
+            KeystoneRule = op.KeystoneRule,
+            TriggeredEffects = op.TriggeredEffects?.Select(sub => ScaleOp(sub, mult, bonusSteps)).ToList()
         };
     }
 }
@@ -403,14 +582,16 @@ public static class SkillComplexityEvaluator
         else if (distinctOps.Count >= 3)
             total += 16.0;
 
-        // Skills assinatura icônicas ou que alteram regras de arena têm unicidade adicional
+        // Skills assinatura icônicas, ligadas à Individualidade ou que alteram regras de arena têm unicidade adicional
         if (skill.Tags.Any(t => t.Equals("assinatura", StringComparison.OrdinalIgnoreCase) || t.Equals("canonica", StringComparison.OrdinalIgnoreCase)))
             total += 4.0;
+        if (skill.Tags.Any(t => t.Equals("individualidade", StringComparison.OrdinalIgnoreCase) || t.Equals("ponte", StringComparison.OrdinalIgnoreCase)))
+            total += 12.0;
 
         if (skill.Kind == SkillKind.Passive)
             total += 2.0;
 
-        return Math.Clamp((int)Math.Round(total), 4, 140);
+        return Math.Clamp((int)Math.Round(total), 4, 150);
     }
 
     public static SkillRarity DetermineRarity(SkillDefinition skill, bool isAnomaly = false)
@@ -483,6 +664,23 @@ public static class SkillComplexityEvaluator
         EffectOp.FateSwap => 88.0,
         EffectOp.EchoLoop => 82.0,
         EffectOp.PhaseShiftRule => 92.0,
+
+        // Effect DSL v6: Combos, Condições, Mutadores, Mecânicas de Classe, Gameplay Overworld, Fenômenos & Keystones
+        EffectOp.MultiHit => 18.0 + (op.Mutator != SkillMutatorKind.None ? 10.0 : 0.0),
+        EffectOp.ComboTagApply => 20.0 + (op.Mutator != SkillMutatorKind.None ? 8.0 : 0.0),
+        EffectOp.ComboTagConsume => 38.0 + (op.TriggeredEffects?.Sum(ScoreOperationComplexity) ?? 0.0) * 0.45,
+        EffectOp.ConditionalBranch => 32.0 + (op.Condition != SkillConditionKind.None ? 10.0 : 0.0) + (op.TriggeredEffects?.Sum(ScoreOperationComplexity) ?? 8.0) * 0.55,
+        EffectOp.ClassResourceOp => 26.0,
+        EffectOp.ClassModeShift => 36.0,
+        EffectOp.ResourceConvert => 40.0,
+        EffectOp.DelayTrigger => 42.0 + (op.TriggeredEffects?.Sum(ScoreOperationComplexity) ?? 8.0) * 0.50,
+        EffectOp.AllyLinkBuff => 38.0,
+        EffectOp.TargetDisplace => 28.0,
+        EffectOp.StealBuff => 42.0,
+        EffectOp.OverworldSkillMod => 30.0,
+        EffectOp.PhenomenonSeed => 34.0,
+        EffectOp.InnatePulse => 54.0,
+        EffectOp.KeystoneRuleMod => 88.0,
 
         EffectOp.PassiveTrigger => 4.0 + (op.TriggeredEffects?.Sum(ScoreOperationComplexity) ?? 6.0) * 0.95,
         _ => 8.0
@@ -574,6 +772,21 @@ public static class SkillPowerEvaluator
         EffectOp.FateSwap => 16.0 + (Math.Clamp(op.Percent, 0.20, 0.65) * 35.0) + (Math.Clamp(op.Multiplier, 0.4, 2.5) * 12.0),
         EffectOp.EchoLoop => 16.0 + (Math.Clamp(op.Percent, 0.35, 0.85) * 38.0) + (Math.Clamp(op.DurationTurns, 1, 4) * 5.0),
         EffectOp.PhaseShiftRule => 20.0 + (Math.Clamp(op.Multiplier, 0.5, 3.0) * 19.0) + (Math.Clamp(op.Percent, 0.12, 0.35) * 45.0),
+        EffectOp.MultiHit => Math.Clamp(op.HitCount, 2, 4) * Math.Clamp(op.Multiplier, 0.30, 1.8) * 14.5,
+        EffectOp.ComboTagApply => 10.0 + (Math.Clamp(op.DurationTurns, 1, 4) * 2.5),
+        EffectOp.ComboTagConsume => 16.0 + (Math.Clamp(op.Multiplier, 0.4, 3.5) * 16.0) + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 0.0) * 0.50),
+        EffectOp.ConditionalBranch => 12.0 + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0) * 0.72),
+        EffectOp.ClassResourceOp => 12.0 + (Math.Clamp(op.Amount, 1, 4) * 3.5),
+        EffectOp.ClassModeShift => 14.0 + (Math.Clamp(op.DurationTurns, 2, 5) * 3.0),
+        EffectOp.ResourceConvert => 15.0 + (Math.Clamp(op.Percent, 0.15, 0.60) * 26.0),
+        EffectOp.DelayTrigger => 13.0 + ((op.TriggeredEffects?.Sum(ScoreOperation) ?? 14.0) * 0.78),
+        EffectOp.AllyLinkBuff => 15.0 + (Math.Clamp(op.DurationTurns, 2, 5) * 3.5),
+        EffectOp.TargetDisplace => 12.0 + (Math.Abs(op.Delta) / 25.0),
+        EffectOp.StealBuff => 15.0 + (Math.Clamp(op.Count, 1, 2) * 8.0),
+        EffectOp.OverworldSkillMod => 12.0,
+        EffectOp.PhenomenonSeed => 13.0 + (Math.Clamp(op.DurationTurns, 2, 5) * 2.0),
+        EffectOp.InnatePulse => 18.0 + (Math.Clamp(op.Amount, 1, 3) * 5.0),
+        EffectOp.KeystoneRuleMod => 22.0,
         EffectOp.PassiveTrigger => Math.Clamp(op.Chance, 0.15, 1.0) * 1.15 * (op.TriggeredEffects?.Sum(ScoreOperation) ?? 12.0),
         _ => 10.0
     };
