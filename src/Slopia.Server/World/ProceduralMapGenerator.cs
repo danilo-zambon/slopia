@@ -53,6 +53,8 @@ public sealed class ProceduralMapGenerator
 
     private readonly ConcurrentDictionary<(int Cx, int Cy, int Z), WorldChunk> _chunks = new();
     private readonly ConcurrentDictionary<(int X, int Y, int Z), TileType> _dynamicTileOverrides = new();
+    private long _tileRevision;
+    public long TileRevision => Volatile.Read(ref _tileRevision);
     private readonly ConcurrentDictionary<(int X, int Y, int Z), GridPos3D> _dynamicStairLinks = new();
     private readonly Dictionary<(int X, int Y, int Z), TileType> _accessibilityTileOverrides = new();
     private readonly List<RoadSegment> _roadNetwork = [];
@@ -131,11 +133,13 @@ public sealed class ProceduralMapGenerator
     public void SetDynamicTile(int x, int y, int z, TileType tile)
     {
         _dynamicTileOverrides[(x, y, Math.Clamp(z, MinZ, MaxZ))] = tile;
+        Interlocked.Increment(ref _tileRevision);
     }
 
     public void ClearDynamicTile(int x, int y, int z)
     {
-        _dynamicTileOverrides.TryRemove((x, y, Math.Clamp(z, MinZ, MaxZ)), out _);
+        if (_dynamicTileOverrides.TryRemove((x, y, Math.Clamp(z, MinZ, MaxZ)), out _))
+            Interlocked.Increment(ref _tileRevision);
     }
 
     public void SetDynamicStairLink(int x, int y, int lowZ, int highZ, int landingDx = 0, int landingDy = 1)

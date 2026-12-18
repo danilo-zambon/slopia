@@ -1,0 +1,718 @@
+using Microsoft.Xna.Framework;
+using Slopia.Core.Models;
+using Slopia.Core.Sprites;
+
+namespace Slopia.Client.Graphics;
+
+/// <summary>
+/// Mapeamento estável, alinhado e autêntico de Terrenos, Transições 12-peças, Muros Conectados, Estradas,
+/// Props 3/4 (incluindo Portas animadas 0..3, Baús abrindo 0..3 e Forja completa), e Árvores/Montanhas Gigantes 2×2
+/// diretamente a partir do OpenTibia Sprite Pack (CC-BY-4.0: <c>data/sprites/otsp/otsp.dat</c> + <c>otsp.spr</c>).
+/// </summary>
+public sealed partial class TibiaTerrainAtlas
+{
+    private static bool TryPaintOtspGroundTile(TibiaPixelCanvas c, TileType tile, int f)
+    {
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        switch (tile)
+        {
+            case TileType.Grass:
+                return BlitOtspGroundPattern(c, pack, 106, f);
+
+            case TileType.SavannaGrass:
+                return BlitOtspGroundPattern(c, pack, 101, f);
+
+            case TileType.JungleFloor:
+                return BlitOtspGroundPattern(c, pack, 113, f, new Color(184, 224, 168), 0.16f);
+
+            case TileType.CherryGround:
+                if (!BlitOtspGroundPattern(c, pack, 120, f, new Color(240, 210, 232), 0.24f))
+                    return false;
+                if (f >= 1)
+                {
+                    var seed = 510 + f * 71;
+                    for (var i = 0; i < 5; i++)
+                    {
+                        var px = 3 + (TibiaPixelCanvas.PixelHash(i, 1, seed) % 26);
+                        var py = 3 + (TibiaPixelCanvas.PixelHash(i, 2, seed) % 26);
+                        c.BlendPixel(px, py, i % 2 == 0 ? new Color(255, 178, 214, 235) : new Color(255, 220, 238, 220));
+                        c.BlendPixel(px + 1, py, new Color(242, 146, 192, 190));
+                    }
+                }
+                return true;
+
+            case TileType.Sand:
+                return BlitOtspGroundPattern(c, pack, 126, f);
+
+            case TileType.Swamp:
+                return BlitOtspGroundPattern(c, pack, 137, f, new Color(168, 196, 132), 0.22f);
+
+            case TileType.Snow:
+                return BlitOtspGroundVariant(c, pack, [145, 200, 201, 202], f);
+
+            case TileType.MushroomFloor:
+                return BlitOtspGroundPattern(c, pack, 139, f, new Color(188, 150, 228), 0.34f);
+
+            case TileType.GraveyardSoil:
+                return BlitOtspGroundPattern(c, pack, 139, f, new Color(152, 158, 174), 0.32f);
+
+            case TileType.AshGround:
+                return BlitOtspGroundPattern(c, pack, 143, f, new Color(182, 148, 136), 0.25f);
+
+            case TileType.AbyssGround:
+                return BlitOtspGroundPattern(c, pack, 144, f, new Color(148, 102, 214), 0.36f);
+
+            case TileType.PvpGround:
+                return BlitOtspGroundPattern(c, pack, 2298, f, new Color(214, 132, 118), 0.20f);
+
+            case TileType.CaveFloor:
+                return BlitOtspGroundPattern(c, pack, 146, f, new Color(158, 166, 178), 0.30f);
+
+            case TileType.Road:
+                return BlitOtspGroundPattern(c, pack, 152, f);
+
+            case TileType.TownFloor:
+                return BlitOtspGroundVariant(c, pack, [159, 160, 159, 160], f);
+
+            case TileType.HouseFloor:
+                return BlitOtspGroundPattern(c, pack, 171, f);
+
+            case TileType.DungeonFloor:
+                return BlitOtspGroundPattern(c, pack, 165, f);
+
+            case TileType.RuinsFloor:
+                return BlitOtspGroundPattern(c, pack, 170, f, new Color(216, 210, 194), 0.16f);
+
+            case TileType.Water:
+                return BlitAnimatedOtspLiquid(c, pack, itemId: 2260, f, tint: new Color(146, 214, 255), tintStrength: 0.18f);
+
+            case TileType.DeepWater:
+                return BlitAnimatedOtspLiquid(c, pack, itemId: 2261, f, tint: new Color(68, 118, 196), tintStrength: 0.46f);
+
+            case TileType.Lava:
+                if (!pack.TryComposeItem(2260, out var lw, out var lh, out var lRgba, phase: f % 3))
+                    return false;
+                var shifted = ShiftTileSeamless(lRgba, lw, lh, (f * 4) % 32, (f * 2) % 32);
+                c.BlitRgbaPaletteMapped(shifted, lw, lh, 0, 0, TileSize, TileSize,
+                    new Color(184, 34, 12), new Color(246, 118, 22), new Color(255, 228, 112));
+                return true;
+
+            case TileType.Bridge or TileType.Dock:
+                return BlitOtspGroundPattern(c, pack, 172, f);
+
+            case TileType.MineRail:
+                if (!BlitOtspGroundPattern(c, pack, 146, f, new Color(156, 160, 170), 0.25f))
+                    return false;
+                if (pack.TryComposeItem(1213, out var rw, out var rh, out var rRgba))
+                    c.BlitRgbaFitted(rRgba, rw, rh, 0, 0, TileSize, TileSize, alignBottom: false, maxScale: 1.0f);
+                return true;
+
+            case TileType.FlowerBed:
+            {
+                int[] flowerIds = [1315, 1342, 1401, 1423];
+                if (!pack.TryComposeItem(flowerIds[f % flowerIds.Length], out var fw, out var fh, out var fRgba))
+                    return false;
+                c.BlitRgbaFitted(fRgba, fw, fh, 4, 4, 24, 24, alignBottom: false, maxScale: 1.25f);
+                return true;
+            }
+
+            case TileType.TrapTile:
+                if (pack.TryComposeItem(999, out var tw, out var th, out var tRgba))
+                {
+                    c.BlitRgbaFitted(tRgba, tw, th, 2, 2, 28, 28, alignBottom: false, tint: new Color(220, 130, 110), tintStrength: 0.35f, maxScale: 1.0f);
+                    return true;
+                }
+                return false;
+
+            case TileType.StairsUp:
+                if (pack.TryComposeItem(1001, out var uw, out var uh, out var uRgba))
+                {
+                    c.BlitRgbaFitted(uRgba, uw, uh, 0, 0, TileSize, TileSize, alignBottom: true, maxScale: 1.0f);
+                    return true;
+                }
+                return false;
+
+            case TileType.StairsDown:
+                if (pack.TryComposeItem(995, out var dw, out var dh, out var dRgba))
+                {
+                    c.BlitRgbaFitted(dRgba, dw, dh, 0, 0, TileSize, TileSize, alignBottom: false, maxScale: 1.0f);
+                    return true;
+                }
+                return false;
+
+            case TileType.VoidAir:
+                return BlitOtspGroundPattern(c, pack, 143, f, new Color(40, 56, 94), 0.55f);
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool BlitOtspGroundPattern(
+        TibiaPixelCanvas c,
+        OtspSpritePack pack,
+        int itemId,
+        int variant,
+        Color? tint = null,
+        float tintStrength = 0f)
+    {
+        if (!pack.TryGetItem(itemId, out var thing))
+            return false;
+        var px = thing.PatternX > 1 ? (variant % thing.PatternX) : 0;
+        var py = thing.PatternY > 1 ? ((variant / Math.Max(1, (int)thing.PatternX)) % thing.PatternY) : 0;
+        if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba, phase: 0, patternX: px, patternY: py))
+            return false;
+        c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        return true;
+    }
+
+    private static bool BlitOtspGroundVariant(
+        TibiaPixelCanvas c,
+        OtspSpritePack pack,
+        int[] itemIds,
+        int frame,
+        Color? tint = null,
+        float tintStrength = 0f)
+    {
+        var id = itemIds[((frame % itemIds.Length) + itemIds.Length) % itemIds.Length];
+        if (!pack.TryComposeItem(id, out var w, out var h, out var rgba))
+            return false;
+        c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        return true;
+    }
+
+    private static bool BlitAnimatedOtspLiquid(
+        TibiaPixelCanvas c,
+        OtspSpritePack pack,
+        int itemId,
+        int frame,
+        Color? tint,
+        float tintStrength)
+    {
+        var ph = frame switch { 1 => 1, 2 => 2, 3 => 1, _ => 0 };
+        if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba, phase: ph))
+            return false;
+        var shifted = ShiftTileSeamless(rgba, w, h, (frame * 4) % w, (frame * 2) % h);
+        c.BlitRgba(shifted, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        return true;
+    }
+
+    private static byte[] ShiftTileSeamless(byte[] src, int w, int h, int shiftX, int shiftY)
+    {
+        var dst = new byte[src.Length];
+        for (var y = 0; y < h; y++)
+        {
+            var sy = ((y - shiftY) % h + h) % h;
+            for (var x = 0; x < w; x++)
+            {
+                var sx = ((x - shiftX) % w + w) % w;
+                var si = (sy * w + sx) * 4;
+                var di = (y * w + x) * 4;
+                dst[di] = src[si];
+                dst[di + 1] = src[si + 1];
+                dst[di + 2] = src[si + 2];
+                dst[di + 3] = src[si + 3];
+            }
+        }
+        return dst;
+    }
+
+    // =========================================================================
+    // PROPS 3/4 (32×48) ALINHADOS + ANIMAÇÕES REAIS DE PORTA (0..3) & BAÚ (0..3)
+    // =========================================================================
+    private static bool TryPaintOtspProp(TibiaPixelCanvas c, PropKind kind, int f)
+    {
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        var pulseAlpha = f switch { 1 => 52, 2 => 84, 3 => 52, _ => 24 };
+
+        switch (kind)
+        {
+            case PropKind.StoneWall:
+                return TryPaintOtspConnectedWall(c, ConnectedWallKind.StoneWall, 0);
+            case PropKind.WoodWall:
+                return TryPaintOtspConnectedWall(c, ConnectedWallKind.WoodWall, 0);
+            case PropKind.CaveWall:
+                return TryPaintOtspConnectedWall(c, ConnectedWallKind.CaveWall, 0);
+            case PropKind.Cliff:
+                return TryPaintOtspConnectedWall(c, ConnectedWallKind.Cliff, 0);
+            case PropKind.Palisade:
+                return TryPaintOtspConnectedWall(c, ConnectedWallKind.Palisade, 0);
+            case PropKind.Mountain:
+                return BlitOtspPropItem(c, pack, 940, 0, 2, 32, 45);
+
+            // PORTAS 100% ALINHADAS COM AS PAREDES + 4 ESTÁGIOS DE ANIMAÇÃO (0=Fechada -> 1=Entreaberta -> 2=Quase Aberta -> 3=Aberta!)
+            case PropKind.Door:
+                return PaintAlignedAnimatedDoor(c, pack, isWoodWall: false, isVertical: false, openStage: f);
+            case PropKind.DoorWood:
+                return PaintAlignedAnimatedDoor(c, pack, isWoodWall: true, isVertical: false, openStage: f);
+            case PropKind.DoorVertical:
+                return PaintAlignedAnimatedDoor(c, pack, isWoodWall: false, isVertical: true, openStage: f);
+            case PropKind.DoorVerticalWood:
+                return PaintAlignedAnimatedDoor(c, pack, isWoodWall: true, isVertical: true, openStage: f);
+
+            // Árvores: 1 único itemId alinhado na base do tile (palmeira real 2584!)
+            case PropKind.TreeOak:
+                return BlitOtspPropItem(c, pack, 1506, 0, 0, 32, 47);
+            case PropKind.TreePine:
+                return BlitOtspPropItem(c, pack, 1508, 0, 0, 32, 47);
+            case PropKind.TreeCherry:
+                return BlitOtspPropItem(c, pack, 1530, 0, 0, 32, 47);
+            case PropKind.TreePalm:
+                return BlitOtspPropItem(c, pack, 2584, 0, 0, 32, 47);
+            case PropKind.TreeDead:
+                return BlitOtspPropItem(c, pack, 1501, 0, 2, 32, 45);
+            case PropKind.TreeMushroom:
+                return BlitOtspPropItem(c, pack, 1586, 0, 4, 32, 43);
+            case PropKind.TreeSwamp:
+                return BlitOtspPropItem(c, pack, 1533, 0, 0, 32, 47);
+
+            // Fogueira 1121 + chama viva animada em 4 quadros!
+            case PropKind.Campfire:
+            {
+                if (!BlitOtspPropItem(c, pack, 1121, 3, 18, 26, 28)) return false;
+                var flameY = 27 - (f & 1);
+                c.FillCircle(16, flameY, 6.5f, new Color(255, 148, 36, pulseAlpha));
+                c.FillEllipse(16 + (f == 1 ? -1 : (f == 3 ? 1 : 0)), flameY - 1, 3.2f, 4.5f, new Color(255, 198, 64, 150));
+                c.BlendPixel(15 + (f % 3), 21 - f, new Color(255, 240, 140, 225));
+                c.BlendPixel(17 - (f % 2), 19 - ((f + 1) % 3), new Color(255, 178, 56, 195));
+                return true;
+            }
+
+            // FORJA MEDIEVAL COMPLETA (braseiro de pedra #1154 + chamas #1121 + chaminé/bigorna alinhadas no chão!)
+            case PropKind.Forge:
+            {
+                // Corpo da fornalha de pedra com chaminé e arco de brasa
+                c.FillRect(5, 16, 22, 29, new Color(82, 84, 96));
+                c.FillRect(6, 16, 20, 4, new Color(132, 134, 146));
+                c.FillRect(11, 5, 10, 12, new Color(74, 76, 88));
+                c.FillRect(10, 4, 12, 3, new Color(118, 120, 132));
+                // Boca arqueada com brasas ardentes animadas
+                c.FillRect(9, 28, 14, 13, new Color(34, 16, 14));
+                c.FillEllipse(16, 36, 5.5f, 3.8f, new Color(255, 104, 24));
+                c.FillEllipse(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 34, 4.0f, 3.2f, new Color(255, 206, 68));
+                c.FillCircle(16, 33, 6.5f, new Color(255, 136, 32, pulseAlpha));
+                // Bigorna de ferro na frente da fornalha
+                c.FillRect(19, 39, 9, 4, new Color(148, 156, 174));
+                c.FillRect(20, 39, 7, 2, new Color(198, 208, 226));
+                c.FillRect(21, 43, 5, 3, new Color(72, 76, 92));
+                // Contorno limpo e fumaça saindo da chaminé
+                c.AddOutlineInRect(4, 3, 24, 44, new Color(20, 16, 22));
+                c.BlendPixel(14 + (f % 3), 2 - (f & 1), new Color(210, 206, 220, 145));
+                c.BlendPixel(17 - (f % 2), 1, new Color(186, 182, 198, 105));
+                return true;
+            }
+
+            // Fonte 1151 + água cintilante animada em 4 quadros!
+            case PropKind.Fountain:
+                if (!BlitOtspPropItem(c, pack, 1151, 0, 4, 32, 43)) return false;
+                c.FillEllipse(16, 24, 5f, 3f, new Color(120, 220, 255, pulseAlpha));
+                c.BlendPixel(14 + (f & 1), 15 + (f % 2), new Color(210, 246, 255, 225));
+                c.BlendPixel(17 - (f & 1), 17 + ((f + 1) % 2), new Color(240, 252, 255, 210));
+                return true;
+
+            case PropKind.Waystone:
+                c.FillCircle(16, 24, 12f, new Color(96, 224, 255, pulseAlpha));
+                return BlitOtspPropItem(c, pack, 1299, 0, 2, 32, 45);
+
+            // BAÚ DE TESOURO COM ANIMAÇÃO DE ABERTURA (0=Fechado, 1=Entreaberto, 2=Aberto, 3=Aberto cintilando!)
+            case PropKind.TreasureChest:
+                return PaintAnimatedTreasureChest(c, pack, openStage: f);
+
+            case PropKind.Crystal:
+                c.FillCircle(16, 29, 10f, new Color(118, 214, 255, pulseAlpha));
+                return BlitOtspPropItem(c, pack, 1650, 2, 16, 28, 30);
+
+            case PropKind.Monument:
+                return BlitOtspPropItem(c, pack, 1157, 0, 2, 32, 45);
+
+            case PropKind.Altar:
+                return BlitOtspPropItem(c, pack, 1181, 0, 10, 32, 37);
+
+            case PropKind.EnemyBanner:
+                return BlitOtspPropItem(c, pack, 1179, 0, 4, 32, 43, tint: new Color(240, 86, 86), tintStrength: 0.50f);
+
+            case PropKind.DungeonPortal:
+                c.FillCircle(16, 30, 13f, new Color(176, 88, 255, pulseAlpha + 24));
+                if (!pack.TryComposeItem(1122, out var pw, out var ph, out var pRgba))
+                    return false;
+                c.BlitRgbaPaletteMapped(pRgba, pw, ph, 2, 16, 28, 28,
+                    new Color(112, 44, 204), new Color(182, 102, 255), new Color(224, 242, 255), flipX: (f & 1) == 1);
+                return true;
+
+            case PropKind.CorpseRibcage:
+                return BlitOtspPropItem(c, pack, 2233, 3, 18, 26, 28);
+
+            case PropKind.BattleSwords:
+                return BlitOtspPropItem(c, pack, 2264, 2, 12 - (f & 1), 28, 32);
+
+            case PropKind.EventBeacon:
+                c.FillCircle(16, 24, 12f, new Color(255, 206, 86, pulseAlpha));
+                return BlitOtspPropItem(c, pack, 1281, 0, 2, 32, 45, tint: new Color(255, 214, 92), tintStrength: 0.35f);
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Desenha uma Porta 100% alinhada com os muros conectados OTSP (mesmo topY=10..21 e frontY=22..47!)
+    /// com animação real de abertura em 4 estágios: 0=Fechada, 1=Semi-aberta, 2=Quase aberta, 3=Totalmente aberta!
+    /// </summary>
+    private static bool PaintAlignedAnimatedDoor(TibiaPixelCanvas c, OtspSpritePack pack, bool isWoodWall, bool isVertical, int openStage)
+    {
+        var topId = isWoodWall ? 178 : 160;
+        var frontId = isWoodWall ? 171 : 170;
+        if (!pack.TryComposeItem(topId, out var tw, out var th, out var topRgba) ||
+            !pack.TryComposeItem(frontId, out var fw, out var fh, out var frontRgba) ||
+            !pack.TryComposeItem(172, out var dw, out var dh, out var doorWoodRgba))
+        {
+            return false;
+        }
+
+        var outline = new Color(20, 16, 20);
+        var frameDark = new Color(56, 36, 20);
+        var frameLit = new Color(148, 104, 62);
+        var iron = new Color(68, 72, 82);
+        var goldHandle = new Color(246, 206, 78);
+        var stage = Math.Clamp(openStage, 0, 3);
+
+        if (!isVertical)
+        {
+            // Parede horizontal (E-W): alinha exatamente com topY=10..21 e frontY=22..47 do muro conectado!
+            c.BlitRgba(topRgba, tw, th, 0, 10, 32, 12, 0, 0, tw, 12);
+            c.DrawLine(0, 10, 31, 10, outline);
+            c.DrawLine(0, 11, 31, 11, new Color(255, 250, 240, 100));
+
+            // Pilares esquerdo e direito do muro (x=0..4 e x=27..31)
+            c.BlitRgba(frontRgba, fw, fh, 0, 22, 5, 25, 0, 0, 5, 25);
+            c.BlitRgba(frontRgba, fw, fh, 27, 22, 5, 25, 27, 0, 5, 25);
+            c.DrawLine(0, 22, 31, 22, new Color(230, 226, 218, 120));
+
+            // Batente de madeira ao redor do vão (x=5..26, y=22..47)
+            c.FillRect(5, 22, 22, 2, frameDark);
+            c.FillRect(5, 22, 2, 25, frameDark);
+            c.FillRect(25, 22, 2, 25, frameDark);
+            c.DrawLine(6, 23, 25, 23, frameLit);
+
+            // Vão interno da passagem (escurecido suavemente quando a porta abre)
+            c.FillRect(7, 24, 18, 23, new Color(18, 16, 22, stage == 0 ? 220 : 110));
+
+            // Folha da porta girando para a esquerda conforme openStage (0=18px cheia -> 1=13px -> 2=7px -> 3=3px encostada!)
+            var leafW = stage switch { 0 => 18, 1 => 13, 2 => 7, _ => 3 };
+            c.BlitRgba(doorWoodRgba, dw, dh, 7, 24, leafW, 23, 0, 0, Math.Min(dw, leafW + 6), 23);
+            c.DrawLine(7, 24, 7 + leafW - 1, 24, frameLit);
+            c.DrawLine(7 + leafW - 1, 24, 7 + leafW - 1, 46, outline);
+
+            // Dobradiças de ferro na esquerda + maçaneta dourada na borda móvel
+            c.FillRect(7, 28, Math.Min(3, leafW), 2, iron);
+            c.FillRect(7, 40, Math.Min(3, leafW), 2, iron);
+            if (leafW >= 5)
+            {
+                c.FillRect(7 + leafW - 3, 35, 2, 2, goldHandle);
+            }
+
+            // Soleira limpa na base
+            c.DrawLine(0, 47, 5, 47, outline);
+            c.DrawLine(26, 47, 31, 47, outline);
+        }
+        else
+        {
+            // Parede vertical (N-S): topo contínuo no centro-esquerda/direita e passagem no meio!
+            c.BlitRgba(topRgba, tw, th, 0, 0, 32, 12, 0, 0, tw, 12);
+            c.BlitRgba(topRgba, tw, th, 0, 36, 32, 12, 0, 0, tw, 12);
+            c.DrawLine(0, 0, 0, 47, outline);
+            c.DrawLine(31, 0, 31, 47, outline);
+
+            // Batentes superior e inferior do vão vertical (y=12..36)
+            c.FillRect(4, 12, 24, 3, frameDark);
+            c.FillRect(4, 34, 24, 3, frameDark);
+            c.DrawLine(5, 13, 26, 13, frameLit);
+
+            // Vão interno
+            c.FillRect(6, 15, 20, 19, new Color(18, 16, 22, stage == 0 ? 210 : 95));
+
+            // Folha vertical retraindo para cima conforme abre (0=19px -> 1=13px -> 2=7px -> 3=3px)
+            var leafH = stage switch { 0 => 19, 1 => 13, 2 => 7, _ => 3 };
+            c.BlitRgba(doorWoodRgba, dw, dh, 8, 15, 16, leafH, 0, 0, 16, Math.Min(dh, leafH + 6));
+            c.DrawLine(8, 15 + leafH - 1, 23, 15 + leafH - 1, outline);
+            if (leafH >= 6)
+            {
+                c.FillRect(20, 15 + leafH - 4, 2, 2, goldHandle);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Desenha o Baú de Tesouro OTSP (#1111) perfeitamente alinhado com 4 quadros de animação de abertura:
+    /// 0 = Fechado, 1 = Tampa entreaberta com fenda dourada, 2 = Aberto cheio de tesouro, 3 = Aberto cintilando!
+    /// </summary>
+    private static bool PaintAnimatedTreasureChest(TibiaPixelCanvas c, OtspSpritePack pack, int openStage)
+    {
+        if (!pack.TryComposeItem(1111, out var w, out var h, out var rgba))
+            return false;
+
+        var stage = Math.Clamp(openStage, 0, 3);
+        if (stage == 0)
+        {
+            c.BlitRgbaFitted(rgba, w, h, 2, 18, 28, 28, alignBottom: true, maxScale: 1.0f);
+            return true;
+        }
+
+        // Em estágios abertos (1..3): base do baú no chão + tampa erguida para trás + brilho dourado saindo!
+        var glowAlpha = stage == 1 ? 85 : (stage == 2 ? 130 : 175);
+        c.FillCircle(16, 27, stage == 1 ? 9f : 13f, new Color(255, 218, 84, glowAlpha));
+
+        // Desenha o baú OTSP como base firme
+        c.BlitRgbaFitted(rgba, w, h, 2, 20, 28, 26, alignBottom: true, maxScale: 1.0f);
+
+        var lidLift = stage == 1 ? 3 : 7;
+        // Abertura escura + pilha de moedas/gemas douradas brilhando por dentro
+        c.FillRect(7, 29 - (stage >= 2 ? 2 : 0), 18, stage == 1 ? 3 : 6, new Color(46, 24, 14));
+        c.FillRect(8, 30 - (stage >= 2 ? 2 : 0), 16, stage == 1 ? 2 : 5, new Color(246, 198, 56));
+        c.FillRect(10, 29 - (stage >= 2 ? 2 : 0), 12, 2, new Color(255, 242, 152));
+        if (stage >= 2)
+        {
+            c.SetPixel(12, 28, new Color(110, 234, 255));
+            c.SetPixel(19, 29, new Color(255, 96, 148));
+        }
+
+        // Tampa vermelha & dourada erguida acima do baú
+        c.FillRect(6, 22 - lidLift, 20, 6, new Color(172, 34, 34));
+        c.DrawLine(6, 22 - lidLift, 25, 22 - lidLift, new Color(246, 204, 72));
+        c.DrawLine(6, 27 - lidLift, 25, 27 - lidLift, new Color(246, 204, 72));
+        c.DrawLine(5, 22 - lidLift, 5, 27 - lidLift, new Color(24, 16, 20));
+        c.DrawLine(26, 22 - lidLift, 26, 27 - lidLift, new Color(24, 16, 20));
+
+        // Faíscas subindo quando totalmente aberto
+        if (stage >= 2)
+        {
+            var sy = stage == 3 ? 11 : 14;
+            c.SetPixel(11, sy, Color.White);
+            c.SetPixel(16, sy - 2, new Color(255, 244, 156));
+            c.SetPixel(21, sy + 1, Color.White);
+        }
+
+        return true;
+    }
+
+    private static bool BlitOtspPropItem(
+        TibiaPixelCanvas c,
+        OtspSpritePack pack,
+        int itemId,
+        int dstX,
+        int dstY,
+        int dstW,
+        int dstH,
+        Color? tint = null,
+        float tintStrength = 0f,
+        int phase = 0)
+    {
+        if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba, phase: phase))
+            return false;
+
+        c.BlitRgbaFitted(rgba, w, h, dstX, dstY, dstW, dstH, alignBottom: true, tint: tint, tintStrength: tintStrength, maxScale: 1.25f);
+        return true;
+    }
+
+    // =========================================================================
+    // MUROS CONECTADOS (16 MÁSCARAS) 100% CONTÍNUOS COM TEXTURA REAL DO OTSP!
+    // =========================================================================
+    private static bool TryPaintOtspConnectedWall(TibiaPixelCanvas c, ConnectedWallKind kind, int mask)
+    {
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        var hasN = (mask & MaskN) != 0;
+        var hasE = (mask & MaskE) != 0;
+        var hasS = (mask & MaskS) != 0;
+        var hasW = (mask & MaskW) != 0;
+
+        var (topId, frontId, tintTop, tintFront, topStr, frontStr, rimLight, baseShade) = kind switch
+        {
+            ConnectedWallKind.StoneWall => (160, 170, new Color(236, 232, 222), new Color(104, 110, 128), 0.24f, 0.44f, new Color(255, 250, 238, 175), new Color(20, 22, 32, 180)),
+            ConnectedWallKind.WoodWall => (178, 171, new Color(228, 184, 132), new Color(118, 76, 44), 0.24f, 0.46f, new Color(255, 228, 182, 165), new Color(36, 20, 12, 185)),
+            ConnectedWallKind.Palisade => (182, 172, new Color(214, 174, 118), new Color(96, 62, 36), 0.26f, 0.48f, new Color(246, 212, 152, 160), new Color(28, 16, 10, 190)),
+            ConnectedWallKind.CaveWall => (146, 147, new Color(76, 80, 96), new Color(42, 44, 58), 0.56f, 0.66f, new Color(188, 196, 216, 165), new Color(12, 12, 18, 210)),
+            ConnectedWallKind.Cliff => (148, 149, new Color(196, 162, 122), new Color(94, 66, 50), 0.36f, 0.54f, new Color(242, 216, 176, 160), new Color(28, 18, 14, 195)),
+            _ => (160, 170, new Color(230, 230, 230), new Color(110, 110, 124), 0.20f, 0.42f, new Color(255, 250, 240, 160), new Color(18, 18, 24, 180))
+        };
+
+        if (!pack.TryComposeItem(topId, out var tw, out var th, out var topRgba) ||
+            !pack.TryComposeItem(frontId, out var fw, out var fh, out var frontRgba))
+        {
+            return false;
+        }
+
+        var topY = hasN ? 0 : 8;
+        var frontY = 20;
+        var outline = new Color(14, 12, 18);
+
+        // Topo elevado da parede (iluminado pelo alto, bem separado do chão!)
+        c.BlitRgba(topRgba, tw, th, 0, topY, 32, frontY - topY, 0, 0, tw, Math.Min(th, frontY - topY), tintTop, topStr);
+
+        if (hasS)
+        {
+            // Segmento vertical contínuo: mantém topo elevado + leve relevo lateral para distinguir do piso!
+            c.BlitRgba(topRgba, tw, th, 0, frontY, 32, PropHeight - frontY, 0, 0, tw, Math.Min(th, PropHeight - frontY), tintTop, topStr);
+            if (!hasW)
+                c.FillRect(2, topY + 2, 2, PropHeight - topY - 2, new Color(255, 250, 236, 48));
+            if (!hasE)
+                c.FillRect(27, topY + 2, 3, PropHeight - topY - 2, new Color(12, 12, 20, 82));
+        }
+        else
+        {
+            // Face vertical frontal (25–35% mais escura que o topo + chanfro luminoso na quina superior + rodapé escuro!)
+            c.BlitRgba(frontRgba, fw, fh, 0, frontY, 32, PropHeight - frontY, 0, 0, fw, Math.Min(fh, PropHeight - frontY), tintFront, frontStr);
+            // Linhas horizontais sutis de alvenaria / tábuas para leitura instantânea de parede vertical
+            c.DrawLine(1, frontY + 9, 30, frontY + 9, new Color(18, 16, 24, 72));
+            c.DrawLine(1, frontY + 18, 30, frontY + 18, new Color(18, 16, 24, 72));
+            // Quina superior nítida (separa o topo da face vertical)
+            c.DrawLine(0, frontY - 1, 31, frontY - 1, outline);
+            c.DrawLine(0, frontY, 31, frontY, rimLight);
+            c.DrawLine(0, frontY + 1, 31, frontY + 1, new Color(rimLight.R, rimLight.G, rimLight.B, (byte)85));
+            // Rodapé escuro ancorando firmemente a parede no piso
+            c.FillRect(0, PropHeight - 4, 32, 2, baseShade);
+            c.DrawLine(0, PropHeight - 2, 31, PropHeight - 2, outline);
+            c.DrawLine(0, PropHeight - 1, 31, PropHeight - 1, outline);
+        }
+
+        if (!hasN)
+        {
+            c.DrawLine(0, topY, 31, topY, outline);
+            c.DrawLine(0, topY + 1, 31, topY + 1, outline);
+            c.DrawLine(0, topY + 2, 31, topY + 2, rimLight);
+        }
+        if (!hasW)
+        {
+            c.DrawLine(0, topY, 0, PropHeight - 1, outline);
+            c.DrawLine(1, topY, 1, PropHeight - 1, outline);
+            c.DrawLine(2, topY + 2, 2, PropHeight - 3, rimLight);
+        }
+        if (!hasE)
+        {
+            c.DrawLine(29, topY + 2, 29, PropHeight - 3, baseShade);
+            c.DrawLine(30, topY, 30, PropHeight - 1, outline);
+            c.DrawLine(31, topY, 31, PropHeight - 1, outline);
+        }
+
+        return true;
+    }
+
+    // =========================================================================
+    // ESTRADAS, PONTES & TRILHOS CONECTADOS (16 MÁSCARAS) COM TEXTURA REAL OTSP
+    // =========================================================================
+    private static bool TryPaintOtspConnectedGround(TibiaPixelCanvas c, ConnectedGroundKind kind, int mask)
+    {
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        var hasN = (mask & MaskN) != 0;
+        var hasE = (mask & MaskE) != 0;
+        var hasS = (mask & MaskS) != 0;
+        var hasW = (mask & MaskW) != 0;
+
+        switch (kind)
+        {
+            case ConnectedGroundKind.Road:
+            {
+                if (!pack.TryComposeItem(152, out var w, out var h, out var rgba))
+                    return false;
+
+                for (var y = 0; y < TileSize; y++)
+                {
+                    for (var x = 0; x < TileSize; x++)
+                    {
+                        var edgeInset = 0f;
+                        if (!hasN && y < 5) edgeInset = MathF.Max(edgeInset, (5 - y) / 5f);
+                        if (!hasS && y > 26) edgeInset = MathF.Max(edgeInset, (y - 26) / 5f);
+                        if (!hasW && x < 5) edgeInset = MathF.Max(edgeInset, (5 - x) / 5f);
+                        if (!hasE && x > 26) edgeInset = MathF.Max(edgeInset, (x - 26) / 5f);
+                        if (!hasN && !hasW && x < 9 && y < 9)
+                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((9 - x) * (9 - x) + (9 - y) * (9 - y)) / 9f - 0.65f) * 3f);
+                        if (!hasN && !hasE && x > 22 && y < 9)
+                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((x - 22) * (x - 22) + (9 - y) * (9 - y)) / 9f - 0.65f) * 3f);
+                        if (!hasS && !hasW && x < 9 && y > 22)
+                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((9 - x) * (9 - x) + (y - 22) * (y - 22)) / 9f - 0.65f) * 3f);
+                        if (!hasS && !hasE && x > 22 && y > 22)
+                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((x - 22) * (x - 22) + (y - 22) * (y - 22)) / 9f - 0.65f) * 3f);
+
+                        if (edgeInset > 0.65f)
+                            continue;
+
+                        var idx = (y * w + x) * 4;
+                        if (rgba[idx + 3] > 0)
+                            c.SetPixel(x, y, new Color(rgba[idx], rgba[idx + 1], rgba[idx + 2], (byte)255));
+                    }
+                }
+                return true;
+            }
+
+            case ConnectedGroundKind.Bridge:
+            {
+                var horiz = (hasW || hasE) && !(hasN || hasS);
+                var plankId = horiz ? 172 : 171;
+                if (!pack.TryComposeItem(plankId, out var w, out var h, out var rgba))
+                    return false;
+                c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize);
+                var rail = new Color(96, 60, 32);
+                var railHi = new Color(152, 102, 56);
+                if (!hasN) { c.FillRect(0, 0, 32, 3, rail); c.DrawLine(0, 0, 31, 0, railHi); }
+                if (!hasS) { c.FillRect(0, 29, 32, 3, rail); c.DrawLine(0, 29, 31, 29, railHi); }
+                if (!hasW && !horiz) { c.FillRect(0, 0, 3, 32, rail); }
+                if (!hasE && !horiz) { c.FillRect(29, 0, 3, 32, rail); }
+                return true;
+            }
+
+            case ConnectedGroundKind.MineRail:
+            {
+                var railId = (hasW || hasE) && !(hasN || hasS) ? 1213 :
+                             (hasN || hasS) && !(hasW || hasE) ? 1214 : 1215;
+                if (!pack.TryComposeItem(railId, out var w, out var h, out var rgba))
+                    return false;
+                c.BlitRgbaFitted(rgba, w, h, 0, 0, TileSize, TileSize, alignBottom: false, maxScale: 1.0f);
+                return true;
+            }
+
+            default:
+                return false;
+        }
+    }
+
+    // =========================================================================
+    // ÁRVORES & MONTANHAS GIGANTES 2×2 (64×96) — SEMPRE O MESMO ITEMID ESTÁVEL!
+    // =========================================================================
+    private static bool TryPaintOtspGiantProp(TibiaPixelCanvas c, GiantPropKind kind, int f)
+    {
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        var (itemId, tint, tintStr) = kind switch
+        {
+            GiantPropKind.GiantTreeOak => (1506, (Color?)null, 0f),
+            GiantPropKind.GiantTreeCherry => (1530, (Color?)null, 0f),
+            GiantPropKind.GiantTreePine => (1508, (Color?)null, 0f),
+            GiantPropKind.GiantTreeSwamp => (1533, (Color?)null, 0f),
+            GiantPropKind.GiantTreeMushroom => (1586, (Color?)null, 0f),
+            GiantPropKind.GiantMountain => (940, (Color?)null, 0f),
+            GiantPropKind.GiantVolcanicMountain => (974, new Color(224, 96, 62), 0.34f),
+            _ => (0, (Color?)null, 0f)
+        };
+
+        if (itemId == 0 || !pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
+            return false;
+
+        c.BlitRgbaFitted(rgba, w, h, 0, 12, GiantPropWidth, GiantPropHeight - 14, alignBottom: true, tint: tint, tintStrength: tintStr, maxScale: 1.5f);
+        return true;
+    }
+}

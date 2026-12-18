@@ -13,6 +13,16 @@ public interface ILocalLlmClient
         string userPrompt,
         AiGenerationProfile profile,
         CancellationToken ct = default) => CompleteJsonAsync(systemPrompt, userPrompt, ct);
+
+    /// <summary>
+    /// Transmite tokens SSE em tempo real (Ollama / OpenAI /v1/chat/completions com stream=true).
+    /// Retorna o texto completo acumulado ou null se offline/falha (acionando fallback determinístico).
+    /// </summary>
+    Task<string?> StreamTextAsync(
+        string systemPrompt,
+        string userPrompt,
+        Func<string, Task> onTokenDelta,
+        CancellationToken ct = default) => Task.FromResult<string?>(null);
 }
 
 /// <summary>
@@ -157,5 +167,81 @@ public sealed class OpenAiCompatibleLlmClient : ILocalLlmClient
             return trimmed[firstBrace..(lastBrace + 1)];
 
         return trimmed;
+    }
+
+    public async Task<string?> StreamTextAsync(
+        string systemPrompt,
+        string userPrompt,
+        Func<string, Task> onTokenDelta,
+        CancellationToken ct = default)
+    {
+        if (!_options.Enabled)
+            return null;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.RequestTimeoutSeconds, 8, 90)));
+
+            var endpoint = $"{_options.BaseUrl.TrimEnd('/')}/v1/chat/completions";
+            var payload = new
+            {
+                model = _options.Model,
+                temperature = _options.Temperature,
+                stream = true,
+                max_tokens = 240,
+                messages = new[]
+                {
+                    new { role = "system", content = systemPrompt },
+                    new { role = "user", content = userPrompt }
+                }
+            };
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = JsonContent.Create(payload)
+            };
+            using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(timeoutCts.Token);
+            using var reader = new StreamReader(stream);
+            var full = new System.Text.StringBuilder();
+
+            while (!timeoutCts.IsCancellationRequested && await reader.ReadLineAsync(timeoutCts.Token) is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
+                    continue;
+                var jsonPart = line[5..].Trim();
+                if (jsonPart == "[DONE]")
+                    break;
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(jsonPart);
+                    var delta = doc.RootElement.GetProperty("choices")[0].GetProperty("delta");
+                    if (delta.TryGetProperty("content", out var contentEl))
+                    {
+                        var token = contentEl.GetString();
+                        if (!string.IsNullOrEmpty(token))
+                        {
+                            full.Append(token);
+                            await onTokenDelta(token);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignora fragmento SSE incompleto
+                }
+            }
+
+            return full.Length > 0 ? full.ToString() : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

@@ -641,7 +641,7 @@ public static class UnifiedRadialTreeBuilder
                         new EffectOperation { Op = EffectOp.ClassResourceOp, ClassResourceAction = ClassResourceActionKind.Generate, Amount = 1, Element = elem }
                     ]
                 });
-                desc = $"Gameplay [{worldMech?.PassiveName ?? route.PrimaryClass.Name}]: evolui {worldMod} (+{modVal:0.##}) fora de combate e gera {route.PrimaryClass.ResourceName} em luta.";
+                desc = $"Exploracao [{worldMech?.PassiveName ?? route.PrimaryClass.Name}]: {SkillMechanicsDescriber.FormatWorldMod(worldMod, modVal)} e gera {route.PrimaryClass.ResourceName} em luta.";
             }
             else if (isAnomaly)
             {
@@ -658,7 +658,7 @@ public static class UnifiedRadialTreeBuilder
                 });
                 effects.Add(new EffectOperation { Op = EffectOp.InnatePulse, Amount = 3, Phenomenon = route.Phenomenon, Element = elem });
                 effects.Add(new EffectOperation { Op = EffectOp.KeystoneRuleMod, KeystoneRule = keystone, Element = elem });
-                desc = $"ANOMALIA ÚNICA de [{innate.Name}]: reescreve regras da arena, pulsa +3 {innate.ResourceName} e ativa Pedra Angular [{keystone}].";
+                desc = $"ANOMALIA UNICA de [{innate.Name}]: reescreve regras da arena, pulsa +3 {innate.ResourceName} e ativa Pedra Angular: {SkillMechanicsDescriber.FormatKeystoneRule(keystone)}.";
             }
             else if (role == ComboRole.Keystone)
             {
@@ -673,7 +673,7 @@ public static class UnifiedRadialTreeBuilder
                         new EffectOperation { Op = EffectOp.InnatePulse, Amount = 1, Phenomenon = route.Phenomenon, Element = elem }
                     ]
                 });
-                desc = $"Pedra Angular da rota [{route.RouteName}]: impõe a regra permanente [{keystone}] e acelera [{innate.Name}].";
+                desc = $"Pedra Angular da rota [{route.RouteName}]: {SkillMechanicsDescriber.FormatKeystoneRule(keystone)} e acelera [{innate.Name}].";
             }
             else if (isPassive)
             {
@@ -690,7 +690,7 @@ public static class UnifiedRadialTreeBuilder
                 });
                 if (targetRarity >= SkillRarity.Epica)
                     effects.Add(new EffectOperation { Op = EffectOp.InnatePulse, Amount = 1, Phenomenon = route.Phenomenon, Element = elem });
-                desc = $"Passiva ({PtBrLabels.FormatTrigger(trig)} | {condition}): dispara {subOp.Op} com mutador [{mutator}] na rota [{route.RouteName}].";
+                desc = $"Passiva ({PtBrLabels.FormatTrigger(trig)}, {SkillMechanicsDescriber.FormatCondition(condition)}): ativa {SkillMechanicsDescriber.FormatEffectOpNamePtBr(subOp.Op)} com bonus ({SkillMechanicsDescriber.FormatMutator(mutator)}).";
             }
             else
             {
@@ -773,7 +773,7 @@ public static class UnifiedRadialTreeBuilder
                 effects.Add(new EffectOperation { Op = EffectOp.ComboTagApply, ComboTag = route.ComboTag, DurationTurns = 3, Element = elem });
                 if (rarity >= SkillRarity.Rara || route.IsHybrid)
                     effects.Add(new EffectOperation { Op = EffectOp.PhenomenonSeed, Phenomenon = route.Phenomenon, DurationTurns = 3, Element = elem });
-                desc = $"[Setup] Abre o combo aplicando [{route.ComboTag}] ({elem}) com mutador [{mutator}] e prepara finalizadores da rota.";
+                desc = $"[Preparacao] Abre o combo aplicando [{SkillMechanicsDescriber.FormatComboTag(route.ComboTag)}] ({PtBrLabels.FormatElement(elem)}) com bonus ({SkillMechanicsDescriber.FormatMutator(mutator)}) e prepara finalizadores da rota.";
                 break;
 
             case ComboRole.Amplifier:
@@ -790,7 +790,7 @@ public static class UnifiedRadialTreeBuilder
                 }
                 if (route.IsHybrid || rarity >= SkillRarity.Epica)
                     effects.Add(new EffectOperation { Op = EffectOp.InnatePulse, Amount = 2, Phenomenon = route.Phenomenon, Element = elem });
-                desc = $"[Amplificador] Escala sob condição [{condition}] usando [{effects[0].Op}], amplificando {route.PrimaryClass.ResourceName} e [{innate.Name}].";
+                desc = $"[Amplificador] Fortalece sua sequencia ({SkillMechanicsDescriber.FormatCondition(condition)}) usando {SkillMechanicsDescriber.FormatEffectOpNamePtBr(effects[0].Op)}, amplificando {route.PrimaryClass.ResourceName} e [{innate.Name}].";
                 break;
 
             default: // Finisher
@@ -808,7 +808,7 @@ public static class UnifiedRadialTreeBuilder
                     Mutator = mutator
                 });
                 effects.Add(BuildFinisherSecondaryOp(saltIdx, stat, elem, dmgType, route, powerScale, rarity));
-                desc = $"[Finalizador] Consome [{route.ComboTag}] detonando payoff massivo (+65% dano) com [{effects[1].Op}] e mutador [{mutator}].";
+                desc = $"[Finalizador] Consome [{SkillMechanicsDescriber.FormatComboTag(route.ComboTag)}] detonando +65% de dano com {SkillMechanicsDescriber.FormatEffectOpNamePtBr(effects[1].Op)} e bonus ({SkillMechanicsDescriber.FormatMutator(mutator)}).";
                 break;
         }
     }
@@ -889,7 +889,7 @@ public static class UnifiedRadialTreeBuilder
         {
             Id = $"v6_bridge_r{ring}_{routeA.RouteIndex}_{routeB.RouteIndex}",
             Name = name,
-            Description = $"Ponte de Sinergia ({routeA.RouteName} ↔ {routeB.RouteName}): converte [{routeA.ComboTag}] em [{routeB.ComboTag}], pulsa [{innate.Name}] e planta [{routeB.Phenomenon}]!",
+            Description = $"Ponte de Sinergia ({routeA.RouteName} <-> {routeB.RouteName}): converte [{SkillMechanicsDescriber.FormatComboTag(routeA.ComboTag)}] em [{SkillMechanicsDescriber.FormatComboTag(routeB.ComboTag)}], pulsa [{innate.Name}] e planta [{SkillMechanicsDescriber.FormatPhenomenon(routeB.Phenomenon)}]!",
             Kind = SkillKind.Active,
             Target = SkillTarget.SingleEnemy,
             Element = elem,

@@ -46,7 +46,8 @@ public sealed class WebSocketSessionManager
             var (player, initialOutbox, authError, replacedExisting) = _world.TryAuthenticateAndConnectPlayer(
                 login.PlayerName,
                 login.Password,
-                login.SpecializedClassId);
+                login.SpecializedClassId,
+                login.Appearance);
 
             if (player is null)
             {

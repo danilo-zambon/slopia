@@ -49,6 +49,20 @@ public sealed class ConnectedPlayer
     public WorldRadarFlags TemporaryRadarFlags { get; set; }
     public int TemporaryRadarRadius { get; set; }
 
+    // Cache/Delta de Viewport por jogador (economiza ~90% de banda quando parado no mesmo tile/andar sem mutação de mapa!)
+    public int LastSentViewportOriginX { get; set; } = int.MinValue;
+    public int LastSentViewportOriginY { get; set; } = int.MinValue;
+    public int LastSentViewportZ { get; set; } = int.MinValue;
+    public long LastSentViewportRevision { get; set; } = -1;
+    public string? LastSentViewportInstanceId { get; set; }
+
+    // Cache O(1) de Fog of War (setores 16x16 explorados por andar Z) e última morte
+    public bool ExploredSectorsLoaded { get; set; }
+    public Dictionary<(int X, int Y, int Z), ExploredSectorDto> ExploredSectorsCache { get; } = [];
+    public int? LastDeathX { get; set; }
+    public int? LastDeathY { get; set; }
+    public int? LastDeathZ { get; set; }
+
     public PlayerSummaryDto ToSummary(ClassCatalog classes, int combatLockSeconds = 0) => new(
         Record.Id,
         Record.Name,
@@ -67,7 +81,9 @@ public sealed class ConnectedPlayer
         combatLockSeconds,
         PartyId,
         IsDisconnected,
-        Record.Z);
+        Record.Z,
+        PaperdollPalettes.BuildSignature(Record.SpecializedClassId, Record.Appearance, Record.Equipment.Equipped),
+        Record.GuildTag);
 }
 
 public sealed class WorldMonster
@@ -104,6 +120,10 @@ public sealed class WorldMonster
     public WorldEventType EventType { get; init; } = WorldEventType.None;
     public bool GuaranteedRarePlusDrop { get; init; }
     public int TileFootprint { get; init; } = 1;
+    public int TileFootprintW { get; init; }
+    public int TileFootprintH { get; init; }
+    public int EffectiveFootprintW => Math.Clamp(TileFootprintW > 0 ? TileFootprintW : TileFootprint, 1, 3);
+    public int EffectiveFootprintH => Math.Clamp(TileFootprintH > 0 ? TileFootprintH : TileFootprint, 1, 3);
     public GameSpriteBlueprint? Sprite { get; set; }
 
     public MonsterSummaryDto ToSummary() => new(
@@ -120,8 +140,10 @@ public sealed class WorldMonster
         IsAggressive,
         GuardedChestPos.HasValue,
         Z,
-        TileFootprint,
-        Sprite);
+        Math.Max(EffectiveFootprintW, EffectiveFootprintH),
+        Sprite,
+        EffectiveFootprintW,
+        EffectiveFootprintH);
 }
 
 public readonly record struct OutboundMessage(string PlayerId, ServerMessage Message);
@@ -217,9 +239,10 @@ public sealed partial class WorldSimulation
 
     public (ConnectedPlayer Player, List<OutboundMessage> InitialMessages) ConnectPlayer(
         string rawName,
-        string? specializedClassId = null)
+        string? specializedClassId = null,
+        CharacterAppearanceDto? appearance = null)
     {
-        var (player, outbox, error, _) = ConnectPlayerCore(rawName, password: null, specializedClassId, requirePassword: false);
+        var (player, outbox, error, _) = ConnectPlayerCore(rawName, password: null, specializedClassId, requirePassword: false, appearance);
         if (player is null)
             throw new InvalidOperationException(error ?? "Falha ao conectar jogador.");
         return (player, outbox);
@@ -231,14 +254,16 @@ public sealed partial class WorldSimulation
     public (ConnectedPlayer? Player, List<OutboundMessage> InitialMessages, string? Error, bool ReplacedExistingSession) TryAuthenticateAndConnectPlayer(
         string rawName,
         string? password,
-        string? specializedClassId = null) =>
-        ConnectPlayerCore(rawName, password, specializedClassId, requirePassword: true);
+        string? specializedClassId = null,
+        CharacterAppearanceDto? appearance = null) =>
+        ConnectPlayerCore(rawName, password, specializedClassId, requirePassword: true, appearance);
 
     private (ConnectedPlayer? Player, List<OutboundMessage> InitialMessages, string? Error, bool ReplacedExistingSession) ConnectPlayerCore(
         string rawName,
         string? password,
         string? specializedClassId,
-        bool requirePassword)
+        bool requirePassword,
+        CharacterAppearanceDto? appearance = null)
     {
         var safeName = SanitizeName(rawName);
         var outbox = new List<OutboundMessage>();
@@ -253,7 +278,8 @@ public sealed partial class WorldSimulation
                 _classes,
                 specializedClassId,
                 _rng,
-                requirePassword);
+                requirePassword,
+                appearance);
 
             if (authRecord is null)
             {
@@ -334,7 +360,10 @@ public sealed partial class WorldSimulation
 
             BroadcastLogLocked(outbox, "system", $"{record.Name} ({specName}) entrou em {Map.ZoneName}.", excludePlayerId: record.Id);
             outbox.Add(new OutboundMessage(record.Id, BuildCharacterSheetLocked(player)));
+            SyncPlayerGuildMembershipLocked(player);
             outbox.Add(new OutboundMessage(record.Id, BuildWorldSnapshotLocked(player)));
+            RevealExploredSectorsAroundPlayerLocked(player);
+            outbox.Add(new OutboundMessage(record.Id, BuildWorldMapStateLocked(player, player.Record.Z)));
 
             // v6.0: Para personagem recém-criado, dispara tela "Despertando sua Individualidade..." e enfileira
             // o pipeline assíncrono em 4 etapas (Gerador -> Crítico) sem jamais travar o tick loop de 20 Hz!
@@ -675,6 +704,34 @@ public sealed partial class WorldSimulation
             case InspectGrimoireIntent grimoireIntent:
                 HandleInspectGrimoireLocked(player, grimoireIntent.TargetPlayerId, outbox);
                 break;
+
+            case RequestWorldMapIntent mapIntent:
+                HandleRequestWorldMapLocked(player, mapIntent.FloorZ, outbox);
+                break;
+
+            case DepotActionIntent depotIntent:
+                HandleDepotActionLocked(player, depotIntent, outbox);
+                break;
+
+            case ForgeActionIntent forgeIntent:
+                HandleForgeActionLocked(player, forgeIntent, outbox);
+                break;
+
+            case RequestJournalAndBountiesIntent journalIntent:
+                HandleRequestJournalAndBountiesLocked(player, journalIntent, outbox);
+                break;
+
+            case RequestBestiaryIntent:
+                HandleRequestBestiaryLocked(player, outbox);
+                break;
+
+            case GuildIntent guildIntent:
+                HandleGuildIntentLocked(player, guildIntent, outbox);
+                break;
+
+            case RequestRankingIntent:
+                HandleRequestRankingLocked(player, outbox);
+                break;
         }
     }
 
@@ -821,6 +878,17 @@ public sealed partial class WorldSimulation
                     outbox,
                     "system",
                     $"[Bestiário] Nova técnica catalogada para {bestiaryEvt.MonsterName}: [{bestiaryEvt.Skill.Name}].");
+                break;
+
+            case NpcDialogueStreamChunkEvent streamEvt:
+                if (_players.ContainsKey(streamEvt.PlayerId))
+                {
+                    outbox.Add(new OutboundMessage(streamEvt.PlayerId, new NpcDialogStreamChunkMessage(
+                        streamEvt.NpcId,
+                        streamEvt.NpcName,
+                        streamEvt.DeltaText,
+                        streamEvt.IsComplete)));
+                }
                 break;
 
             case NpcDialogueGeneratedEvent npcEvt:
@@ -1156,6 +1224,7 @@ public sealed partial class WorldSimulation
             player.LastMoveTick = CurrentTick;
             player.NextMoveAllowedTick = CurrentTick + moveCooldown;
             player.MovedThisTick = true;
+        RevealExploredSectorsAroundPlayerLocked(player);
             player.IsDirty = true;
             HandleInstanceTileEffectsAfterMoveLocked(player, inst, outbox);
             return;
@@ -1178,8 +1247,8 @@ public sealed partial class WorldSimulation
         // Chefes e criaturas grandes (2×2 ou 3×3) ocupam fisicamente seus tiles no mapa!
         var blockingLargeMob = _monsters.Values.FirstOrDefault(m =>
             m.InstanceId is null && m.Z == player.Record.Z && m.InBattleId is null && m.Hp > 0 &&
-            m.TileFootprint > 1 &&
-            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, targetX, targetY));
+            (m.EffectiveFootprintW > 1 || m.EffectiveFootprintH > 1) &&
+            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, targetX, targetY));
         if (blockingLargeMob is not null)
         {
             if (Map.GetZoneType(player.Record.X, player.Record.Y, player.Record.Z) != ZoneType.SafeTown &&
@@ -1195,6 +1264,7 @@ public sealed partial class WorldSimulation
         player.LastMoveTick = CurrentTick;
         player.NextMoveAllowedTick = CurrentTick + moveCooldown;
         player.MovedThisTick = true;
+        RevealExploredSectorsAroundPlayerLocked(player);
         player.IsDirty = true;
 
         HandleOpenWorldTileEffectsAfterMoveLocked(player, outbox);
@@ -1255,8 +1325,8 @@ public sealed partial class WorldSimulation
         {
             var immediateMonster = _monsters.Values
                 .Where(m => m.InstanceId == player.InstanceId && (player.InstanceId is not null || m.Z == pz) && m.InBattleId is null && m.Hp > 0)
-                .OrderBy(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.TileFootprint, playerPos.X, playerPos.Y))
-                .FirstOrDefault(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.TileFootprint, playerPos.X, playerPos.Y) <= 1);
+                .OrderBy(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, playerPos.X, playerPos.Y))
+                .FirstOrDefault(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, playerPos.X, playerPos.Y) <= 1);
 
             if (immediateMonster is not null)
             {
@@ -1295,8 +1365,8 @@ public sealed partial class WorldSimulation
         // 5. Iniciar combate PvE/Boss contra monstro próximo (considerando footprint multi-tile!) no mesmo andar Z
         var nearbyMonster = _monsters.Values
             .Where(m => m.InstanceId == player.InstanceId && (player.InstanceId is not null || m.Z == pz) && m.InBattleId is null && m.Hp > 0)
-            .OrderBy(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.TileFootprint, playerPos.X, playerPos.Y))
-            .FirstOrDefault(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.TileFootprint, playerPos.X, playerPos.Y) <= 2);
+            .OrderBy(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, playerPos.X, playerPos.Y))
+            .FirstOrDefault(m => WorldMonsterFootprint.DistanceToTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, playerPos.X, playerPos.Y) <= 2);
 
         if (nearbyMonster is not null)
         {
@@ -1393,6 +1463,8 @@ public sealed partial class WorldSimulation
                 Glyph = monster.Glyph,
                 IsPlayer = false,
                 IsRaidBoss = monster.IsRaidBoss,
+                MonsterSprite = monster.Sprite,
+                TileFootprint = Math.Max(monster.EffectiveFootprintW, monster.EffectiveFootprintH),
                 TotalBossPhases = Math.Max(1, monster.BossPhaseScripts.Count),
                 PhaseScripts = [.. monster.BossPhaseScripts],
                 Side = CombatantSide.Enemies,
@@ -1473,7 +1545,21 @@ public sealed partial class WorldSimulation
         if (!_battles.TryGetValue(intent.BattleId, out var battle))
             return;
 
-        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, intent.SkillId, intent.ClearQueue))
+        var resolvedSkillOrItemId = intent.Action == BattleActionType.UseItem
+            ? (intent.ItemId ?? intent.SkillId)
+            : intent.SkillId;
+
+        if (intent.Action == BattleActionType.UseItem)
+        {
+            if (string.IsNullOrWhiteSpace(resolvedSkillOrItemId) ||
+                !player.Record.Inventory.Any(i => i.IsConsumable && i.Id.Equals(resolvedSkillOrItemId, StringComparison.OrdinalIgnoreCase)))
+            {
+                outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Consumivel nao encontrado na mochila.")));
+                return;
+            }
+        }
+
+        if (BtaEngine.QueueAction(battle, player.Record.Id, intent.Action, intent.TargetId, resolvedSkillOrItemId, intent.ClearQueue))
         {
             if (battle.PvpMode == PvpMode.OpenWorldPvp)
             {
@@ -1503,6 +1589,25 @@ public sealed partial class WorldSimulation
         foreach (var battle in _battles.Values)
         {
             var tickEvents = BtaEngine.AdvanceTick(battle, _rng);
+
+            if (battle.PendingConsumedItems.Count > 0)
+            {
+                foreach (var (consumerId, consumedItemId) in battle.PendingConsumedItems)
+                {
+                    if (_players.TryGetValue(consumerId, out var consumer))
+                    {
+                        var invItem = consumer.Record.Inventory.FirstOrDefault(i =>
+                            i.IsConsumable && i.Id.Equals(consumedItemId, StringComparison.OrdinalIgnoreCase));
+                        if (invItem is not null)
+                        {
+                            consumer.Record.Inventory.Remove(invItem);
+                            _database.SavePlayer(consumer.Record);
+                            outbox.Add(new OutboundMessage(consumer.Record.Id, BuildCharacterSheetLocked(consumer)));
+                        }
+                    }
+                }
+                battle.PendingConsumedItems.Clear();
+            }
 
             foreach (var c in battle.Combatants)
             {
@@ -1621,6 +1726,12 @@ public sealed partial class WorldSimulation
                         ? $" | Drop: [{loot.Rarity}] {loot.Name}!"
                         : $" | Drop: [{loot.Rarity}] {loot.Name} (use [I] -> [R] Identificar)!";
                 }
+                if (_rng.NextDouble() <= 0.60 && player.Record.Inventory.Count < 42)
+                {
+                    var mat = ProceduralItemGenerator.CreateForgeMaterial(Map.GetBiome(player.Record.X, player.Record.Y, player.Record.Z), maxEnemyLevel, _rng);
+                    player.Record.Inventory.Add(mat);
+                    dropNote += $" | Material: [{mat.Name}]";
+                }
 
                 var captureNote = ApplyPostBattleCapturesLocked(player, battle, defeatedMonsters);
 
@@ -1635,6 +1746,13 @@ public sealed partial class WorldSimulation
                 }
 
                 AdvancePlayerNpcQuestsLocked(player, defeatedMonsters, outbox);
+                var masteryLootPct = AdvanceBountiesAndBestiaryLocked(player, defeatedMonsters, outbox);
+                if (masteryLootPct > 0)
+                {
+                    var masteryGold = Math.Max(1, (int)Math.Round(goldGain * (masteryLootPct / 100.0)));
+                    player.Record.Gold += masteryGold;
+                    goldGain += masteryGold;
+                }
             }
             else if (battle.Outcome == BattleOutcome.Fled)
             {
@@ -2028,11 +2146,24 @@ public sealed partial class WorldSimulation
             Mp = player.Record.Mp,
             MaxMp = player.Derived.MaxMp,
             Atb = initialAtb,
-            Innate = player.Record.Individuality
+            Innate = player.Record.Individuality,
+            VisualSignature = PaperdollPalettes.BuildSignature(player.Record.SpecializedClassId, player.Record.Appearance, player.Record.Equipment.Equipped)
         };
         combatant.BuildVows.AddRange(player.Record.ActiveBuildVows);
         combatant.CapturedCompanions.AddRange(player.Record.CapturedCompanions);
         combatant.Skills.AddRange(ResolveActiveAndPassiveSkills(player));
+        foreach (var item in player.Record.Inventory.Where(i => i.IsConsumable))
+        {
+            combatant.BattleConsumables.Add(new BattleConsumableDto(
+                item.Id,
+                item.Name,
+                item.Description,
+                item.RestoreHp,
+                item.RestoreMp,
+                item.CleanseDebuffs,
+                item.BombDamage,
+                item.BombElement));
+        }
         return combatant;
     }
 
@@ -2127,7 +2258,7 @@ public sealed partial class WorldSimulation
 
                     var pMods = GetPlayerWorldModifiersLocked(p);
                     var effectiveAggro = Math.Max(1, (int)Math.Round(monster.AggroRadius * pMods.AggroRadiusMultiplier));
-                    var dist = WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.TileFootprint, p.Record.X, p.Record.Y);
+                    var dist = WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.EffectiveFootprintW, monster.EffectiveFootprintH, p.Record.X, p.Record.Y);
                     if (dist <= effectiveAggro && dist < bestDist)
                     {
                         // Guardiões de Baú não abandonam o baú longe demais!
@@ -2174,7 +2305,7 @@ public sealed partial class WorldSimulation
                     }
 
                     // Se alcançou alcance de ataque após o passo, inicia batalha imediatamente!
-                    if (WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.TileFootprint, targetPlayer.Record.X, targetPlayer.Record.Y) <= 1)
+                    if (WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.EffectiveFootprintW, monster.EffectiveFootprintH, targetPlayer.Record.X, targetPlayer.Record.Y) <= 1)
                     {
                         outbox.Add(new OutboundMessage(
                             targetPlayer.Record.Id,
@@ -2217,7 +2348,7 @@ public sealed partial class WorldSimulation
 
     private bool CanMonsterStepTo(WorldMonster monster, WorldInstance? inst, int x, int y)
     {
-        var (minX, minY, maxX, maxY) = WorldMonsterFootprint.GetBounds(x, y, monster.TileFootprint);
+        var (minX, minY, maxX, maxY) = WorldMonsterFootprint.GetBounds(x, y, monster.EffectiveFootprintW, monster.EffectiveFootprintH);
         for (var ty = minY; ty <= maxY; ty++)
         {
             for (var tx = minX; tx <= maxX; tx++)
@@ -2340,9 +2471,35 @@ public sealed partial class WorldSimulation
         int vpOriginY = 0;
         string[]? vpTileRows = null;
         string[]? vpBiomeRows = null;
+        var vpDeltaUnchanged = false;
         if (inst is null)
         {
-            (vpOriginX, vpOriginY, vpTileRows, vpBiomeRows) = Map.GetViewportTilesAndBiomes(viewer.Record.X, viewer.Record.Y, viewWidth: 52, viewHeight: 40, z: viewerZ);
+            const int vpW = 52;
+            const int vpH = 40;
+            vpOriginX = viewer.Record.X - (vpW / 2);
+            vpOriginY = viewer.Record.Y - (vpH / 2);
+            var curRevision = Map.TileRevision;
+            if (viewer.LastSentViewportOriginX == vpOriginX &&
+                viewer.LastSentViewportOriginY == vpOriginY &&
+                viewer.LastSentViewportZ == viewerZ &&
+                viewer.LastSentViewportRevision == curRevision &&
+                viewer.LastSentViewportInstanceId is null)
+            {
+                vpDeltaUnchanged = true;
+            }
+            else
+            {
+                (vpOriginX, vpOriginY, vpTileRows, vpBiomeRows) = Map.GetViewportTilesAndBiomes(viewer.Record.X, viewer.Record.Y, viewWidth: vpW, viewHeight: vpH, z: viewerZ);
+                viewer.LastSentViewportOriginX = vpOriginX;
+                viewer.LastSentViewportOriginY = vpOriginY;
+                viewer.LastSentViewportZ = viewerZ;
+                viewer.LastSentViewportRevision = curRevision;
+                viewer.LastSentViewportInstanceId = null;
+            }
+        }
+        else
+        {
+            viewer.LastSentViewportInstanceId = viewerInstId;
         }
 
         var nearbyStructure = inst is null ? Map.Structures.FindStructureAt(viewer.Record.X, viewer.Record.Y, viewerZ)?.Name : null;
@@ -2354,6 +2511,8 @@ public sealed partial class WorldSimulation
         var slot1Mech = WorldClassMechanicRegistry.GetOrNull(viewer.Record.SpecializedClassId);
         var slot0Cd = CurrentTick < viewer.FieldSlot0CooldownUntilTick ? Math.Max(1, (int)Math.Ceiling((viewer.FieldSlot0CooldownUntilTick - CurrentTick) / 20.0)) : 0;
         var slot1Cd = CurrentTick < viewer.FieldSlot1CooldownUntilTick ? Math.Max(1, (int)Math.Ceiling((viewer.FieldSlot1CooldownUntilTick - CurrentTick) / 20.0)) : 0;
+
+        var atmo = WorldClockAndWeather.Compute(CurrentTick, biome, viewerZ, Map.Seed);
 
         return new WorldSnapshotMessage(
             CurrentTick,
@@ -2390,7 +2549,11 @@ public sealed partial class WorldSimulation
             slot1Cd,
             slot0Mech?.FieldAbilityName,
             slot1Mech?.FieldAbilityName,
-            viewerMods.ClearSubsoilVignette);
+            viewerMods.ClearSubsoilVignette,
+            vpDeltaUnchanged,
+            atmo.TimePhase,
+            atmo.Hour24,
+            atmo.Weather);
     }
 
     private void BroadcastLogLocked(List<OutboundMessage> outbox, string category, string text, string? excludePlayerId = null)

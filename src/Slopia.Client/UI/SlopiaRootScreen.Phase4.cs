@@ -255,8 +255,9 @@ public sealed partial class SlopiaRootScreen
     {
         SyncNpcDialogHistory(dialog, dialogVersion);
 
-        const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"DIALOGO COM NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
+        var ox = OverlayOriginX;
+        var pw = OverlayStandardWidth;
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, $"DIALOGO COM NPC: {dialog.NpcName} ({dialog.RoleLabel})", QudTheme.BorderGold);
 
         var repColor = dialog.Reputation >= 20 ? QudTheme.AccentEmerald : (dialog.Reputation <= -20 ? QudTheme.AccentCrimson : QudTheme.AccentGold);
         var originTag = dialog.GeneratedByLlm ? "[IA Local]" : "[NPC]";
@@ -308,7 +309,13 @@ public sealed partial class SlopiaRootScreen
         }
 
         this.Print(ox + 2, 14, AsciiUiHelpers.Truncate($"Economia: {dialog.PriceModifierSummary}", 62), QudTheme.AccentCyan, QudTheme.PanelBg);
-        if (dialog.ServiceRefused)
+        var curState = _network.GetFullStateSnapshot();
+        if (string.Equals(curState.NpcStreamingNpcId, dialog.NpcId, StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(curState.NpcStreamingText))
+        {
+            this.Print(ox + 2, 15, AsciiUiHelpers.Truncate($"[AO VIVO] {curState.NpcStreamingText}", 62), QudTheme.AccentGold, QudTheme.HeaderBg);
+        }
+        else if (dialog.ServiceRefused)
             this.Print(ox + 2, 15, "[ATENDIMENTO RECUSADO POR REPUTACAO HOSTIL]", QudTheme.AccentCrimson, QudTheme.PanelBg);
 
         if (dialog.Quest is not null)
@@ -395,11 +402,37 @@ public sealed partial class SlopiaRootScreen
         });
     }
 
+    private int _socialSubTab; // 0 = Grupo/PvP | 1 = Guilda & Cofre | 2 = Placar de Lideres (/ranking)
+
     private void RenderSocialOverlay(ClientStateSnapshot state)
     {
-        const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "SOCIAL: PARTY, DUELOS, TROCA & PVP", QudTheme.BorderBright);
+        var ox = OverlayOriginX;
+        var pw = OverlayStandardWidth;
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, "SOCIAL: GRUPO, GUILDA, RANKING & PVP", QudTheme.BorderBright);
         RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.SocialParty);
+
+        AddButton(ox + 2, 2, "Grupo/PvP", _socialSubTab == 0 ? QudTheme.AccentGold : QudTheme.TextMuted, () => _socialSubTab = 0, isActive: _socialSubTab == 0, fixedWidth: 13);
+        AddButton(ox + 16, 2, "Guilda & Cofre", _socialSubTab == 1 ? QudTheme.AccentEmerald : QudTheme.TextMuted, () =>
+        {
+            _socialSubTab = 1;
+            _network.EnqueueSend(new GuildIntent("open"));
+        }, isActive: _socialSubTab == 1, fixedWidth: 18);
+        AddButton(ox + 35, 2, "Ranking / Raides", _socialSubTab == 2 ? QudTheme.AccentMagenta : QudTheme.TextMuted, () =>
+        {
+            _socialSubTab = 2;
+            _network.EnqueueSend(new RequestRankingIntent());
+        }, isActive: _socialSubTab == 2, fixedWidth: 20);
+
+        if (_socialSubTab == 1)
+        {
+            RenderGuildSubTab(ox, state);
+            return;
+        }
+        if (_socialSubTab == 2)
+        {
+            RenderRankingSubTab(ox, state);
+            return;
+        }
 
         var world = state.World!;
         var others = world.Players.Where(p => p.Id != world.Self.Id).ToList();
@@ -499,10 +532,100 @@ public sealed partial class SlopiaRootScreen
         AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
     }
 
+    private void RenderGuildSubTab(int ox, ClientStateSnapshot state)
+    {
+        var gState = state.GuildState;
+        var g = gState?.Guild;
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 3, 62);
+
+        if (g is null)
+        {
+            this.Print(ox + 3, 5, "Voce ainda nao pertence a nenhuma Guilda.", QudTheme.TextMuted, QudTheme.PanelBg);
+            if (!string.IsNullOrWhiteSpace(gState?.PendingInviteGuildName))
+            {
+                this.Print(ox + 3, 7, $"CONVITE PENDENTE: {gState.PendingInviteGuildName}", QudTheme.AccentGold, QudTheme.PanelBg);
+                AddButton(ox + 3, 9, "Aceitar Convite de Guilda", QudTheme.AccentEmerald, () => _network.EnqueueSend(new GuildIntent("accept")), isActive: true, fixedWidth: 28);
+            }
+            var selfName = state.World?.Self.Name ?? "Heroi";
+            var autoTag = new string(selfName.ToUpperInvariant().Where(char.IsLetterOrDigit).Take(3).ToArray());
+            if (autoTag.Length < 2) autoTag = "SLP";
+            AddButton(ox + 3, 12, $"Fundar Guilda [{autoTag}] (200g)", QudTheme.AccentGold, () =>
+                _network.EnqueueSend(new GuildIntent("create", $"Ordem de {selfName}", autoTag)), fixedWidth: 34, tooltip: "Cria sua Guilda com [TAG] exibida no mapa/chat e Cofre compartilhado (custa 200g)");
+            this.Print(ox + 3, 15, "Canal da Guilda no chat: /guild <mensagem>", QudTheme.AccentCyan, QudTheme.PanelBg);
+        }
+        else
+        {
+            this.Print(ox + 3, 4, $"[{g.Tag}] {g.Name}  |  Cofre: {g.VaultGold}g  |  Itens: {g.VaultItems.Count}/36", QudTheme.AccentGold, QudTheme.PanelBg);
+            AddButton(ox + 3, 6, "+50g Cofre", QudTheme.AccentEmerald, () => _network.EnqueueSend(new GuildIntent("deposit_gold", GoldAmount: 50)), fixedWidth: 13);
+            AddButton(ox + 17, 6, "-50g Cofre", QudTheme.AccentAmber, () => _network.EnqueueSend(new GuildIntent("withdraw_gold", GoldAmount: 50)), fixedWidth: 13);
+            AddButton(ox + 31, 6, "Sair Guilda", QudTheme.AccentCrimson, () => _network.EnqueueSend(new GuildIntent("leave")), fixedWidth: 14);
+
+            this.Print(ox + 3, 8, $"MEMBROS ({g.Members.Count}):", QudTheme.AccentCyan, QudTheme.PanelBg);
+            for (var i = 0; i < Math.Min(8, g.Members.Count); i++)
+            {
+                var m = g.Members[i];
+                var st = m.IsOnline ? "ON " : "OFF";
+                this.Print(ox + 4, 9 + i, AsciiUiHelpers.Truncate($"[{st}] [{m.Role}] {m.PlayerName} Nv.{m.Level}", 58), m.IsOnline ? QudTheme.AccentEmerald : QudTheme.TextDim, QudTheme.PanelBg);
+            }
+
+            AsciiUiHelpers.DrawDivider(this, ox + 2, 18, 62);
+            this.Print(ox + 3, 19, "LOG AUDITAVEL DO COFRE DA GUILDA:", QudTheme.AccentGold, QudTheme.PanelBg);
+            for (var l = 0; l < Math.Min(9, g.RecentLog.Count); l++)
+            {
+                var lg = g.RecentLog[l];
+                this.Print(ox + 4, 20 + l, AsciiUiHelpers.Truncate($"{lg.ActorName}: {lg.ActionSummary}", 58), QudTheme.TextMuted, QudTheme.PanelBg);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(gState?.StatusNote))
+            this.Print(ox + 3, 30, AsciiUiHelpers.Truncate(gState.StatusNote, 60), QudTheme.AccentEmerald, QudTheme.PanelBg);
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+    }
+
+    private void RenderRankingSubTab(int ox, ClientStateSnapshot state)
+    {
+        var r = state.RankingState;
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 3, 62);
+        if (r is null)
+        {
+            this.Print(ox + 3, 6, "Carregando Placar de Lideres (/ranking)...", QudTheme.TextMuted, QudTheme.PanelBg);
+            return;
+        }
+
+        this.Print(ox + 3, 4, "TOP NIVEL DO SERVIDOR:", QudTheme.AccentGold, QudTheme.PanelBg);
+        for (var i = 0; i < Math.Min(6, r.TopLevel.Count); i++)
+        {
+            var e = r.TopLevel[i];
+            this.Print(ox + 4, 5 + i, AsciiUiHelpers.Truncate($"#{e.Rank} {e.PlayerName} — {e.DetailLabel}", 58), i == 0 ? QudTheme.AccentGold : QudTheme.TextPrimary, QudTheme.PanelBg);
+        }
+
+        this.Print(ox + 3, 12, "MELHORES TEMPOS EM RAIDES ENDGAME:", QudTheme.AccentCrimson, QudTheme.PanelBg);
+        if (r.BestRaidTimes.Count == 0)
+            this.Print(ox + 4, 13, "(Nenhuma Raid concluida ainda — enfrente Raides no mapa!)", QudTheme.TextDim, QudTheme.PanelBg);
+        for (var i = 0; i < Math.Min(6, r.BestRaidTimes.Count); i++)
+        {
+            var e = r.BestRaidTimes[i];
+            this.Print(ox + 4, 13 + i, AsciiUiHelpers.Truncate($"#{e.Rank} {e.PlayerName} — {e.DetailLabel}", 58), QudTheme.AccentMagenta, QudTheme.PanelBg);
+        }
+
+        this.Print(ox + 3, 20, "MAIORES CACADORES (BESTIARIO):", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        if (r.TopHunters.Count == 0)
+            this.Print(ox + 4, 21, "(Nenhum abate registrado ainda)", QudTheme.TextDim, QudTheme.PanelBg);
+        for (var i = 0; i < Math.Min(6, r.TopHunters.Count); i++)
+        {
+            var e = r.TopHunters[i];
+            this.Print(ox + 4, 21 + i, AsciiUiHelpers.Truncate($"#{e.Rank} {e.PlayerName} — {e.DetailLabel}", 58), QudTheme.AccentCyan, QudTheme.PanelBg);
+        }
+
+        AddButton(ox + 3, 33, "Atualizar (/ranking)", QudTheme.AccentCyan, () => _network.EnqueueSend(new RequestRankingIntent()), fixedWidth: 22);
+        AddButton(ox + 52, 33, "[ESC] Sair", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+    }
+
     private void RenderTradeOverlay(TradeSessionDto trade, CharacterSheetMessage? sheet)
     {
-        const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, $"TROCA SEGURA 2 ETAPAS com {trade.PartnerName}", QudTheme.BorderGold);
+        var ox = OverlayOriginX;
+        var pw = OverlayStandardWidth;
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, $"TROCA SEGURA 2 ETAPAS com {trade.PartnerName}", QudTheme.BorderGold);
 
         var selfStatus = trade.SelfConfirmed ? "[CONFIRMADO]" : (trade.SelfLocked ? "[TRAVADO]" : "[ABERTO]");
         var partnerStatus = trade.PartnerConfirmed ? "[CONFIRMADO]" : (trade.PartnerLocked ? "[TRAVADO]" : "[ABERTO]");

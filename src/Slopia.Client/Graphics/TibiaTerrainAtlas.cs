@@ -19,6 +19,12 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
     public const int PropHeight = 48;
     public const int GiantPropWidth = 64;
     public const int GiantPropHeight = 96;
+    public const int HdScale = 2;
+    public const int HdTileSize = TileSize * HdScale;
+    public const int HdPropWidth = PropWidth * HdScale;
+    public const int HdPropHeight = PropHeight * HdScale;
+    public const int HdGiantPropWidth = GiantPropWidth * HdScale;
+    public const int HdGiantPropHeight = GiantPropHeight * HdScale;
     public const int FramesPerTile = 4;
 
     public Texture2D GroundTexture { get; }
@@ -99,12 +105,14 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
 
     public TibiaTerrainAtlas(GraphicsDevice device)
     {
-        GroundTexture = BuildGroundAtlas().ToTexture2D(device);
-        PropsTexture = BuildPropsAtlas().ToTexture2D(device);
-        ConnectedWallsTexture = BuildConnectedWallsAtlas().ToTexture2D(device);
-        ConnectedGroundTexture = BuildConnectedGroundAtlas().ToTexture2D(device);
+        GroundTexture = BuildGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f).ToTexture2D(device);
+        PropsTexture = BuildPropsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.28f).ToTexture2D(device);
+        ConnectedWallsTexture = BuildConnectedWallsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.30f).ToTexture2D(device);
+        ConnectedGroundTexture = BuildConnectedGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f).ToTexture2D(device);
         TerrainTransitionsTexture = BuildTerrainTransitionsAtlas().ToTexture2D(device);
-        GiantPropsTexture = BuildGiantPropsAtlas().ToTexture2D(device);
+        ShoreEdgeTransitionsTexture = BuildShoreEdgeTransitionsAtlas().ToTexture2D(device);
+        GiantPropsTexture = BuildGiantPropsAtlas().UpscaleToHd25D(GiantPropWidth, GiantPropHeight, reliefStrength: 0.28f).ToTexture2D(device);
+        DecorTexture = BuildDecorAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.28f).ToTexture2D(device);
         LightHaloTexture = BuildLightHaloCanvas().ToTexture2D(device);
         ShadowEllipseTexture = BuildShadowEllipseCanvas().ToTexture2D(device);
 
@@ -117,14 +125,14 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
     {
         var row = _groundRowByTile.TryGetValue(tile, out var r) ? r : 0;
         var col = ((variantOrFrame % FramesPerTile) + FramesPerTile) % FramesPerTile;
-        return new Rectangle(col * TileSize, row * TileSize, TileSize, TileSize);
+        return new Rectangle(col * HdTileSize, row * HdTileSize, HdTileSize, HdTileSize);
     }
 
     public Rectangle GetPropSourceRect(PropKind kind, int frame)
     {
         var row = _propRowByKind.TryGetValue(kind, out var r) ? r : 0;
         var col = ((frame % FramesPerTile) + FramesPerTile) % FramesPerTile;
-        return new Rectangle(col * PropWidth, row * PropHeight, PropWidth, PropHeight);
+        return new Rectangle(col * HdPropWidth, row * HdPropHeight, HdPropWidth, HdPropHeight);
     }
 
     public static bool HasOverhangingProp(TileType tile) => tile is
@@ -253,6 +261,9 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
 
     private static void PaintGroundTile(TibiaPixelCanvas c, TileType tile, int f)
     {
+        if (TryPaintOtspGroundTile(c, tile, f))
+            return;
+
         var seed = ((int)tile * 997) + (f * 131);
 
         switch (tile)
@@ -688,8 +699,11 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
             for (var frame = 0; frame < FramesPerTile; frame++)
             {
                 var cell = new TibiaPixelCanvas(PropWidth, PropHeight);
-                PaintProp(cell, kind, frame);
-                cell.RefinePixelArtInRect(1, 1, PropWidth - 2, PropHeight - 2, applyInternalAA: true);
+                if (!TryPaintOtspProp(cell, kind, frame))
+                {
+                    PaintProp(cell, kind, frame);
+                    cell.RefinePixelArtInRect(1, 1, PropWidth - 2, PropHeight - 2, applyInternalAA: true);
+                }
                 atlas.BlitFrom(cell, frame * PropWidth, row * PropHeight);
             }
         }
@@ -1253,7 +1267,9 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         ConnectedWallsTexture.Dispose();
         ConnectedGroundTexture.Dispose();
         TerrainTransitionsTexture.Dispose();
+        ShoreEdgeTransitionsTexture.Dispose();
         GiantPropsTexture.Dispose();
+        DecorTexture.Dispose();
         LightHaloTexture.Dispose();
         ShadowEllipseTexture.Dispose();
         WhitePixelTexture.Dispose();

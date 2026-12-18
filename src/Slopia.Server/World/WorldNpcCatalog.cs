@@ -19,6 +19,9 @@ public sealed class ShopItemTemplate
     public bool IsConsumable { get; init; }
     public int RestoreHp { get; init; }
     public int RestoreMp { get; init; }
+    public bool CleanseDebuffs { get; init; }
+    public int BombDamage { get; init; }
+    public ElementType BombElement { get; init; } = ElementType.Fire;
     public bool ProtectsEquipmentOnPvpDeath { get; init; }
 
     public int BonusAtk { get; init; }
@@ -51,6 +54,9 @@ public sealed class ShopItemTemplate
             IsConsumable = IsConsumable,
             RestoreHp = RestoreHp,
             RestoreMp = RestoreMp,
+            CleanseDebuffs = CleanseDebuffs,
+            BombDamage = BombDamage,
+            BombElement = BombElement,
             ProtectsEquipmentOnPvpDeath = ProtectsEquipmentOnPvpDeath,
             BasePrice = BasePrice
         };
@@ -144,6 +150,49 @@ public static class WorldNpcCatalog
                         IsCombatSupplyOrWeapon = true,
                         IsConsumable = true,
                         RestoreMp = 40
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "antidoto_purificador",
+                        Name = "Antidoto Purificador",
+                        Description = "Purifica Veneno, Queimadura, Silencio, Cegueira e Lentidao + 35 HP em combate BTA.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Incomum,
+                        BasePrice = 35,
+                        DefaultTargetStock = 12,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreHp = 35,
+                        CleanseDebuffs = true
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "bomba_alquimica",
+                        Name = "Bomba Alquimica de Fogo",
+                        Description = "Arremesso tatico em batalha BTA: 85 dano de Fogo + chance de Queimadura.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Incomum,
+                        BasePrice = 55,
+                        DefaultTargetStock = 10,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        BombDamage = 85,
+                        BombElement = ElementType.Fire
+                    },
+                    new ShopItemTemplate
+                    {
+                        TemplateId = "elixir_supremo",
+                        Name = "Elixir Supremo",
+                        Description = "Restaura 200 HP, 120 MP e purifica efeitos negativos em combate BTA.",
+                        Slot = EquipmentSlot.Amulet,
+                        Rarity = ItemRarity.Raro,
+                        BasePrice = 110,
+                        DefaultTargetStock = 6,
+                        IsCombatSupplyOrWeapon = true,
+                        IsConsumable = true,
+                        RestoreHp = 200,
+                        RestoreMp = 120,
+                        CleanseDebuffs = true
                     },
                     new ShopItemTemplate
                     {

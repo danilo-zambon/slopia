@@ -57,6 +57,18 @@ public static partial class BtaEngine
                 return false;
             label = skill.Name;
         }
+        else if (action == BattleActionType.UseItem)
+        {
+            if (string.IsNullOrWhiteSpace(skillId))
+                return false;
+            var consumable = actor.BattleConsumables.FirstOrDefault(i => i.ItemId.Equals(skillId, StringComparison.OrdinalIgnoreCase));
+            if (consumable is null)
+                return false;
+            // Anti-duplicação: o mesmo item único não pode ser enfileirado duas vezes na fila BTA!
+            if (!clearQueueFirst && actor.ActionQueue.Any(q => q.Action == BattleActionType.UseItem && string.Equals(q.SkillId, skillId, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            label = consumable.Name;
+        }
         else
         {
             label = action switch
@@ -323,6 +335,12 @@ public static partial class BtaEngine
                 ExecuteSkill(battle, actor, skillId, targetId, rng, tickEvents);
                 break;
 
+            case BattleActionType.UseItem:
+                actor.IsDefending = false;
+                actor.Atb = 0;
+                ExecuteBattleItem(battle, actor, skillId, targetId, rng, tickEvents);
+                break;
+
             case BattleActionType.Interrupt:
                 actor.IsDefending = false;
                 var preferredIntTarget = battle.ActiveTelegraph?.CasterId ?? targetId;
@@ -355,6 +373,89 @@ public static partial class BtaEngine
                 }
                 break;
         }
+    }
+
+    private static void ExecuteBattleItem(
+        BattleState battle,
+        CombatantState actor,
+        string? itemId,
+        string? targetId,
+        Random rng,
+        List<string> tickEvents)
+    {
+        if (string.IsNullOrWhiteSpace(itemId))
+        {
+            RecordLog(battle, tickEvents, $"{actor.Name} tentou usar um consumível inválido.");
+            return;
+        }
+
+        var idx = actor.BattleConsumables.FindIndex(i => i.ItemId.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+        {
+            RecordLog(battle, tickEvents, $"{actor.Name} não possui mais esse consumível na mochila!");
+            return;
+        }
+
+        var item = actor.BattleConsumables[idx];
+        // Remove imediatamente do estado da batalha e registra consumo autoritativo para o WorldSimulation remover do inventário + SQLite
+        actor.BattleConsumables.RemoveAt(idx);
+        battle.PendingConsumedItems.Add((actor.Id, item.ItemId));
+
+        var effectsApplied = new List<string>();
+
+        if (item.RestoreHp > 0)
+        {
+            var before = actor.Hp;
+            actor.Hp = Math.Min(actor.MaxHp, actor.Hp + item.RestoreHp);
+            var healed = actor.Hp - before;
+            battle.AddVisualEvent(actor.Id, actor.Id, "heal", healed, false, $"+{healed} Vida ({item.Name})", ElementType.Holy);
+            effectsApplied.Add($"+{healed} Vida");
+        }
+
+        if (item.RestoreMp > 0)
+        {
+            var beforeMp = actor.Mp;
+            actor.Mp = Math.Min(actor.MaxMp, actor.Mp + item.RestoreMp);
+            var gained = actor.Mp - beforeMp;
+            battle.AddVisualEvent(actor.Id, actor.Id, "buff", gained, false, $"+{gained} Mana ({item.Name})", ElementType.Arcane);
+            effectsApplied.Add($"+{gained} Mana");
+        }
+
+        if (item.CleanseDebuffs)
+        {
+            var removed = actor.Statuses.RemoveAll(s =>
+                s.Kind is StatusEffectKind.Poison or StatusEffectKind.Burn or StatusEffectKind.Silence
+                    or StatusEffectKind.Blind or StatusEffectKind.Slow or StatusEffectKind.Stun);
+            battle.AddVisualEvent(actor.Id, actor.Id, "buff", removed, false, $"Purificado ({item.Name})", ElementType.Holy);
+            effectsApplied.Add(removed > 0 ? $"purificou {removed} debuff(s)" : "purificação");
+        }
+
+        if (item.BombDamage > 0)
+        {
+            var enemy = ResolveSingleTarget(battle, OppositeSide(actor.Side), targetId);
+            if (enemy is not null)
+            {
+                var dmg = Math.Max(1, (int)Math.Round(item.BombDamage * (0.92 + rng.NextDouble() * 0.16)));
+                enemy.Hp = Math.Max(0, enemy.Hp - dmg);
+                actor.Threat += dmg * 0.9;
+                battle.AddVisualEvent(actor.Id, enemy.Id, "hit", dmg, false, $"-{dmg} ({item.Name})", item.BombElement);
+                effectsApplied.Add($"{dmg} dano em {enemy.Name}");
+                if (enemy.IsAlive && item.BombElement == ElementType.Fire && rng.NextDouble() < 0.45)
+                {
+                    enemy.Statuses.RemoveAll(s => s.Kind == StatusEffectKind.Burn);
+                    enemy.Statuses.Add(new ActiveStatusEffect
+                    {
+                        Kind = StatusEffectKind.Burn,
+                        RemainingTurns = 2,
+                        Potency = 0.08
+                    });
+                    effectsApplied.Add("Queimadura");
+                }
+            }
+        }
+
+        var detail = effectsApplied.Count > 0 ? string.Join(", ", effectsApplied) : "usado";
+        RecordLog(battle, tickEvents, $"{actor.Name} usou [{item.Name}]: {detail}!");
     }
 
     private static void ExecuteMonsterTurn(BattleState battle, CombatantState monster, Random rng, List<string> tickEvents)

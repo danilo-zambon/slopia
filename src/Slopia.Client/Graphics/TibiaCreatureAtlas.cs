@@ -32,15 +32,19 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
     public Texture2D HeroesTexture { get; }
     public Texture2D HeroesNorthTexture { get; }
     public Texture2D HeroesSideTexture { get; }
+    public Texture2D HeroesWestTexture { get; }
     public Texture2D NpcsTexture { get; }
     public Texture2D NpcsNorthTexture { get; }
     public Texture2D NpcsSideTexture { get; }
+    public Texture2D NpcsWestTexture { get; }
     public Texture2D MonstersTexture { get; }
     public Texture2D MonstersNorthTexture { get; }
     public Texture2D MonstersSideTexture { get; }
+    public Texture2D MonstersWestTexture { get; }
     public Texture2D LargeMonstersTexture { get; }
     public Texture2D LargeMonstersNorthTexture { get; }
     public Texture2D LargeMonstersSideTexture { get; }
+    public Texture2D LargeMonstersWestTexture { get; }
 
     public enum HeroOutfitKind
     {
@@ -122,18 +126,30 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
 
     public TibiaCreatureAtlas(GraphicsDevice device)
     {
-        HeroesTexture = BuildHeroesAtlas().ToTexture2D(device);
-        HeroesNorthTexture = BuildHeroesDirectionalAtlas(FacingDirection.North).ToTexture2D(device);
-        HeroesSideTexture = BuildHeroesDirectionalAtlas(FacingDirection.East).ToTexture2D(device);
-        NpcsTexture = BuildNpcsAtlas().ToTexture2D(device);
-        NpcsNorthTexture = BuildNpcsDirectionalAtlas(FacingDirection.North).ToTexture2D(device);
-        NpcsSideTexture = BuildNpcsDirectionalAtlas(FacingDirection.East).ToTexture2D(device);
-        MonstersTexture = BuildMonstersAtlas().ToTexture2D(device);
-        MonstersNorthTexture = BuildMonstersDirectionalAtlas(FacingDirection.North).ToTexture2D(device);
-        MonstersSideTexture = BuildMonstersDirectionalAtlas(FacingDirection.East).ToTexture2D(device);
-        LargeMonstersTexture = BuildLargeMonstersAtlas().ToTexture2D(device);
-        LargeMonstersNorthTexture = BuildLargeMonstersDirectionalAtlas(FacingDirection.North).ToTexture2D(device);
-        LargeMonstersSideTexture = BuildLargeMonstersDirectionalAtlas(FacingDirection.East).ToTexture2D(device);
+        LoadCustomMonsterPngs(device);
+
+        static Texture2D BakeHd(TibiaPixelCanvas canvas, int cellW, int cellH, GraphicsDevice dev)
+        {
+            canvas.Apply25DMicroRelief(cellW, cellH, strength: 0.22f);
+            return canvas.ToTexture2D(dev);
+        }
+
+        HeroesTexture = BakeHd(BuildHeroesAtlas(), HeroW, HeroH, device);
+        HeroesNorthTexture = BakeHd(BuildHeroesDirectionalAtlas(FacingDirection.North), HeroW, HeroH, device);
+        HeroesSideTexture = BakeHd(BuildHeroesDirectionalAtlas(FacingDirection.East), HeroW, HeroH, device);
+        HeroesWestTexture = BakeHd(BuildHeroesDirectionalAtlas(FacingDirection.West), HeroW, HeroH, device);
+        NpcsTexture = BakeHd(BuildNpcsAtlas(), HeroW, HeroH, device);
+        NpcsNorthTexture = BakeHd(BuildNpcsDirectionalAtlas(FacingDirection.North), HeroW, HeroH, device);
+        NpcsSideTexture = BakeHd(BuildNpcsDirectionalAtlas(FacingDirection.East), HeroW, HeroH, device);
+        NpcsWestTexture = BakeHd(BuildNpcsDirectionalAtlas(FacingDirection.West), HeroW, HeroH, device);
+        MonstersTexture = BakeHd(BuildMonstersAtlas(), MonsterSize, MonsterSize, device);
+        MonstersNorthTexture = BakeHd(BuildMonstersDirectionalAtlas(FacingDirection.North), MonsterSize, MonsterSize, device);
+        MonstersSideTexture = BakeHd(BuildMonstersDirectionalAtlas(FacingDirection.East), MonsterSize, MonsterSize, device);
+        MonstersWestTexture = BakeHd(BuildMonstersDirectionalAtlas(FacingDirection.West), MonsterSize, MonsterSize, device);
+        LargeMonstersTexture = BakeHd(BuildLargeMonstersAtlas(), LargeMonsterSize, LargeMonsterSize, device);
+        LargeMonstersNorthTexture = BakeHd(BuildLargeMonstersDirectionalAtlas(FacingDirection.North), LargeMonsterSize, LargeMonsterSize, device);
+        LargeMonstersSideTexture = BakeHd(BuildLargeMonstersDirectionalAtlas(FacingDirection.East), LargeMonsterSize, LargeMonsterSize, device);
+        LargeMonstersWestTexture = BakeHd(BuildLargeMonstersDirectionalAtlas(FacingDirection.West), LargeMonsterSize, LargeMonsterSize, device);
     }
 
     public Rectangle GetHeroRect(HeroOutfitKind outfit, int frame)
@@ -205,6 +221,28 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
         return PickMonsterSprite(monster.Name, monster.Glyph, isRaidBoss: monster.TileFootprint >= 3 || monster.Glyph == 'Ω');
     }
 
+    /// <summary>
+    /// Resolve a sprite do inimigo em combate usando EXATAMENTE a mesma fonte/arquétipo do mapa aberto
+    /// (garantindo 100% de identidade visual dentro e fora da Arena BTA!).
+    /// </summary>
+    public static MonsterSpriteKind ResolveCombatantMonsterSprite(CombatantSnapshotDto combatant)
+    {
+        if (combatant.IsSummon)
+            return MonsterSpriteKind.SummonAlly;
+
+        if (combatant.MonsterSprite is not null &&
+            Enum.TryParse<MonsterSpriteKind>(combatant.MonsterSprite.Archetype, ignoreCase: true, out var audited))
+        {
+            return audited;
+        }
+
+        return PickMonsterSprite(
+            combatant.Name,
+            combatant.Glyph,
+            isSummon: combatant.IsSummon,
+            isRaidBoss: combatant.IsRaidBoss || combatant.Glyph == 'Ω');
+    }
+
     public static NpcRole ResolveNpcRole(NpcSummaryDto npc)
     {
         if (npc.Sprite is not null &&
@@ -231,11 +269,12 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
             if (n.Contains("sakura") || n.Contains("cerejeira") || n.Contains("petala")) return MonsterSpriteKind.SlimeSakura;
             return MonsterSpriteKind.SlimeGreen;
         }
+        if (n.Contains("serpente") || n.Contains("cobra") || n.Contains("basilisco") || n.Contains("naja") || n.Contains("sanguessuga")) return MonsterSpriteKind.Serpent;
         if (n.Contains("dragao") || n.Contains("dragão") || n.Contains("wyvern") || n.Contains("serpe") || glyph == 'Q') return MonsterSpriteKind.Dragon;
         if (n.Contains("fenix") || n.Contains("fênix")) return MonsterSpriteKind.Phoenix;
+        if (n.Contains("vampiro") || n.Contains("nosferatu")) return MonsterSpriteKind.Vampire;
         if (n.Contains("demonio") || n.Contains("demônio") || n.Contains("diabo") || n.Contains("lorde") || glyph == 'M') return MonsterSpriteKind.Demon;
         if (n.Contains("hidra") || glyph == 'H') return MonsterSpriteKind.Hydra;
-        if (n.Contains("serpente") || n.Contains("cobra") || n.Contains("basilisco") || n.Contains("naja") || n.Contains("sanguessuga")) return MonsterSpriteKind.Serpent;
         if (n.Contains("aranha") || n.Contains("tarantula") || glyph == 'a')
         {
             if (n.Contains("lava") || n.Contains("fogo") || n.Contains("magma")) return MonsterSpriteKind.SpiderLava;
@@ -243,18 +282,18 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
             return MonsterSpriteKind.Spider;
         }
         if (n.Contains("lobo") || n.Contains("cão") || n.Contains("warg") || glyph == 'w')
-            return n.Contains("gelo") || n.Contains("geada") || n.Contains("neve") ? MonsterSpriteKind.WolfFrost : MonsterSpriteKind.Wolf;
-        if (n.Contains("leao") || n.Contains("leão") || n.Contains("tigre") || n.Contains("pantera") || n.Contains("jaguar") || n.Contains("hiena") || n.Contains("urso")) return MonsterSpriteKind.Lion;
+            return n.Contains("gelo") || n.Contains("geada") || n.Contains("neve") || n.Contains("glacial") ? MonsterSpriteKind.WolfFrost : MonsterSpriteKind.Wolf;
         if (n.Contains("kitsune") || n.Contains("raposa")) return MonsterSpriteKind.Kitsune;
-        if (n.Contains("vampiro") || n.Contains("nosferatu")) return MonsterSpriteKind.Vampire;
+        if (n.Contains("leao") || n.Contains("leão") || n.Contains("tigre") || n.Contains("pantera") || n.Contains("jaguar") || n.Contains("hiena")) return MonsterSpriteKind.Lion;
+        if (n.Contains("urso") || n.Contains("yeti") || n.Contains("wendigo") || n.Contains("mamute") || n.Contains("elefante") || glyph == 'Y') return MonsterSpriteKind.Yeti;
         if (n.Contains("morcego") || n.Contains("coruja") || n.Contains("vaga-lume")) return MonsterSpriteKind.Bat;
         if (n.Contains("esqueleto") || n.Contains("lich") || n.Contains("ceifador") || n.Contains("zumbi") || n.Contains("mumia") || glyph == 'k') return MonsterSpriteKind.Skeleton;
         if (n.Contains("gargula") || n.Contains("gárgula")) return MonsterSpriteKind.Gargoyle;
         if (n.Contains("samurai") || n.Contains("ronin")) return MonsterSpriteKind.Samurai;
         if (n.Contains("cavaleiro") || n.Contains("guarda") || n.Contains("soldado") || n.Contains("jarl") || n.Contains("comandante") || n.Contains("valquiria") || glyph == 'D') return MonsterSpriteKind.Knight;
         if (n.Contains("saqueador") || n.Contains("bandido") || n.Contains("corsario") || n.Contains("mercenario") || n.Contains("renegado") || glyph == 'B' || glyph == 'r') return MonsterSpriteKind.Bandit;
-        if (n.Contains("yeti") || n.Contains("wendigo") || n.Contains("mamute") || glyph == 'Y') return MonsterSpriteKind.Yeti;
-        if (n.Contains("golem") || n.Contains("troll") || n.Contains("colosso") || n.Contains("bruto") || n.Contains("elefante") || glyph == 'O') return MonsterSpriteKind.Golem;
+        if (n.Contains("golem") || n.Contains("troll") || n.Contains("colosso") || n.Contains("bruto") || glyph == 'O') return MonsterSpriteKind.Golem;
+        if (n.Contains("coelho") || n.Contains("cervo") || n.Contains("ovelha") || n.Contains("javali") || n.Contains("tatu") || n.Contains("esquilo") || n.Contains("tartaruga") || n.Contains("sapo")) return MonsterSpriteKind.Peaceful;
         if (n.Contains("cogumelo") || n.Contains("esporo") || n.Contains("micelio") || n.Contains("miconide")) return MonsterSpriteKind.Mushroom;
         if (n.Contains("planta") || n.Contains("flor") || n.Contains("cipo") || n.Contains("carnivora")) return MonsterSpriteKind.Plant;
         if (n.Contains("ent") || n.Contains("arvore") || n.Contains("árvore") || n.Contains("tronco") || glyph == 'E') return MonsterSpriteKind.Ent;
@@ -262,7 +301,6 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
         if (n.Contains("espectro") || n.Contains("fantasma") || n.Contains("alma") || n.Contains("sombra") || n.Contains("cultista") || n.Contains("espirito") || glyph == 'S') return MonsterSpriteKind.Specter;
         if (n.Contains("vazio") || n.Contains("abismo") || n.Contains("cosmico") || n.Contains("devorador") || glyph == 'Z') return MonsterSpriteKind.Cosmic;
         if (n.Contains("fogo") || n.Contains("magma") || n.Contains("salamandra") || n.Contains("cinzas") || n.Contains("escorpiao")) return MonsterSpriteKind.FireBeast;
-        if (n.Contains("coelho") || n.Contains("cervo") || n.Contains("ovelha") || n.Contains("javali") || n.Contains("tatu") || n.Contains("esquilo") || n.Contains("tartaruga") || n.Contains("sapo")) return MonsterSpriteKind.Peaceful;
         if (n.Contains("chefe") || n.Contains("rei ") || n.Contains("soberano") || n.Contains("arquivista") || n.Contains("titã") || glyph == 'G' || glyph == 'K')
             return MonsterSpriteKind.DungeonBoss;
 
@@ -300,6 +338,9 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
 
     private static void PaintDetailedHero64(TibiaPixelCanvas c, HeroOutfitKind outfit, int f)
     {
+        if (TryPaintOtspHero(c, outfit, FacingDirection.South, f))
+            return;
+
         // Ciclo de caminhada de 4 quadros (Contact -> Passing -> Contact -> Passing) com física e peso real
         var bob = (f == 1 || f == 3) ? -2 : 0;
         var lLeg = f == 1 ? -4 : (f == 3 ? 2 : 0);
@@ -599,6 +640,9 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
 
     private static void PaintDedicatedNpc64(TibiaPixelCanvas c, NpcRole role, int f)
     {
+        if (TryPaintOtspNpc(c, role, FacingDirection.South, f))
+            return;
+
         var bob = (f == 1 || f == 3) ? -2 : 0;
         var lLeg = f == 1 ? -3 : (f == 3 ? 2 : 0);
         var rLeg = f == 3 ? -3 : (f == 1 ? 2 : 0);
@@ -881,8 +925,15 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
         return atlas;
     }
 
-    private static void PaintDetailedMonster(TibiaPixelCanvas c, MonsterSpriteKind kind, int f)
+    private void PaintDetailedMonster(TibiaPixelCanvas c, MonsterSpriteKind kind, int f)
     {
+        if (TryPaintOtspMonster(c, kind, FacingDirection.South, f))
+            return;
+        if (TryPaintPngMonster(c, kind, FacingDirection.South, f))
+            return;
+        if (TryPaintTibiaPixelMonster(c, kind, FacingDirection.South, f))
+            return;
+
         var s = c.Width / 64f; // 1.0f para 64×64, 1.5f para 96×96!
         int S(float v) => (int)MathF.Round(v * s);
         float F(float v) => v * s;
@@ -1508,14 +1559,18 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
         HeroesTexture.Dispose();
         HeroesNorthTexture.Dispose();
         HeroesSideTexture.Dispose();
+        HeroesWestTexture.Dispose();
         NpcsTexture.Dispose();
         NpcsNorthTexture.Dispose();
         NpcsSideTexture.Dispose();
+        NpcsWestTexture.Dispose();
         MonstersTexture.Dispose();
         MonstersNorthTexture.Dispose();
         MonstersSideTexture.Dispose();
+        MonstersWestTexture.Dispose();
         LargeMonstersTexture.Dispose();
         LargeMonstersNorthTexture.Dispose();
         LargeMonstersSideTexture.Dispose();
+        LargeMonstersWestTexture.Dispose();
     }
 }

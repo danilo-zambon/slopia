@@ -37,13 +37,20 @@ namespace Slopia.Core.Protocol;
 [JsonDerivedType(typeof(ToggleBindingVowIntent), "toggle_binding_vow")]
 [JsonDerivedType(typeof(RespecSkillTreeIntent), "respec_skill_tree")]
 [JsonDerivedType(typeof(InspectGrimoireIntent), "inspect_grimoire")]
+[JsonDerivedType(typeof(RequestWorldMapIntent), "request_world_map")]
+[JsonDerivedType(typeof(DepotActionIntent), "depot_action")]
+[JsonDerivedType(typeof(ForgeActionIntent), "forge_action")]
+[JsonDerivedType(typeof(RequestJournalAndBountiesIntent), "request_journal_bounties")]
+[JsonDerivedType(typeof(RequestBestiaryIntent), "request_bestiary")]
+[JsonDerivedType(typeof(GuildIntent), "guild")]
+[JsonDerivedType(typeof(RequestRankingIntent), "request_ranking")]
 public abstract record ClientMessage;
 
-public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null, string? Password = null) : ClientMessage;
+public sealed record LoginIntent(string PlayerName, string? SpecializedClassId = null, string? Password = null, CharacterAppearanceDto? Appearance = null) : ClientMessage;
 public sealed record MoveIntent(int Dx, int Dy) : ClientMessage;
 public sealed record InteractIntent() : ClientMessage;
 public sealed record JoinBattleIntent(string BattleId) : ClientMessage;
-public sealed record BattleActionIntent(string BattleId, BattleActionType Action, string? TargetId, string? SkillId = null, bool ClearQueue = false) : ClientMessage;
+public sealed record BattleActionIntent(string BattleId, BattleActionType Action, string? TargetId, string? SkillId = null, bool ClearQueue = false, string? ItemId = null) : ClientMessage;
 public sealed record ChatSendIntent(string Text, ChatChannel Channel = ChatChannel.Global, string? TargetPlayerName = null) : ClientMessage;
 public sealed record AllocateStatIntent(StatKind Stat) : ClientMessage;
 public sealed record UnlockSkillNodeIntent(string NodeId) : ClientMessage;
@@ -69,6 +76,13 @@ public sealed record UseClassFieldSkillIntent(int SlotIndex, int DirX = 0, int D
 public sealed record ToggleBindingVowIntent(BuildBindingVowId VowId, bool Enable) : ClientMessage;
 public sealed record RespecSkillTreeIntent(string NpcId) : ClientMessage;
 public sealed record InspectGrimoireIntent(string TargetPlayerId) : ClientMessage;
+public sealed record RequestWorldMapIntent(int FloorZ = 0) : ClientMessage;
+public sealed record DepotActionIntent(string Action, string? ItemId = null, int GoldAmount = 0) : ClientMessage;
+public sealed record ForgeActionIntent(string Action, string? TargetItemId = null, string? RecipeOrEnchantId = null) : ClientMessage;
+public sealed record RequestJournalAndBountiesIntent(string Action = "open", string? ContractId = null) : ClientMessage;
+public sealed record RequestBestiaryIntent() : ClientMessage;
+public sealed record GuildIntent(string Action, string? Arg1 = null, string? Arg2 = null, int GoldAmount = 0) : ClientMessage;
+public sealed record RequestRankingIntent() : ClientMessage;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(WelcomeMessage), "welcome")]
@@ -91,6 +105,14 @@ public sealed record InspectGrimoireIntent(string TargetPlayerId) : ClientMessag
 [JsonDerivedType(typeof(FieldEffectEventMessage), "field_effect_event")]
 [JsonDerivedType(typeof(AwakeningProgressMessage), "awakening_progress")]
 [JsonDerivedType(typeof(GrimoireInspectMessage), "grimoire_inspect")]
+[JsonDerivedType(typeof(WorldMapStateMessage), "world_map_state")]
+[JsonDerivedType(typeof(DepotStateMessage), "depot_state")]
+[JsonDerivedType(typeof(ForgeStateMessage), "forge_state")]
+[JsonDerivedType(typeof(JournalAndBountiesMessage), "journal_bounties_state")]
+[JsonDerivedType(typeof(BestiaryStateMessage), "bestiary_state")]
+[JsonDerivedType(typeof(GuildStateMessage), "guild_state")]
+[JsonDerivedType(typeof(RankingStateMessage), "ranking_state")]
+[JsonDerivedType(typeof(NpcDialogStreamChunkMessage), "npc_dialog_stream_chunk")]
 public abstract record ServerMessage;
 
 public sealed record WelcomeMessage(
@@ -137,7 +159,11 @@ public sealed record WorldSnapshotMessage(
     int FieldSlot1CooldownSec = 0,
     string? FieldSlot0Label = null,
     string? FieldSlot1Label = null,
-    bool ClearSubsoilVignette = false) : ServerMessage;
+    bool ClearSubsoilVignette = false,
+    bool ViewportDeltaUnchanged = false,
+    WorldTimePhase TimePhase = WorldTimePhase.Day,
+    int WorldHour = 10,
+    WorldWeatherKind Weather = WorldWeatherKind.Clear) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
@@ -252,6 +278,155 @@ public sealed record GrimoireInspectMessage(
     string SpecializedClassName,
     CharacterInnateMechanic Individuality,
     List<BuildBindingVowId> ActiveBuildVows) : ServerMessage;
+
+public sealed record ExploredSectorDto(
+    int SectorX,
+    int SectorY,
+    int Z,
+    BiomeType DominantBiome,
+    string? HuntName = null,
+    int RecommendedLevel = 1,
+    List<string>? HuntSpecies = null);
+
+public sealed record WorldMapPoiDto(
+    string Id,
+    string Name,
+    string Kind, // city | waystone | hunt | death | dungeon | raid
+    int X,
+    int Y,
+    int Z,
+    int RecommendedLevel = 1,
+    string? ExtraInfo = null);
+
+public sealed record WorldMapStateMessage(
+    int FloorZ,
+    List<ExploredSectorDto> ExploredSectors,
+    List<WorldMapPoiDto> Pois,
+    int? LastDeathX = null,
+    int? LastDeathY = null,
+    int? LastDeathZ = null) : ServerMessage;
+
+public sealed record DepotStateMessage(
+    int StoredGold,
+    List<ItemInstance> StoredItems,
+    int MaxSlots = 48,
+    string? StatusNote = null) : ServerMessage;
+
+public sealed record ForgeRecipeDto(
+    string RecipeId,
+    string Name,
+    string Description,
+    int GoldCost,
+    int EssenceCost,
+    int OreCost);
+
+public sealed record ForgeStateMessage(
+    int EssenceCount,
+    int OreCount,
+    List<ForgeRecipeDto> Recipes,
+    string? StatusNote = null) : ServerMessage;
+
+public sealed record QuestJournalEntryDto(
+    string QuestId,
+    string Title,
+    string SourceName,
+    string TargetSpecies,
+    string LocationLabel,
+    int FloorZ,
+    int Progress,
+    int Goal,
+    int RewardGold,
+    int RewardXp,
+    bool IsCompleted,
+    bool IsClaimed,
+    bool IsBountyContract);
+
+public sealed record BountyContractDto(
+    string ContractId,
+    string HuntName,
+    string TargetSpecies,
+    BiomeType Biome,
+    int FloorZ,
+    int Goal,
+    int RecommendedLevel,
+    int RewardGold,
+    int RewardXp,
+    int RewardMaterials,
+    bool IsAccepted);
+
+public sealed record JournalAndBountiesMessage(
+    List<QuestJournalEntryDto> ActiveQuests,
+    List<QuestJournalEntryDto> CompletedQuests,
+    List<BountyContractDto> AvailableBounties,
+    string? StatusNote = null) : ServerMessage;
+
+public sealed record BestiaryEntryDto(
+    string SpeciesName,
+    BiomeType NativeBiome,
+    string HuntName,
+    int KillCount,
+    int MasteryTier,
+    double BonusDamagePercent,
+    double BonusLootPercent,
+    List<string> KnownSkills,
+    string DropSummary,
+    char Glyph,
+    string ColorHex);
+
+public sealed record BestiaryStateMessage(
+    List<BestiaryEntryDto> Entries) : ServerMessage;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GuildRole : byte
+{
+    Member = 0,
+    Officer = 1,
+    Leader = 2
+}
+
+public sealed record GuildMemberDto(
+    string PlayerId,
+    string PlayerName,
+    GuildRole Role,
+    int Level,
+    bool IsOnline);
+
+public sealed record GuildBankLogDto(
+    string ActorName,
+    string ActionSummary,
+    string TimestampUtc);
+
+public sealed record GuildStateDto(
+    string GuildId,
+    string Name,
+    string Tag,
+    int VaultGold,
+    List<ItemInstance> VaultItems,
+    List<GuildMemberDto> Members,
+    List<GuildBankLogDto> RecentLog);
+
+public sealed record GuildStateMessage(
+    GuildStateDto? Guild,
+    string? PendingInviteGuildId = null,
+    string? PendingInviteGuildName = null,
+    string? StatusNote = null) : ServerMessage;
+
+public sealed record RankingEntryDto(
+    int Rank,
+    string PlayerName,
+    string DetailLabel,
+    int MetricValue);
+
+public sealed record RankingStateMessage(
+    List<RankingEntryDto> TopLevel,
+    List<RankingEntryDto> BestRaidTimes,
+    List<RankingEntryDto> TopHunters) : ServerMessage;
+
+public sealed record NpcDialogStreamChunkMessage(
+    string NpcId,
+    string NpcName,
+    string DeltaText,
+    bool IsComplete = false) : ServerMessage;
 
 public static class ProtocolSerializer
 {

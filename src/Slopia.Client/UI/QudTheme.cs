@@ -3,35 +3,35 @@ using SadRogue.Primitives;
 namespace Slopia.Client.UI;
 
 /// <summary>
-/// Paleta visual de Slopia: fundo abissal azul-ardósia (#0A1118),
-/// molduras turquesa/aço, acentos âmbar/latão e luminância alta para entidades e biomas.
+/// Paleta visual clássica estilo Tibia (pedra polida escura, molduras douradas/bronze chanfradas,
+/// textos marfim de alto contraste, barras de Vida vermelha e Mana azul clássicas).
 /// </summary>
 public static class QudTheme
 {
-    public static readonly Color VoidBg = new(10, 17, 24);
-    public static readonly Color PanelBg = new(14, 23, 31);
-    public static readonly Color HeaderBg = new(21, 37, 48);
-    public static readonly Color HoverBg = new(34, 66, 80);
-    public static readonly Color SelectedBg = new(44, 78, 86);
-    public static readonly Color DangerBg = new(68, 18, 22);
+    public static readonly Color VoidBg = new(18, 20, 24);
+    public static readonly Color PanelBg = new(34, 38, 44);
+    public static readonly Color HeaderBg = new(46, 51, 60);
+    public static readonly Color HoverBg = new(62, 68, 80);
+    public static readonly Color SelectedBg = new(74, 70, 56);
+    public static readonly Color DangerBg = new(78, 24, 24);
 
-    public static readonly Color BorderTeal = new(74, 128, 134);
-    public static readonly Color BorderBright = new(122, 206, 196);
-    public static readonly Color BorderGold = new(214, 168, 72);
-    public static readonly Color BorderCrimson = new(206, 72, 78);
-    public static readonly Color BorderViolet = new(166, 114, 214);
+    public static readonly Color BorderTeal = new(118, 112, 98);
+    public static readonly Color BorderBright = new(188, 174, 140);
+    public static readonly Color BorderGold = new(218, 178, 84);
+    public static readonly Color BorderCrimson = new(196, 68, 68);
+    public static readonly Color BorderViolet = new(158, 114, 206);
 
-    public static readonly Color TextPrimary = new(209, 224, 222);
-    public static readonly Color TextMuted = new(118, 146, 152);
-    public static readonly Color TextDim = new(74, 98, 106);
+    public static readonly Color TextPrimary = new(234, 226, 208);
+    public static readonly Color TextMuted = new(166, 160, 146);
+    public static readonly Color TextDim = new(116, 112, 102);
 
-    public static readonly Color AccentCyan = new(114, 214, 210);
-    public static readonly Color AccentGold = new(235, 192, 82);
-    public static readonly Color AccentAmber = new(224, 142, 68);
-    public static readonly Color AccentEmerald = new(102, 204, 118);
-    public static readonly Color AccentCobalt = new(96, 168, 236);
-    public static readonly Color AccentCrimson = new(232, 84, 84);
-    public static readonly Color AccentMagenta = new(206, 118, 226);
+    public static readonly Color AccentCyan = new(126, 206, 224);
+    public static readonly Color AccentGold = new(242, 202, 92);
+    public static readonly Color AccentAmber = new(228, 152, 74);
+    public static readonly Color AccentEmerald = new(98, 206, 112);
+    public static readonly Color AccentCobalt = new(78, 144, 238);
+    public static readonly Color AccentCrimson = new(226, 68, 68);
+    public static readonly Color AccentMagenta = new(206, 124, 232);
 
     // Cores dos biomas e terrenos de Slopia (Foreground, Background)
     public static readonly (Color Fg, Color Bg) Grass = (new(76, 156, 98), new(12, 26, 20));

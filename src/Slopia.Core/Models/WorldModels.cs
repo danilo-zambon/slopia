@@ -157,7 +157,9 @@ public sealed record PlayerSummaryDto(
     int CombatLockSeconds = 0,
     string? PartyId = null,
     bool IsDisconnectedCombatLocked = false,
-    int Z = 0);
+    int Z = 0,
+    HeroVisualSignatureDto? VisualSignature = null,
+    string? GuildTag = null);
 
 public sealed record MonsterSummaryDto(
     string Id,
@@ -174,30 +176,58 @@ public sealed record MonsterSummaryDto(
     bool IsChestGuard = false,
     int Z = 0,
     int TileFootprint = 1,
-    GameSpriteBlueprint? Sprite = null);
+    GameSpriteBlueprint? Sprite = null,
+    int TileFootprintW = 0,
+    int TileFootprintH = 0)
+{
+    public int EffectiveFootprintW => Math.Clamp(TileFootprintW > 0 ? TileFootprintW : TileFootprint, 1, 3);
+    public int EffectiveFootprintH => Math.Clamp(TileFootprintH > 0 ? TileFootprintH : TileFootprint, 1, 3);
+    public bool IsMultiTile => EffectiveFootprintW > 1 || EffectiveFootprintH > 1;
+}
 
 /// <summary>
-/// Geometria determinística de criaturas multi-tile (1×1 padrão, 2×2 chefes/gigantes estilo Tibia 64×64, 3×3 Raides).
+/// Geometria determinística de criaturas multi-tile (1×1, 2×1, 1×2, 2×2, 3×2, 2×3, 3×3 — máximo 3×3).
 /// Compartilhada entre servidor (colisão/interação/IA) e cliente (renderização/mouse/labels).
 /// </summary>
 public static class WorldMonsterFootprint
 {
-    public static (int MinX, int MinY, int MaxX, int MaxY) GetBounds(int x, int y, int footprint) => footprint switch
-    {
-        <= 1 => (x, y, x, y),
-        2 => (x - 1, y - 1, x, y),       // Convenção clássica do Tibia 64×64: âncora no canto inferior direito (X,Y)
-        _ => (x - 1, y - 1, x + 1, y + 1) // 3×3 centralizado em (X,Y) para Chefes Colossais de Raide!
-    };
+    public static (int MinX, int MinY, int MaxX, int MaxY) GetBounds(int x, int y, int footprint) =>
+        GetBounds(x, y, footprint, footprint);
 
-    public static bool ContainsTile(int monsterX, int monsterY, int footprint, int tileX, int tileY)
+    public static (int MinX, int MinY, int MaxX, int MaxY) GetBounds(int x, int y, int footprintW, int footprintH)
     {
-        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprint);
+        var w = Math.Clamp(footprintW, 1, 3);
+        var h = Math.Clamp(footprintH, 1, 3);
+        var (minX, maxX) = w switch
+        {
+            1 => (x, x),
+            2 => (x - 1, x),
+            _ => (x - 1, x + 1)
+        };
+        var (minY, maxY) = h switch
+        {
+            1 => (y, y),
+            2 => (y - 1, y),
+            _ => (y - 1, y + 1)
+        };
+        return (minX, minY, maxX, maxY);
+    }
+
+    public static bool ContainsTile(int monsterX, int monsterY, int footprint, int tileX, int tileY) =>
+        ContainsTile(monsterX, monsterY, footprint, footprint, tileX, tileY);
+
+    public static bool ContainsTile(int monsterX, int monsterY, int footprintW, int footprintH, int tileX, int tileY)
+    {
+        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprintW, footprintH);
         return tileX >= minX && tileX <= maxX && tileY >= minY && tileY <= maxY;
     }
 
-    public static int DistanceToTile(int monsterX, int monsterY, int footprint, int tileX, int tileY)
+    public static int DistanceToTile(int monsterX, int monsterY, int footprint, int tileX, int tileY) =>
+        DistanceToTile(monsterX, monsterY, footprint, footprint, tileX, tileY);
+
+    public static int DistanceToTile(int monsterX, int monsterY, int footprintW, int footprintH, int tileX, int tileY)
     {
-        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprint);
+        var (minX, minY, maxX, maxY) = GetBounds(monsterX, monsterY, footprintW, footprintH);
         var dx = tileX < minX ? minX - tileX : (tileX > maxX ? tileX - maxX : 0);
         var dy = tileY < minY ? minY - tileY : (tileY > maxY ? tileY - maxY : 0);
         return dx + dy;

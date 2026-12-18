@@ -417,7 +417,9 @@ public sealed partial class WorldSimulation
             EnemyVillageId = tpl.Id,
             IsVillageChieftain = isChieftain,
             GuaranteedRarePlusDrop = isChieftain,
-            TileFootprint = isChieftain ? 2 : 1
+            TileFootprint = isChieftain ? 2 : 1,
+            TileFootprintW = isChieftain ? 2 : 1,
+            TileFootprintH = isChieftain ? 2 : 1
         };
         EnsureMonsterSpriteLocked(m, Map.GetBiome(x, y, z));
         _monsters[m.Id] = m;
@@ -507,7 +509,9 @@ public sealed partial class WorldSimulation
                 WorldBossKey = spawn.BossKey,
                 BossPhaseScripts = [.. raid.Phases],
                 GuaranteedRarePlusDrop = true,
-                TileFootprint = 3 // Chefes de Raide Colossais ocupam 3×3 tiles na Arena!
+                TileFootprint = 3, // Chefes de Raide Colossais ocupam até 3×3 tiles na Arena!
+                TileFootprintW = 3,
+                TileFootprintH = 3
             };
             EnsureMonsterSpriteLocked(boss, spawn.ThemeBiome);
             _monsters[boss.Id] = boss;
@@ -573,7 +577,9 @@ public sealed partial class WorldSimulation
                     new(2, 0.50, "Desespero do Chefe", $"FASE 2! {spawn.Name} libera poder total!", "Explosao da Masmorra", elem, 2.2, true, sigSkill)
                 ],
                 GuaranteedRarePlusDrop = true,
-                TileFootprint = 2 // Chefes de Masmorra ocupam 2×2 tiles estilo Tibia 64×64!
+                TileFootprint = 2, // Chefes de Masmorra ocupam 2×2 tiles!
+                TileFootprintW = 2,
+                TileFootprintH = 2
             };
             EnsureMonsterSpriteLocked(boss, spawn.ThemeBiome);
             _monsters[boss.Id] = boss;
@@ -632,6 +638,8 @@ public sealed partial class WorldSimulation
         var (name, glyph, color, _, stats, skills, isAgg, aggRad) = RollMonsterForBiome(biome, x, y);
         var lvl = Math.Clamp(fixedLevel, 1, 100);
         var derived = StatsCalculator.CalculateDerived(lvl, stats, weaponAtk: 3 + (int)(lvl * 0.90), armorDef: 1 + (int)(lvl * 0.55));
+        var sFpRng = new Random(HashCode.Combine(x, y, z, _monsterSeq, name));
+        var (sFpW, sFpH) = DetermineMonsterFootprint(name, glyph, lvl, false, false, false, sFpRng);
         var m = new WorldMonster
         {
             Id = $"mon_{++_monsterSeq}",
@@ -651,7 +659,9 @@ public sealed partial class WorldSimulation
             HomeY = y,
             IsAggressive = isAgg,
             AggroRadius = aggRad,
-            TileFootprint = DetermineMonsterTileFootprint(name, glyph, lvl, false, false, false)
+            TileFootprint = Math.Max(sFpW, sFpH),
+            TileFootprintW = sFpW,
+            TileFootprintH = sFpH
         };
         EnsureMonsterSpriteLocked(m, biome);
         _monsters[m.Id] = m;

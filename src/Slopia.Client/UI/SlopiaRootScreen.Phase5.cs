@@ -50,8 +50,9 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderWaystonesOverlay(ClientStateSnapshot state)
     {
-        const int ox = MainPanelX;
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "WAYSTONES - PEDRAS DE TELEPORTE DESCOBERTAS", QudTheme.BorderBright);
+        var ox = OverlayOriginX;
+        var pw = OverlayStandardWidth;
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, "WAYSTONES - PEDRAS DE TELEPORTE DESCOBERTAS", QudTheme.BorderBright);
         RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.Waystones);
 
         var list = state.DiscoveredWaystones;
@@ -173,7 +174,8 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderDeathScreenOverlay(ClientStateSnapshot state)
     {
-        const int ox = MainPanelX;
+        var ox = OverlayOriginX;
+        var pw = OverlayStandardWidth;
         var death = state.PendingDeath;
         if (death is null)
         {
@@ -182,7 +184,7 @@ public sealed partial class SlopiaRootScreen
         }
 
         var bg = new Color(18, 8, 12);
-        AsciiUiHelpers.DrawBox(this, ox, 0, 66, 36, "VOCE MORREU - TELA DE MORTE", QudTheme.BorderCrimson, bg);
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, "VOCE MORREU - TELA DE MORTE", QudTheme.BorderCrimson, bg);
 
         this.Print(ox + 4, 2, " __   __ ___   ___ ___   __  __  ___  ___  ___  ___ _   _ ", QudTheme.AccentCrimson, bg);
         this.Print(ox + 4, 3, " \\ \\ / // _ \\ / __| __| |  \\/  |/ _ \\| _ \\| _ \\| __| | | |", QudTheme.AccentCrimson, bg);

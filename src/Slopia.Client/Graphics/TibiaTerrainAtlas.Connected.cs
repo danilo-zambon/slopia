@@ -76,21 +76,21 @@ public sealed partial class TibiaTerrainAtlas
     {
         var row = _connectedWallRows.TryGetValue(kind, out var r) ? r : 0;
         var col = Math.Clamp(mask, 0, 15);
-        return new Rectangle(col * PropWidth, row * PropHeight, PropWidth, PropHeight);
+        return new Rectangle(col * HdPropWidth, row * HdPropHeight, HdPropWidth, HdPropHeight);
     }
 
     public Rectangle GetConnectedGroundSourceRect(ConnectedGroundKind kind, int mask)
     {
         var row = _connectedGroundRows.TryGetValue(kind, out var r) ? r : 0;
         var col = Math.Clamp(mask, 0, 15);
-        return new Rectangle(col * TileSize, row * TileSize, TileSize, TileSize);
+        return new Rectangle(col * HdTileSize, row * HdTileSize, HdTileSize, HdTileSize);
     }
 
     public Rectangle GetGiantPropSourceRect(GiantPropKind kind, int frame)
     {
         var row = _giantPropRows.TryGetValue(kind, out var r) ? r : 0;
         var col = ((frame % FramesPerTile) + FramesPerTile) % FramesPerTile;
-        return new Rectangle(col * GiantPropWidth, row * GiantPropHeight, GiantPropWidth, GiantPropHeight);
+        return new Rectangle(col * HdGiantPropWidth, row * HdGiantPropHeight, HdGiantPropWidth, HdGiantPropHeight);
     }
 
     // =========================================================================
@@ -118,6 +118,9 @@ public sealed partial class TibiaTerrainAtlas
 
     private static void PaintConnectedWall(TibiaPixelCanvas c, ConnectedWallKind kind, int mask)
     {
+        if (TryPaintOtspConnectedWall(c, kind, mask))
+            return;
+
         var hasN = (mask & MaskN) != 0;
         var hasE = (mask & MaskE) != 0;
         var hasS = (mask & MaskS) != 0;
@@ -368,6 +371,9 @@ public sealed partial class TibiaTerrainAtlas
 
     private static void PaintConnectedGround(TibiaPixelCanvas c, ConnectedGroundKind kind, int mask)
     {
+        if (TryPaintOtspConnectedGround(c, kind, mask))
+            return;
+
         var hasN = (mask & MaskN) != 0;
         var hasE = (mask & MaskE) != 0;
         var hasS = (mask & MaskS) != 0;
@@ -592,8 +598,11 @@ public sealed partial class TibiaTerrainAtlas
             for (var f = 0; f < FramesPerTile; f++)
             {
                 var cell = new TibiaPixelCanvas(GiantPropWidth, GiantPropHeight);
-                PaintGiantProp64x96(cell, kind, f);
-                cell.RefinePixelArtInRect(1, 1, GiantPropWidth - 2, GiantPropHeight - 2, applyInternalAA: true);
+                if (!TryPaintOtspGiantProp(cell, kind, f))
+                {
+                    PaintGiantProp64x96(cell, kind, f);
+                    cell.RefinePixelArtInRect(1, 1, GiantPropWidth - 2, GiantPropHeight - 2, applyInternalAA: true);
+                }
                 atlas.BlitFrom(cell, f * GiantPropWidth, row * GiantPropHeight);
             }
         }

@@ -729,16 +729,23 @@ public sealed class MajorOverhaulTests
             player.Record.Y = farPos.Value.Y;
 
             WorldSnapshotMessage? snap = null;
+            WorldSnapshotMessage? lastFullViewportSnap = null;
             for (var t = 0; t < 35; t++)
             {
                 var tickOut = sim.StepTick();
                 var latest = tickOut.Where(m => m.PlayerId == player.Record.Id).Select(m => m.Message).OfType<WorldSnapshotMessage>().LastOrDefault();
-                if (latest is not null) snap = latest;
+                if (latest is not null)
+                {
+                    snap = latest;
+                    if (latest.ViewportTileRows is not null)
+                        lastFullViewportSnap = latest;
+                }
             }
 
             Assert.NotNull(snap);
-            Assert.NotNull(snap.ViewportTileRows);
-            Assert.True(snap.ViewportOriginX < -400 && snap.ViewportOriginY < -400);
+            Assert.NotNull(lastFullViewportSnap);
+            Assert.NotNull(lastFullViewportSnap!.ViewportTileRows);
+            Assert.True(lastFullViewportSnap.ViewportOriginX < -400 && lastFullViewportSnap.ViewportOriginY < -400);
             Assert.Contains(snap.Monsters, m => Math.Abs(m.X - player.Record.X) <= 35 && Math.Abs(m.Y - player.Record.Y) <= 35);
         }
         finally

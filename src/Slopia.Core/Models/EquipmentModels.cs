@@ -70,6 +70,12 @@ public sealed class ItemInstance
     public bool IsConsumable { get; init; }
     public int RestoreHp { get; init; }
     public int RestoreMp { get; init; }
+    public bool CleanseDebuffs { get; init; }
+    public int BombDamage { get; init; }
+    public ElementType BombElement { get; init; } = ElementType.Fire;
+    public bool IsMaterial { get; init; }
+    public int UpgradeLevel { get; set; }
+    public string? EnchantmentName { get; set; }
 
     /// <summary>
     /// Amuleto de Proteção (estilo Amulet of Loss do Tibia): consumido ao morrer em Zona PvP Aberta
@@ -97,12 +103,13 @@ public sealed class EquipmentLoadout
 
         foreach (var item in Equipped.Values)
         {
-            atk += item.BonusAtk;
-            def += item.BonusDef;
-            matk += item.BonusMatk;
-            mdef += item.BonusMdef;
-            hp += item.BonusHp;
-            mp += item.BonusMp;
+            var upgMult = 1.0 + (Math.Clamp(item.UpgradeLevel, 0, 10) * 0.12);
+            atk += (int)Math.Round(item.BonusAtk * upgMult) + (item.Slot == EquipmentSlot.MainHand ? item.UpgradeLevel : 0);
+            def += (int)Math.Round(item.BonusDef * upgMult) + (item.Slot is EquipmentSlot.Armor or EquipmentSlot.OffHand ? item.UpgradeLevel : 0);
+            matk += (int)Math.Round(item.BonusMatk * upgMult) + (item.Slot == EquipmentSlot.MainHand && item.BonusMatk > 0 ? item.UpgradeLevel : 0);
+            mdef += (int)Math.Round(item.BonusMdef * upgMult);
+            hp += (int)Math.Round(item.BonusHp * upgMult);
+            mp += (int)Math.Round(item.BonusMp * upgMult);
             str += item.BonusStats.Str;
             vit += item.BonusStats.Vit;
             mag += item.BonusStats.Mag;

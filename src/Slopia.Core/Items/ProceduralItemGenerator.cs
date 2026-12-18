@@ -38,6 +38,18 @@ public static class ProceduralItemGenerator
             "espadachim_espiritual" => ("Katana Espiritual", HandRule.OneHanded, 9, 3),
             "cavaleiro_draconico" => ("Lanca Draconica", HandRule.TwoHanded, 11, 3),
             "invocador_espiritos" => ("Sino Astral", HandRule.OneHanded, 4, 10),
+            "guerreiro_ki" or "lutador_ki" => ("Faixas de Ki Concentrado", HandRule.TwoHanded, 10, 5),
+            "cavaleiro_antimagia" => ("Espada Nula Enferrujada", HandRule.TwoHanded, 12, 0),
+            "ceifador_serra" or "ceifador_pactos" => ("Serra de Corrente Carmesim", HandRule.TwoHanded, 11, 2),
+            "duelista_arcanos" => ("Baralho de Laminas Arcanas", HandRule.OneHanded, 4, 10),
+            "bruxo_runico" => ("Espada de Prata Runica", HandRule.OneHanded, 8, 5),
+            "andarilho_vazio" => ("Ferrao do Abismo", HandRule.OneHanded, 8, 4),
+            "cacador_cinzas" or "juramentado_cinzas" => ("Espada Longa das Cinzas", HandRule.OneHanded, 9, 2),
+            "lanca_aerea" or "lamina_aerea" => ("Laminas Duplas de Aco Aereo", HandRule.OneHanded, 9, 2),
+            "engenheiro_arcano" or "artifice_tecnomagico" => ("Chave-Canhao Tecnomagica", HandRule.OneHanded, 6, 8),
+            "campeao_olimpo" or "campeao_guerra" => ("Laminas Acorrentadas", HandRule.TwoHanded, 12, 3),
+            "psionico_esper" or "esper_psiquico" => ("Foco Psiquico Cristalino", HandRule.OneHanded, 3, 11),
+            "mestre_almas" or "mestre_espiral" => ("Broca Espiral Ancestral", HandRule.TwoHanded, 11, 4),
             _ => ("Lamina do Viajante", HandRule.OneHanded, 6, 3)
         };
 
@@ -76,10 +88,10 @@ public static class ProceduralItemGenerator
                 BonusHp = 15,
                 BonusStats = new PrimaryStats(0, 1, 0, 0, 0, 0)
             },
-            "ladino" or "assassino" or "ninja" or "pirata" => new ItemInstance
+            "ladino" or "assassino" or "ninja" or "pirata" or "lanca_aerea" or "lamina_aerea" => new ItemInstance
             {
                 Id = $"itm_{Guid.NewGuid():N}"[..14],
-                Name = "Adaga Secundaria",
+                Name = classId is "lanca_aerea" or "lamina_aerea" ? "Lamina Aerea Secundaria" : "Adaga Secundaria",
                 Description = "Lâmina leve para combate com duas mãos.",
                 Slot = EquipmentSlot.OffHand,
                 HandRule = HandRule.OneHanded,
@@ -88,11 +100,205 @@ public static class ProceduralItemGenerator
                 BonusAtk = 4,
                 BonusStats = new PrimaryStats(0, 0, 0, 0, 1, 0)
             },
+            "cacador_cinzas" or "juramentado_cinzas" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Broquel de Cinzas",
+                Description = "Escudo compacto ideal para aparar golpes viscerais.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusDef = 5,
+                BonusMdef = 2,
+                BonusHp = 15,
+                BonusStats = new PrimaryStats(0, 1, 0, 0, 0, 0)
+            },
+            "bruxo_runico" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Medalhao de Prata Runico",
+                Description = "Foco de sinais que vibra diante de monstros e magia.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusDef = 3,
+                BonusMdef = 4,
+                BonusMp = 10,
+                BonusStats = new PrimaryStats(0, 0, 0, 1, 0, 0)
+            },
+            "duelista_arcanos" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Disco de Duelo Runico",
+                Description = "Canaliza cartas de armadilha e duelos arcanos.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusMatk = 3,
+                BonusMdef = 4,
+                BonusStats = new PrimaryStats(0, 0, 0, 0, 0, 1)
+            },
+            "engenheiro_arcano" or "artifice_tecnomagico" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Reator de Pulso Portatil",
+                Description = "Condensador auxiliar para torres e minas tecnomagicas.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusMatk = 3,
+                BonusDef = 2,
+                BonusMp = 12,
+                BonusStats = new PrimaryStats(0, 0, 1, 0, 0, 0)
+            },
+            "andarilho_vazio" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Amuleto de Carapaca",
+                Description = "Reliquia leve do abismo que agiliza esquivas.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusDef = 3,
+                BonusMdef = 3,
+                BonusStats = new PrimaryStats(0, 0, 0, 0, 1, 0)
+            },
+            "psionico_esper" or "esper_psiquico" => new ItemInstance
+            {
+                Id = $"itm_{Guid.NewGuid():N}"[..14],
+                Name = "Prisma Telecinetico",
+                Description = "Amplifica barreiras mentais e ondas psiquicas.",
+                Slot = EquipmentSlot.OffHand,
+                HandRule = HandRule.OffHandOnly,
+                Rarity = ItemRarity.Comum,
+                RequiredLevel = 1,
+                BonusMatk = 4,
+                BonusMp = 12,
+                BonusStats = new PrimaryStats(0, 0, 1, 0, 0, 0)
+            },
             _ => null
         };
         if (offHand is not null)
             offHand.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(offHand);
         return offHand;
+    }
+
+    public static ItemInstance CreateBattleConsumable(string kind)
+    {
+        var item = kind.ToLowerInvariant() switch
+        {
+            "hp_small" => new ItemInstance
+            {
+                Id = $"pot_{Guid.NewGuid():N}"[..14],
+                Name = "Pocao de Vida",
+                Description = "Restaura 90 de Vida instantaneamente em combate ou exploracao.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Comum,
+                IsConsumable = true,
+                RestoreHp = 90,
+                BasePrice = 25
+            },
+            "mp_small" => new ItemInstance
+            {
+                Id = $"pot_{Guid.NewGuid():N}"[..14],
+                Name = "Pocao de Mana",
+                Description = "Restaura 65 de Mana instantaneamente em combate ou exploracao.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Comum,
+                IsConsumable = true,
+                RestoreMp = 65,
+                BasePrice = 25
+            },
+            "antidote" => new ItemInstance
+            {
+                Id = $"ant_{Guid.NewGuid():N}"[..14],
+                Name = "Antidoto Purificador",
+                Description = "Purifica Veneno, Queimadura, Silencio, Cegueira e Lentidao + restaura 35 HP.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Incomum,
+                IsConsumable = true,
+                RestoreHp = 35,
+                CleanseDebuffs = true,
+                BasePrice = 35
+            },
+            "elixir" => new ItemInstance
+            {
+                Id = $"elx_{Guid.NewGuid():N}"[..14],
+                Name = "Elixir Supremo",
+                Description = "Restaura 200 HP, 120 MP e purifica efeitos negativos em batalha.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Raro,
+                IsConsumable = true,
+                RestoreHp = 200,
+                RestoreMp = 120,
+                CleanseDebuffs = true,
+                BasePrice = 110
+            },
+            "fire_bomb" => new ItemInstance
+            {
+                Id = $"bmb_{Guid.NewGuid():N}"[..14],
+                Name = "Bomba Alquimica de Fogo",
+                Description = "Arremessa uma bomba tatica que causa 85 de dano de Fogo e chance de Queimadura.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Incomum,
+                IsConsumable = true,
+                BombDamage = 85,
+                BombElement = ElementType.Fire,
+                BasePrice = 55
+            },
+            _ => new ItemInstance
+            {
+                Id = $"pot_{Guid.NewGuid():N}"[..14],
+                Name = "Pocao de Vida",
+                Description = "Restaura 90 de Vida instantaneamente.",
+                Slot = EquipmentSlot.Amulet,
+                Rarity = ItemRarity.Comum,
+                IsConsumable = true,
+                RestoreHp = 90,
+                BasePrice = 25
+            }
+        };
+        item.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(item);
+        return item;
+    }
+
+    public static ItemInstance CreateForgeMaterial(BiomeType biome, int level, Random rng, bool forceEssence = false)
+    {
+        var isEssence = forceEssence || rng.NextDouble() < 0.45;
+        var (name, desc, rarity) = isEssence
+            ? biome switch
+            {
+                BiomeType.Volcano or BiomeType.Ashlands => ("Essencia Ignea", "Essencia elemental colhida de monstros vulcanicos para Forja e Encantamento.", ItemRarity.Incomum),
+                BiomeType.Tundra or BiomeType.FrozenPeaks => ("Essencia Glacial", "Essencia cristalina de gelo usada em aprimoramentos e imbuicoes.", ItemRarity.Incomum),
+                BiomeType.CorruptedAbyss or BiomeType.ArcaneRuins => ("Fragmento do Vazio", "Essencia arcana rara ideal para encantamentos poderosos na Forja.", ItemRarity.Raro),
+                _ => ("Essencia Eterea", "Essencia arcana usada na Forja para aprimorar, forjar e encantar equipamentos.", ItemRarity.Incomum)
+            }
+            : biome switch
+            {
+                BiomeType.CrystalCavern => ("Minerio Prismatico", "Minerio cristalino de alta pureza para aprimoramento na Forja.", ItemRarity.Raro),
+                BiomeType.Desert or BiomeType.Savanna => ("Minerio Solar", "Minerio dourado resistente utilizado em forjas de armas e armaduras.", ItemRarity.Incomum),
+                _ => ("Minerio de Ferro Arcano", "Minerio refinavel utilizado na Forja das cidades para aprimoramentos +1..+10.", ItemRarity.Comum)
+            };
+
+        var mat = new ItemInstance
+        {
+            Id = $"mat_{Guid.NewGuid():N}"[..14],
+            Name = name,
+            Description = desc,
+            Slot = EquipmentSlot.Amulet,
+            Rarity = rarity,
+            RequiredLevel = 1,
+            IsIdentified = true,
+            IsMaterial = true,
+            BasePrice = 20 + Math.Clamp(level, 1, 100) / 2
+        };
+        mat.Sprite = GameSpriteGenerator.GenerateAndVerifyItemSprite(mat);
+        return mat;
     }
 
     public static ItemInstance RollLootDrop(int level, Random rng)

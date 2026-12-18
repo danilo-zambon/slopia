@@ -15,6 +15,8 @@ public sealed partial class SlopiaRootScreen
     private Point _mouseCell = new(-1, -1);
     private Point _mouseScreenPos = new(-1, -1);
     private bool _mouseOnScreen;
+    private bool _constellationMiddleDragging;
+    private bool _worldMapMiddleDragging;
     private string? _hoverInfoText;
     private const double NormalMouseMoveIntervalSeconds = 0.14;
     private const double DiagonalMouseMoveIntervalSeconds = NormalMouseMoveIntervalSeconds * 2.0;
@@ -88,14 +90,56 @@ public sealed partial class SlopiaRootScreen
             }
         }
 
-        // Interação completa com a Constelação Radial GPU 60 FPS (Hover, Pan, Clique Esq selecionar/desbloquear, Clique Dir Planejar Rota)
-        if (_network.IsConnected && _overlay == ActiveOverlay.SkillTree && snap.Sheet is not null && _constellationSurface.IsVisible)
+        // Interação completa com a Constelação Radial GPU 60 FPS (Hover, Pan Esq/Botão do Meio, Clique Esq selecionar/desbloquear, Clique Dir Planejar Rota)
+        var middleDown = Microsoft.Xna.Framework.Input.Mouse.GetState().MiddleButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+        var activeConstSurf = _constellationSurfaceWide.IsVisible ? _constellationSurfaceWide : _constellationSurface;
+        if (_network.IsConnected && _overlay == ActiveOverlay.SkillTree && snap.Sheet is not null && activeConstSurf.IsVisible)
         {
-            var relX = _mouseScreenPos.X - _constellationSurface.Position.X;
-            var relY = _mouseScreenPos.Y - _constellationSurface.Position.Y;
-            var surfPxW = _constellationSurface.Surface.Width * _constellationSurface.FontSize.X;
-            var surfPxH = _constellationSurface.Surface.Height * _constellationSurface.FontSize.Y;
+            var relX = _mouseScreenPos.X - activeConstSurf.Position.X;
+            var relY = _mouseScreenPos.Y - activeConstSurf.Position.Y;
+            var surfPxW = activeConstSurf.Surface.Width * activeConstSurf.FontSize.X;
+            var surfPxH = activeConstSurf.Surface.Height * activeConstSurf.FontSize.Y;
             var insideCanvas = relX >= 0 && relX < surfPxW && relY >= 0 && relY < surfPxH;
+
+            // Continua arrastando suavemente na horizontal e vertical com o botão do meio (ou esquerdo) mesmo se o cursor encostar na borda
+            if (_constellationMiddleDragging)
+            {
+                if (middleDown)
+                {
+                    var dpx = _mouseScreenPos.X - _constellationDragLastScreenPos.X;
+                    var dpy = _mouseScreenPos.Y - _constellationDragLastScreenPos.Y;
+                    if (dpx != 0 || dpy != 0)
+                    {
+                        _constellationRenderer.PanByPixels(dpx, dpy);
+                        _constellationDragLastScreenPos = _mouseScreenPos;
+                    }
+                    return true;
+                }
+                _constellationMiddleDragging = false;
+            }
+            else if (middleDown && insideCanvas)
+            {
+                // Clique do meio em qualquer lugar do canvas (mesmo sobre um nó) move a Skill Tree livremente em X e Y!
+                _constellationMiddleDragging = true;
+                _constellationDragLastScreenPos = _mouseScreenPos;
+                return true;
+            }
+
+            if (_constellationDragging)
+            {
+                if (state.Mouse.LeftButtonDown)
+                {
+                    var dpx = _mouseScreenPos.X - _constellationDragLastScreenPos.X;
+                    var dpy = _mouseScreenPos.Y - _constellationDragLastScreenPos.Y;
+                    if (dpx != 0 || dpy != 0)
+                    {
+                        _constellationRenderer.PanByPixels(dpx, dpy);
+                        _constellationDragLastScreenPos = _mouseScreenPos;
+                    }
+                    return true;
+                }
+                _constellationDragging = false;
+            }
 
             if (insideCanvas)
             {
@@ -137,31 +181,99 @@ public sealed partial class SlopiaRootScreen
                     _constellationDragLastScreenPos = _mouseScreenPos;
                     return true;
                 }
-
-                if (state.Mouse.LeftButtonDown && _constellationDragging)
-                {
-                    var dpx = _mouseScreenPos.X - _constellationDragLastScreenPos.X;
-                    var dpy = _mouseScreenPos.Y - _constellationDragLastScreenPos.Y;
-                    if (dpx != 0 || dpy != 0)
-                    {
-                        _constellationRenderer.PanByPixels(dpx, dpy);
-                        _constellationDragLastScreenPos = _mouseScreenPos;
-                    }
-                    return true;
-                }
             }
             else
             {
                 _hoveredConstellationNodeId = null;
             }
-
-            if (!state.Mouse.LeftButtonDown)
-                _constellationDragging = false;
         }
         else
         {
             _hoveredConstellationNodeId = null;
             _constellationDragging = false;
+            _constellationMiddleDragging = false;
+        }
+
+        // Interação completa com o Mapa do Mundo GPU 60 FPS ([Tab]: Hover POI, Pan Esq/Meio, Clique Esq Marcar Rota, Clique Dir Limpar)
+        var activeMapSurf = _worldMapSurfaceWide.IsVisible ? _worldMapSurfaceWide : _worldMapSurface;
+        if (_network.IsConnected && _overlay == ActiveOverlay.WorldMap && activeMapSurf.IsVisible)
+        {
+            var relX = _mouseScreenPos.X - activeMapSurf.Position.X;
+            var relY = _mouseScreenPos.Y - activeMapSurf.Position.Y;
+            var surfPxW = activeMapSurf.Surface.Width * activeMapSurf.FontSize.X;
+            var surfPxH = activeMapSurf.Surface.Height * activeMapSurf.FontSize.Y;
+            var insideMap = relX >= 0 && relX < surfPxW && relY >= 0 && relY < surfPxH;
+
+            if (_worldMapMiddleDragging)
+            {
+                if (middleDown)
+                {
+                    var dpx = _mouseScreenPos.X - _worldMapDragLastScreenPos.X;
+                    var dpy = _mouseScreenPos.Y - _worldMapDragLastScreenPos.Y;
+                    if (dpx != 0 || dpy != 0)
+                    {
+                        _minimapRenderer.PanByPixels(dpx, dpy);
+                        _worldMapDragLastScreenPos = _mouseScreenPos;
+                    }
+                    return true;
+                }
+                _worldMapMiddleDragging = false;
+            }
+            else if (middleDown && insideMap)
+            {
+                _worldMapMiddleDragging = true;
+                _worldMapDragLastScreenPos = _mouseScreenPos;
+                return true;
+            }
+
+            if (insideMap)
+            {
+                _minimapRenderer.PickPoiAtPixel(relX, relY);
+
+                if (state.Mouse.RightClicked)
+                {
+                    _minimapRenderer.MarkedDestination = null;
+                    return true;
+                }
+
+                if (state.Mouse.LeftClicked)
+                {
+                    var poi = _minimapRenderer.HoveredPoi;
+                    if (poi is not null)
+                    {
+                        _minimapRenderer.MarkedDestination = (poi.X, poi.Y, poi.Z);
+                    }
+                    else
+                    {
+                        var (wx, wy) = _minimapRenderer.ScreenPixelToWorldCoord(relX, relY);
+                        _minimapRenderer.MarkedDestination = (wx, wy, _worldMapFloorZ);
+                    }
+                    _worldMapDragging = true;
+                    _worldMapDragLastScreenPos = _mouseScreenPos;
+                    _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.65f);
+                    return true;
+                }
+
+                if (state.Mouse.LeftButtonDown && _worldMapDragging)
+                {
+                    var dpx = _mouseScreenPos.X - _worldMapDragLastScreenPos.X;
+                    var dpy = _mouseScreenPos.Y - _worldMapDragLastScreenPos.Y;
+                    if (dpx != 0 || dpy != 0)
+                    {
+                        _minimapRenderer.PanByPixels(dpx, dpy);
+                        _worldMapDragLastScreenPos = _mouseScreenPos;
+                    }
+                    return true;
+                }
+            }
+
+            if (!state.Mouse.LeftButtonDown)
+                _worldMapDragging = false;
+        }
+        else
+        {
+            _worldMapDragging = false;
+            _worldMapMiddleDragging = false;
         }
 
         if (state.Mouse.LeftClicked)
@@ -262,6 +374,9 @@ public sealed partial class SlopiaRootScreen
             case ActiveOverlay.SkillTree:
                 _constellationRenderer.AdjustZoom(delta > 0 ? -0.16f : 0.16f);
                 break;
+            case ActiveOverlay.WorldMap:
+                _minimapRenderer.AdjustZoom(delta > 0 ? -0.20f : 0.20f);
+                break;
             case ActiveOverlay.NpcDialog when snap.ActiveNpcDialog is { ShopOffers.Count: > 0 }:
                 _shopCursor = (_shopCursor + delta + snap.ActiveNpcDialog.ShopOffers.Count) % snap.ActiveNpcDialog.ShopOffers.Count;
                 break;
@@ -340,8 +455,8 @@ public sealed partial class SlopiaRootScreen
         // 4. Clicou em Monstro ou Chefe Multi-Tile próximo (qualquer tile do footprint inicia combate!)
         var monster = world.Monsters.FirstOrDefault(m =>
             m.InBattleId is null && m.Hp > 0 &&
-            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, worldX, worldY));
-        if (monster is not null && WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.TileFootprint, selfPos.X, selfPos.Y) <= 2)
+            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, worldX, worldY));
+        if (monster is not null && WorldMonsterFootprint.DistanceToTile(monster.X, monster.Y, monster.EffectiveFootprintW, monster.EffectiveFootprintH, selfPos.X, selfPos.Y) <= 2)
         {
             _network.EnqueueSend(new InteractIntent());
             return;
@@ -408,12 +523,11 @@ public sealed partial class SlopiaRootScreen
 
         var monster = world.Monsters.FirstOrDefault(m =>
             m.InBattleId is null && m.Hp > 0 &&
-            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.TileFootprint, worldX, worldY));
+            WorldMonsterFootprint.ContainsTile(m.X, m.Y, m.EffectiveFootprintW, m.EffectiveFootprintH, worldX, worldY));
         if (monster is not null)
         {
-            var tag = monster.TileFootprint >= 3 ? "CHEFE DE RAIDE 3x3"
-                : (monster.TileFootprint == 2 ? "COLOSSO 2x2"
-                    : (monster.IsChestGuard ? "GUARDIAO DE BAU" : (monster.IsAggressive ? "AGRESSIVO" : "PACIFICO")));
+            var tag = monster.Glyph == 'Ω' ? "CHEFE DE RAIDE"
+                : (monster.IsChestGuard ? "GUARDIAO DE BAU" : (monster.IsAggressive ? "AGRESSIVO" : "PACIFICO"));
             return $"[{tag}] {monster.Name} Nv.{monster.Level} (Vida {monster.Hp}/{monster.MaxHp}) - Clique p/ lutar";
         }
 

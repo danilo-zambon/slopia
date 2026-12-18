@@ -21,7 +21,10 @@ public enum RetroSfx
     LootPickup,
     Victory,
     Defeat,
-    ChatPing
+    ChatPing,
+    DoorOpen,
+    DoorClose,
+    ChestOpen
 }
 
 /// <summary>
@@ -31,26 +34,48 @@ public enum RetroSfx
 /// - Trilha de combate enérgica em Mi menor / Frígio com bateria retrô
 /// - Efeitos sonoros táteis para passos, ataques, críticos, magias, curas, telegraphs e UI
 /// </summary>
+public enum MusicContext : byte
+{
+    Explore = 0,
+    Town = 1,
+    Dungeon = 2,
+    Battle = 3,
+    BossRaid = 4,
+    PvpFrontier = 5
+}
+
 public sealed class LoopHeroAudioEngine : IDisposable
 {
     private const int SampleRate = 22050;
 
     private readonly Dictionary<RetroSfx, SoundEffect> _sfx = [];
-    private SoundEffect? _exploreBgm;
-    private SoundEffect? _battleBgm;
-    private SoundEffectInstance? _exploreInstance;
-    private SoundEffectInstance? _battleInstance;
+    private readonly Dictionary<MusicContext, SoundEffect> _bgmEffects = [];
+    private readonly Dictionary<MusicContext, SoundEffectInstance> _bgmInstances = [];
+    private MusicContext? _activeContext;
 
     private bool _initialized;
     private bool _disposed;
     private bool _isMuted;
-    private string _activeTrack = "none";
     private float _bgmVolume = 0.26f;
     private float _sfxVolume = 0.46f;
     private readonly Random _pitchRng = new();
 
     public bool IsAvailable { get; private set; }
     public bool IsMuted => _isMuted;
+    public float BgmVolume => _bgmVolume;
+    public float SfxVolume => _sfxVolume;
+
+    public void SetBgmVolume(float volume)
+    {
+        _bgmVolume = Math.Clamp(volume, 0f, 1f);
+        ApplyVolumes();
+    }
+
+    public void SetSfxVolume(float volume)
+    {
+        _sfxVolume = Math.Clamp(volume, 0f, 1f);
+        PlaySfx(RetroSfx.UiClick, 0f, 0.7f);
+    }
 
     public void Initialize()
     {
@@ -61,24 +86,29 @@ public sealed class LoopHeroAudioEngine : IDisposable
         try
         {
             BuildSfxBank();
-            _exploreBgm = CreateSoundEffect(GenerateExploreLoop());
-            _battleBgm = CreateSoundEffect(GenerateBattleLoop());
-
-            _exploreInstance = _exploreBgm.CreateInstance();
-            _exploreInstance.IsLooped = true;
-            _exploreInstance.Volume = _bgmVolume;
-
-            _battleInstance = _battleBgm.CreateInstance();
-            _battleInstance.IsLooped = true;
-            _battleInstance.Volume = _bgmVolume;
+            RegisterTrack(MusicContext.Explore, GenerateExploreLoop());
+            RegisterTrack(MusicContext.Battle, GenerateBattleLoop());
+            RegisterTrack(MusicContext.Town, GenerateTownLoop());
+            RegisterTrack(MusicContext.Dungeon, GenerateDungeonLoop());
+            RegisterTrack(MusicContext.BossRaid, GenerateBossRaidLoop());
+            RegisterTrack(MusicContext.PvpFrontier, GeneratePvpLoop());
 
             IsAvailable = true;
         }
         catch
         {
-            // Se não houver dispositivo de áudio (ex: Linux headless sem OpenAL), degrada sem travar o jogo
             IsAvailable = false;
         }
+    }
+
+    private void RegisterTrack(MusicContext ctx, float[] samples)
+    {
+        var fx = CreateSoundEffect(samples);
+        var inst = fx.CreateInstance();
+        inst.IsLooped = true;
+        inst.Volume = _isMuted ? 0f : _bgmVolume;
+        _bgmEffects[ctx] = fx;
+        _bgmInstances[ctx] = inst;
     }
 
     public void ToggleMute()
@@ -89,34 +119,31 @@ public sealed class LoopHeroAudioEngine : IDisposable
             PlaySfx(RetroSfx.UiClick);
     }
 
-    public void UpdateMusic(bool inBattle)
+    public void UpdateMusic(bool inBattle) =>
+        UpdateMusic(inBattle ? MusicContext.Battle : MusicContext.Explore);
+
+    public void UpdateMusic(MusicContext context)
     {
         if (!IsAvailable || _disposed)
             return;
 
-        var desired = inBattle ? "battle" : "explore";
-        if (desired == _activeTrack)
+        if (_activeContext == context)
             return;
 
-        _activeTrack = desired;
+        _activeContext = context;
         try
         {
-            if (desired == "battle")
+            foreach (var (ctx, inst) in _bgmInstances)
             {
-                _exploreInstance?.Stop();
-                if (_battleInstance is not null)
+                if (ctx == context)
                 {
-                    _battleInstance.Volume = _isMuted ? 0f : _bgmVolume;
-                    _battleInstance.Play();
+                    inst.Volume = _isMuted ? 0f : _bgmVolume;
+                    if (inst.State != SoundState.Playing)
+                        inst.Play();
                 }
-            }
-            else
-            {
-                _battleInstance?.Stop();
-                if (_exploreInstance is not null)
+                else if (inst.State == SoundState.Playing)
                 {
-                    _exploreInstance.Volume = _isMuted ? 0f : _bgmVolume;
-                    _exploreInstance.Play();
+                    inst.Stop();
                 }
             }
         }
@@ -211,8 +238,8 @@ public sealed class LoopHeroAudioEngine : IDisposable
         try
         {
             var vol = _isMuted ? 0f : _bgmVolume;
-            if (_exploreInstance is not null) _exploreInstance.Volume = vol;
-            if (_battleInstance is not null) _battleInstance.Volume = vol;
+            foreach (var inst in _bgmInstances.Values)
+                inst.Volume = vol;
         }
         catch
         {
@@ -236,6 +263,21 @@ public sealed class LoopHeroAudioEngine : IDisposable
         _sfx[RetroSfx.DefendBlock] = CreateSoundEffect(SynthToneSequence([
             (220.0, 0.04, Wave.Square, 0.38),
             (329.63, 0.09, Wave.Triangle, 0.42)
+        ]));
+        _sfx[RetroSfx.DoorOpen] = CreateSoundEffect(SynthToneSequence([
+            (164.81, 0.045, Wave.Triangle, 0.34),
+            (220.0, 0.055, Wave.Saw, 0.22),
+            (293.66, 0.065, Wave.Triangle, 0.28)
+        ]));
+        _sfx[RetroSfx.DoorClose] = CreateSoundEffect(SynthToneSequence([
+            (246.94, 0.04, Wave.Triangle, 0.30),
+            (130.81, 0.07, Wave.Square, 0.36)
+        ]));
+        _sfx[RetroSfx.ChestOpen] = CreateSoundEffect(SynthToneSequence([
+            (329.63, 0.05, Wave.Triangle, 0.36),
+            (493.88, 0.06, Wave.Pulse25, 0.38),
+            (659.25, 0.07, Wave.Pulse25, 0.40),
+            (987.77, 0.14, Wave.Triangle, 0.42)
         ]));
         _sfx[RetroSfx.TakeDamage] = CreateSoundEffect(SynthTakeDamage());
         _sfx[RetroSfx.TelegraphWarn] = CreateSoundEffect(SynthToneSequence([
@@ -743,18 +785,105 @@ public sealed class LoopHeroAudioEngine : IDisposable
         return new SoundEffect(pcm, SampleRate, AudioChannels.Mono);
     }
 
+    private static float[] GenerateTownLoop() =>
+        GenerateProceduralTrack(
+            bpm: 96,
+            bars: 4,
+            bassLine: [48, 48, 55, 55, 57, 57, 53, 55],
+            leadLine: [72, 76, 79, 81, 79, 76, 74, 72, 74, 76, 79, 84, 83, 79, 76, 74],
+            leadWave: Wave.Triangle,
+            bassWave: Wave.Sine,
+            addPercussion: false);
+
+    private static float[] GenerateDungeonLoop() =>
+        GenerateProceduralTrack(
+            bpm: 86,
+            bars: 4,
+            bassLine: [36, 36, 39, 36, 43, 42, 39, 38],
+            leadLine: [60, 0, 63, 62, 60, 0, 58, 60, 63, 0, 67, 66, 63, 62, 60, 0],
+            leadWave: Wave.Pulse25,
+            bassWave: Wave.Triangle,
+            addPercussion: true);
+
+    private static float[] GenerateBossRaidLoop() =>
+        GenerateProceduralTrack(
+            bpm: 152,
+            bars: 4,
+            bassLine: [40, 40, 41, 40, 43, 41, 40, 38],
+            leadLine: [64, 65, 67, 71, 72, 71, 67, 65, 64, 67, 72, 76, 75, 72, 71, 67],
+            leadWave: Wave.Saw,
+            bassWave: Wave.Square,
+            addPercussion: true);
+
+    private static float[] GeneratePvpLoop() =>
+        GenerateProceduralTrack(
+            bpm: 136,
+            bars: 4,
+            bassLine: [45, 45, 48, 45, 50, 48, 47, 45],
+            leadLine: [69, 72, 76, 72, 74, 71, 69, 0, 69, 74, 77, 76, 74, 72, 71, 69],
+            leadWave: Wave.Pulse25,
+            bassWave: Wave.Saw,
+            addPercussion: true);
+
+    private static float[] GenerateProceduralTrack(
+        double bpm,
+        int bars,
+        int[] bassLine,
+        int[] leadLine,
+        Wave leadWave,
+        Wave bassWave,
+        bool addPercussion)
+    {
+        var steps = bars * 16;
+        var stepSec = 60.0 / bpm / 4.0;
+        var totalSamples = (int)(steps * stepSec * SampleRate);
+        var buf = new float[totalSamples];
+
+        for (var st = 0; st < steps; st++)
+        {
+            var startIdx = (int)(st * stepSec * SampleRate);
+            var len = Math.Min(totalSamples - startIdx, (int)(stepSec * SampleRate));
+
+            var leadMidi = leadLine[st % leadLine.Length];
+            var bassMidi = bassLine[(st / 2) % bassLine.Length];
+            var leadFreq = leadMidi > 0 ? MidiToFreq(leadMidi) : 0;
+            var bassFreq = bassMidi > 0 ? MidiToFreq(bassMidi) : 0;
+
+            for (var i = 0; i < len; i++)
+            {
+                var t = i / (double)SampleRate;
+                var env = Adsr(t, stepSec, 0.008, 0.045);
+                var sample = 0f;
+                if (leadFreq > 0)
+                    sample += SampleWave(leadWave, leadFreq * t) * 0.24f * env;
+                if (bassFreq > 0)
+                    sample += SampleWave(bassWave, bassFreq * t) * 0.28f * Adsr(t, stepSec, 0.006, 0.02);
+                if (addPercussion && (st % 4 == 0) && t < 0.06)
+                    sample += MathF.Sin((float)(2 * Math.PI * (120 - t * 1400) * t)) * (float)(1.0 - t / 0.06) * 0.26f;
+                buf[startIdx + i] += sample;
+            }
+        }
+
+        ApplySoftLowPass(buf, 0.38f);
+        Normalize(buf, 0.72f);
+        return buf;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         try
         {
-            _exploreInstance?.Stop();
-            _battleInstance?.Stop();
-            _exploreInstance?.Dispose();
-            _battleInstance?.Dispose();
-            _exploreBgm?.Dispose();
-            _battleBgm?.Dispose();
+            foreach (var inst in _bgmInstances.Values)
+            {
+                inst.Stop();
+                inst.Dispose();
+            }
+            _bgmInstances.Clear();
+            foreach (var fx in _bgmEffects.Values)
+                fx.Dispose();
+            _bgmEffects.Clear();
             foreach (var fx in _sfx.Values)
                 fx.Dispose();
             _sfx.Clear();

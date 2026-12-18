@@ -23,7 +23,7 @@ public sealed partial class TibiaCreatureAtlas
         {
             FacingDirection.North => (HeroesNorthTexture, rect, SpriteEffects.None),
             FacingDirection.East => (HeroesSideTexture, rect, SpriteEffects.None),
-            FacingDirection.West => (HeroesSideTexture, rect, SpriteEffects.FlipHorizontally),
+            FacingDirection.West => (HeroesWestTexture, rect, SpriteEffects.None),
             _ => (HeroesTexture, rect, SpriteEffects.None)
         };
     }
@@ -38,7 +38,7 @@ public sealed partial class TibiaCreatureAtlas
         {
             FacingDirection.North => (NpcsNorthTexture, rect, SpriteEffects.None),
             FacingDirection.East => (NpcsSideTexture, rect, SpriteEffects.None),
-            FacingDirection.West => (NpcsSideTexture, rect, SpriteEffects.FlipHorizontally),
+            FacingDirection.West => (NpcsWestTexture, rect, SpriteEffects.None),
             _ => (NpcsTexture, rect, SpriteEffects.None)
         };
     }
@@ -60,7 +60,7 @@ public sealed partial class TibiaCreatureAtlas
             {
                 FacingDirection.North => (LargeMonstersNorthTexture, r, SpriteEffects.None),
                 FacingDirection.East => (LargeMonstersSideTexture, r, SpriteEffects.None),
-                FacingDirection.West => (LargeMonstersSideTexture, r, SpriteEffects.FlipHorizontally),
+                FacingDirection.West => (LargeMonstersWestTexture, r, SpriteEffects.None),
                 _ => (LargeMonstersTexture, r, SpriteEffects.None)
             };
         }
@@ -70,7 +70,7 @@ public sealed partial class TibiaCreatureAtlas
         {
             FacingDirection.North => (MonstersNorthTexture, rect, SpriteEffects.None),
             FacingDirection.East => (MonstersSideTexture, rect, SpriteEffects.None),
-            FacingDirection.West => (MonstersSideTexture, rect, SpriteEffects.FlipHorizontally),
+            FacingDirection.West => (MonstersWestTexture, rect, SpriteEffects.None),
             _ => (MonstersTexture, rect, SpriteEffects.None)
         };
     }
@@ -88,10 +88,13 @@ public sealed partial class TibiaCreatureAtlas
             for (var f = 0; f < Frames; f++)
             {
                 var cell = new TibiaPixelCanvas(HeroW, HeroH);
-                if (dir == FacingDirection.North)
-                    PaintDetailedHero64North(cell, outfit, f);
-                else
-                    PaintDetailedHero64Side(cell, outfit, f);
+                if (!TryPaintOtspHero(cell, outfit, dir, f))
+                {
+                    if (dir == FacingDirection.North)
+                        PaintDetailedHero64North(cell, outfit, f);
+                    else
+                        PaintDetailedHero64Side(cell, outfit, f);
+                }
                 atlas.BlitFrom(cell, f * HeroW, row * HeroH);
             }
         }
@@ -327,6 +330,9 @@ public sealed partial class TibiaCreatureAtlas
 
     private static void PaintDedicatedNpcDirectional64(TibiaPixelCanvas c, NpcRole role, FacingDirection dir, int f)
     {
+        if (TryPaintOtspNpc(c, role, dir, f))
+            return;
+
         var bob = (f == 1 || f == 3) ? -2 : 0;
         var stride = f == 1 ? 5 : (f == 3 ? -5 : 0);
         var sway = f == 1 ? -2 : (f == 3 ? 2 : 0);
@@ -499,8 +505,15 @@ public sealed partial class TibiaCreatureAtlas
         _ => PixelMaterial.Leather
     };
 
-    private static void PaintMonsterDirectional(TibiaPixelCanvas c, MonsterSpriteKind kind, FacingDirection dir, int f)
+    private void PaintMonsterDirectional(TibiaPixelCanvas c, MonsterSpriteKind kind, FacingDirection dir, int f)
     {
+        if (TryPaintOtspMonster(c, kind, dir, f))
+            return;
+        if (TryPaintPngMonster(c, kind, dir, f))
+            return;
+        if (TryPaintTibiaPixelMonster(c, kind, dir, f))
+            return;
+
         PaintDetailedMonster(c, kind, f);
 
         var sc = c.Width / 64f;
@@ -543,7 +556,7 @@ public sealed partial class TibiaCreatureAtlas
             c.RefinePixelArtInRect(1, 1, c.Width - 2, c.Height - 2, applyInternalAA: true);
             c.AddSelectiveOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
         }
-        else if (dir == FacingDirection.East)
+        else if (dir is FacingDirection.East or FacingDirection.West)
         {
             var shifted = new TibiaPixelCanvas(c.Width, c.Height);
             for (var y = 0; y < c.Height; y++)
@@ -568,6 +581,17 @@ public sealed partial class TibiaCreatureAtlas
             }
             c.RefinePixelArtInRect(1, 1, c.Width - 2, c.Height - 2, applyInternalAA: true);
             c.AddSelectiveOutlineInRect(1, 1, c.Width - 2, c.Height - 2, outline);
+
+            if (dir == FacingDirection.West)
+            {
+                var mirrored = new TibiaPixelCanvas(c.Width, c.Height);
+                for (var y = 0; y < c.Height; y++)
+                {
+                    for (var x = 0; x < c.Width; x++)
+                        mirrored.SetPixel(c.Width - 1 - x, y, c.GetPixel(x, y));
+                }
+                Array.Copy(mirrored.Pixels, c.Pixels, c.Pixels.Length);
+            }
         }
     }
 }

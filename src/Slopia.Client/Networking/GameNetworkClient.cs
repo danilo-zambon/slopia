@@ -32,7 +32,16 @@ public sealed record ClientStateSnapshot(
     int WaystoneOpenVersion,
     AwakeningProgressMessage? LatestAwakening = null,
     GrimoireInspectMessage? InspectedGrimoire = null,
-    FieldEffectEventMessage? LatestFieldEffect = null);
+    FieldEffectEventMessage? LatestFieldEffect = null,
+    WorldMapStateMessage? WorldMap = null,
+    DepotStateMessage? DepotState = null,
+    ForgeStateMessage? ForgeState = null,
+    JournalAndBountiesMessage? JournalState = null,
+    BestiaryStateMessage? BestiaryState = null,
+    GuildStateMessage? GuildState = null,
+    RankingStateMessage? RankingState = null,
+    string? NpcStreamingNpcId = null,
+    string? NpcStreamingText = null);
 
 /// <summary>
 /// Cliente WebSocket assíncrono desacoplado do loop gráfico do SadConsole.
@@ -49,6 +58,11 @@ public sealed class GameNetworkClient : IAsyncDisposable
     private Task? _networkTask;
     private string _activeServerUrl = string.Empty;
     private string _activeUsername = string.Empty;
+    private int _cachedVpOriginX;
+    private int _cachedVpOriginY;
+    private int _cachedVpZ = int.MinValue;
+    private string[]? _cachedVpTileRows;
+    private string[]? _cachedVpBiomeRows;
 
     public Action<string, string>? OnAuthenticated { get; set; }
 
@@ -78,11 +92,20 @@ public sealed class GameNetworkClient : IAsyncDisposable
     public AwakeningProgressMessage? LatestAwakening { get; private set; }
     public GrimoireInspectMessage? InspectedGrimoire { get; private set; }
     public FieldEffectEventMessage? LatestFieldEffect { get; private set; }
+    public WorldMapStateMessage? WorldMap { get; private set; }
+    public DepotStateMessage? DepotState { get; private set; }
+    public ForgeStateMessage? ForgeState { get; private set; }
+    public JournalAndBountiesMessage? JournalState { get; private set; }
+    public BestiaryStateMessage? BestiaryState { get; private set; }
+    public GuildStateMessage? GuildState { get; private set; }
+    public RankingStateMessage? RankingState { get; private set; }
+    public string? NpcStreamingNpcId { get; private set; }
+    public string? NpcStreamingText { get; private set; }
 
     public void DismissAwakening() { lock (_stateLock) LatestAwakening = null; }
     public void ClearInspectedGrimoire() { lock (_stateLock) InspectedGrimoire = null; }
 
-    public void Connect(string serverUrl, string playerName, string password, string? specializedClassId = null)
+    public void Connect(string serverUrl, string playerName, string password, string? specializedClassId = null, CharacterAppearanceDto? appearance = null)
     {
         if (IsConnecting || IsConnected)
             return;
@@ -94,7 +117,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
         IsConnecting = true;
         StatusText = $"Conectando a {normalizedUrl}...";
         _cts = new CancellationTokenSource();
-        _networkTask = Task.Run(() => RunNetworkLoopAsync(normalizedUrl, _activeUsername, password, specializedClassId, _cts.Token));
+        _networkTask = Task.Run(() => RunNetworkLoopAsync(normalizedUrl, _activeUsername, password, specializedClassId, appearance, _cts.Token));
     }
 
     /// <summary>
@@ -210,7 +233,16 @@ public sealed class GameNetworkClient : IAsyncDisposable
                 WaystoneOpenVersion,
                 LatestAwakening,
                 InspectedGrimoire,
-                LatestFieldEffect);
+                LatestFieldEffect,
+                WorldMap,
+                DepotState,
+                ForgeState,
+                JournalState,
+                BestiaryState,
+                GuildState,
+                RankingState,
+                NpcStreamingNpcId,
+                NpcStreamingText);
         }
     }
 
@@ -230,7 +262,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
         }
     }
 
-    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, string password, string? specializedClassId, CancellationToken ct)
+    private async Task RunNetworkLoopAsync(string serverUrl, string playerName, string password, string? specializedClassId, CharacterAppearanceDto? appearance, CancellationToken ct)
     {
         try
         {
@@ -253,7 +285,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
             IsConnected = true;
             StatusText = "Autenticando...";
 
-            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName, specializedClassId, password)), ct);
+            await SendRawAsync(_socket, ProtocolSerializer.SerializeClient(new LoginIntent(playerName, specializedClassId, password, appearance)), ct);
 
             var sendLoop = Task.Run(() => SendLoopAsync(_socket, ct), ct);
             var receiveLoop = Task.Run(() => ReceiveLoopAsync(_socket, ct), ct);
@@ -346,8 +378,30 @@ public sealed class GameNetworkClient : IAsyncDisposable
                     break;
 
                 case WorldSnapshotMessage world:
-                    LatestWorld = world;
-                    ActiveWorldEvent = world.ActiveEvent;
+                    if (world.ViewportTileRows is { Length: > 0 })
+                    {
+                        _cachedVpOriginX = world.ViewportOriginX;
+                        _cachedVpOriginY = world.ViewportOriginY;
+                        _cachedVpZ = world.CurrentZ;
+                        _cachedVpTileRows = world.ViewportTileRows;
+                        _cachedVpBiomeRows = world.ViewportBiomeRows;
+                        LatestWorld = world;
+                    }
+                    else if (world.ViewportDeltaUnchanged && _cachedVpTileRows is { Length: > 0 } && _cachedVpZ == world.CurrentZ)
+                    {
+                        LatestWorld = world with
+                        {
+                            ViewportOriginX = _cachedVpOriginX,
+                            ViewportOriginY = _cachedVpOriginY,
+                            ViewportTileRows = _cachedVpTileRows,
+                            ViewportBiomeRows = _cachedVpBiomeRows
+                        };
+                    }
+                    else
+                    {
+                        LatestWorld = world;
+                    }
+                    ActiveWorldEvent = LatestWorld.ActiveEvent;
                     if (world.Self.InBattleId is null)
                     {
                         ActiveBattle = null;
@@ -398,6 +452,8 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case NpcDialogMessage npcMsg:
                     ActiveNpcDialog = npcMsg.Dialog;
+                    NpcStreamingNpcId = null;
+                    NpcStreamingText = null;
                     NpcDialogVersion++;
                     break;
 
@@ -437,6 +493,46 @@ public sealed class GameNetworkClient : IAsyncDisposable
 
                 case GrimoireInspectMessage grimoire:
                     InspectedGrimoire = grimoire;
+                    break;
+
+                case WorldMapStateMessage mapMsg:
+                    WorldMap = mapMsg;
+                    break;
+
+                case DepotStateMessage depotMsg:
+                    DepotState = depotMsg;
+                    break;
+
+                case ForgeStateMessage forgeMsg:
+                    ForgeState = forgeMsg;
+                    break;
+
+                case JournalAndBountiesMessage journalMsg:
+                    JournalState = journalMsg;
+                    break;
+
+                case BestiaryStateMessage bestiaryMsg:
+                    BestiaryState = bestiaryMsg;
+                    break;
+
+                case GuildStateMessage guildMsg:
+                    GuildState = guildMsg;
+                    break;
+
+                case RankingStateMessage rankMsg:
+                    RankingState = rankMsg;
+                    break;
+
+                case NpcDialogStreamChunkMessage streamChunk:
+                    if (!string.Equals(NpcStreamingNpcId, streamChunk.NpcId, StringComparison.Ordinal))
+                    {
+                        NpcStreamingNpcId = streamChunk.NpcId;
+                        NpcStreamingText = string.Empty;
+                    }
+                    if (!string.IsNullOrEmpty(streamChunk.DeltaText))
+                        NpcStreamingText += streamChunk.DeltaText;
+                    if (streamChunk.IsComplete)
+                        NpcDialogVersion++;
                     break;
 
                 case FieldEffectEventMessage fieldEvt:

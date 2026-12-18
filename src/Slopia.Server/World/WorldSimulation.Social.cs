@@ -84,9 +84,12 @@ public sealed partial class WorldSimulation
                 break;
 
             default:
-                BroadcastLogLocked(outbox, "global", $"[Global] {player.Record.Name}: {raw}");
-                BroadcastSpeechBubbleLocked(player.Record.Id, player.Record.Name, raw, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
+            {
+                var gPrefix = !string.IsNullOrWhiteSpace(player.Record.GuildTag) ? $"[{player.Record.GuildTag}] " : "";
+                BroadcastLogLocked(outbox, "global", $"[Global] {gPrefix}{player.Record.Name}: {raw}");
+                BroadcastSpeechBubbleLocked(player.Record.Id, $"{gPrefix}{player.Record.Name}", raw, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
                 break;
+            }
         }
     }
 
@@ -101,9 +104,26 @@ public sealed partial class WorldSimulation
                 if (parts.Length >= 2)
                 {
                     var text = raw[(parts[0].Length)..].Trim();
-                    BroadcastLogLocked(outbox, "global", $"[Global] {player.Record.Name}: {text}");
-                    BroadcastSpeechBubbleLocked(player.Record.Id, player.Record.Name, text, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
+                    var gPrefix = !string.IsNullOrWhiteSpace(player.Record.GuildTag) ? $"[{player.Record.GuildTag}] " : "";
+                    BroadcastLogLocked(outbox, "global", $"[Global] {gPrefix}{player.Record.Name}: {text}");
+                    BroadcastSpeechBubbleLocked(player.Record.Id, $"{gPrefix}{player.Record.Name}", text, player.Record.X, player.Record.Y, player.Record.Z, ChatChannel.Global, isNpc: false, outbox);
                 }
+                return true;
+
+            case "/guild" or "/guilda":
+                if (string.IsNullOrWhiteSpace(player.Record.GuildId))
+                {
+                    outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Voce nao pertence a uma Guilda. Crie ou aceite convite em [P] Social -> Guilda.")));
+                }
+                else if (parts.Length >= 2)
+                {
+                    var text = raw[(parts[0].Length)..].Trim();
+                    BroadcastGuildMessageLocked(player.Record.GuildId, $"[GUILD] [{player.Record.GuildTag}] {player.Record.Name}: {text}", outbox);
+                }
+                return true;
+
+            case "/ranking" or "/rank":
+                HandleRequestRankingLocked(player, outbox);
                 return true;
 
             case "/l" or "/local":

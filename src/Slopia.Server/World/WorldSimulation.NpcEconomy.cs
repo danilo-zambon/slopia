@@ -518,6 +518,12 @@ public sealed partial class WorldSimulation
 
     private void HandleUseItemLocked(ConnectedPlayer player, string itemId, List<OutboundMessage> outbox)
     {
+        if (player.InBattleId is not null)
+        {
+            outbox.Add(new OutboundMessage(player.Record.Id, new ErrorMessage("Em combate, use consumiveis pelo cinto rapido da Arena BTA [F1-F4].")));
+            return;
+        }
+
         var item = player.Record.Inventory.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
         if (item is null || !item.IsConsumable)
         {

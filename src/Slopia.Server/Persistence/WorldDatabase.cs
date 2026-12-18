@@ -5,6 +5,7 @@ using Slopia.Core.Classes;
 using Slopia.Core.Effects;
 using Slopia.Core.Items;
 using Slopia.Core.Models;
+using Slopia.Core.Protocol;
 using Slopia.Core.Sprites;
 
 namespace Slopia.Server.Persistence;
@@ -42,6 +43,9 @@ public sealed class PlayerRecord
     public List<BuildBindingVowId> ActiveBuildVows { get; set; } = [];
     public int RespecCount { get; set; }
     public List<string> UnlockedAdaptiveBridges { get; set; } = [];
+    public CharacterAppearanceDto Appearance { get; set; } = new();
+    public string? GuildId { get; set; }
+    public string? GuildTag { get; set; }
 }
 
 public sealed class NpcMemoryRecord
@@ -188,6 +192,7 @@ public sealed class WorldDatabase
                         active_vows_json TEXT NOT NULL DEFAULT '[]',
                         respec_count INTEGER NOT NULL DEFAULT 0,
                         adaptive_bridges_json TEXT NOT NULL DEFAULT '[]',
+                        appearance_json TEXT NOT NULL DEFAULT '',
                         updated_at TEXT NOT NULL
                     );
 
@@ -257,6 +262,81 @@ public sealed class WorldDatabase
                         priority_killer_id TEXT,
                         priority_until_utc TEXT,
                         expires_at_utc TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS player_explored_sectors (
+                        player_id TEXT NOT NULL,
+                        sector_x INTEGER NOT NULL,
+                        sector_y INTEGER NOT NULL,
+                        z INTEGER NOT NULL,
+                        dominant_biome INTEGER NOT NULL DEFAULT 0,
+                        hunt_name TEXT,
+                        rec_level INTEGER NOT NULL DEFAULT 1,
+                        species_json TEXT NOT NULL DEFAULT '[]',
+                        discovered_at TEXT NOT NULL,
+                        PRIMARY KEY (player_id, sector_x, sector_y, z)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS player_depots (
+                        player_id TEXT PRIMARY KEY,
+                        stored_gold INTEGER NOT NULL DEFAULT 0,
+                        items_json TEXT NOT NULL DEFAULT '[]',
+                        updated_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS player_bounty_quests (
+                        player_id TEXT NOT NULL,
+                        contract_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        hunt_name TEXT NOT NULL,
+                        target_species TEXT NOT NULL,
+                        biome INTEGER NOT NULL DEFAULT 0,
+                        floor_z INTEGER NOT NULL DEFAULT 0,
+                        progress INTEGER NOT NULL DEFAULT 0,
+                        goal INTEGER NOT NULL DEFAULT 5,
+                        reward_gold INTEGER NOT NULL DEFAULT 100,
+                        reward_xp INTEGER NOT NULL DEFAULT 100,
+                        reward_mats INTEGER NOT NULL DEFAULT 1,
+                        claimed INTEGER NOT NULL DEFAULT 0,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (player_id, contract_id)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS player_bestiary_kills (
+                        player_id TEXT NOT NULL,
+                        species_name TEXT NOT NULL,
+                        biome INTEGER NOT NULL DEFAULT 0,
+                        hunt_name TEXT NOT NULL DEFAULT '',
+                        kills INTEGER NOT NULL DEFAULT 0,
+                        glyph TEXT NOT NULL DEFAULT 'm',
+                        color_hex TEXT NOT NULL DEFAULT '#FF6666',
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (player_id, species_name)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS guilds (
+                        guild_id TEXT PRIMARY KEY,
+                        name TEXT UNIQUE NOT NULL,
+                        tag TEXT UNIQUE NOT NULL,
+                        leader_id TEXT NOT NULL,
+                        vault_gold INTEGER NOT NULL DEFAULT 0,
+                        vault_items_json TEXT NOT NULL DEFAULT '[]',
+                        created_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS guild_members (
+                        guild_id TEXT NOT NULL,
+                        player_id TEXT PRIMARY KEY,
+                        role INTEGER NOT NULL DEFAULT 0,
+                        joined_at TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS guild_bank_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        guild_id TEXT NOT NULL,
+                        actor_name TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        created_at TEXT NOT NULL
                     );
 
                     CREATE TABLE IF NOT EXISTS world_state (
@@ -333,7 +413,8 @@ public sealed class WorldDatabase
             ("individuality_json", "TEXT NOT NULL DEFAULT ''"),
             ("active_vows_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("respec_count", "INTEGER NOT NULL DEFAULT 0"),
-            ("adaptive_bridges_json", "TEXT NOT NULL DEFAULT '[]'")
+            ("adaptive_bridges_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("appearance_json", "TEXT NOT NULL DEFAULT ''")
         };
 
         foreach (var (colName, colDef) in requiredColumns)
@@ -377,7 +458,8 @@ public sealed class WorldDatabase
         ClassCatalog classes,
         string? requestedSpecializedClassId,
         Random rng,
-        bool requirePassword = true)
+        bool requirePassword = true,
+        CharacterAppearanceDto? requestedAppearance = null)
     {
         var normalizedName = name.Trim();
         var trimmedPass = password?.Trim() ?? string.Empty;
@@ -403,7 +485,7 @@ public sealed class WorldDatabase
                            str, vit, mag, spr, dex, lck, hp, mp, x, y,
                            equipment_json, inventory_json, unlocked_nodes_json, gold, skill_ranks_json, equipped_skills_json,
                            password_hash, password_salt, captured_companions_json, z, discovered_waystones_json,
-                           individuality_json, active_vows_json, respec_count, adaptive_bridges_json
+                           individuality_json, active_vows_json, respec_count, adaptive_bridges_json, appearance_json
                     FROM players
                     WHERE name = $name COLLATE NOCASE
                     LIMIT 1;
@@ -457,6 +539,9 @@ public sealed class WorldDatabase
                     var adaptiveBridges = reader.IsDBNull(32)
                         ? new List<string>()
                         : DeserializeOrDefault(reader.GetString(32), new List<string>());
+                    var appearance = reader.IsDBNull(33) || string.IsNullOrWhiteSpace(reader.GetString(33))
+                        ? new CharacterAppearanceDto()
+                        : DeserializeOrDefault(reader.GetString(33), new CharacterAppearanceDto());
                     if (!discoveredWaystones.Contains("ws_vila_slopia", StringComparer.OrdinalIgnoreCase))
                     {
                         discoveredWaystones.Insert(0, "ws_vila_slopia");
@@ -504,7 +589,8 @@ public sealed class WorldDatabase
                         Individuality = individuality,
                         ActiveBuildVows = activeVows,
                         RespecCount = respecCount,
-                        UnlockedAdaptiveBridges = adaptiveBridges
+                        UnlockedAdaptiveBridges = adaptiveBridges,
+                        Appearance = appearance
                     };
 
                     if (loaded.Individuality is null)
@@ -581,7 +667,8 @@ public sealed class WorldDatabase
                 UnlockedNodeIds = [],
                 DiscoveredWaystoneIds = ["ws_vila_slopia"],
                 PasswordHash = newHash,
-                PasswordSalt = newSalt
+                PasswordSalt = newSalt,
+                Appearance = requestedAppearance ?? new CharacterAppearanceDto()
             };
 
             // v6.0: Síntese da Individualidade Única + Árvore Radial Unificada de 145 nós + Auditoria de Diversidade!
@@ -1406,7 +1493,7 @@ public sealed class WorldDatabase
                 str, vit, mag, spr, dex, lck, hp, mp, x, y, z, gold,
                 equipment_json, inventory_json, unlocked_nodes_json, skill_ranks_json, equipped_skills_json,
                 captured_companions_json, discovered_waystones_json, password_hash, password_salt,
-                individuality_json, active_vows_json, respec_count, adaptive_bridges_json, updated_at
+                individuality_json, active_vows_json, respec_count, adaptive_bridges_json, appearance_json, updated_at
             )
             VALUES (
                 $id, $name, $level, $xp, $unspentStat, $unspentSkill,
@@ -1414,7 +1501,7 @@ public sealed class WorldDatabase
                 $str, $vit, $mag, $spr, $dex, $lck, $hp, $mp, $x, $y, $z, $gold,
                 $equipJson, $invJson, $nodesJson, $ranksJson, $eqSkillsJson,
                 $capturedJson, $waystonesJson, $passwordHash, $passwordSalt,
-                $individualityJson, $vowsJson, $respecCount, $adaptiveBridgesJson, $updatedAt
+                $individualityJson, $vowsJson, $respecCount, $adaptiveBridgesJson, $appearanceJson, $updatedAt
             )
             ON CONFLICT(id) DO UPDATE SET
                 level = excluded.level,
@@ -1448,6 +1535,7 @@ public sealed class WorldDatabase
                 active_vows_json = excluded.active_vows_json,
                 respec_count = excluded.respec_count,
                 adaptive_bridges_json = excluded.adaptive_bridges_json,
+                appearance_json = excluded.appearance_json,
                 updated_at = excluded.updated_at;
             """;
         cmd.Parameters.AddWithValue("$id", record.Id);
@@ -1483,6 +1571,7 @@ public sealed class WorldDatabase
         cmd.Parameters.AddWithValue("$vowsJson", JsonSerializer.Serialize(record.ActiveBuildVows, JsonOptions));
         cmd.Parameters.AddWithValue("$respecCount", record.RespecCount);
         cmd.Parameters.AddWithValue("$adaptiveBridgesJson", JsonSerializer.Serialize(record.UnlockedAdaptiveBridges, JsonOptions));
+        cmd.Parameters.AddWithValue("$appearanceJson", JsonSerializer.Serialize(record.Appearance ?? new CharacterAppearanceDto(), JsonOptions));
         cmd.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
         cmd.ExecuteNonQuery();
     }
@@ -1625,6 +1714,827 @@ public sealed class WorldDatabase
             if (!reader.Read())
                 return (0, 0, 0);
             return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
+        }
+    }
+
+    public void UpsertExploredSectors(string playerId, IEnumerable<ExploredSectorDto> sectors)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO player_explored_sectors (player_id, sector_x, sector_y, z, dominant_biome, hunt_name, rec_level, species_json, discovered_at)
+                VALUES ($pid, $sx, $sy, $z, $biome, $hunt, $lvl, $spec, $at)
+                ON CONFLICT(player_id, sector_x, sector_y, z) DO UPDATE SET
+                    dominant_biome = excluded.dominant_biome,
+                    hunt_name = COALESCE(excluded.hunt_name, player_explored_sectors.hunt_name),
+                    rec_level = excluded.rec_level,
+                    species_json = excluded.species_json;
+                """;
+            var pPid = cmd.Parameters.Add("$pid", SqliteType.Text);
+            var pSx = cmd.Parameters.Add("$sx", SqliteType.Integer);
+            var pSy = cmd.Parameters.Add("$sy", SqliteType.Integer);
+            var pZ = cmd.Parameters.Add("$z", SqliteType.Integer);
+            var pBiome = cmd.Parameters.Add("$biome", SqliteType.Integer);
+            var pHunt = cmd.Parameters.Add("$hunt", SqliteType.Text);
+            var pLvl = cmd.Parameters.Add("$lvl", SqliteType.Integer);
+            var pSpec = cmd.Parameters.Add("$spec", SqliteType.Text);
+            var pAt = cmd.Parameters.Add("$at", SqliteType.Text);
+            var now = DateTimeOffset.UtcNow.ToString("O");
+
+            foreach (var s in sectors)
+            {
+                pPid.Value = playerId;
+                pSx.Value = s.SectorX;
+                pSy.Value = s.SectorY;
+                pZ.Value = s.Z;
+                pBiome.Value = (int)s.DominantBiome;
+                pHunt.Value = (object?)s.HuntName ?? DBNull.Value;
+                pLvl.Value = s.RecommendedLevel;
+                pSpec.Value = JsonSerializer.Serialize(s.HuntSpecies ?? [], JsonOptions);
+                pAt.Value = now;
+                cmd.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
+    }
+
+    public List<ExploredSectorDto> LoadExploredSectors(string playerId, int? filterZ = null)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = filterZ.HasValue
+                ? "SELECT sector_x, sector_y, z, dominant_biome, hunt_name, rec_level, species_json FROM player_explored_sectors WHERE player_id = $pid AND z = $z;"
+                : "SELECT sector_x, sector_y, z, dominant_biome, hunt_name, rec_level, species_json FROM player_explored_sectors WHERE player_id = $pid;";
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            if (filterZ.HasValue)
+                cmd.Parameters.AddWithValue("$z", filterZ.Value);
+
+            var list = new List<ExploredSectorDto>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var specJson = reader.IsDBNull(6) ? "[]" : reader.GetString(6);
+                list.Add(new ExploredSectorDto(
+                    reader.GetInt32(0),
+                    reader.GetInt32(1),
+                    reader.GetInt32(2),
+                    (BiomeType)reader.GetInt32(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.GetInt32(5),
+                    DeserializeOrDefault<List<string>>(specJson, [])));
+            }
+            return list;
+        }
+    }
+
+    public (int StoredGold, List<ItemInstance> Items) LoadDepot(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT stored_gold, items_json FROM player_depots WHERE player_id = $pid LIMIT 1;";
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read())
+                return (0, []);
+            var gold = reader.GetInt32(0);
+            var items = DeserializeOrDefault<List<ItemInstance>>(reader.GetString(1), []);
+            return (gold, items);
+        }
+    }
+
+    /// <summary>
+    /// Transfere ouro entre o personagem e o Depot Seguro em uma única transação atômica ACID (anti-duplicação).
+    /// goldDeltaToDepot &gt; 0 deposita; &lt; 0 saca.
+    /// </summary>
+    public (bool Ok, string Message, int NewStoredGold) TransferDepotGoldAtomic(PlayerRecord player, int goldDeltaToDepot)
+    {
+        if (goldDeltaToDepot == 0)
+            return (false, "Informe um valor maior que zero.", LoadDepot(player.Id).StoredGold);
+
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            int currentStored = 0;
+            string itemsJson = "[]";
+            using (var sel = conn.CreateCommand())
+            {
+                sel.Transaction = tx;
+                sel.CommandText = "SELECT stored_gold, items_json FROM player_depots WHERE player_id = $pid LIMIT 1;";
+                sel.Parameters.AddWithValue("$pid", player.Id);
+                using var r = sel.ExecuteReader();
+                if (r.Read())
+                {
+                    currentStored = r.GetInt32(0);
+                    itemsJson = r.GetString(1);
+                }
+            }
+
+            if (goldDeltaToDepot > 0 && player.Gold < goldDeltaToDepot)
+                return (false, "Ouro insuficiente na mochila para depositar.", currentStored);
+            if (goldDeltaToDepot < 0 && currentStored < -goldDeltaToDepot)
+                return (false, "Ouro insuficiente no Depot para sacar.", currentStored);
+
+            var nextPlayerGold = player.Gold - goldDeltaToDepot;
+            var nextStoredGold = currentStored + goldDeltaToDepot;
+
+            using (var upP = conn.CreateCommand())
+            {
+                upP.Transaction = tx;
+                upP.CommandText = "UPDATE players SET gold = $g, updated_at = $at WHERE id = $pid;";
+                upP.Parameters.AddWithValue("$g", nextPlayerGold);
+                upP.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+                upP.Parameters.AddWithValue("$pid", player.Id);
+                upP.ExecuteNonQuery();
+            }
+
+            using (var upD = conn.CreateCommand())
+            {
+                upD.Transaction = tx;
+                upD.CommandText = """
+                    INSERT INTO player_depots (player_id, stored_gold, items_json, updated_at)
+                    VALUES ($pid, $g, $items, $at)
+                    ON CONFLICT(player_id) DO UPDATE SET stored_gold = excluded.stored_gold, updated_at = excluded.updated_at;
+                    """;
+                upD.Parameters.AddWithValue("$pid", player.Id);
+                upD.Parameters.AddWithValue("$g", nextStoredGold);
+                upD.Parameters.AddWithValue("$items", itemsJson);
+                upD.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+                upD.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+            player.Gold = nextPlayerGold;
+            var msg = goldDeltaToDepot > 0
+                ? $"Depositou {goldDeltaToDepot}g no Depot Seguro (Saldo: {nextStoredGold}g)."
+                : $"Sacou {-goldDeltaToDepot}g do Depot Seguro (Saldo: {nextStoredGold}g).";
+            return (true, msg, nextStoredGold);
+        }
+    }
+
+    /// <summary>
+    /// Move um item entre a mochila do personagem e o Baú do Depot (48 slots) em transação atômica ACID (anti-duplicação).
+    /// </summary>
+    public (bool Ok, string Message, List<ItemInstance> StoredItems, int StoredGold) TransferDepotItemAtomic(
+        PlayerRecord player,
+        string itemId,
+        bool toDepot,
+        int maxSlots = 48)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            var storedGold = 0;
+            var depotItems = new List<ItemInstance>();
+            using (var sel = conn.CreateCommand())
+            {
+                sel.Transaction = tx;
+                sel.CommandText = "SELECT stored_gold, items_json FROM player_depots WHERE player_id = $pid LIMIT 1;";
+                sel.Parameters.AddWithValue("$pid", player.Id);
+                using var r = sel.ExecuteReader();
+                if (r.Read())
+                {
+                    storedGold = r.GetInt32(0);
+                    depotItems = DeserializeOrDefault<List<ItemInstance>>(r.GetString(1), []);
+                }
+            }
+
+            string msg;
+            if (toDepot)
+            {
+                if (depotItems.Count >= maxSlots)
+                    return (false, $"Depot cheio ({depotItems.Count}/{maxSlots} slots).", depotItems, storedGold);
+                var item = player.Inventory.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+                if (item is null)
+                    return (false, "Item nao encontrado na mochila.", depotItems, storedGold);
+                // Anti-duplicação extra: garante que o mesmo ItemId não já esteja no depot
+                if (depotItems.Any(i => i.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase)))
+                    return (false, "Item ja consta no Depot.", depotItems, storedGold);
+
+                player.Inventory.Remove(item);
+                depotItems.Add(item);
+                msg = $"Guardou [{item.Name}] no Depot Seguro ({depotItems.Count}/{maxSlots}).";
+            }
+            else
+            {
+                var item = depotItems.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+                if (item is null)
+                    return (false, "Item nao encontrado no Depot.", depotItems, storedGold);
+                depotItems.Remove(item);
+                player.Inventory.Add(item);
+                msg = $"Retirou [{item.Name}] do Depot Seguro.";
+            }
+
+            using (var upP = conn.CreateCommand())
+            {
+                upP.Transaction = tx;
+                upP.CommandText = "UPDATE players SET inventory_json = $inv, updated_at = $at WHERE id = $pid;";
+                upP.Parameters.AddWithValue("$inv", JsonSerializer.Serialize(player.Inventory, JsonOptions));
+                upP.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+                upP.Parameters.AddWithValue("$pid", player.Id);
+                upP.ExecuteNonQuery();
+            }
+
+            using (var upD = conn.CreateCommand())
+            {
+                upD.Transaction = tx;
+                upD.CommandText = """
+                    INSERT INTO player_depots (player_id, stored_gold, items_json, updated_at)
+                    VALUES ($pid, $g, $items, $at)
+                    ON CONFLICT(player_id) DO UPDATE SET items_json = excluded.items_json, updated_at = excluded.updated_at;
+                    """;
+                upD.Parameters.AddWithValue("$pid", player.Id);
+                upD.Parameters.AddWithValue("$g", storedGold);
+                upD.Parameters.AddWithValue("$items", JsonSerializer.Serialize(depotItems, JsonOptions));
+                upD.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+                upD.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+            return (true, msg, depotItems, storedGold);
+        }
+    }
+
+    public List<QuestJournalEntryDto> LoadPlayerBounties(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT contract_id, title, hunt_name, target_species, floor_z, progress, goal, reward_gold, reward_xp, claimed
+                FROM player_bounty_quests WHERE player_id = $pid ORDER BY updated_at DESC;
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            var list = new List<QuestJournalEntryDto>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var prog = r.GetInt32(5);
+                var goal = r.GetInt32(6);
+                var claimed = r.GetInt32(9) == 1;
+                list.Add(new QuestJournalEntryDto(
+                    r.GetString(0),
+                    r.GetString(1),
+                    "Quadro de Cacadas",
+                    r.GetString(3),
+                    r.GetString(2),
+                    r.GetInt32(4),
+                    prog,
+                    goal,
+                    r.GetInt32(7),
+                    r.GetInt32(8),
+                    prog >= goal,
+                    claimed,
+                    true));
+            }
+            return list;
+        }
+    }
+
+    public void UpsertPlayerBounty(
+        string playerId,
+        string contractId,
+        string title,
+        string huntName,
+        string targetSpecies,
+        BiomeType biome,
+        int floorZ,
+        int progress,
+        int goal,
+        int rewardGold,
+        int rewardXp,
+        int rewardMats,
+        bool claimed)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO player_bounty_quests (player_id, contract_id, title, hunt_name, target_species, biome, floor_z, progress, goal, reward_gold, reward_xp, reward_mats, claimed, updated_at)
+                VALUES ($pid, $cid, $title, $hunt, $sp, $b, $z, $prog, $goal, $g, $xp, $mats, $claimed, $at)
+                ON CONFLICT(player_id, contract_id) DO UPDATE SET
+                    progress = excluded.progress,
+                    claimed = excluded.claimed,
+                    updated_at = excluded.updated_at;
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.Parameters.AddWithValue("$cid", contractId);
+            cmd.Parameters.AddWithValue("$title", title);
+            cmd.Parameters.AddWithValue("$hunt", huntName);
+            cmd.Parameters.AddWithValue("$sp", targetSpecies);
+            cmd.Parameters.AddWithValue("$b", (int)biome);
+            cmd.Parameters.AddWithValue("$z", floorZ);
+            cmd.Parameters.AddWithValue("$prog", progress);
+            cmd.Parameters.AddWithValue("$goal", goal);
+            cmd.Parameters.AddWithValue("$g", rewardGold);
+            cmd.Parameters.AddWithValue("$xp", rewardXp);
+            cmd.Parameters.AddWithValue("$mats", rewardMats);
+            cmd.Parameters.AddWithValue("$claimed", claimed ? 1 : 0);
+            cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public int IncrementBestiaryKill(string playerId, string speciesName, BiomeType biome, string huntName, char glyph, string colorHex)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO player_bestiary_kills (player_id, species_name, biome, hunt_name, kills, glyph, color_hex, updated_at)
+                VALUES ($pid, $sp, $b, $hunt, 1, $gl, $col, $at)
+                ON CONFLICT(player_id, species_name) DO UPDATE SET
+                    kills = player_bestiary_kills.kills + 1,
+                    hunt_name = CASE WHEN excluded.hunt_name <> '' THEN excluded.hunt_name ELSE player_bestiary_kills.hunt_name END,
+                    updated_at = excluded.updated_at
+                RETURNING kills;
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.Parameters.AddWithValue("$sp", speciesName);
+            cmd.Parameters.AddWithValue("$b", (int)biome);
+            cmd.Parameters.AddWithValue("$hunt", huntName ?? string.Empty);
+            cmd.Parameters.AddWithValue("$gl", glyph.ToString());
+            cmd.Parameters.AddWithValue("$col", string.IsNullOrWhiteSpace(colorHex) ? "#FF6666" : colorHex);
+            cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            return Convert.ToInt32(cmd.ExecuteScalar() ?? 1);
+        }
+    }
+
+    public List<(string SpeciesName, BiomeType Biome, string HuntName, int Kills, char Glyph, string ColorHex)> LoadPlayerBestiaryKills(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT species_name, biome, hunt_name, kills, glyph, color_hex FROM player_bestiary_kills WHERE player_id = $pid ORDER BY kills DESC, species_name ASC;";
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            var list = new List<(string, BiomeType, string, int, char, string)>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var gStr = r.GetString(4);
+                list.Add((r.GetString(0), (BiomeType)r.GetInt32(1), r.GetString(2), r.GetInt32(3), gStr.Length > 0 ? gStr[0] : 'm', r.GetString(5)));
+            }
+            return list;
+        }
+    }
+
+    public Dictionary<string, List<string>> LoadBestiaryKnownSkillNamesByMonster()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT monster_name, skills_json FROM bestiary_templates;";
+            var dict = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var name = r.GetString(0);
+                var skills = DeserializeOrDefault<List<SkillDefinition>>(r.GetString(1), []);
+                dict[name] = skills.Select(s => s.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            return dict;
+        }
+    }
+
+    public (bool Ok, string Message, string? GuildId) CreateGuildAtomic(PlayerRecord leader, string rawName, string rawTag, int creationCost = 200)
+    {
+        var name = rawName.Trim();
+        var tag = new string(rawTag.Trim().ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+        if (name.Length < 3 || name.Length > 24)
+            return (false, "Nome da Guilda deve ter entre 3 e 24 caracteres.", null);
+        if (tag.Length < 2 || tag.Length > 4)
+            return (false, "Tag da Guilda deve ter entre 2 e 4 letras/numeros.", null);
+        if (leader.Gold < creationCost)
+            return (false, $"Criar Guilda custa {creationCost}g.", null);
+
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            using (var chk = conn.CreateCommand())
+            {
+                chk.Transaction = tx;
+                chk.CommandText = "SELECT COUNT(*) FROM guild_members WHERE player_id = $pid;";
+                chk.Parameters.AddWithValue("$pid", leader.Id);
+                if (Convert.ToInt32(chk.ExecuteScalar() ?? 0) > 0)
+                    return (false, "Voce ja pertence a uma Guilda.", null);
+            }
+
+            using (var dup = conn.CreateCommand())
+            {
+                dup.Transaction = tx;
+                dup.CommandText = "SELECT COUNT(*) FROM guilds WHERE LOWER(name) = LOWER($n) OR UPPER(tag) = UPPER($t);";
+                dup.Parameters.AddWithValue("$n", name);
+                dup.Parameters.AddWithValue("$t", tag);
+                if (Convert.ToInt32(dup.ExecuteScalar() ?? 0) > 0)
+                    return (false, "Ja existe uma Guilda com esse nome ou [TAG].", null);
+            }
+
+            var guildId = $"gld_{Guid.NewGuid():N}"[..14];
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            leader.Gold -= creationCost;
+            leader.GuildId = guildId;
+            leader.GuildTag = tag;
+
+            using (var upP = conn.CreateCommand())
+            {
+                upP.Transaction = tx;
+                upP.CommandText = "UPDATE players SET gold = $g, updated_at = $at WHERE id = $pid;";
+                upP.Parameters.AddWithValue("$g", leader.Gold);
+                upP.Parameters.AddWithValue("$at", now);
+                upP.Parameters.AddWithValue("$pid", leader.Id);
+                upP.ExecuteNonQuery();
+            }
+
+            using (var insG = conn.CreateCommand())
+            {
+                insG.Transaction = tx;
+                insG.CommandText = "INSERT INTO guilds (guild_id, name, tag, leader_id, vault_gold, vault_items_json, created_at) VALUES ($id, $n, $t, $l, 0, '[]', $at);";
+                insG.Parameters.AddWithValue("$id", guildId);
+                insG.Parameters.AddWithValue("$n", name);
+                insG.Parameters.AddWithValue("$t", tag);
+                insG.Parameters.AddWithValue("$l", leader.Id);
+                insG.Parameters.AddWithValue("$at", now);
+                insG.ExecuteNonQuery();
+            }
+
+            using (var insM = conn.CreateCommand())
+            {
+                insM.Transaction = tx;
+                insM.CommandText = "INSERT INTO guild_members (guild_id, player_id, role, joined_at) VALUES ($gid, $pid, $r, $at);";
+                insM.Parameters.AddWithValue("$gid", guildId);
+                insM.Parameters.AddWithValue("$pid", leader.Id);
+                insM.Parameters.AddWithValue("$r", (int)GuildRole.Leader);
+                insM.Parameters.AddWithValue("$at", now);
+                insM.ExecuteNonQuery();
+            }
+
+            InsertGuildBankLogInternal(conn, tx, guildId, leader.Name, $"Fundou a Guilda [{tag}] {name}.");
+            tx.Commit();
+            return (true, $"Guilda [{tag}] {name} fundada com sucesso!", guildId);
+        }
+    }
+
+    public (string GuildId, string Name, string Tag, GuildRole Role)? GetPlayerGuildMembership(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT g.guild_id, g.name, g.tag, m.role
+                FROM guild_members m
+                INNER JOIN guilds g ON g.guild_id = m.guild_id
+                WHERE m.player_id = $pid LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return null;
+            return (r.GetString(0), r.GetString(1), r.GetString(2), (GuildRole)r.GetInt32(3));
+        }
+    }
+
+    public GuildStateDto? LoadGuildState(string guildId, HashSet<string> onlinePlayerIds)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            string name, tag;
+            int vaultGold;
+            List<ItemInstance> vaultItems;
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT name, tag, vault_gold, vault_items_json FROM guilds WHERE guild_id = $gid LIMIT 1;";
+                cmd.Parameters.AddWithValue("$gid", guildId);
+                using var r = cmd.ExecuteReader();
+                if (!r.Read()) return null;
+                name = r.GetString(0);
+                tag = r.GetString(1);
+                vaultGold = r.GetInt32(2);
+                vaultItems = DeserializeOrDefault<List<ItemInstance>>(r.GetString(3), []);
+            }
+
+            var members = new List<GuildMemberDto>();
+            using (var mc = conn.CreateCommand())
+            {
+                mc.CommandText = """
+                    SELECT m.player_id, p.name, m.role, p.level
+                    FROM guild_members m
+                    INNER JOIN players p ON p.id = m.player_id
+                    WHERE m.guild_id = $gid
+                    ORDER BY m.role DESC, p.level DESC;
+                    """;
+                mc.Parameters.AddWithValue("$gid", guildId);
+                using var r = mc.ExecuteReader();
+                while (r.Read())
+                {
+                    var pid = r.GetString(0);
+                    members.Add(new GuildMemberDto(pid, r.GetString(1), (GuildRole)r.GetInt32(2), r.GetInt32(3), onlinePlayerIds.Contains(pid)));
+                }
+            }
+
+            var logs = new List<GuildBankLogDto>();
+            using (var lc = conn.CreateCommand())
+            {
+                lc.CommandText = "SELECT actor_name, summary, created_at FROM guild_bank_logs WHERE guild_id = $gid ORDER BY id DESC LIMIT 12;";
+                lc.Parameters.AddWithValue("$gid", guildId);
+                using var r = lc.ExecuteReader();
+                while (r.Read())
+                    logs.Add(new GuildBankLogDto(r.GetString(0), r.GetString(1), r.GetString(2)));
+            }
+
+            return new GuildStateDto(guildId, name, tag, vaultGold, vaultItems, members, logs);
+        }
+    }
+
+    public bool AddGuildMember(string guildId, string playerId, GuildRole role = GuildRole.Member)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT OR IGNORE INTO guild_members (guild_id, player_id, role, joined_at) VALUES ($gid, $pid, $r, $at);";
+            cmd.Parameters.AddWithValue("$gid", guildId);
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.Parameters.AddWithValue("$r", (int)role);
+            cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            return cmd.ExecuteNonQuery() > 0;
+        }
+    }
+
+    public void RemoveGuildMember(string playerId)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM guild_members WHERE player_id = $pid;";
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public bool SetGuildMemberRole(string guildId, string targetPlayerId, GuildRole newRole)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE guild_members SET role = $r WHERE guild_id = $gid AND player_id = $pid;";
+            cmd.Parameters.AddWithValue("$r", (int)newRole);
+            cmd.Parameters.AddWithValue("$gid", guildId);
+            cmd.Parameters.AddWithValue("$pid", targetPlayerId);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+    }
+
+    public (bool Ok, string Message) TransferGuildGoldAtomic(PlayerRecord actor, string guildId, int deltaToVault)
+    {
+        if (deltaToVault == 0) return (false, "Valor invalido.");
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            GuildRole role;
+            using (var rc = conn.CreateCommand())
+            {
+                rc.Transaction = tx;
+                rc.CommandText = "SELECT role FROM guild_members WHERE guild_id = $gid AND player_id = $pid LIMIT 1;";
+                rc.Parameters.AddWithValue("$gid", guildId);
+                rc.Parameters.AddWithValue("$pid", actor.Id);
+                var raw = rc.ExecuteScalar();
+                if (raw is null) return (false, "Voce nao pertence a esta Guilda.");
+                role = (GuildRole)Convert.ToInt32(raw);
+            }
+
+            if (deltaToVault < 0 && role < GuildRole.Officer)
+                return (false, "Apenas Oficiais e Lider podem sacar ouro do Cofre da Guilda.");
+
+            int vaultGold;
+            using (var sel = conn.CreateCommand())
+            {
+                sel.Transaction = tx;
+                sel.CommandText = "SELECT vault_gold FROM guilds WHERE guild_id = $gid LIMIT 1;";
+                sel.Parameters.AddWithValue("$gid", guildId);
+                vaultGold = Convert.ToInt32(sel.ExecuteScalar() ?? 0);
+            }
+
+            if (deltaToVault > 0 && actor.Gold < deltaToVault)
+                return (false, "Ouro insuficiente na mochila.");
+            if (deltaToVault < 0 && vaultGold < -deltaToVault)
+                return (false, "Ouro insuficiente no Cofre da Guilda.");
+
+            var nextActorGold = actor.Gold - deltaToVault;
+            var nextVaultGold = vaultGold + deltaToVault;
+            var now = DateTimeOffset.UtcNow.ToString("O");
+
+            using (var upP = conn.CreateCommand())
+            {
+                upP.Transaction = tx;
+                upP.CommandText = "UPDATE players SET gold = $g, updated_at = $at WHERE id = $pid;";
+                upP.Parameters.AddWithValue("$g", nextActorGold);
+                upP.Parameters.AddWithValue("$at", now);
+                upP.Parameters.AddWithValue("$pid", actor.Id);
+                upP.ExecuteNonQuery();
+            }
+
+            using (var upG = conn.CreateCommand())
+            {
+                upG.Transaction = tx;
+                upG.CommandText = "UPDATE guilds SET vault_gold = $g WHERE guild_id = $gid;";
+                upG.Parameters.AddWithValue("$g", nextVaultGold);
+                upG.Parameters.AddWithValue("$gid", guildId);
+                upG.ExecuteNonQuery();
+            }
+
+            var logText = deltaToVault > 0 ? $"Depositou +{deltaToVault}g (Cofre: {nextVaultGold}g)" : $"Sacou -{-deltaToVault}g (Cofre: {nextVaultGold}g)";
+            InsertGuildBankLogInternal(conn, tx, guildId, actor.Name, logText);
+            tx.Commit();
+            actor.Gold = nextActorGold;
+            return (true, logText);
+        }
+    }
+
+    public (bool Ok, string Message) TransferGuildItemAtomic(PlayerRecord actor, string guildId, string itemId, bool toVault, int maxSlots = 36)
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            GuildRole role;
+            using (var rc = conn.CreateCommand())
+            {
+                rc.Transaction = tx;
+                rc.CommandText = "SELECT role FROM guild_members WHERE guild_id = $gid AND player_id = $pid LIMIT 1;";
+                rc.Parameters.AddWithValue("$gid", guildId);
+                rc.Parameters.AddWithValue("$pid", actor.Id);
+                var raw = rc.ExecuteScalar();
+                if (raw is null) return (false, "Voce nao pertence a esta Guilda.");
+                role = (GuildRole)Convert.ToInt32(raw);
+            }
+
+            if (!toVault && role < GuildRole.Officer)
+                return (false, "Apenas Oficiais e Lider podem retirar itens do Cofre da Guilda.");
+
+            List<ItemInstance> vaultItems;
+            using (var sel = conn.CreateCommand())
+            {
+                sel.Transaction = tx;
+                sel.CommandText = "SELECT vault_items_json FROM guilds WHERE guild_id = $gid LIMIT 1;";
+                sel.Parameters.AddWithValue("$gid", guildId);
+                vaultItems = DeserializeOrDefault<List<ItemInstance>>(sel.ExecuteScalar() as string ?? "[]", []);
+            }
+
+            string logText;
+            if (toVault)
+            {
+                if (vaultItems.Count >= maxSlots) return (false, "Cofre da Guilda cheio.");
+                var item = actor.Inventory.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+                if (item is null) return (false, "Item nao encontrado na mochila.");
+                if (vaultItems.Any(i => i.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase)))
+                    return (false, "Item ja existe no Cofre.");
+                actor.Inventory.Remove(item);
+                vaultItems.Add(item);
+                logText = $"Depositou item [{item.Name}].";
+            }
+            else
+            {
+                var item = vaultItems.FirstOrDefault(i => i.Id.Equals(itemId, StringComparison.OrdinalIgnoreCase));
+                if (item is null) return (false, "Item nao encontrado no Cofre.");
+                vaultItems.Remove(item);
+                actor.Inventory.Add(item);
+                logText = $"Retirou item [{item.Name}].";
+            }
+
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            using (var upP = conn.CreateCommand())
+            {
+                upP.Transaction = tx;
+                upP.CommandText = "UPDATE players SET inventory_json = $inv, updated_at = $at WHERE id = $pid;";
+                upP.Parameters.AddWithValue("$inv", JsonSerializer.Serialize(actor.Inventory, JsonOptions));
+                upP.Parameters.AddWithValue("$at", now);
+                upP.Parameters.AddWithValue("$pid", actor.Id);
+                upP.ExecuteNonQuery();
+            }
+
+            using (var upG = conn.CreateCommand())
+            {
+                upG.Transaction = tx;
+                upG.CommandText = "UPDATE guilds SET vault_items_json = $items WHERE guild_id = $gid;";
+                upG.Parameters.AddWithValue("$items", JsonSerializer.Serialize(vaultItems, JsonOptions));
+                upG.Parameters.AddWithValue("$gid", guildId);
+                upG.ExecuteNonQuery();
+            }
+
+            InsertGuildBankLogInternal(conn, tx, guildId, actor.Name, logText);
+            tx.Commit();
+            return (true, logText);
+        }
+    }
+
+    private static void InsertGuildBankLogInternal(SqliteConnection conn, SqliteTransaction tx, string guildId, string actorName, string summary)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO guild_bank_logs (guild_id, actor_name, summary, created_at) VALUES ($gid, $a, $s, $at);";
+        cmd.Parameters.AddWithValue("$gid", guildId);
+        cmd.Parameters.AddWithValue("$a", actorName);
+        cmd.Parameters.AddWithValue("$s", summary);
+        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.ExecuteNonQuery();
+    }
+
+    public RankingStateMessage QueryLeaderboard()
+    {
+        lock (_dbLock)
+        {
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+
+            var topLevels = new List<RankingEntryDto>();
+            using (var c1 = conn.CreateCommand())
+            {
+                c1.CommandText = "SELECT name, specialized_class_id, level FROM players ORDER BY level DESC, xp DESC LIMIT 10;";
+                using var r = c1.ExecuteReader();
+                var rank = 1;
+                while (r.Read())
+                    topLevels.Add(new RankingEntryDto(rank++, r.GetString(0), $"Nv.{r.GetInt32(2)} ({r.GetString(1)})", r.GetInt32(2)));
+            }
+
+            var bestRaids = new List<RankingEntryDto>();
+            using (var c2 = conn.CreateCommand())
+            {
+                c2.CommandText = """
+                    SELECT p.name, rp.raid_id, rp.best_clear_seconds, rp.clears_count
+                    FROM raid_progress rp
+                    INNER JOIN players p ON p.id = rp.player_id
+                    WHERE rp.best_clear_seconds > 0
+                    ORDER BY rp.best_clear_seconds ASC, rp.clears_count DESC
+                    LIMIT 10;
+                    """;
+                using var r = c2.ExecuteReader();
+                var rank = 1;
+                while (r.Read())
+                    bestRaids.Add(new RankingEntryDto(rank++, r.GetString(0), $"{r.GetString(1)} ({r.GetInt32(2)}s | {r.GetInt32(3)}x)", r.GetInt32(2)));
+            }
+
+            var topHunters = new List<RankingEntryDto>();
+            using (var c3 = conn.CreateCommand())
+            {
+                c3.CommandText = """
+                    SELECT p.name, SUM(k.kills) AS total_kills, COUNT(DISTINCT k.species_name) AS species_cnt
+                    FROM player_bestiary_kills k
+                    INNER JOIN players p ON p.id = k.player_id
+                    GROUP BY k.player_id, p.name
+                    ORDER BY total_kills DESC
+                    LIMIT 10;
+                    """;
+                using var r = c3.ExecuteReader();
+                var rank = 1;
+                while (r.Read())
+                    topHunters.Add(new RankingEntryDto(rank++, r.GetString(0), $"{r.GetInt32(1)} abates ({r.GetInt32(2)} esp.)", r.GetInt32(1)));
+            }
+
+            return new RankingStateMessage(topLevels, bestRaids, topHunters);
         }
     }
 

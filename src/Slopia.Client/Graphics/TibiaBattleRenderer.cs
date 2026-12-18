@@ -355,23 +355,32 @@ public sealed class TibiaBattleRenderer
                 var drawW = spriteUnit * 2.05f;
                 var drawH = tileH * 2.05f;
                 var battleDir = isAlly ? FacingDirection.East : FacingDirection.West;
-                var (tex, src, fx) = _gfx.Creatures.GetHeroDirectionalSprite(outfit, battleDir, frame);
+                if (c.VisualSignature is { MaxEquippedRarity: >= ItemRarity.Lendario } rSig)
+                {
+                    var rCol = rSig.MaxEquippedRarity >= ItemRarity.Mitico
+                        ? new Color(255, 78, 128, 105)
+                        : new Color(255, 216, 72, 92);
+                    var rr = (int)(drawW * 0.72f);
+                    sb.Draw(_gfx.Terrain.LightHaloTexture, new Rectangle((int)(cx - rr), (int)(bottomY - drawH * 0.55f - rr), rr * 2, rr * 2), rCol);
+                }
+                var (tex, src, fx) = c.VisualSignature is not null
+                    ? _gfx.Paperdoll.GetPaperdollSprite(c.VisualSignature, battleDir, frame)
+                    : _gfx.Creatures.GetHeroDirectionalSprite(outfit, battleDir, frame);
                 var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY - drawH), (int)drawW, (int)drawH);
                 sb.Draw(tex, dst, src, tint, 0f, Vector2.Zero, fx, 0f);
             }
             else
             {
-                var mKind = TibiaCreatureAtlas.PickMonsterSprite(c.Name, c.Glyph, c.IsSummon, c.Glyph == 'Ω' || (c.Level >= 40 && c.MaxHp > 1200));
-                var isBoss = mKind is TibiaCreatureAtlas.MonsterSpriteKind.DungeonBoss or TibiaCreatureAtlas.MonsterSpriteKind.RaidBoss;
-                var isGiant = isBoss || mKind is TibiaCreatureAtlas.MonsterSpriteKind.Dragon or TibiaCreatureAtlas.MonsterSpriteKind.Hydra
-                    or TibiaCreatureAtlas.MonsterSpriteKind.Demon or TibiaCreatureAtlas.MonsterSpriteKind.Golem
-                    or TibiaCreatureAtlas.MonsterSpriteKind.Yeti or TibiaCreatureAtlas.MonsterSpriteKind.Ent
-                    or TibiaCreatureAtlas.MonsterSpriteKind.Phoenix or TibiaCreatureAtlas.MonsterSpriteKind.Cosmic;
-                var scale = isBoss ? 2.75f : (isGiant ? 2.45f : (c.IsSummon ? 1.85f : 2.05f));
+                // Usa EXATAMENTE o mesmo arquétipo e footprint resolvidos no mapa aberto!
+                var mKind = TibiaCreatureAtlas.ResolveCombatantMonsterSprite(c);
+                var fp = Math.Max(1, c.TileFootprint);
+                var isBoss = c.IsRaidBoss || mKind is TibiaCreatureAtlas.MonsterSpriteKind.DungeonBoss or TibiaCreatureAtlas.MonsterSpriteKind.RaidBoss;
+                var isGiant = isBoss || fp >= 2;
+                var scale = fp >= 3 || c.IsRaidBoss ? 2.75f : (isGiant ? 2.40f : (c.IsSummon ? 1.85f : 2.05f));
                 var drawW = spriteUnit * scale;
                 var drawH = tileH * scale;
                 var battleDir = isAlly ? FacingDirection.East : FacingDirection.West;
-                var (tex, src, fx) = _gfx.Creatures.GetMonsterDirectionalSprite(mKind, battleDir, frame, isGiant ? 2 : 1);
+                var (tex, src, fx) = _gfx.Creatures.GetMonsterDirectionalSprite(mKind, battleDir, frame, fp);
                 var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY - drawH), (int)drawW, (int)drawH);
                 sb.Draw(tex, dst, src, tint, 0f, Vector2.Zero, fx, 0f);
             }
@@ -585,7 +594,8 @@ public sealed class TibiaBattleRenderer
         {
             var isTorch = renderCols > 36 ? (dx is 15 or 29) : (dx is 11 or 21);
             var pk = isTorch ? TibiaTerrainAtlas.PropKind.Campfire : borderProp;
-            var src = _gfx.Terrain.GetPropSourceRect(pk, (propFrame + dx) & 3);
+            var pFrame = (isTorch || pk == TibiaTerrainAtlas.PropKind.Crystal) ? ((propFrame + dx) & 3) : 0;
+            var src = _gfx.Terrain.GetPropSourceRect(pk, pFrame);
             var dst = new Rectangle((int)(dx * tileW) + shakeX, (int)(tileH * 0.25f), (int)MathF.Ceiling(tileW), (int)MathF.Ceiling(tileH * 1.5f));
             sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White);
             if (isTorch)

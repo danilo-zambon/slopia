@@ -1115,11 +1115,327 @@ public sealed class TibiaPixelCanvas
         }
     }
 
+    /// <summary>
+    /// Desenha um buffer RGBA 32-bit (ex.: vindo do <see cref="Slopia.Core.Sprites.OtspSpritePack"/>) com
+    /// recorte de origem opcional, escala nearest-neighbor nítida, flip horizontal e tintagem opcional.
+    /// </summary>
+    public void BlitRgba(
+        byte[] rgba,
+        int srcWidth,
+        int srcHeight,
+        int dstX,
+        int dstY,
+        int dstW,
+        int dstH,
+        int srcX = 0,
+        int srcY = 0,
+        int srcW = -1,
+        int srcH = -1,
+        Color? tint = null,
+        float tintStrength = 0f,
+        bool flipX = false,
+        byte alphaScale = 255)
+    {
+        if (rgba.Length == 0 || srcWidth <= 0 || srcHeight <= 0 || dstW <= 0 || dstH <= 0)
+            return;
+
+        if (srcW <= 0) srcW = srcWidth - srcX;
+        if (srcH <= 0) srcH = srcHeight - srcY;
+        if (srcW <= 0 || srcH <= 0)
+            return;
+
+        var hasTint = tint.HasValue && tintStrength > 0.001f;
+        var tc = tint ?? Color.White;
+        var ts = Math.Clamp(tintStrength, 0f, 1f);
+
+        for (var dy = 0; dy < dstH; dy++)
+        {
+            var py = dstY + dy;
+            if (py < 0 || py >= Height)
+                continue;
+
+            var sy = srcY + (dy * srcH) / dstH;
+            if (sy < 0 || sy >= srcHeight)
+                continue;
+
+            for (var dx = 0; dx < dstW; dx++)
+            {
+                var px = dstX + dx;
+                if (px < 0 || px >= Width)
+                    continue;
+
+                var rawDx = flipX ? (dstW - 1 - dx) : dx;
+                var sx = srcX + (rawDx * srcW) / dstW;
+                if (sx < 0 || sx >= srcWidth)
+                    continue;
+
+                var idx = (sy * srcWidth + sx) * 4;
+                var a = rgba[idx + 3];
+                if (a == 0)
+                    continue;
+
+                var r = rgba[idx];
+                var g = rgba[idx + 1];
+                var b = rgba[idx + 2];
+
+                if (hasTint)
+                {
+                    // Mistura suave entre a cor original da pixel art e a cor multiplicada pelo tint do bioma/variante
+                    var mr = (r * tc.R) / 255f;
+                    var mg = (g * tc.G) / 255f;
+                    var mb = (b * tc.B) / 255f;
+                    r = (byte)Math.Clamp((int)(r + (mr - r) * ts), 0, 255);
+                    g = (byte)Math.Clamp((int)(g + (mg - g) * ts), 0, 255);
+                    b = (byte)Math.Clamp((int)(b + (mb - b) * ts), 0, 255);
+                }
+
+                var outA = alphaScale == 255 ? a : (byte)((a * alphaScale) / 255);
+                BlendPixel(px, py, new Color(r, g, b, outA));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Encaixa os pixels opacos de uma sprite OTSP preservando a proporção (aspect ratio),
+    /// centralizando horizontalmente e alinhando na base (pés no chão) ou no centro da célula!
+    /// </summary>
+    public void BlitRgbaFitted(
+        byte[] rgba,
+        int srcWidth,
+        int srcHeight,
+        int targetX,
+        int targetY,
+        int targetW,
+        int targetH,
+        bool alignBottom = true,
+        Color? tint = null,
+        float tintStrength = 0f,
+        bool flipX = false,
+        float maxScale = 2.0f)
+    {
+        var (bx, by, bw, bh) = Slopia.Core.Sprites.OtspSpritePack.ComputeOpaqueBounds(rgba, srcWidth, srcHeight);
+        if (bw <= 0 || bh <= 0)
+            return;
+
+        var scale = Math.Min((float)targetW / bw, (float)targetH / bh);
+        scale = Math.Min(scale, maxScale);
+        var drawW = Math.Max(1, (int)MathF.Round(bw * scale));
+        var drawH = Math.Max(1, (int)MathF.Round(bh * scale));
+
+        var dx = targetX + (targetW - drawW) / 2;
+        var dy = alignBottom
+            ? (targetY + targetH - drawH)
+            : (targetY + (targetH - drawH) / 2);
+
+        BlitRgba(rgba, srcWidth, srcHeight, dx, dy, drawW, drawH, bx, by, bw, bh, tint, tintStrength, flipX);
+    }
+
+    /// <summary>
+    /// Recolore um efeito mágico do OTSP preservando a luminância original (silhueta, faíscas e núcleo branco)
+    /// mapeada para a rampa (dark -> primary -> secondary -> accent) única de cada habilidade!
+    /// </summary>
+    public void BlitRgbaPaletteMapped(
+        byte[] rgba,
+        int srcWidth,
+        int srcHeight,
+        int dstX,
+        int dstY,
+        int dstW,
+        int dstH,
+        Color primary,
+        Color secondary,
+        Color accent,
+        byte alphaScale = 255,
+        bool flipX = false)
+    {
+        if (rgba.Length == 0 || srcWidth <= 0 || srcHeight <= 0 || dstW <= 0 || dstH <= 0)
+            return;
+
+        var dark = HueShiftShadow(primary, 0.45f);
+        for (var dy = 0; dy < dstH; dy++)
+        {
+            var py = dstY + dy;
+            if (py < 0 || py >= Height) continue;
+            var sy = (dy * srcHeight) / dstH;
+
+            for (var dx = 0; dx < dstW; dx++)
+            {
+                var px = dstX + dx;
+                if (px < 0 || px >= Width) continue;
+                var rawDx = flipX ? (dstW - 1 - dx) : dx;
+                var sx = (rawDx * srcWidth) / dstW;
+
+                var idx = (sy * srcWidth + sx) * 4;
+                var a = rgba[idx + 3];
+                if (a == 0) continue;
+
+                var lum = (rgba[idx] * 0.299f + rgba[idx + 1] * 0.587f + rgba[idx + 2] * 0.114f) / 255f;
+                Color mapped;
+                if (lum < 0.30f)
+                    mapped = LerpColor(dark, primary, lum / 0.30f);
+                else if (lum < 0.65f)
+                    mapped = LerpColor(primary, secondary, (lum - 0.30f) / 0.35f);
+                else if (lum < 0.88f)
+                    mapped = LerpColor(secondary, accent, (lum - 0.65f) / 0.23f);
+                else
+                    mapped = LerpColor(accent, Color.White, (lum - 0.88f) / 0.12f);
+
+                var outA = alphaScale == 255 ? a : (byte)((a * alphaScale) / 255);
+                BlendPixel(px, py, new Color(mapped.R, mapped.G, mapped.B, outA));
+            }
+        }
+    }
+
     public Texture2D ToTexture2D(GraphicsDevice device)
     {
         var tex = new Texture2D(device, Width, Height, mipmap: false, SurfaceFormat.Color);
         tex.SetData(Pixels);
         return tex;
+    }
+
+    /// <summary>
+    /// Eleva o atlas pixel-art para resolução 2× HD (ex.: 32×32 → 64×64, 32×48 → 64×96) com:
+    /// 1) Scale2x / EPX consciente de bordas (suaviza diagonais sem borrar, respeitando os limites de cada célula do atlas para ZERO sangramento!);
+    /// 2) Relevo direcional 2.5D HD (luz quente NW + sombra fria SE + micro-chanfro especular de silhueta).
+    /// Pré-calculado uma única vez no carregamento (0 ms por quadro em 60 FPS!).
+    /// </summary>
+    public TibiaPixelCanvas UpscaleToHd25D(int cellW = 0, int cellH = 0, float reliefStrength = 0.26f)
+    {
+        var cw = cellW > 0 ? cellW : Width;
+        var ch = cellH > 0 ? cellH : Height;
+        var dst = new TibiaPixelCanvas(Width * 2, Height * 2);
+
+        static bool ColorNear(Color a, Color b)
+        {
+            if (a.A < 24 && b.A < 24) return true;
+            if (a.A < 24 || b.A < 24) return false;
+            return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= 38;
+        }
+
+        static Color BlendHalf(Color a, Color b) => new(
+            (byte)((a.R + b.R) >> 1),
+            (byte)((a.G + b.G) >> 1),
+            (byte)((a.B + b.B) >> 1),
+            (byte)((a.A + b.A) >> 1));
+
+        for (var y = 0; y < Height; y++)
+        {
+            var cy0 = (y / ch) * ch;
+            var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
+            var yUp = y > cy0 ? y - 1 : cy0;
+            var yDn = y < cy1 ? y + 1 : cy1;
+
+            for (var x = 0; x < Width; x++)
+            {
+                var cx0 = (x / cw) * cw;
+                var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
+                var xLt = x > cx0 ? x - 1 : cx0;
+                var xRt = x < cx1 ? x + 1 : cx1;
+
+                var p = Pixels[y * Width + x];
+                var a = Pixels[yUp * Width + x];  // Norte
+                var b = Pixels[y * Width + xRt];  // Leste
+                var c = Pixels[y * Width + xLt];  // Oeste
+                var d = Pixels[yDn * Width + x];  // Sul
+
+                Color e0 = p, e1 = p, e2 = p, e3 = p;
+                if (!ColorNear(c, b) && !ColorNear(a, d))
+                {
+                    if (ColorNear(a, c)) e0 = BlendHalf(a, c);
+                    if (ColorNear(a, b)) e1 = BlendHalf(a, b);
+                    if (ColorNear(d, c)) e2 = BlendHalf(d, c);
+                    if (ColorNear(d, b)) e3 = BlendHalf(d, b);
+                }
+
+                var dx = x * 2;
+                var dy = y * 2;
+                dst.Pixels[dy * dst.Width + dx] = e0;
+                dst.Pixels[dy * dst.Width + dx + 1] = e1;
+                dst.Pixels[(dy + 1) * dst.Width + dx] = e2;
+                dst.Pixels[(dy + 1) * dst.Width + dx + 1] = e3;
+            }
+        }
+
+        if (reliefStrength > 0.01f)
+            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength);
+
+        return dst;
+    }
+
+    /// <summary>
+    /// Aplica micro-sombreamento de relevo 2.5D HD (luz quente NW → sombra fria SE + realce de bordas)
+    /// respeitando rigorosamente os limites de cada célula (cellW × cellH) do atlas!
+    /// </summary>
+    public void Apply25DMicroRelief(int cellW = 0, int cellH = 0, float strength = 0.24f)
+    {
+        if (strength <= 0.01f || Width < 4 || Height < 4)
+            return;
+
+        var cw = cellW > 0 ? cellW : Width;
+        var ch = cellH > 0 ? cellH : Height;
+        var src = (Color[])Pixels.Clone();
+
+        static float Luma(Color col) =>
+            col.A < 24 ? 0f : (0.299f * col.R + 0.587f * col.G + 0.114f * col.B) / 255f;
+
+        for (var y = 0; y < Height; y++)
+        {
+            var cy0 = (y / ch) * ch;
+            var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
+            var yUp = y > cy0 ? y - 1 : cy0;
+            var yDn = y < cy1 ? y + 1 : cy1;
+
+            for (var x = 0; x < Width; x++)
+            {
+                var idx = y * Width + x;
+                var p = src[idx];
+                if (p.A < 48) continue;
+
+                var cx0 = (x / cw) * cw;
+                var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
+                var xLt = x > cx0 ? x - 1 : cx0;
+                var xRt = x < cx1 ? x + 1 : cx1;
+
+                var pN = src[yUp * Width + x];
+                var pS = src[yDn * Width + x];
+                var pW = src[y * Width + xLt];
+                var pE = src[y * Width + xRt];
+
+                var lC = Luma(p);
+                var lN = Luma(pN);
+                var lS = Luma(pS);
+                var lW = Luma(pW);
+                var lE = Luma(pE);
+
+                // Gradiente direcional NW -> SE (relevo 2.5D de pedra, madeira, folhas, armadura e escamas)
+                var slopeNw = ((lC - lS) + (lC - lE)) - ((lC - lN) + (lC - lW));
+                var edgeBevel = 0f;
+                if (pN.A < 32 || pW.A < 32) edgeBevel += 0.26f;
+                if (pS.A < 32 || pE.A < 32) edgeBevel -= 0.28f;
+
+                var delta = Math.Clamp((slopeNw * 0.65f + edgeBevel) * strength, -0.22f, 0.22f);
+                if (MathF.Abs(delta) < 0.015f)
+                    continue;
+
+                if (delta > 0f)
+                {
+                    // Realce quente sutil (sol vindo de Noroeste)
+                    var r = Math.Clamp((int)MathF.Round(p.R + (255 - p.R) * delta * 0.78f), 0, 255);
+                    var g = Math.Clamp((int)MathF.Round(p.G + (248 - p.G) * delta * 0.72f), 0, 255);
+                    var b = Math.Clamp((int)MathF.Round(p.B + (232 - p.B) * delta * 0.58f), 0, 255);
+                    Pixels[idx] = new Color(r, g, b, (int)p.A);
+                }
+                else
+                {
+                    // Sombra fria sutil (profundidade 2.5D para Sudeste)
+                    var sh = -delta;
+                    var r = Math.Clamp((int)MathF.Round(p.R * (1f - sh * 0.88f)), 0, 255);
+                    var g = Math.Clamp((int)MathF.Round(p.G * (1f - sh * 0.84f)), 0, 255);
+                    var b = Math.Clamp((int)MathF.Round(p.B * (1f - sh * 0.68f)), 0, 255);
+                    Pixels[idx] = new Color(r, g, b, (int)p.A);
+                }
+            }
+        }
     }
 
     public static Color AdjustBrightness(Color c, int delta) => new(

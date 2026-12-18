@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Slopia.Core.Effects;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Client.Graphics;
 
@@ -61,6 +62,9 @@ public sealed class TibiaSkillSpriteSynthesizer : IDisposable
     /// </summary>
     public static TibiaPixelCanvas SynthesizeSpriteSheetCanvas(SkillVisualBlueprint bp)
     {
+        if (TrySynthesizeOtspSkillSheet(bp, out var otspSheet))
+            return otspSheet;
+
         var sheet = new TibiaPixelCanvas(FrameSize * FrameCount, FrameSize);
 
         var primary = TibiaPixelCanvas.FromHex(bp.PrimaryColorHex, new Color(110, 210, 255));
@@ -483,6 +487,99 @@ public sealed class TibiaSkillSpriteSynthesizer : IDisposable
             var y2 = (int)(cy + MathF.Sin(a) * radius);
             c.DrawLine((int)cx, (int)cy, x2, y2, color, 2);
         }
+    }
+
+    private static bool TrySynthesizeOtspSkillSheet(SkillVisualBlueprint bp, out TibiaPixelCanvas sheet)
+    {
+        sheet = null!;
+        var pack = OtspSpritePack.Default;
+        if (pack is null)
+            return false;
+
+        // Mapeia cada arquétipo de skill para o efeito mágico animado mais coerente do OTSP (E#01..E#15)
+        var (primaryEffectId, secondaryEffectId, drawSigil) = bp.Archetype switch
+        {
+            SkillVisualArchetype.SlashArc => (15, 1, false),
+            SkillVisualArchetype.BladeBarrage => (15, 13, false),
+            SkillVisualArchetype.EnergyOrb => (2, 8, false),
+            SkillVisualArchetype.ElementalBeam => (11, 4, false),
+            SkillVisualArchetype.MeteorDrop => (14, 12, false),
+            SkillVisualArchetype.ShockwaveNova => (12, 2, true),
+            SkillVisualArchetype.RunicCircle => (5, 2, true),
+            SkillVisualArchetype.LightningStrike => (4, 13, false),
+            SkillVisualArchetype.ShadowVortex => (3, 10, true),
+            SkillVisualArchetype.ShieldDome => (2, 5, true),
+            SkillVisualArchetype.HealingBloom => (5, 7, true),
+            SkillVisualArchetype.SummonPortal => (3, 5, true),
+            SkillVisualArchetype.ChainArc => (4, 1, false),
+            SkillVisualArchetype.FangBite => (1, 9, false),
+            SkillVisualArchetype.ChronoClock => (5, 8, true),
+            SkillVisualArchetype.DomainExpansion => (13, 12, true),
+            _ => (2, 5, false)
+        };
+
+        if (!pack.TryGetEffect(primaryEffectId, out var primaryThing))
+            return false;
+
+        var primary = TibiaPixelCanvas.FromHex(bp.PrimaryColorHex, new Color(110, 210, 255));
+        var secondary = TibiaPixelCanvas.FromHex(bp.SecondaryColorHex, new Color(196, 240, 255));
+        var accent = TibiaPixelCanvas.FromHex(bp.AccentColorHex, Color.White);
+        var flip = (bp.VisualSeed & 1) == 1;
+        var hasSecondary = pack.TryGetEffect(secondaryEffectId, out var secondaryThing);
+
+        sheet = new TibiaPixelCanvas(FrameSize * FrameCount, FrameSize);
+
+        for (var f = 0; f < FrameCount; f++)
+        {
+            var cell = new TibiaPixelCanvas(FrameSize, FrameSize);
+            var t = f / (float)(FrameCount - 1);
+            var cx = FrameSize * 0.5f;
+            var cy = FrameSize * 0.5f;
+
+            // Halo suave + círculo rúnico de chão se a habilidade tiver sigilo/domínio
+            var pulse = 0.85f + MathF.Sin(t * MathF.PI) * 0.25f;
+            cell.FillCircle(cx, cy, 22f * pulse, new Color(primary.R, primary.G, primary.B, (byte)34));
+            if (drawSigil || bp.HasGroundSigil)
+            {
+                var ringR = (bp.Archetype == SkillVisualArchetype.DomainExpansion ? 26f : 21f) * (0.85f + t * 0.2f);
+                cell.DrawRing(cx, cy, ringR, ringR - 2.4f, new Color(secondary.R, secondary.G, secondary.B, (byte)150));
+                cell.DrawRing(cx, cy, ringR * 0.68f, ringR * 0.68f - 1.5f, new Color(accent.R, accent.G, accent.B, (byte)125));
+            }
+
+            // Camada de fundo: efeito secundário OTSP sutil em fase deslocada
+            if (hasSecondary)
+            {
+                var secPhase = secondaryThing.Phases > 0
+                    ? ((f + (bp.CoreShape % Math.Max(1, (int)secondaryThing.Phases))) * secondaryThing.Phases) / FrameCount
+                    : 0;
+                if (pack.TryComposeEffect(secondaryEffectId, secPhase, out var sw, out var sh, out var sRgba))
+                {
+                    var sSize = sw >= 64 ? 60 : 48;
+                    var sOff = (FrameSize - sSize) / 2;
+                    cell.BlitRgbaPaletteMapped(sRgba, sw, sh, sOff, sOff, sSize, sSize,
+                        primary, secondary, accent, alphaScale: 155, flipX: !flip);
+                }
+            }
+
+            // Camada principal: efeito animado real do OTSP mapeado ao longo dos 6 quadros!
+            var priPhase = primaryThing.Phases > 0
+                ? (f * primaryThing.Phases) / FrameCount
+                : 0;
+            if (pack.TryComposeEffect(primaryEffectId, priPhase, out var pw, out var ph, out var pRgba))
+            {
+                var pSize = pw >= 64 ? 64 : 56;
+                var pOff = (FrameSize - pSize) / 2;
+                cell.BlitRgbaPaletteMapped(pRgba, pw, ph, pOff, pOff, pSize, pSize,
+                    primary, secondary, accent, alphaScale: 255, flipX: flip);
+            }
+
+            // Micro-partículas estilizadas para manter a unicidade entre habilidades da mesma escola
+            PaintStyledSignatureParticles(cell, bp, cx, cy, f, primary, secondary, accent);
+
+            sheet.BlitFrom(cell, f * FrameSize, 0);
+        }
+
+        return true;
     }
 
     public void Dispose()

@@ -51,9 +51,12 @@ public static class SkillMechanicsDescriber
         switch (cur.Op)
         {
             case EffectOp.Damage:
+            {
+                var mut = cur.Mutator != SkillMutatorKind.None ? $" | {FormatMutator(cur.Mutator)}" : "";
                 return hasUp
-                    ? $"Dano {dmgPt} ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x, {elemPt})"
-                    : $"Dano {dmgPt} ({statPt} {cur.Multiplier:F2}x, {elemPt})";
+                    ? $"Dano {dmgPt} ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x, {elemPt}){mut}"
+                    : $"Dano {dmgPt} ({statPt} {cur.Multiplier:F2}x, {elemPt}){mut}";
+            }
 
             case EffectOp.Execute:
             {
@@ -129,9 +132,11 @@ public static class SkillMechanicsDescriber
             {
                 var trigPt = PtBrLabels.FormatTrigger(cur.TriggerEvent);
                 var ch = (int)Math.Round(cur.Chance * 100);
+                var condPt = cur.Condition != SkillConditionKind.None ? $" ({FormatCondition(cur.Condition)})" : "";
                 var header = hasUp
-                    ? $"{trigPt} ({ch}%->{(int)Math.Round(next!.Chance * 100)}%)"
-                    : $"{trigPt} ({ch}%)";
+                    ? $"{trigPt}{condPt} ({ch}%->{(int)Math.Round(next!.Chance * 100)}%)"
+                    : $"{trigPt}{condPt} ({ch}%)";
+                var mutSuffix = cur.Mutator != SkillMutatorKind.None ? $" | Bonus: {FormatMutator(cur.Mutator)}" : "";
                 if (cur.TriggeredEffects is { Count: > 0 })
                 {
                     var parts = new List<string>(cur.TriggeredEffects.Count);
@@ -143,9 +148,9 @@ public static class SkillMechanicsDescriber
                             : null;
                         parts.Add(FormatEffectLine(subCur, res, subNxt, hasUp));
                     }
-                    return $"{header}: {string.Join(" + ", parts)}";
+                    return $"{header}: {string.Join(" + ", parts)}{mutSuffix}";
                 }
-                return header;
+                return $"{header}{mutSuffix}";
             }
 
             case EffectOp.StealSkill:
@@ -360,53 +365,67 @@ public static class SkillMechanicsDescriber
                 return "Paradoxo 3 Ramos: rouba Dominio inimigo (+2t) | OU +1.65x dano + Paralisia em Dominio aliado | OU converte cargas em Escudo + Gravidade";
 
             case EffectOp.MultiHit:
+            {
+                var mut = cur.Mutator != SkillMutatorKind.None ? $" | {FormatMutator(cur.Mutator)}" : "";
                 return hasUp
-                    ? $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x cada, {elemPt})"
-                    : $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x cada, {elemPt})";
+                    ? $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x cada, {elemPt}){mut}"
+                    : $"Sequencia de {Math.Clamp(cur.HitCount, 2, 4)} golpes ({statPt} {cur.Multiplier:F2}x cada, {elemPt}){mut}";
+            }
 
             case EffectOp.ComboTagApply:
-                return $"Setup de Combo: aplica [{cur.ComboTag ?? "brecha_combo"}] por {Math.Clamp(cur.DurationTurns, 1, 5)}t";
+                return $"Preparacao de Combo: aplica marca [{FormatComboTag(cur.ComboTag)}] por {Math.Clamp(cur.DurationTurns, 1, 5)} turnos";
 
             case EffectOp.ComboTagConsume:
+            {
+                var mut = cur.Mutator != SkillMutatorKind.None ? $" | {FormatMutator(cur.Mutator)}" : "";
                 return hasUp
-                    ? $"Finalizador de Combo: consome [{cur.ComboTag ?? "brecha_combo"}] ({cur.Multiplier:F2}x->{next!.Multiplier:F2}x, +65% se consumir)"
-                    : $"Finalizador de Combo: consome [{cur.ComboTag ?? "brecha_combo"}] ({cur.Multiplier:F2}x, +65% se consumir)";
+                    ? $"Finalizador de Combo: consome [{FormatComboTag(cur.ComboTag)}] ({statPt} {cur.Multiplier:F2}x->{next!.Multiplier:F2}x, +65% se consumir){mut}"
+                    : $"Finalizador de Combo: consome [{FormatComboTag(cur.ComboTag)}] ({statPt} {cur.Multiplier:F2}x, +65% dano se o alvo tiver a marca){mut}";
+            }
 
             case EffectOp.ConditionalBranch:
-                return $"Condicional ({cur.Condition}): dispara efeito bonus quando a condicao for atendida";
+            {
+                var condText = FormatCondition(cur.Condition);
+                if (cur.TriggeredEffects is { Count: > 0 })
+                {
+                    var sub = string.Join(" + ", cur.TriggeredEffects.Select(e => FormatEffectLine(e, res)));
+                    return $"Efeito Condicional ({condText}): dispara {sub}";
+                }
+                return $"Efeito Condicional ({condText}): ativa bonus tatico adicional";
+            }
 
             case EffectOp.ClassResourceOp:
-                return $"Mecanica de {res}: {cur.ClassResourceAction} ({Math.Max(1, cur.Amount)})";
+                return $"Mecanica de {res}: {FormatClassResourceAction(cur.ClassResourceAction, Math.Max(1, cur.Amount))}";
 
             case EffectOp.ClassModeShift:
-                return $"Troca de Postura/Modo: entra em [{cur.ClassModeId ?? "avancado"}] por {Math.Clamp(cur.DurationTurns, 2, 5)}t";
+                return $"Troca de Postura: entra em {FormatClassMode(cur.ClassModeId)} por {Math.Clamp(cur.DurationTurns, 2, 5)} turnos (+poder e bonus tatico)";
 
             case EffectOp.ResourceConvert:
-                return $"Conversao de Recurso: {cur.ConvertKind}";
+                return $"Conversao de Energia: {FormatResourceConvert(cur.ConvertKind)}";
 
             case EffectOp.DelayTrigger:
-                return $"Eco Retardado ({Math.Clamp(cur.DelayTurns, 1, 3)}t): detona efeitos agendados ao expirar";
+                return $"Eco Retardado ({Math.Clamp(cur.DelayTurns, 1, 3)} turnos): detona golpe de {statPt} {cur.Multiplier:F2}x ({elemPt}) ao expirar";
 
             case EffectOp.AllyLinkBuff:
-                return $"Vinculo Aliado ({Math.Clamp(cur.DurationTurns, 2, 5)}t): escudo compartilhado e protecao mutua";
+                return $"Vinculo Aliado ({Math.Clamp(cur.DurationTurns, 2, 5)} turnos): compartilha Escudo protetor e reduz dano no grupo";
 
             case EffectOp.TargetDisplace:
-                return $"Deslocamento: atrasa BTA em -{Math.Clamp(cur.Delta != 0 ? Math.Abs(cur.Delta) : 220, 80, 450)} e quebra conjuracoes";
+                return $"Empurrao Tatico: atrasa o turno (BTA) do alvo em -{Math.Clamp(cur.Delta != 0 ? Math.Abs(cur.Delta) : 220, 80, 450)} e interrompe conjuracoes";
 
             case EffectOp.StealBuff:
-                return $"Usurpacao: rouba ate {Math.Clamp(cur.Count, 1, 2)} efeito(s) positivo(s) do alvo";
+                return $"Usurpacao: rouba ate {Math.Clamp(cur.Count, 1, 2)} efeito(s) positivo(s) do inimigo para voce";
 
             case EffectOp.OverworldSkillMod:
-                return $"Gameplay de Mundo ({cur.WorldModKind}): aprimora a mecanica fora de combate (+{cur.WorldModValue:0.##})";
+                return $"Habilidade de Exploracao: {FormatWorldMod(cur.WorldModKind, cur.WorldModValue)}";
 
             case EffectOp.PhenomenonSeed:
-                return $"Semente de Fenomeno [{cur.Phenomenon}] ({Math.Clamp(cur.DurationTurns, 2, 5)}t): arma Ressonancia Cooperativa";
+                return $"Semente de Fenomeno [{FormatPhenomenon(cur.Phenomenon)}] ({Math.Clamp(cur.DurationTurns, 2, 5)} turnos): arma Ressonancia Cooperativa";
 
             case EffectOp.InnatePulse:
-                return $"Pulso da Individualidade: gera +{Math.Max(1, cur.Amount)} pilha(s) e acelera sobrecarga pessoal";
+                return $"Pulso da Individualidade: gera +{Math.Max(1, cur.Amount)} pilha(s) pessoais e aplica Fenomeno [{FormatPhenomenon(cur.Phenomenon)}]";
 
             case EffectOp.KeystoneRuleMod:
-                return $"Pedra Angular [{cur.KeystoneRule}]: altera regra estrutural do personagem";
+                return $"Pedra Angular: {FormatKeystoneRule(cur.KeystoneRule)}";
 
             default:
                 return "Efeito Especial";
@@ -564,7 +583,74 @@ public static class SkillMechanicsDescriber
                     AddUnique("charges", ExplainClassResource(res));
                     break;
 
+                case EffectOp.MultiHit:
+                    AddUnique("multihit", "Golpes Multiplos: desfere varios acertos em sequencia no mesmo turno, podendo disparar efeitos ao acertar varias vezes.");
+                    break;
+
+                case EffectOp.ComboTagApply:
+                    AddUnique("combo_setup", $"Preparacao de Combo: deixa a marca [{FormatComboTag(op.ComboTag)}] no alvo para habilidades Finalizadoras causarem +65% de dano.");
+                    break;
+
+                case EffectOp.ComboTagConsume:
+                    AddUnique("combo_finish", $"Finalizador de Combo: consome a marca [{FormatComboTag(op.ComboTag)}] deixada por uma skill de Preparacao para detonar +65% de dano e avancar sua barra BTA.");
+                    break;
+
+                case EffectOp.ConditionalBranch:
+                    AddUnique($"cond:{op.Condition}", $"Condicao ({FormatCondition(op.Condition)}): ativa o efeito bonus automaticamente sempre que esse requisito estiver presente.");
+                    if (op.TriggeredEffects is not null)
+                    {
+                        foreach (var sub in op.TriggeredEffects)
+                            InspectOp(sub);
+                    }
+                    break;
+
+                case EffectOp.ClassResourceOp:
+                    AddUnique("charges", ExplainClassResource(res));
+                    break;
+
+                case EffectOp.ClassModeShift:
+                    AddUnique("modeshift", "Troca de Postura: altera temporariamente seu estado de combate aumentando poder ofensivo/defensivo e sinergia da classe.");
+                    break;
+
+                case EffectOp.ResourceConvert:
+                    AddUnique($"conv:{op.ConvertKind}", $"Conversao: {FormatResourceConvert(op.ConvertKind)}.");
+                    break;
+
+                case EffectOp.DelayTrigger:
+                    AddUnique("delay_trig", "Eco Retardado: agenda um impacto que explode automaticamente apos alguns turnos sem gastar outro turno seu.");
+                    break;
+
+                case EffectOp.AllyLinkBuff:
+                    AddUnique("ally_link", "Vinculo Aliado: protege voce e aliados proximos compartilhando Escudo e reduzindo o impacto de ataques inimigos.");
+                    break;
+
+                case EffectOp.TargetDisplace:
+                    AddUnique("displace", "Empurrao Tatico: empurra o inimigo para tras na barra de turno (BTA) e interrompe conjuracoes perigosas de chefes.");
+                    break;
+
+                case EffectOp.StealBuff:
+                    AddUnique("steal_buff", "Usurpacao: remove efeitos positivos do inimigo e transfere os beneficios diretamente para o seu personagem.");
+                    break;
+
+                case EffectOp.OverworldSkillMod:
+                    AddUnique($"world:{op.WorldModKind}", $"Exploracao de Mundo: {FormatWorldMod(op.WorldModKind, op.WorldModValue)} (ativo permanentemente fora de combate).");
+                    break;
+
+                case EffectOp.PhenomenonSeed:
+                    AddUnique($"phenom:{op.Phenomenon}", $"Fenomeno [{FormatPhenomenon(op.Phenomenon)}]: quando outro jogador ou habilidade combina um Fenomeno diferente no mesmo alvo, dispara uma Ressonancia Cooperativa explosiva!");
+                    break;
+
+                case EffectOp.InnatePulse:
+                    AddUnique("innate_pulse", "Pulso da Individualidade: enche pilhas da sua Individualidade Unica. Ao atingir o limite de Sobrecarga, dispara o poder especial exclusivo do personagem.");
+                    break;
+
+                case EffectOp.KeystoneRuleMod:
+                    AddUnique($"keystone:{op.KeystoneRule}", $"Pedra Angular: {FormatKeystoneRule(op.KeystoneRule)}.");
+                    break;
+
                 case EffectOp.PassiveTrigger:
+                    if (op.Condition != SkillConditionKind.None)
+                        AddUnique($"cond:{op.Condition}", $"Condicao da Passiva: ativa {FormatCondition(op.Condition)}.");
                     if (op.TriggeredEffects is not null)
                     {
                         foreach (var sub in op.TriggeredEffects)
@@ -572,6 +658,9 @@ public static class SkillMechanicsDescriber
                     }
                     break;
             }
+
+            if (op.Mutator != SkillMutatorKind.None)
+                AddUnique($"mut:{op.Mutator}", $"Modificador Especial: {FormatMutator(op.Mutator)}.");
         }
 
         foreach (var op in skill.Effects)
@@ -617,9 +706,9 @@ public static class SkillMechanicsDescriber
         meta.Add(PtBrLabels.FormatElement(skill.Element));
         sb.Append(" (").Append(string.Join(" | ", meta)).Append(')');
 
-        // Linha 2: Descrição
+        // Linha 2: Descrição (sanitizada contra qualquer termo técnico em inglês de personagens antigos!)
         if (!string.IsNullOrWhiteSpace(skill.Description))
-            sb.Append('\n').Append(skill.Description.Trim());
+            sb.Append('\n').Append(SanitizeLegacyEnglishTerms(skill.Description.Trim()));
 
         // Linha 3+: Efeitos reais detalhados
         if (skill.Effects.Count > 0)
@@ -634,12 +723,12 @@ public static class SkillMechanicsDescriber
             }
         }
 
-        // Mecânicas explicadas
+        // Mecânicas explicadas (mostra todas para nenhum efeito ficar sem explicação!)
         var mechanics = GetMechanicExplanations(skill, res);
         if (mechanics.Count > 0)
         {
             sb.Append("\nMECANICAS:");
-            foreach (var m in mechanics.Take(3))
+            foreach (var m in mechanics.Take(5))
             {
                 sb.Append("\n* ").Append(m);
             }
@@ -653,6 +742,23 @@ public static class SkillMechanicsDescriber
 
     public static string BuildCombatTooltip(SkillDefinition skill, string? resourceName) =>
         BuildFullSkillTooltip(skill, resourceName);
+
+    public static string BuildConsumableTooltip(BattleConsumableDto item, int quantity = 1)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"{item.Name} (x{quantity}) [Consumivel BTA]");
+        var parts = new List<string>();
+        if (item.RestoreHp > 0) parts.Add($"+{item.RestoreHp} Vida");
+        if (item.RestoreMp > 0) parts.Add($"+{item.RestoreMp} Mana");
+        if (item.CleanseDebuffs) parts.Add("Purifica debuffs (Veneno/Queimadura/Silencio/Cegueira/Lentidao/Atordoar)");
+        if (item.BombDamage > 0) parts.Add($"Arremesso tatico: {item.BombDamage} dano ({PtBrLabels.FormatElement(item.BombElement)})");
+        if (parts.Count > 0)
+            sb.Append($"\nEfeito: {string.Join(" | ", parts)}");
+        if (!string.IsNullOrWhiteSpace(item.Description))
+            sb.Append($"\n{item.Description}");
+        sb.Append("\nConsome 1 unidade do inventario ao executar no turno BTA.");
+        return sb.ToString();
+    }
 
     private static string ExplainDeityDetailed(DeityAspect aspect) => aspect switch
     {
@@ -673,4 +779,267 @@ public static class SkillMechanicsDescriber
         TrapKind.DrainSeal => "drena Vida/Mana do atacante para voce e aplica Silencio (2t).",
         _ => "dispara efeito reativo contra o atacante."
     };
+
+    // =========================================================================
+    // TRADUÇÕES 100% EM PORTUGUÊS CLARO PARA TODOS OS ENUMS DA EFFECT DSL v6
+    // (ZERO palavras internas de programação/inglês na interface!)
+    // =========================================================================
+
+    public static string FormatCondition(SkillConditionKind cond) => cond switch
+    {
+        SkillConditionKind.None => "sem restricao extra",
+        SkillConditionKind.TargetMarked => "se o alvo estiver Marcado",
+        SkillConditionKind.TargetHasComboTag => "se o alvo tiver marca de Combo ativa",
+        SkillConditionKind.TargetHasAnyDebuff => "se o alvo sofrer qualquer penalidade",
+        SkillConditionKind.TargetHasBurnOrPoison => "se o alvo estiver com Queimadura ou Veneno",
+        SkillConditionKind.TargetHasShield => "se o alvo possuir Escudo ativo",
+        SkillConditionKind.TargetBelow50Hp => "se o alvo estiver abaixo de 50% de Vida",
+        SkillConditionKind.TargetBelow30Hp => "se o alvo estiver abaixo de 30% de Vida",
+        SkillConditionKind.TargetAbove80Hp => "se o alvo estiver acima de 80% de Vida",
+        SkillConditionKind.TargetChannelingTelegraph => "se o inimigo estiver conjurando golpe especial",
+        SkillConditionKind.SelfBelow50Hp => "quando voce estiver abaixo de 50% de Vida",
+        SkillConditionKind.SelfHasShield => "enquanto voce tiver Escudo ativo",
+        SkillConditionKind.SelfClassResourceAtLeast => "quando tiver 2+ cargas da classe",
+        SkillConditionKind.SelfInnateStacksAtLeast => "quando tiver 2+ pilhas da Individualidade",
+        SkillConditionKind.SelfInClassMode => "enquanto estiver em postura avancada da classe",
+        SkillConditionKind.DomainActiveAlly => "enquanto houver um Dominio aliado ativo",
+        SkillConditionKind.DomainActiveEnemy => "enquanto houver um Dominio inimigo ativo",
+        SkillConditionKind.AllyCountAtLeast => "quando lutar acompanhado de aliados ou invocacoes",
+        SkillConditionKind.EnemyCountAtLeast => "quando enfrentar 2 ou mais inimigos",
+        SkillConditionKind.LastActionWasSetup => "se sua acao anterior tiver sido uma Preparacao de Combo",
+        SkillConditionKind.InSubterraneanOrDungeon => "em masmorras, cavernas ou subsolos",
+        _ => "quando a condicao tatica for atendida"
+    };
+
+    public static string FormatMutator(SkillMutatorKind mut) => mut switch
+    {
+        SkillMutatorKind.None => "sem modificador extra",
+        SkillMutatorKind.ConvertElement => "Converte o dano para o elemento principal da classe",
+        SkillMutatorKind.PayWithHpInsteadOfMp => "Consome Vida em vez de Mana ao conjurar",
+        SkillMutatorKind.BonusCritOnMarked => "+25% chance de Critico em alvos Marcados",
+        SkillMutatorKind.RefundMpOnKill => "Devolve 50% da Mana gasta ao derrotar o alvo",
+        SkillMutatorKind.SpreadDebuffOnKill => "Espalha penalidades para outros inimigos ao abater",
+        SkillMutatorKind.AtbAdvanceOnSetup => "Adianta sua barra de turno (+140 BTA) ao preparar combo",
+        SkillMutatorKind.IgnoreShields => "Ignora Escudos protetores do alvo",
+        SkillMutatorKind.EchoAtHalfPower => "Ecoa repetindo o golpe com 50% do poder",
+        SkillMutatorKind.ShareBuffWithLowestHpAlly => "Compartilha o beneficio com o aliado mais ferido",
+        SkillMutatorKind.TriggerClassMechanicTwice => "Ativa o ganho da mecanica da classe duas vezes",
+        SkillMutatorKind.ReduceFieldAbilityCooldownOnKill => "Reduz recarga da habilidade de campo ao vencer",
+        SkillMutatorKind.ExtendDomainOnCrit => "Prolonga o Dominio ativo em +1 turno em Critico",
+        SkillMutatorKind.DetonateTrapImmediately => "Detona armadilhas ocultas imediatamente",
+        SkillMutatorKind.ConvertOverhealToShield => "Converte cura excedente em Escudo protetor",
+        SkillMutatorKind.DoublePhenomenonSeed => "Planta o dobro de intensidade de Fenomeno Cooperativo",
+        SkillMutatorKind.StealAtbOnHit => "Rouba avanco da barra de turno (BTA) ao acertar",
+        SkillMutatorKind.ArmorShredOnMultiHit => "Reduz defesa do alvo a cada golpe multiplo",
+        SkillMutatorKind.GlassCannonBonus => "+22% dano causado (recebe +10% dano neste turno)",
+        _ => "aprimoramento tatico"
+    };
+
+    public static string FormatWorldMod(WorldSkillModKind kind, double value)
+    {
+        var pct = (int)Math.Round(value * 100);
+        var flat = Math.Max(1, (int)Math.Round(value));
+        return kind switch
+        {
+            WorldSkillModKind.FieldCooldownReduction => $"Reduz recarga das habilidades de campo [F]/[G] em -{pct}%",
+            WorldSkillModKind.StealthAggroReduction => $"Reduz distancia em que monstros detectam voce em -{pct}%",
+            WorldSkillModKind.RadarRangeBonus => $"Aumenta alcance do radar de criaturas e recursos em +{flat} tiles",
+            WorldSkillModKind.MoveSpeedBonus => $"Aumenta velocidade de caminhada no mapa em +{pct}%",
+            WorldSkillModKind.ShopDiscountBonus => $"Concede -{pct}% de desconto em lojas de NPCs",
+            WorldSkillModKind.LootGoldBonus => $"Concede +{pct}% de ouro extra em combates e cacadas",
+            WorldSkillModKind.TrapDisarmYield => $"Desarmar armadilhas em masmorras rende +{pct}% recompensas",
+            WorldSkillModKind.WaystoneCostReduction => $"Reduz custo de viagem em Waystones em -{pct}%",
+            WorldSkillModKind.AmbushAtbBonus => $"Inicia batalhas com +{pct}% de avanco na barra BTA",
+            WorldSkillModKind.FleeChanceBonus => $"Aumenta chance de fuga bem-sucedida em +{pct}%",
+            WorldSkillModKind.OverworldPartyRegen => $"Aumenta regeneracao de Vida/Mana caminhando fora de luta em +{pct}%",
+            WorldSkillModKind.ChestBonusLoot => $"Aumenta qualidade de tesouros em baus de masmorras em +{pct}%",
+            WorldSkillModKind.InteractRangeBonus => $"Aumenta alcance de interacao com NPCs e objetos em +{flat} tile(s)",
+            WorldSkillModKind.DeathPenaltyReduction => $"Reduz perda de XP e ouro ao morrer em -{pct}%",
+            WorldSkillModKind.FieldRangeBonus => $"Aumenta alcance das habilidades de campo [F]/[G] em +{pct}%",
+            WorldSkillModKind.CaptureBonusChance => $"Aumenta chance de capturar monstros ou extrair sombras em +{pct}%",
+            _ => "Aprimora habilidades de exploracao fora de combate"
+        };
+    }
+
+    public static string FormatClassResourceAction(ClassResourceActionKind action, int amount) => action switch
+    {
+        ClassResourceActionKind.Generate => $"gera +{amount} carga(s) da classe",
+        ClassResourceActionKind.SpendUpTo => $"consome ate {amount} carga(s) para amplificar o efeito",
+        ClassResourceActionKind.Overcharge => $"sobrecarrega o recurso da classe (+{amount} energia extra)",
+        ClassResourceActionKind.TransferToAlly => $"transfere +{amount} carga(s) de energia para um aliado",
+        ClassResourceActionKind.ConvertToShield => $"converte ate {amount} carga(s) em Escudo protetor",
+        _ => $"interage com o recurso da classe ({amount})"
+    };
+
+    public static string FormatResourceConvert(ResourceConvertKind kind) => kind switch
+    {
+        ResourceConvertKind.HpToMp => "sacrifica parte da Vida para restaurar Mana imediatamente",
+        ResourceConvertKind.MpToShield => "converte parte da Mana em um Escudo protetor robusto",
+        ResourceConvertKind.ShieldToDamage => "consome seu Escudo ativo para multiplicar o dano do golpe",
+        ResourceConvertKind.ClassResourceToAtb => "converte cargas da classe em avanco imediato na barra de turno (BTA)",
+        ResourceConvertKind.DebuffsToCharges => "purifica penalidades em voce e converte cada uma em cargas da classe",
+        _ => "converte recursos de combate em vantagem tatica"
+    };
+
+    public static string FormatKeystoneRule(KeystoneRuleKind rule) => rule switch
+    {
+        KeystoneRuleKind.CritsGrantShield => "Todo acerto Critico gera Escudo protetor automaticamente",
+        KeystoneRuleKind.SetupSkillsZeroMpOnModeShift => "Skills de Preparacao custam 0 Mana enquanto em postura avancada",
+        KeystoneRuleKind.KillPassivesOnArmorBreak => "Quebrar a armadura inimiga dispara seus efeitos de abate",
+        KeystoneRuleKind.OverhealBecomesShield => "Toda cura acima da Vida maxima vira Escudo protetor",
+        KeystoneRuleKind.InnateTriggersAtHalfThreshold => "Sua Individualidade dispara Sobrecarga com metade das pilhas necessarias",
+        KeystoneRuleKind.MultiHitShredsDefense => "Cada acerto de golpe multiplo reduz a defesa fisica e magica do alvo",
+        KeystoneRuleKind.DomainExtendsOnKill => "Abater um inimigo estende a duracao do Dominio ativo em +1 turno",
+        KeystoneRuleKind.PhenomenonDoubleResonance => "Ressonancias Cooperativas entre Fenomenos causam poder dobrado",
+        KeystoneRuleKind.ReflectAppliesBurn => "Todo dano refletido tambem aplica Queimadura no atacante",
+        KeystoneRuleKind.LowHpAutoOverdrive => "Ao cair abaixo de 35% de Vida, ativa Sobrecarga automaticamente",
+        _ => "Altera uma regra permanente da build do personagem"
+    };
+
+    public static string FormatComboRole(ComboRole role) => role switch
+    {
+        ComboRole.Core => "Centro (Individualidade)",
+        ComboRole.Setup => "Preparacao de Combo",
+        ComboRole.Amplifier => "Amplificador",
+        ComboRole.Finisher => "Finalizador de Combo",
+        ComboRole.Bridge => "Ponte de Sinergia",
+        ComboRole.Keystone => "Pedra Angular (Apice)",
+        _ => "Habilidade"
+    };
+
+    public static string FormatPhenomenon(PhenomenonTag tag) => tag switch
+    {
+        PhenomenonTag.Trovao => "Trovao",
+        _ => tag.ToString()
+    };
+
+    public static string FormatComboTag(string? rawTag)
+    {
+        if (string.IsNullOrWhiteSpace(rawTag))
+            return "Brecha de Combo";
+        var cleaned = rawTag.Trim().Replace('_', ' ');
+        return cleaned switch
+        {
+            "brecha impulso" => "Brecha de Impulso",
+            "marca tatica" => "Marca Tatica",
+            "ruptura primaria" => "Ruptura Primaria",
+            "pulso tatico" => "Pulso Tatico",
+            "fenda hibrida" => "Fenda Hibrida",
+            "eco convergente" => "Eco Convergente",
+            "brecha combo" => "Brecha de Combo",
+            _ => char.ToUpperInvariant(cleaned[0]) + cleaned[1..]
+        };
+    }
+
+    public static string FormatClassMode(string? modeId)
+    {
+        if (string.IsNullOrWhiteSpace(modeId) || modeId.StartsWith("modo_", StringComparison.OrdinalIgnoreCase))
+            return "Postura Avancada";
+        return modeId.Replace('_', ' ');
+    }
+
+    public static string FormatEffectOpNamePtBr(EffectOp op) => op switch
+    {
+        EffectOp.Damage => "Golpe de Dano",
+        EffectOp.Heal => "Cura",
+        EffectOp.RestoreMp => "Restauracao de Mana",
+        EffectOp.ApplyStatus => "Efeito de Status",
+        EffectOp.Dispel => "Purificacao",
+        EffectOp.Lifesteal => "Roubo de Vida",
+        EffectOp.AtbShift => "Aceleracao/Atraso BTA",
+        EffectOp.Shield => "Escudo Protetor",
+        EffectOp.StatMod => "Bonus de Atributo",
+        EffectOp.ThreatMod => "Provocacao",
+        EffectOp.PassiveTrigger => "Gatilho Passivo",
+        EffectOp.StealSkill => "Roubo de Tecnica",
+        EffectOp.Summon => "Invocacao",
+        EffectOp.Transform => "Metamorfose",
+        EffectOp.Execute => "Execucao",
+        EffectOp.GainCharge => "Ganho de Cargas",
+        EffectOp.ConsumeCharge => "Descarga de Cargas",
+        EffectOp.DomainExpand => "Expansao de Dominio",
+        EffectOp.CounterStance => "Contra-Postura",
+        EffectOp.MarkTarget => "Marca de Alvo",
+        EffectOp.CloneStrike => "Golpes Multiplos",
+        EffectOp.BloodPact => "Pacto de Sangue",
+        EffectOp.EquivalentExchange => "Troca Equivalente",
+        EffectOp.ChainBounce => "Descarga em Cadeia",
+        EffectOp.ManaBurn => "Queima de Mana",
+        EffectOp.ReflectShield => "Escudo Refletor",
+        EffectOp.ArmorBreak => "Quebra-Armadura",
+        EffectOp.StatusDetonate => "Detonacao de Status",
+        EffectOp.TimeRewind => "Rebobinar Tempo",
+        EffectOp.SoulLink => "Elo Espiritual",
+        EffectOp.GravityCrush => "Esmagamento Gravitacional",
+        EffectOp.Overdrive => "Sobrecarga",
+        EffectOp.CaptureMonster => "Captura/Extracao",
+        EffectOp.SummonCaptured => "Invocacao de Companheiro",
+        EffectOp.DivineIntervention => "Intervencao Divina",
+        EffectOp.SetTrap => "Armadilha Oculta",
+        EffectOp.DomainBreak => "Quebra de Dominio",
+        EffectOp.DelayedJudgment => "Sentenca Retardada",
+        EffectOp.BindingVow => "Voto Vinculativo",
+        EffectOp.AdaptiveWheel => "Roda da Adaptacao",
+        EffectOp.FateSwap => "Inversao Causal",
+        EffectOp.EchoLoop => "Eco Recursivo",
+        EffectOp.PhaseShiftRule => "Paradoxo de Dominio",
+        EffectOp.MultiHit => "Sequencia de Golpes",
+        EffectOp.ComboTagApply => "Preparacao de Combo",
+        EffectOp.ComboTagConsume => "Finalizador de Combo",
+        EffectOp.ConditionalBranch => "Efeito Condicional",
+        EffectOp.ClassResourceOp => "Mecanica da Classe",
+        EffectOp.ClassModeShift => "Troca de Postura",
+        EffectOp.ResourceConvert => "Conversao de Energia",
+        EffectOp.DelayTrigger => "Eco Retardado",
+        EffectOp.AllyLinkBuff => "Vinculo Aliado",
+        EffectOp.TargetDisplace => "Empurrao Tatico",
+        EffectOp.StealBuff => "Usurpacao de Bonus",
+        EffectOp.OverworldSkillMod => "Habilidade de Exploracao",
+        EffectOp.PhenomenonSeed => "Semente de Fenomeno",
+        EffectOp.InnatePulse => "Pulso da Individualidade",
+        EffectOp.KeystoneRuleMod => "Pedra Angular",
+        _ => "Efeito Especial"
+    };
+
+    /// <summary>
+    /// Substitui automaticamente nomes de enums técnicos em inglês em descrições salvas anteriormente no SQLite,
+    /// garantindo 100% de textos claros em português mesmo para personagens antigos!
+    /// </summary>
+    public static string SanitizeLegacyEnglishTerms(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var s = text;
+        foreach (var cond in Enum.GetValues<SkillConditionKind>())
+        {
+            if (cond != SkillConditionKind.None && s.Contains(cond.ToString(), StringComparison.Ordinal))
+                s = s.Replace(cond.ToString(), FormatCondition(cond), StringComparison.Ordinal);
+        }
+        foreach (var mut in Enum.GetValues<SkillMutatorKind>())
+        {
+            if (mut != SkillMutatorKind.None && s.Contains(mut.ToString(), StringComparison.Ordinal))
+                s = s.Replace(mut.ToString(), FormatMutator(mut), StringComparison.Ordinal);
+        }
+        foreach (var wm in Enum.GetValues<WorldSkillModKind>())
+        {
+            if (wm != WorldSkillModKind.None && s.Contains(wm.ToString(), StringComparison.Ordinal))
+                s = s.Replace(wm.ToString(), FormatWorldMod(wm, 0.10), StringComparison.Ordinal);
+        }
+        foreach (var ks in Enum.GetValues<KeystoneRuleKind>())
+        {
+            if (ks != KeystoneRuleKind.None && s.Contains(ks.ToString(), StringComparison.Ordinal))
+                s = s.Replace(ks.ToString(), FormatKeystoneRule(ks), StringComparison.Ordinal);
+        }
+        foreach (var op in Enum.GetValues<EffectOp>())
+        {
+            if (s.Contains($"[{op}]", StringComparison.Ordinal))
+                s = s.Replace($"[{op}]", $"[{FormatEffectOpNamePtBr(op)}]", StringComparison.Ordinal);
+            if (s.Contains($"dispara {op} ", StringComparison.Ordinal))
+                s = s.Replace($"dispara {op} ", $"dispara {FormatEffectOpNamePtBr(op)} ", StringComparison.Ordinal);
+        }
+        s = s.Replace("InnateStacksAtLeast", FormatCondition(SkillConditionKind.SelfInnateStacksAtLeast), StringComparison.Ordinal);
+        s = s.Replace("ClassResourceAtLeast", FormatCondition(SkillConditionKind.SelfClassResourceAtLeast), StringComparison.Ordinal);
+        return s;
+    }
 }

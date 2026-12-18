@@ -145,6 +145,13 @@ public sealed record BestiaryEnrichedEvent(
     SkillDefinition Skill,
     bool GeneratedByLlm) : AiJobCompletedEvent;
 
+public sealed record NpcDialogueStreamChunkEvent(
+    string PlayerId,
+    string NpcId,
+    string NpcName,
+    string DeltaText,
+    bool IsComplete) : AiJobCompletedEvent;
+
 public sealed record NpcDialogueGeneratedEvent(
     string PlayerId,
     string NpcId,
@@ -441,10 +448,19 @@ public sealed class AiJobDispatcher
                         npcJob.RawPlayerUtterance,
                         ct);
 
+                    // Streaming progressivo token-a-token para a janela de diálogo do NPC (com fallback instantâneo offline!)
+                    var words = (reply.Reply ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    for (var w = 0; w < words.Length; w++)
+                    {
+                        var chunk = (w == 0 ? "" : " ") + words[w];
+                        PublishCompleted(new NpcDialogueStreamChunkEvent(npcJob.PlayerId, npcJob.NpcId, npcJob.NpcName, chunk, IsComplete: false));
+                    }
+                    PublishCompleted(new NpcDialogueStreamChunkEvent(npcJob.PlayerId, npcJob.NpcId, npcJob.NpcName, string.Empty, IsComplete: true));
+
                     PublishCompleted(new NpcDialogueGeneratedEvent(
                         npcJob.PlayerId,
                         npcJob.NpcId,
-                        reply.Reply,
+                        reply.Reply ?? string.Empty,
                         reply.Action,
                         reply.ReputationDelta,
                         reply.MemorySummary,

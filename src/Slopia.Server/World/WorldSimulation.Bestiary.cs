@@ -211,6 +211,9 @@ public sealed partial class WorldSimulation
     public static int GetTotalBestiarySpeciesCount() =>
         BiomeBestiary.Values.SelectMany(list => list).Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
+    public static IReadOnlyList<(string Name, char Glyph, BiomeType Biome)> GetAllBestiarySpeciesForValidation() =>
+        BiomeBestiary.SelectMany(kv => kv.Value.Select(e => (e.Name, e.Glyph, kv.Key))).ToList();
+
     private (string Name, char Glyph, string Color, int Level, PrimaryStats Stats, List<SkillDefinition> Skills, bool IsAggressive, int AggroRadius)
         RollMonsterForBiome(BiomeType biome, int? worldX = null, int? worldY = null, int z = 0)
     {
@@ -395,7 +398,8 @@ public sealed partial class WorldSimulation
             derived = derived with { MaxHp = Math.Max(36, (int)Math.Round(derived.MaxHp * hpScale)) };
         }
 
-        var footprint = DetermineMonsterTileFootprint(name, glyph, level, isDungeonBoss: false, isRaidBoss: false, isVillageChieftain: false);
+        var fpRng = new Random(HashCode.Combine(pos.X, pos.Y, z, _monsterSeq, name));
+        var (fpW, fpH) = DetermineMonsterFootprint(name, glyph, level, isDungeonBoss: false, isRaidBoss: false, isVillageChieftain: false, fpRng);
 
         var monster = new WorldMonster
         {
@@ -416,7 +420,9 @@ public sealed partial class WorldSimulation
             HomeY = pos.Y,
             IsAggressive = isAggressive,
             AggroRadius = aggroRadius,
-            TileFootprint = footprint
+            TileFootprint = Math.Max(fpW, fpH),
+            TileFootprintW = fpW,
+            TileFootprintH = fpH
         };
 
         EnsureMonsterSpriteLocked(monster, biome);
@@ -431,28 +437,91 @@ public sealed partial class WorldSimulation
         bool isRaidBoss,
         bool isVillageChieftain)
     {
-        if (isRaidBoss && !isDungeonBoss)
-            return 3;
-        if (isRaidBoss && glyph == 'Ω')
-            return 3;
-        if (isDungeonBoss || isVillageChieftain)
-            return 2;
+        var (w, h) = DetermineMonsterFootprint(name, glyph, level, isDungeonBoss, isRaidBoss, isVillageChieftain, rng: null);
+        return Math.Max(w, h);
+    }
 
+    /// <summary>
+    /// Determina o porte em tiles (W×H, mínimo 1×1 e máximo 3×3: 1×1, 2×1, 1×2, 2×2, 3×2, 2×3, 3×3).
+    /// Monstros maiores que 1×1 são mais raros (porém ainda encontrados regularmente em hunts e biomas!).
+    /// </summary>
+    public static (int W, int H) DetermineMonsterFootprint(
+        string name,
+        char glyph,
+        int level,
+        bool isDungeonBoss,
+        bool isRaidBoss,
+        bool isVillageChieftain,
+        Random? rng = null)
+    {
         var n = name.ToLowerInvariant();
-        // Criaturas gigantes/fortes ocupam 2×2 tiles (estilo Tibia 64×64: Dragões, Hidras, Demônios, Golems, Colossos, Yetis, Ents, Fênix, Devoradores!)
-        if (glyph is 'Q' or 'H' or 'G' or 'O' or 'Y' or 'Z' ||
+        if (isRaidBoss && (!isDungeonBoss || glyph == 'Ω'))
+            return n.Contains("serpente") || n.Contains("serpe") || n.Contains("dragao") || n.Contains("dragão") ? (3, 2) : (3, 3);
+        if (isDungeonBoss || isVillageChieftain)
+            return n.Contains("dragao") || n.Contains("dragão") || n.Contains("hidra") ? (3, 2) : (2, 2);
+
+        var isColossal = glyph is 'Q' or 'H' or 'G' or 'O' or 'Y' or 'Z' ||
             n.Contains("dragao") || n.Contains("dragão") || n.Contains("hidra") ||
             n.Contains("golem") || n.Contains("colosso") || n.Contains("yeti") ||
             n.Contains("demonio") || n.Contains("demônio") || n.Contains("lorde") ||
             n.Contains("elefante") || n.Contains("mamute") || n.Contains("devorador") ||
             n.Contains("fenix") || n.Contains("fênix") || n.Contains("ent ") ||
             n.Contains("planta carnivora gigante") || n.Contains("urso polar alfa") ||
-            n.Contains("leao dourado alfa") || n.Contains("urso pardo alfa"))
+            n.Contains("leao dourado alfa") || n.Contains("urso pardo alfa");
+
+        var isWideBeast = n.Contains("lobo") || n.Contains("leao") || n.Contains("leão") ||
+            n.Contains("jaguar") || n.Contains("urso") || n.Contains("javali") ||
+            n.Contains("serpente") || n.Contains("cobra") || n.Contains("basilisco") ||
+            n.Contains("naja") || n.Contains("escorpiao") || n.Contains("salamandra") ||
+            n.Contains("hiena") || n.Contains("serpe") || n.Contains("dragao") || n.Contains("dragão");
+
+        var isTallCreature = n.Contains("ent") || n.Contains("golem") || n.Contains("colosso") ||
+            n.Contains("yeti") || n.Contains("demonio") || n.Contains("demônio") ||
+            n.Contains("gargula") || n.Contains("miconide") || n.Contains("planta") ||
+            n.Contains("elemental") || n.Contains("lich") || n.Contains("valquiria");
+
+        // Chamada determinística (sem rng, ex. testes/pré-cálculo de porte canônico)
+        if (rng is null)
         {
-            return 2;
+            if (isColossal)
+                return isWideBeast && !isTallCreature ? (2, 2) : (2, 2);
+            return (1, 1);
         }
 
-        return 1;
+        var roll = rng.NextDouble();
+
+        // Espécies colossais naturais: maioria 2×2, com variantes raras 3×2 / 2×3 / 3×3 (e raras jovens 2×1 / 1×2)
+        if (isColossal)
+        {
+            if (roll < 0.08 && level >= 35) return (3, 3);
+            if (roll < 0.22 && level >= 20) return isWideBeast ? (3, 2) : (2, 3);
+            if (roll < 0.82) return (2, 2);
+            return isWideBeast ? (2, 1) : (1, 2);
+        }
+
+        // Predadores/quadrúpedes alongados: ~74% 1×1, ~18% 2×1, ~6% 2×2, ~2% 3×2
+        if (isWideBeast)
+        {
+            if (roll < 0.74) return (1, 1);
+            if (roll < 0.92) return (2, 1);
+            if (roll < 0.98) return (2, 2);
+            return level >= 25 ? (3, 2) : (2, 1);
+        }
+
+        // Criaturas altas: ~76% 1×1, ~17% 1×2, ~5% 2×2, ~2% 2×3
+        if (isTallCreature)
+        {
+            if (roll < 0.76) return (1, 1);
+            if (roll < 0.93) return (1, 2);
+            if (roll < 0.98) return (2, 2);
+            return level >= 25 ? (2, 3) : (1, 2);
+        }
+
+        // Criaturas compactas: ~86% 1×1, com ~14% de espécimes maiores (2×1, 1×2 ou 2×2)
+        if (roll < 0.86) return (1, 1);
+        if (roll < 0.92) return (2, 1);
+        if (roll < 0.97) return (1, 2);
+        return (2, 2);
     }
 
     /// <summary>

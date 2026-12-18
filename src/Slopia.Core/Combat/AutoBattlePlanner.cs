@@ -108,6 +108,13 @@ public static class AutoBattlePlanner
                     return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, drainTarget.Id, lifestealSkill.Id);
                 }
 
+                if (selfHpRatio < 0.35 && self.Consumables is { Count: > 0 } potList)
+                {
+                    var hpPot = potList.Where(c => c.RestoreHp > 0).OrderByDescending(c => c.RestoreHp).FirstOrDefault();
+                    if (hpPot is not null)
+                        return new BattleActionIntent(battle.BattleId, BattleActionType.UseItem, self.Id, hpPot.ItemId, ItemId: hpPot.ItemId);
+                }
+
                 if (selfHpRatio < 0.25)
                     return new BattleActionIntent(battle.BattleId, BattleActionType.Defend, null);
             }
@@ -123,6 +130,13 @@ public static class AutoBattlePlanner
                 HasAnyOp(s, EffectOp.Dispel, EffectOp.EquivalentExchange));
             if (cleanse is not null && (cleanse.Target != SkillTarget.Self || debuffedAlly.Id == self.Id))
                 return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, debuffedAlly.Id, cleanse.Id);
+
+            if (debuffedAlly.Id == self.Id && self.Consumables is { Count: > 0 } antList)
+            {
+                var antidote = antList.FirstOrDefault(c => c.CleanseDebuffs);
+                if (antidote is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseItem, self.Id, antidote.ItemId, ItemId: antidote.ItemId);
+            }
         }
 
         // 4. RECUPERAÇÃO DE MANA quando MP está baixo (< 25%)
@@ -133,6 +147,13 @@ public static class AutoBattlePlanner
                 HasAnyOp(s, EffectOp.RestoreMp));
             if (mpSkill is not null)
                 return new BattleActionIntent(battle.BattleId, BattleActionType.UseSkill, self.Id, mpSkill.Id);
+
+            if (mpRatio < 0.20 && self.Consumables is { Count: > 0 } mpList)
+            {
+                var mpPot = mpList.Where(c => c.RestoreMp > 0).OrderByDescending(c => c.RestoreMp).FirstOrDefault();
+                if (mpPot is not null)
+                    return new BattleActionIntent(battle.BattleId, BattleActionType.UseItem, self.Id, mpPot.ItemId, ItemId: mpPot.ItemId);
+            }
         }
 
         // 5. SELEÇÃO INTELIGENTE DE ALVO INIMIGO

@@ -462,12 +462,13 @@ public static class GameSpriteGenerator
             return EnemySpriteArchetype.SlimeGreen;
         }
 
+        if (ContainsAny(n, "serpente", "cobra", "basilisco", "naja", "sanguessuga", "verme")) return EnemySpriteArchetype.Serpent;
         if (ContainsAny(n, "dragao", "wyvern", "serpe", "dracon") || glyph == 'Q') return EnemySpriteArchetype.Dragon;
         if (ContainsAny(n, "fenix")) return EnemySpriteArchetype.Phoenix;
-        if (ContainsAny(n, "demonio", "diabo", "lorde", "abissal", "infernal") && !ContainsAny(n, "sanguessuga", "serpente", "aranha", "slime", "lobo"))
+        if (ContainsAny(n, "vampiro", "nosferatu")) return EnemySpriteArchetype.Vampire;
+        if (ContainsAny(n, "demonio", "diabo", "lorde", "abissal", "infernal") && !ContainsAny(n, "sanguessuga", "serpente", "aranha", "slime", "lobo", "vampiro"))
             return EnemySpriteArchetype.Demon;
         if (n.Contains("hidra") || glyph == 'H') return EnemySpriteArchetype.Hydra;
-        if (ContainsAny(n, "serpente", "cobra", "basilisco", "naja", "sanguessuga", "verme")) return EnemySpriteArchetype.Serpent;
         if (ContainsAny(n, "aranha", "tarantula", "aracnid") || glyph == 'a')
         {
             if (ContainsAny(n, "lava", "fogo", "magma", "cinza")) return EnemySpriteArchetype.SpiderLava;
@@ -476,17 +477,17 @@ public static class GameSpriteGenerator
         }
         if (ContainsAny(n, "lobo", "cao", "warg", "coyote") || glyph == 'w')
             return ContainsAny(n, "gelo", "geada", "neve", "glacial") ? EnemySpriteArchetype.WolfFrost : EnemySpriteArchetype.Wolf;
-        if (ContainsAny(n, "leao", "tigre", "pantera", "jaguar", "hiena", "urso")) return EnemySpriteArchetype.Lion;
         if (ContainsAny(n, "kitsune", "raposa")) return EnemySpriteArchetype.Kitsune;
-        if (ContainsAny(n, "vampiro", "nosferatu")) return EnemySpriteArchetype.Vampire;
+        if (ContainsAny(n, "leao", "tigre", "pantera", "jaguar", "hiena")) return EnemySpriteArchetype.Lion;
+        if (ContainsAny(n, "urso", "yeti", "wendigo", "mamute", "elefante") || glyph == 'Y') return EnemySpriteArchetype.Yeti;
         if (ContainsAny(n, "morcego", "coruja", "vaga-lume", "vagalume", "falcao", "corvo", "harpia")) return EnemySpriteArchetype.Bat;
         if (ContainsAny(n, "esqueleto", "lich", "ceifador", "zumbi", "mumia", "ossada") || glyph == 'k') return EnemySpriteArchetype.Skeleton;
         if (ContainsAny(n, "gargula")) return EnemySpriteArchetype.Gargoyle;
         if (ContainsAny(n, "samurai", "ronin")) return EnemySpriteArchetype.Samurai;
         if (ContainsAny(n, "cavaleiro", "guarda", "soldado", "jarl", "comandante", "valquiria", "paladino") || glyph == 'D') return EnemySpriteArchetype.Knight;
         if (ContainsAny(n, "saqueador", "bandido", "corsario", "mercenario", "renegado", "ladrao") || glyph == 'r') return EnemySpriteArchetype.Bandit;
-        if (ContainsAny(n, "yeti", "wendigo", "mamute") || glyph == 'Y') return EnemySpriteArchetype.Yeti;
-        if (ContainsAny(n, "golem", "troll", "colosso", "bruto", "elefante", "titan", "tita") || glyph == 'O') return EnemySpriteArchetype.Golem;
+        if (ContainsAny(n, "golem", "troll", "colosso", "bruto", "titan", "tita") || glyph == 'O') return EnemySpriteArchetype.Golem;
+        if (ContainsAny(n, "coelho", "cervo", "ovelha", "javali", "tatu", "esquilo", "tartaruga", "sapo")) return EnemySpriteArchetype.Peaceful;
         if (ContainsAny(n, "cogumelo", "esporo", "micelio", "miconide")) return EnemySpriteArchetype.Mushroom;
         if (ContainsAny(n, "planta", "flor", "cipo", "carnivora")) return EnemySpriteArchetype.Plant;
         if (ContainsAny(n, "ent ", "ent-", "arvore", "tronco") || n == "ent" || n.StartsWith("ent ", StringComparison.Ordinal) || glyph == 'E') return EnemySpriteArchetype.Ent;
@@ -494,7 +495,6 @@ public static class GameSpriteGenerator
         if (ContainsAny(n, "espectro", "fantasma", "alma", "sombra", "cultista", "espirito", "miragem", "wraith") || glyph == 'S') return EnemySpriteArchetype.Specter;
         if (ContainsAny(n, "vazio", "cosmico", "devorador", "eclipse", "astral") || glyph == 'Z') return EnemySpriteArchetype.Cosmic;
         if (ContainsAny(n, "fogo", "magma", "salamandra", "cinzas", "escorpiao", "ignis", "piro")) return EnemySpriteArchetype.FireBeast;
-        if (ContainsAny(n, "coelho", "cervo", "ovelha", "javali", "tatu", "esquilo", "tartaruga", "sapo")) return EnemySpriteArchetype.Peaceful;
         if (isDungeonBoss || ContainsAny(n, "chefe", "rei ", "soberano", "arquivista") || glyph is 'B' or 'G' or 'K')
             return EnemySpriteArchetype.DungeonBoss;
         if (glyph == 'M') return EnemySpriteArchetype.Demon;

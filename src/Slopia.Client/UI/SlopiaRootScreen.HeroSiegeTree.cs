@@ -25,8 +25,8 @@ public sealed partial class SlopiaRootScreen
         ("rarity", "Epica+"),
         ("innate", "Indiv."),
         ("bridges", "Pontes"),
-        ("world", "Mundo"),
-        ("setup", "Setup"),
+        ("world", "Explor."),
+        ("setup", "Prepar."),
         ("finisher", "Finaliz.")
     ];
 
@@ -267,38 +267,43 @@ public sealed partial class SlopiaRootScreen
 
     private void RenderHeroSiegeSkillTreeOverlay(CharacterSheetMessage sheet)
     {
-        const int ox = MainPanelX;
-        var canvasBg = new Color(10, 14, 22);
-        AsciiUiHelpers.DrawBox(this, ox, 0, 68, 36, "CONSTELACAO RADIAL UNIFICADA (145 NOS | 6 ROTAS + PONTES)", QudTheme.BorderGold, canvasBg);
+        var ox = OverlayOriginX; // 4 quando chat minimizado (padrão!) | 28 quando chat aberto
+        var treeBoxW = _chatMinimized ? 76 : 58;
+        var inspectorX = ox + treeBoxW;
+        var inspectorW = ScreenWidth - inspectorX; // 48 colunas (wide!) | 42 colunas (chat aberto)
+        var canvasBg = new Color(12, 15, 24);
+
+        AsciiUiHelpers.DrawBox(this, ox, 0, treeBoxW, 36, "ARVORE DE HABILIDADES - CONSTELACAO UNIFICADA", QudTheme.BorderGold, canvasBg);
         RenderOverlayNavBar(ox + 2, 1, ActiveOverlay.SkillTree);
 
-        // Linha 2: Card da Individualidade + Pontos + Ativas (respeitando Voto de 5 Ativas) + Respec
+        // Linha 2: Individualidade + Pontos + Ativas + Respec
         var innate = sheet.Individuality;
-        var innateName = innate is not null ? AsciiUiHelpers.Truncate(innate.Name, 18) : "Sem Individualidade";
+        var innateName = innate is not null ? AsciiUiHelpers.Truncate(innate.Name, 22) : "Sem Individualidade";
         var stageTag = innate is not null ? $"D{innate.AwakeningStage}" : "D1";
         var maxDeck = BuildBindingVowCatalog.ComputeMaxEquippedActiveSkills(sheet.ActiveBuildVows);
         var equippedCount = sheet.EquippedActiveSkillIds?.Count ?? 0;
 
         var innateTip = innate is not null
-            ? $"{innate.Name} ({innate.Title})\nEstagio de Despertar: Nv.{innate.AwakeningStage}\nRecurso: {innate.ResourceName} (Max {innate.MaxStacks})\nCondicao: {innate.BindingConditionText}\nFenomenos: {string.Join(", ", innate.PhenomenonTags)}"
+            ? $"{innate.Name} ({innate.Title})\nEstagio de Despertar: Nv.{innate.AwakeningStage}\nRecurso: {innate.ResourceName} (Max {innate.MaxStacks})\nCondicao: {innate.BindingConditionText}\nFenomenos: {string.Join(", ", innate.PhenomenonTags.Select(SkillMechanicsDescriber.FormatPhenomenon))}"
             : "Individualidade do personagem.";
-        AddRowHotspot(ox + 2, 2, 29, () =>
+        var nameColW = _chatMinimized ? 31 : 22;
+        AddRowHotspot(ox + 2, 2, nameColW, () =>
         {
             var center = sheet.AvailableTreeNodes.FirstOrDefault(n => n.Ring == 0);
             if (center is not null) _selectedConstellationNodeId = center.NodeId;
         }, innateTip);
-        this.Print(ox + 2, 2, AsciiUiHelpers.Truncate($"*{innateName} [{stageTag}]", 29).PadRight(29), QudTheme.AccentMagenta, QudTheme.HeaderBg);
+        this.Print(ox + 2, 2, AsciiUiHelpers.Truncate($"*{innateName} [{stageTag}]", nameColW).PadRight(nameColW), QudTheme.AccentMagenta, QudTheme.HeaderBg);
 
         var ptsCol = sheet.UnspentSkillPoints > 0 ? QudTheme.AccentGold : QudTheme.TextMuted;
-        this.Print(ox + 32, 2, $"Pts:{sheet.UnspentSkillPoints,2} Ativ:{equippedCount,2}/{maxDeck,-2}", ptsCol, QudTheme.HeaderBg);
+        this.Print(ox + 3 + nameColW, 2, $"Pts:{sheet.UnspentSkillPoints,2} Ativas:{equippedCount,2}/{maxDeck,-2}", ptsCol, QudTheme.HeaderBg);
 
         var respecCost = Math.Max(50, sheet.NextRespecGoldCost);
-        AddButton(ox + 51, 2, $"Respec {respecCost}g", sheet.Gold >= respecCost ? QudTheme.AccentAmber : QudTheme.TextDim, () =>
+        AddButton(ox + treeBoxW - 17, 2, $"Respec {respecCost}g", sheet.Gold >= respecCost ? QudTheme.AccentAmber : QudTheme.TextDim, () =>
         {
             _network.EnqueueSend(new RespecSkillTreeIntent(string.Empty));
-        }, fixedWidth: 15, tooltip: $"Reiniciar 100% dos pontos da Constelacao e limpar Votos Vinculativos (requer {respecCost}g na vila).");
+        }, fixedWidth: 15, tooltip: $"Reiniciar 100% dos pontos da Arvore e limpar Votos Vinculativos (custa {respecCost}g na vila).");
 
-        // Linha 3: Busca/Filtro [F] + Votos Vinculativos (até 2 ativos!)
+        // Linha 3: Filtro [F] + Votos Vinculativos (até 2 ativos)
         var curFilterLabel = ConstellationQuickFilters[_constellationFilterIndex].Label;
         AddButton(ox + 2, 3, $"[F]{curFilterLabel}", _constellationFilterIndex > 0 || _constellationSearchBuffer.Length > 0 ? QudTheme.AccentGold : QudTheme.AccentCyan, () =>
         {
@@ -309,14 +314,15 @@ public sealed partial class SlopiaRootScreen
         var activeVows = sheet.ActiveBuildVows ?? [];
         var vowX = ox + 15;
         var vowDefs = BuildBindingVowCatalog.All;
-        for (var v = 0; v < Math.Min(4, vowDefs.Count); v++)
+        var maxVowsShown = _chatMinimized ? 4 : 3;
+        for (var v = 0; v < Math.Min(maxVowsShown, vowDefs.Count); v++)
         {
             var def = vowDefs[v];
             var isVowOn = activeVows.Contains(def.Id);
             var shortLbl = def.Id switch
             {
                 BuildBindingVowId.DeckFiveOverclock => "V1:Deck5",
-                BuildBindingVowId.NoDirectSelfHealPower => "V2:NoCur",
+                BuildBindingVowId.NoDirectSelfHealPower => "V2:S/Cur",
                 BuildBindingVowId.TurnOneRevealMastery => "V3:Revel",
                 BuildBindingVowId.DualClassFocus => "V4:Dupla",
                 _ => $"V{v + 1}"
@@ -330,10 +336,11 @@ public sealed partial class SlopiaRootScreen
             }, isActive: isVowOn, fixedWidth: 10, tooltip: vowTip);
             vowX += 11;
         }
-        this.Print(ox + 59, 3, $"V:{activeVows.Count}/2", activeVows.Count > 0 ? QudTheme.AccentCrimson : QudTheme.TextDim, canvasBg);
+        this.Print(ox + treeBoxW - 7, 3, $"V:{activeVows.Count}/2", activeVows.Count > 0 ? QudTheme.AccentCrimson : QudTheme.TextDim, canvasBg);
 
-        // GPU Canvas da Constelação (y = 4..32, x = MainPanelX + 1..MainPanelX + 66)
-        _constellationSurface.IsVisible = true;
+        // GPU Canvas da Constelação (expande para 74×29 quando chat minimizado!)
+        _constellationSurface.IsVisible = !_chatMinimized;
+        _constellationSurfaceWide.IsVisible = _chatMinimized;
 
         // Linha 33: Controles de Zoom/Centro/Planejamento
         AddButton(ox + 2, 33, "-", QudTheme.AccentCyan, () => _constellationRenderer.AdjustZoom(-0.20f), fixedWidth: 3, tooltip: "Afastar zoom [-]");
@@ -343,48 +350,51 @@ public sealed partial class SlopiaRootScreen
             _constellationRenderer.Recenter();
             var center = sheet.AvailableTreeNodes.FirstOrDefault(n => n.Ring == 0);
             if (center is not null) _selectedConstellationNodeId = center.NodeId;
-        }, fixedWidth: 14, tooltip: "Centralizar na Individualidade (Anel 0) [Home]");
-        AddButton(ox + 25, 33, "[N]Livre", QudTheme.AccentEmerald, () => JumpToNextAvailableConstellationNode(sheet), fixedWidth: 10, tooltip: "Pular para o proximo no desbloqueavel [N]");
-        AddButton(ox + 36, 33, "Busca", _constellationSearchActive ? QudTheme.AccentGold : QudTheme.AccentCyan, () => _constellationSearchActive = !_constellationSearchActive, isActive: _constellationSearchActive, fixedWidth: 7, tooltip: "Buscar skill por nome ou efeito [F]");
-        this.Print(ox + 44, 33, $"Zoom:{(int)MathF.Round(_constellationRenderer.Zoom * 100),3}% | Dir:Rota", QudTheme.TextMuted, canvasBg);
+        }, fixedWidth: 13, tooltip: "Centralizar na Individualidade (Anel 0) [Home]");
+        AddButton(ox + 24, 33, "[N]Prox.Livre", QudTheme.AccentEmerald, () => JumpToNextAvailableConstellationNode(sheet), fixedWidth: 14, tooltip: "Saltar para a proxima habilidade desbloqueavel [N]");
+        AddButton(ox + 39, 33, "Busca", _constellationSearchActive ? QudTheme.AccentGold : QudTheme.AccentCyan, () => _constellationSearchActive = !_constellationSearchActive, isActive: _constellationSearchActive, fixedWidth: 7, tooltip: "Buscar habilidade por nome ou efeito [F]");
+        this.Print(ox + 47, 33, $"Zoom:{(int)MathF.Round(_constellationRenderer.Zoom * 100),3}%", QudTheme.TextMuted, canvasBg);
 
-        // Linha 34: Campo de busca ativo OU legenda de rotas/cores
+        // Linha 34: Campo de busca ativo OU legenda limpa
+        var footerW = treeBoxW - 4;
         if (_constellationSearchActive || _constellationSearchBuffer.Length > 0)
         {
             var cursor = _constellationSearchActive ? "_" : "";
-            this.Print(ox + 2, 34, AsciiUiHelpers.Truncate($"Buscar [F]: {_constellationSearchBuffer}{cursor}  (ENTER confirma | ESC limpa)", 64).PadRight(64), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(ox + 2, 34, AsciiUiHelpers.Truncate($"Buscar [F]: {_constellationSearchBuffer}{cursor}  (ENTER confirma | ESC limpa)", footerW).PadRight(footerW), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else
         {
-            this.Print(ox + 2, 34, "Arraste:Pan | Roda:Zoom | Clique Dir:Planejar Rota | Ciano:Mundo", QudTheme.TextDim, canvasBg);
+            this.Print(ox + 2, 34, AsciiUiHelpers.Truncate("Botao Meio/Esq+Arrastar:Mover | Roda:Zoom | Dir:Rota | Verde:Livre | Diamante:Ponte", footerW), QudTheme.TextDim, canvasBg);
         }
 
-        RenderConstellationInspector(sheet);
+        RenderConstellationInspector(sheet, inspectorX, inspectorW);
     }
 
-    private void RenderConstellationInspector(CharacterSheetMessage sheet)
+    private void RenderConstellationInspector(CharacterSheetMessage sheet, int ix, int iw)
     {
-        const int ix = MainPanelX + 68; // x = 96..127 (w = 32)
-        const int cx = ix + 2;          // x = 98..125 (w = 28)
-        AsciiUiHelpers.DrawBox(this, ix, 0, 32, 36, "DETALHES & PREVIEW 64x64", QudTheme.BorderBright, QudTheme.PanelBg);
+        var cx = ix + 2;
+        var cw = iw - 4; // 44 colunas em wide (muito mais legível e organizado!)
+        AsciiUiHelpers.DrawBox(this, ix, 0, iw, 36, "DETALHES DA HABILIDADE", QudTheme.BorderGold, QudTheme.PanelBg);
 
         var node = ResolveSelectedConstellationNode(sheet);
         if (node is null)
         {
             _skillPreviewSurface.IsVisible = false;
             _previewSkillBlueprint = null;
-            this.Print(cx, 3, "Selecione uma estrela.", QudTheme.TextDim, QudTheme.PanelBg);
+            this.Print(cx, 3, "Clique em um medalhao para inspecionar.", QudTheme.TextDim, QudTheme.PanelBg);
             return;
         }
 
-        // Ativa o Mini-Preview Animado 64x64 (6 quadros em loop 60 FPS GPU!)
+        // Posiciona o Mini-Preview Animado 64x64 no canto superior direito do painel inspetor
+        _skillPreviewSurface.Position = new Point(FontSize.X * (ix + iw - 10), FontSize.Y * 2);
         _previewSkillBlueprint = node.Skill.Visual;
         _skillPreviewSurface.IsVisible = true;
 
         var rank = GetNodeRank(sheet, node.NodeId);
         var pointCost = Math.Max(1, node.PointCost);
         var parentOk = IsNodeParentSatisfied(sheet, node);
-        var canUpgrade = rank < node.MaxRank && parentOk && sheet.Level >= node.RequiredLevel && sheet.UnspentSkillPoints >= pointCost;
+        var lvlOk = sheet.Level >= node.RequiredLevel;
+        var canUpgrade = rank < node.MaxRank && parentOk && lvlOk && sheet.UnspentSkillPoints >= pointCost;
         var rarityCol = GetSkillRarityColor(node.Rarity);
         var rarityText = PtBrLabels.FormatSkillRarity(node.Rarity).ToUpperInvariant();
         var isEquipped = node.Skill.Kind == SkillKind.Active && IsSkillEquipped(sheet, node.Skill.Id);
@@ -403,123 +413,121 @@ public sealed partial class SlopiaRootScreen
             node.RequiredLevel,
             nextScaled);
 
-        if (IsMouseInRect(cx, 2, 28, 24))
+        if (IsMouseInRect(cx, 2, cw, 24))
             _hoverInfoText = fullDetailTip;
 
-        // Cabeçalho à esquerda do Preview 64x64 (largura 19 chars, linhas 2..5)
+        // Cabeçalho à esquerda do Preview 64x64 (largura cw - 10)
+        var headW = Math.Max(18, cw - 10);
         var y = 2;
-        y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, 19, 2, node.Skill.Name, rarityCol, QudTheme.PanelBg));
-        var roleShort = node.ComboRole switch
-        {
-            ComboRole.Core => "CENTRO",
-            ComboRole.Setup => "SETUP",
-            ComboRole.Amplifier => "AMPLIF",
-            ComboRole.Finisher => "FINALIZ",
-            ComboRole.Bridge => "PONTE",
-            ComboRole.Keystone => "APICE",
-            _ => "NO"
-        };
-        this.Print(cx, Math.Min(4, y), AsciiUiHelpers.Truncate($"[{rarityText}] {roleShort}", 19), QudTheme.AccentCyan, QudTheme.PanelBg);
-        var costTag = pointCost >= 2 ? "2 PTS" : "1 PT";
-        this.Print(cx, 5, AsciiUiHelpers.Truncate($"Anel {node.Ring} | {costTag} | R{rank}/{node.MaxRank}", 19), pointCost >= 2 ? QudTheme.AccentGold : QudTheme.AccentEmerald, QudTheme.PanelBg);
+        y += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, y, headW, 2, node.Skill.Name, rarityCol, QudTheme.PanelBg));
+        var rolePt = SkillMechanicsDescriber.FormatComboRole(node.ComboRole);
+        this.Print(cx, Math.Min(4, y), AsciiUiHelpers.Truncate($"[{rarityText}] {rolePt}", headW), QudTheme.AccentCyan, QudTheme.PanelBg);
 
-        // Linha 6: Badges especiais (Gameplay de Mundo / Ápice Adaptativo / Planejador de Rota)
+        var statusTag = rank >= node.MaxRank ? "MAXIMO" : (rank > 0 ? $"DESBLOQ. {rank}/{node.MaxRank}" : (canUpgrade ? "DISPONIVEL!" : "BLOQUEADA"));
+        var statusCol = rank > 0 ? QudTheme.AccentEmerald : (canUpgrade ? QudTheme.AccentGold : QudTheme.AccentCrimson);
+        this.Print(cx, 5, AsciiUiHelpers.Truncate($"{statusTag} | Custo:{pointCost}pt | Nv.{node.RequiredLevel}", headW), statusCol, QudTheme.PanelBg);
+
+        // Linha 6: Tipo / Custo de Mana / Alvo / Elemento
+        var kindLabel = node.Skill.Kind == SkillKind.Passive
+            ? "PASSIVA (sempre ativa)"
+            : $"ATIVA | {node.Skill.MpCost} Mana | {PtBrLabels.FormatTarget(node.Skill.Target)}";
+        var elemPt = PtBrLabels.FormatElement(node.Skill.Element);
+        this.Print(cx, 6, AsciiUiHelpers.Truncate($"{kindLabel} | {elemPt}", cw), QudTheme.TextMuted, QudTheme.PanelBg);
+
+        // Linha 7: Destaque de Rota / Exploração / Ponte / Planejador (100% em PT-BR!)
         if (_constellationRenderer.PlannedPath is { } plan)
         {
-            this.Print(cx, 7, AsciiUiHelpers.Truncate($"ROTA:{plan.TotalPointCost}pt Nv.{plan.MaxRequiredLevel} Cmb:{plan.CombosActivated}", 28), QudTheme.AccentGold, QudTheme.HeaderBg);
+            this.Print(cx, 7, AsciiUiHelpers.Truncate($"ROTA PLANEJADA: {plan.TotalPointCost} pts | Req Nv.{plan.MaxRequiredLevel} | {plan.CombosActivated} combo(s)", cw), QudTheme.AccentGold, QudTheme.HeaderBg);
         }
         else if (node.IsWorldGameplayNode)
         {
-            var wMod = node.Skill.Effects.FirstOrDefault(e => e.Op == EffectOp.OverworldSkillMod)?.WorldModKind ?? WorldSkillModKind.None;
-            this.Print(cx, 7, AsciiUiHelpers.Truncate($"[MUNDO] {wMod}", 28), QudTheme.AccentCyan, QudTheme.HeaderBg);
+            var worldOp = node.Skill.Effects.FirstOrDefault(e => e.Op == EffectOp.OverworldSkillMod);
+            var worldPt = worldOp is not null ? SkillMechanicsDescriber.FormatWorldMod(worldOp.WorldModKind, worldOp.WorldModValue) : "Bonus de Exploracao no Mapa";
+            this.Print(cx, 7, AsciiUiHelpers.Truncate($"[EXPLORACAO] {worldPt}", cw), QudTheme.AccentCyan, QudTheme.HeaderBg);
         }
         else if (node.IsAdaptiveApex)
         {
-            this.Print(cx, 7, "[APICE DE FUSAO ADAPTATIVO]".PadRight(28)[..28], QudTheme.AccentMagenta, QudTheme.HeaderBg);
+            this.Print(cx, 7, AsciiUiHelpers.Truncate("[APICE DE FUSAO ADAPTATIVO - SINTONIZADO]", cw), QudTheme.AccentMagenta, QudTheme.HeaderBg);
         }
         else
         {
-            var routeLabel = AsciiUiHelpers.Truncate($"Rota: {node.BranchName}", 28);
-            this.Print(cx, 7, routeLabel, QudTheme.TextMuted, QudTheme.PanelBg);
+            this.Print(cx, 7, AsciiUiHelpers.Truncate($"Rota: {node.BranchName} (Anel {node.Ring})", cw), QudTheme.TextMuted, QudTheme.PanelBg);
         }
 
-        AsciiUiHelpers.DrawDivider(this, cx, 8, 28);
+        AsciiUiHelpers.DrawDivider(this, cx, 8, cw);
 
+        // Seção 1: Descrição clara em PT-BR (sanitizada contra termos técnicos de saves antigos!)
         var dy = 9;
-        var kindLabel = node.Skill.Kind == SkillKind.Passive
-            ? "PASSIVA"
-            : $"ATIVA {node.Skill.MpCost}M | {PtBrLabels.FormatTarget(node.Skill.Target)}";
-        var elemPt = PtBrLabels.FormatElement(node.Skill.Element);
-        this.Print(cx, dy++, AsciiUiHelpers.Truncate($"{kindLabel} ({elemPt})", 28), QudTheme.TextMuted, QudTheme.PanelBg);
+        var cleanDesc = SkillMechanicsDescriber.SanitizeLegacyEnglishTerms(node.Skill.Description);
+        dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, cw, 3, cleanDesc, QudTheme.TextPrimary, QudTheme.PanelBg));
 
-        // Descrição com Word-Wrap
-        dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, 28, 3, node.Skill.Description, QudTheme.TextPrimary, QudTheme.PanelBg));
-
-        // Sinergias de Combo
-        if (node.ComboWithNodeIds is { Count: > 0 } && dy <= 16)
+        if (node.ComboWithNodeIds is { Count: > 0 } && dy <= 13)
         {
-            this.Print(cx, dy++, $"COMBA COM: {node.ComboWithNodeIds.Count} estrela(s)", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(cx, dy++, $"Sinergia de Combo: conecta com {node.ComboWithNodeIds.Count} habilidade(s) da arvore.", QudTheme.AccentGold, QudTheme.PanelBg);
         }
 
-        // Efeitos da Effect DSL v6
+        // Seção 2: TODOS os efeitos detalhados em Português
         var mechanics = SkillMechanicsDescriber.GetMechanicExplanations(currentScaled, treeResource);
-        var effectsLimitY = mechanics.Count > 0 ? 21 : 24;
+        var effectsLimitY = mechanics.Count > 0 ? 19 : 25;
         if (dy <= effectsLimitY)
         {
-            this.Print(cx, dy++, rank == 0 ? "EFEITOS (NV.1):" : $"EFEITOS ({rank}->{(nextScaled is not null ? rank + 1 : rank)}):", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(cx, dy++, rank == 0 ? "EFEITOS (NIVEL 1):" : $"EFEITOS (NV.{rank} -> {(nextScaled is not null ? rank + 1 : rank)}):", QudTheme.AccentGold, QudTheme.PanelBg);
             for (var i = 0; i < currentScaled.Effects.Count && dy <= effectsLimitY; i++)
             {
                 var curOp = currentScaled.Effects[i];
                 var nxtOp = (nextScaled is not null && i < nextScaled.Effects.Count) ? nextScaled.Effects[i] : null;
-                var summary = SkillMechanicsDescriber.FormatEffectLine(curOp, treeResource, nxtOp, rank > 0);
-                dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, 28, Math.Max(1, effectsLimitY + 1 - dy), summary, QudTheme.AccentCyan, QudTheme.PanelBg));
+                var summary = "- " + SkillMechanicsDescriber.FormatEffectLine(curOp, treeResource, nxtOp, rank > 0);
+                dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, cw, Math.Max(1, effectsLimitY + 1 - dy), summary, QudTheme.AccentCyan, QudTheme.PanelBg));
             }
         }
 
-        if (mechanics.Count > 0 && dy <= 24)
+        // Seção 3: COMO FUNCIONA (explicação completa de CADA mecânica, condição e mutador!)
+        if (mechanics.Count > 0 && dy <= 25)
         {
-            this.Print(cx, dy++, "MECANICAS:", QudTheme.AccentEmerald, QudTheme.PanelBg);
-            for (var i = 0; i < mechanics.Count && dy <= 24; i++)
+            if (dy < 24)
+                this.Print(cx, dy++, "COMO FUNCIONA:", QudTheme.AccentEmerald, QudTheme.PanelBg);
+            for (var i = 0; i < mechanics.Count && dy <= 25; i++)
             {
-                dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, 28, Math.Max(1, 25 - dy), mechanics[i], QudTheme.TextMuted, QudTheme.PanelBg));
+                dy += Math.Max(1, AsciiUiHelpers.PrintWrapped(this, cx, dy, cw, Math.Max(1, 26 - dy), "* " + mechanics[i], QudTheme.TextMuted, QudTheme.PanelBg));
             }
         }
 
-        // Requisitos
-        var lvlOk = sheet.Level >= node.RequiredLevel;
-        this.Print(cx, 26, $"Nv.{node.RequiredLevel} {(lvlOk ? "[OK]" : "[FALTA]")} | {pointCost}pt | {(parentOk ? "[OK]" : "[BLOQ]")}", (lvlOk && parentOk) ? QudTheme.AccentEmerald : QudTheme.AccentCrimson, QudTheme.PanelBg);
+        // Requisitos claros
+        AsciiUiHelpers.DrawDivider(this, cx, 26, cw);
+        var reqLine = $"Req: Nivel {node.RequiredLevel} {(lvlOk ? "[OK]" : "[FALTA]")} | {pointCost} pt(s) | Conexao {(parentOk ? "[OK]" : "[BLOQ]")}";
+        this.Print(cx, 27, AsciiUiHelpers.Truncate(reqLine, cw), (lvlOk && parentOk) ? QudTheme.AccentEmerald : QudTheme.AccentCrimson, QudTheme.PanelBg);
 
-        // Botão de Desbloquear / Evoluir
+        // Botões organizados no rodapé do painel
         var btnLabel = rank >= node.MaxRank
             ? "NIVEL MAXIMO ATINGIDO"
-            : (rank == 0 ? $"[ENTER] DESBLOQUEAR ({pointCost}PT)" : $"[ENTER] EVOLUIR ({pointCost}PT)");
-        AddButton(cx, 28, btnLabel, canUpgrade ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
+            : (rank == 0 ? $"[ENTER] DESBLOQUEAR ({pointCost} PT)" : $"[ENTER] EVOLUIR ({pointCost} PT)");
+        AddButton(cx, 29, btnLabel, canUpgrade ? QudTheme.AccentEmerald : QudTheme.TextDim, () =>
         {
             _network.EnqueueSend(new UnlockSkillNodeIntent(node.NodeId));
-        }, isActive: canUpgrade, fixedWidth: 28, tooltip: $"Gastar {pointCost} ponto(s) para desbloquear ou evoluir (ou clique 2x na estrela!)");
+        }, isActive: canUpgrade, fixedWidth: cw, tooltip: $"Gastar {pointCost} ponto(s) para desbloquear ou evoluir (ou clique duplo no medalhao!)");
 
-        // Equipar / Desequipar Ativa (respeitando Voto de 5 Ativas)
         if (node.Skill.Kind == SkillKind.Active && rank > 0)
         {
             var eqBtnLabel = isEquipped
-                ? $"[X] DESEQUIPAR ({eqCount}/{maxDeck})"
-                : $"[X] EQUIPAR ATIVA ({eqCount}/{maxDeck})";
+                ? $"[X] DESEQUIPAR ATIVA ({eqCount}/{maxDeck})"
+                : $"[X] EQUIPAR NA BARRA ({eqCount}/{maxDeck})";
             var canEquip = isEquipped || eqCount < maxDeck;
-            AddButton(cx, 30, eqBtnLabel, isEquipped ? QudTheme.AccentAmber : (canEquip ? QudTheme.AccentGold : QudTheme.AccentCrimson), () =>
+            AddButton(cx, 31, eqBtnLabel, isEquipped ? QudTheme.AccentAmber : (canEquip ? QudTheme.AccentGold : QudTheme.AccentCrimson), () =>
             {
                 _network.EnqueueSend(new ToggleEquipSkillIntent(node.Skill.Id));
-            }, isActive: isEquipped, fixedWidth: 28, tooltip: $"Equipar ou remover da barra de combate (max {maxDeck})");
+            }, isActive: isEquipped, fixedWidth: cw, tooltip: $"Equipar ou remover da barra de combate (maximo {maxDeck})");
         }
         else if (node.Skill.Kind == SkillKind.Passive && rank > 0)
         {
-            this.Print(cx, 30, "Passiva sempre ativa!".PadRight(28), QudTheme.AccentEmerald, QudTheme.HeaderBg);
+            this.Print(cx, 31, "Habilidade Passiva: sempre ativa automaticamente!".PadRight(cw)[..cw], QudTheme.AccentEmerald, QudTheme.HeaderBg);
         }
 
-        AddButton(cx, 32, "[R] Planejar Rota Ate Aqui", QudTheme.AccentGold, () =>
+        var halfBtn = (cw - 2) / 2;
+        AddButton(cx, 33, "[R] Planejar Rota", QudTheme.AccentGold, () =>
         {
             _constellationRenderer.PlanPathToNode(sheet, node.NodeId);
-        }, fixedWidth: 28, tooltip: "Traca o caminho de menor custo ate esta estrela (ou clique direito na constelacao!)");
-        AddButton(cx, 34, "[ESC] Voltar ao Mapa", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: 28);
+        }, fixedWidth: halfBtn, tooltip: "Traca o caminho de menor custo ate esta habilidade (ou clique direito!)");
+        AddButton(cx + halfBtn + 2, 33, "[ESC] Voltar", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None, fixedWidth: cw - halfBtn - 2);
     }
 
     private string GetTreeResourceName(CharacterSheetMessage sheet, int treeSlot)

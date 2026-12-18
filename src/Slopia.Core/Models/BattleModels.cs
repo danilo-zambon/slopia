@@ -1,5 +1,6 @@
 using Slopia.Core.Combat.ClassMechanics;
 using Slopia.Core.Effects;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Core.Models;
 
@@ -10,7 +11,8 @@ public enum BattleActionType : byte
     Defend = 2,
     Flee = 3,
     UseSkill = 4,
-    Interrupt = 5
+    Interrupt = 5,
+    UseItem = 6
 }
 
 public enum CombatantSide : byte
@@ -117,6 +119,10 @@ public sealed class CombatantState
     public bool NextSetupZeroMp { get; set; }
     public Dictionary<string, ClassRuntimeState> ClassStates { get; } = new(StringComparer.OrdinalIgnoreCase);
     public ActionModifierContext? PendingActionMod { get; set; }
+    public List<BattleConsumableDto> BattleConsumables { get; init; } = [];
+    public HeroVisualSignatureDto? VisualSignature { get; init; }
+    public GameSpriteBlueprint? MonsterSprite { get; init; }
+    public int TileFootprint { get; init; } = 1;
 
     public bool IsRaidBoss { get; init; }
     public int BossPhase { get; set; } = 1;
@@ -283,6 +289,7 @@ public sealed class BattleState
     public List<CombatantState> Combatants { get; } = [];
     public Queue<string> RecentLog { get; } = new();
     public Queue<BattleVisualEventDto> RecentVisualEvents { get; } = new();
+    public List<(string PlayerId, string ItemId)> PendingConsumedItems { get; } = [];
     public SkillDefinition? CurrentCastingSkill { get; set; }
     private long _visualEventSeq;
 
@@ -440,7 +447,12 @@ public sealed class BattleState
             innateHud,
             [.. c.BuildVows],
             [.. c.PhenomenonMarks.Keys],
-            BuildClassMechanicsHud(c));
+            BuildClassMechanicsHud(c),
+            c.BattleConsumables.Count > 0 ? [.. c.BattleConsumables] : null,
+            c.VisualSignature,
+            c.MonsterSprite,
+            c.TileFootprint,
+            c.IsRaidBoss);
         }).ToList();
 
         BossPhaseDto? bossDto = null;
@@ -550,7 +562,22 @@ public sealed record CombatantSnapshotDto(
     InnateCombatHudDto? InnateHud = null,
     List<BuildBindingVowId>? ActiveBuildVows = null,
     List<PhenomenonTag>? ActivePhenomenonMarks = null,
-    List<ClassHudSummaryDto>? ClassMechanicsHud = null);
+    List<ClassHudSummaryDto>? ClassMechanicsHud = null,
+    List<BattleConsumableDto>? Consumables = null,
+    HeroVisualSignatureDto? VisualSignature = null,
+    GameSpriteBlueprint? MonsterSprite = null,
+    int TileFootprint = 1,
+    bool IsRaidBoss = false);
+
+public sealed record BattleConsumableDto(
+    string ItemId,
+    string Name,
+    string Description,
+    int RestoreHp,
+    int RestoreMp,
+    bool CleanseDebuffs,
+    int BombDamage,
+    ElementType BombElement = ElementType.Fire);
 
 public sealed record BattleSnapshotDto(
     string BattleId,

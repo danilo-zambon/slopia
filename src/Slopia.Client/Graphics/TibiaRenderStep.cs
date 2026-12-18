@@ -15,6 +15,8 @@ public sealed class TibiaGraphicsEngine : IDisposable
     public TibiaCreatureAtlas Creatures { get; }
     public TibiaSkillSpriteSynthesizer SkillSprites { get; }
     public TibiaItemSpriteSynthesizer ItemSprites { get; }
+    public TibiaPaperdollAtlas Paperdoll { get; }
+    public TibiaMiniFont MiniFont { get; }
 
     public TibiaGraphicsEngine(GraphicsDevice device)
     {
@@ -22,10 +24,14 @@ public sealed class TibiaGraphicsEngine : IDisposable
         Creatures = new TibiaCreatureAtlas(device);
         SkillSprites = new TibiaSkillSpriteSynthesizer(device);
         ItemSprites = new TibiaItemSpriteSynthesizer(device);
+        Paperdoll = new TibiaPaperdollAtlas(device);
+        MiniFont = new TibiaMiniFont(device);
     }
 
     public void Dispose()
     {
+        MiniFont.Dispose();
+        Paperdoll.Dispose();
         ItemSprites.Dispose();
         SkillSprites.Dispose();
         Creatures.Dispose();
