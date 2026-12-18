@@ -1236,6 +1236,11 @@ public sealed partial class WorldSimulation
         if (!Map.IsWalkable(targetX, targetY, player.Record.Z) && !canTraverseHazard)
             return;
 
+        // Colisão física autoritativa com objetos sólidos do cenário (barris, caixotes, mesas, cadeiras, estantes, bancos, postes, cactos, arbustos, rochas)!
+        var pz = player.Record.Z;
+        if (WorldDecorCatalog.IsTileBlockedByDecor((tx, ty) => Map.GetTile(tx, ty, pz), targetX, targetY, pz))
+            return;
+
         // Só bloqueia diagonal quando ambos os lados são paredes fechadas (permite passar na diagonal entre duas árvores!)
         if (isDiagonal &&
             IsSolidWallCorner(Map.GetTile(player.Record.X + stepX, player.Record.Y, player.Record.Z)) &&
@@ -2384,6 +2389,7 @@ public sealed partial class WorldSimulation
                 {
                     var worldTile = Map.GetTile(tx, ty, monster.Z);
                     if (!Map.IsWalkable(tx, ty, monster.Z) ||
+                        WorldDecorCatalog.IsTileBlockedByDecor((gx, gy) => Map.GetTile(gx, gy, monster.Z), tx, ty, monster.Z) ||
                         Map.GetZoneType(tx, ty, monster.Z) == ZoneType.SafeTown ||
                         worldTile is TileType.DungeonPortal or TileType.StairsUp or TileType.StairsDown or TileType.TreasureChest)
                     {
