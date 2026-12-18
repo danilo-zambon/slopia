@@ -127,55 +127,45 @@ public sealed partial class TibiaTerrainAtlas
     }
 
     /// <summary>
-    /// Margem molhada / terra escurecida suave (SEM listra branca!) desenhada na beirada dos
-    /// tiles de TERRA encostados em Água (rio/lago/mar) ou Lava, conectando suavemente com as quinas!
+    /// Borda suave de brasas para lava (SEM qualquer listra branca ou preta ao lado de rios/água!).
     /// </summary>
     private TibiaPixelCanvas BuildShoreEdgeTransitionsAtlas()
     {
         var atlas = new TibiaPixelCanvas(12 * TileSize, 2 * TileSize);
 
-        for (var row = 0; row < 2; row++)
+        // Linha 0 (água/rio) fica 100% transparente para eliminar qualquer listra clara ou escura junto aos rios!
+        // Linha 1 (lava) recebe apenas um leve calor alaranjado difuso na margem.
+        var lavaGlow = new Color(220, 88, 28, 52);
+        for (var p = 0; p < 12; p++)
         {
-            var isLava = row == 1;
-            var outerCol = isLava ? new Color(36, 18, 14, 138) : new Color(56, 46, 32, 118);
-            var midCol = isLava ? new Color(96, 36, 18, 86) : new Color(78, 64, 44, 72);
+            var piece = (TerrainTransitionPiece)p;
+            var cell = new TibiaPixelCanvas(TileSize, TileSize);
 
-            for (var p = 0; p < 12; p++)
+            for (var y = 0; y < TileSize; y++)
             {
-                var piece = (TerrainTransitionPiece)p;
-                var cell = new TibiaPixelCanvas(TileSize, TileSize);
-
-                for (var y = 0; y < TileSize; y++)
+                for (var x = 0; x < TileSize; x++)
                 {
-                    for (var x = 0; x < TileSize; x++)
-                    {
-                        var signedDist = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth: 3.5f, filletRadius: 4.0f);
-                        if (signedDist > 3.5f)
-                            continue;
+                    var signedDist = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth: 2.5f, filletRadius: 3.5f);
+                    if (signedDist > 3.0f)
+                        continue;
 
-                        if (signedDist <= 0f)
-                        {
-                            cell.SetPixel(x, y, outerCol);
-                        }
-                        else
-                        {
-                            var fade = Math.Clamp(1f - (signedDist / 3.5f), 0f, 1f);
-                            cell.SetPixel(x, y, new Color(midCol.R, midCol.G, midCol.B, (byte)(midCol.A * fade)));
-                        }
-                    }
+                    var fade = Math.Clamp(1f - Math.Max(0f, signedDist) / 3.0f, 0f, 1f);
+                    var alpha = (byte)(lavaGlow.A * fade * fade);
+                    if (alpha > 4)
+                        cell.SetPixel(x, y, new Color(lavaGlow.R, lavaGlow.G, lavaGlow.B, alpha));
                 }
-
-                atlas.BlitFrom(cell, p * TileSize, row * TileSize);
             }
+
+            atlas.BlitFrom(cell, p * TileSize, 1 * TileSize);
         }
 
         return atlas.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.0f);
     }
 
     /// <summary>
-    /// Pinta uma peça de transição 100% contínua e natural entre tiles vizinhos (SEM bordas brancas artificiais!):
+    /// Pinta uma peça de transição 100% contínua e natural entre tiles vizinhos (SEM listra branca e SEM listra preta!):
     /// - BandDepth = 9.0px e FilletRadius = 7.0px (encontro exato em 16.0px => tangência 0.00px entre bordas e quinas).
-    /// - Borda externa suavizada (feather orgânico de 2px + sombra sutil de terreno) para fundir rios, praias e biomas!
+    /// - Transição suave com feather puro de alfa sobre a textura real do terreno, fundindo rios, praias e biomas sem contorno artificial!
     /// </summary>
     private static void PaintSeamlessTransitionPiece(
         TibiaPixelCanvas dst,
@@ -183,41 +173,31 @@ public sealed partial class TibiaTerrainAtlas
         TileType tile,
         TerrainTransitionPiece piece)
     {
-        var isFluid = tile is TileType.Water or TileType.Lava;
-
         const float bandDepth = 9.0f;
         const float filletRadius = 7.0f; // bandDepth + filletRadius = 16.0f (centro exato do tile => tangência 0.00px!)
-
-        var shadowCol = isFluid
-            ? (tile == TileType.Lava ? new Color(180, 62, 18, 90) : new Color(36, 86, 134, 85))
-            : new Color(20, 22, 26, 98);
+        const float featherHalf = 1.6f;
 
         for (var y = 0; y < TileSize; y++)
         {
             for (var x = 0; x < TileSize; x++)
             {
                 var d = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth, filletRadius);
-                if (d > 2.2f)
+                if (d >= featherHalf)
                     continue;
 
-                if (d <= -1.2f)
+                var srcCol = sample.GetPixel(x, y);
+                if (d <= -featherHalf)
                 {
-                    dst.SetPixel(x, y, sample.GetPixel(x, y));
-                }
-                else if (d <= 0.4f)
-                {
-                    // Borda orgânica levemente sombreada (nunca realce branco estourado!)
-                    var srcCol = sample.GetPixel(x, y);
-                    var shaded = isFluid ? srcCol : TibiaPixelCanvas.HueShiftShadow(srcCol, 0.14f);
-                    var alpha = d <= -0.2f ? (byte)255 : (byte)Math.Clamp((int)(255f * (1f - (d + 0.2f) / 0.8f)), 110, 255);
-                    dst.SetPixel(x, y, new Color(shaded.R, shaded.G, shaded.B, alpha));
+                    dst.SetPixel(x, y, srcCol);
                 }
                 else
                 {
-                    // Sombra suave de contato sem listra clara
-                    var a = (byte)(shadowCol.A * Math.Clamp(1f - ((d - 0.4f) / 1.8f), 0f, 1f));
-                    if (a > 6)
-                        dst.SetPixel(x, y, new Color(shadowCol.R, shadowCol.G, shadowCol.B, a));
+                    // Curva suave (smoothstep) de transparência pura sem escurecer nem clarear a borda!
+                    var t = Math.Clamp((featherHalf - d) / (featherHalf * 2f), 0f, 1f);
+                    var smooth = t * t * (3f - 2f * t);
+                    var alpha = (byte)Math.Clamp((int)MathF.Round(srcCol.A * smooth), 0, 255);
+                    if (alpha > 4)
+                        dst.SetPixel(x, y, new Color(srcCol.R, srcCol.G, srcCol.B, alpha));
                 }
             }
         }

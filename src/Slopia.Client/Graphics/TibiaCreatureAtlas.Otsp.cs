@@ -90,6 +90,7 @@ public sealed partial class TibiaCreatureAtlas
         var maxX = -1;
         var maxY = -1;
         int curW = 0, curH = 0;
+        int curMaxY = -1;
         byte[]? curRgba = null;
 
         foreach (var ph in usedPhases.Distinct())
@@ -124,6 +125,7 @@ public sealed partial class TibiaCreatureAtlas
                 curW = w;
                 curH = h;
                 curRgba = rgba;
+                curMaxY = bh > 0 ? (by + bh - 1) : -1;
             }
         }
 
@@ -145,7 +147,10 @@ public sealed partial class TibiaCreatureAtlas
         var drawW = Math.Max(1, (int)MathF.Round(unionW * scale));
         var drawH = Math.Max(1, (int)MathF.Round(unionH * scale));
         var dx = padX + (availW - drawW) / 2;
-        var dy = dst.Height - padBottom - drawH;
+        // Ancora a base real (pés/patas) do quadro atual diretamente no chão (dst.Height - padBottom),
+        // preservando a escala constante da união sem deixar nenhum quadro "flutuando" acima da sombra!
+        var curBottomDrop = curMaxY >= minY ? (int)MathF.Round((maxY - curMaxY) * scale) : 0;
+        var dy = Math.Max(0, dst.Height - padBottom - drawH + curBottomDrop);
 
         // Eleva o recorte OTSP para 2× HD 2.5D (Scale2x + micro-relevo direcional NW) antes de encaixar na célula!
         var rawCrop = new TibiaPixelCanvas(unionW, unionH);
@@ -330,6 +335,7 @@ public sealed partial class TibiaCreatureAtlas
             secondaryColor: useMask ? ((byte)54, (byte)58, (byte)74) : null,
             detailColor: useMask ? ((byte)238, (byte)196, (byte)76) : null,
             tint: tint,
-            tintStrength: tintStr);
+            tintStrength: tintStr,
+            padBottom: 0);
     }
 }

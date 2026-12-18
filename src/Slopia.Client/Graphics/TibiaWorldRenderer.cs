@@ -624,7 +624,7 @@ public sealed class TibiaWorldRenderer
                     if (!hasS && !hasE && hasSe) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSE);
                 }
 
-                DrawLiquidBank(isLava: false);
+                // Apenas lava recebe o leve brilho alaranjado na margem (rios/água usam a transição suave pura do Passo 1b, sem listra!)
                 DrawLiquidBank(isLava: true);
             }
         }
@@ -952,12 +952,16 @@ public sealed class TibiaWorldRenderer
                             lightSources.Add((fpCenterX, fpBottomY - fpHeight * 0.45f, new Color(212, 64, 255, 96), tilePx * 3.4f));
                     }
 
+                    // Sombra de contato compacta centrada EXATAMENTE sob os pés do monstro (sem vão que faz parecer flutuando!)
+                    var feetY = fpBottomY - (tilePx * 0.06f);
+                    var shadowW = fpW == 1 ? tilePx * 0.78f : fpWidth * 0.82f;
+                    var shadowH = MathF.Min(fpHeight * 0.20f, tilePx * 0.28f);
                     sb.Draw(_gfx.Terrain.ShadowEllipseTexture,
                         new Rectangle(
-                            (int)(fpCenterX - fpWidth * 0.44f),
-                            (int)(fpBottomY - fpHeight * 0.30f),
-                            (int)(fpWidth * 0.88f),
-                            (int)(fpHeight * 0.32f)),
+                            (int)MathF.Round(fpCenterX - shadowW * 0.5f),
+                            (int)MathF.Round(feetY - shadowH * 0.52f),
+                            (int)MathF.Round(shadowW),
+                            (int)MathF.Round(shadowH)),
                         Color.White);
 
                     var kind = TibiaCreatureAtlas.ResolveMonsterSprite(m);
@@ -971,7 +975,7 @@ public sealed class TibiaWorldRenderer
 
                     var dst = new Rectangle(
                         (int)MathF.Round(fpCenterX - drawW * 0.5f),
-                        (int)MathF.Round(fpBottomY - drawH - (tilePx * 0.04f)),
+                        (int)MathF.Round(feetY + (tilePx * 0.03f) - drawH),
                         (int)MathF.Round(drawW),
                         (int)MathF.Round(drawH));
                     sb.Draw(tex, dst, src, tint, 0f, Vector2.Zero, fx, 0f);

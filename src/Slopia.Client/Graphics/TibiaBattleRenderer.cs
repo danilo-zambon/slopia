@@ -319,10 +319,11 @@ public sealed class TibiaBattleRenderer
             var cx = ((sx + 0.5f) / StageCols) * pixelWidth + lungePx + recoilPx + shakeX;
             var bottomY = (sy + 0.95f) * tileH;
 
-            // Sombra elíptica no chão
-            var shW = spriteUnit * (c.IsPlayer ? 1.55f : 1.95f);
+            // Sombra de contato compacta centrada diretamente sob os pés do combatente
+            var shW = spriteUnit * (c.IsPlayer ? 1.48f : 1.78f);
+            var shH = tileH * 0.36f;
             sb.Draw(_gfx.Terrain.ShadowEllipseTexture,
-                new Rectangle((int)(cx - shW * 0.5f), (int)(bottomY - tileH * 0.42f), (int)shW, (int)(tileH * 0.55f)),
+                new Rectangle((int)(cx - shW * 0.5f), (int)(bottomY - shH * 0.58f), (int)shW, (int)shH),
                 Color.White);
 
             // Aura de conjuração ou transformação no pé do combatente
@@ -366,7 +367,7 @@ public sealed class TibiaBattleRenderer
                 var (tex, src, fx) = c.VisualSignature is not null
                     ? _gfx.Paperdoll.GetPaperdollSprite(c.VisualSignature, battleDir, frame)
                     : _gfx.Creatures.GetHeroDirectionalSprite(outfit, battleDir, frame);
-                var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY - drawH), (int)drawW, (int)drawH);
+                var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY + tileH * 0.04f - drawH), (int)drawW, (int)drawH);
                 sb.Draw(tex, dst, src, tint, 0f, Vector2.Zero, fx, 0f);
             }
             else
@@ -381,7 +382,7 @@ public sealed class TibiaBattleRenderer
                 var drawH = tileH * scale;
                 var battleDir = isAlly ? FacingDirection.East : FacingDirection.West;
                 var (tex, src, fx) = _gfx.Creatures.GetMonsterDirectionalSprite(mKind, battleDir, frame, fp);
-                var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY - drawH), (int)drawW, (int)drawH);
+                var dst = new Rectangle((int)(cx - drawW * 0.5f), (int)(bottomY + tileH * 0.04f - drawH), (int)drawW, (int)drawH);
                 sb.Draw(tex, dst, src, tint, 0f, Vector2.Zero, fx, 0f);
             }
 

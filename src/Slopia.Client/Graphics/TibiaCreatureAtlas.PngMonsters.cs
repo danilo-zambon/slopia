@@ -117,6 +117,7 @@ public sealed partial class TibiaCreatureAtlas
 
         var rgba = new byte[cs * cs * 4];
         var paletteMode = mapping.Item2;
+        var curMaxY = -1;
 
         for (var y = 0; y < cs; y++)
         {
@@ -126,6 +127,9 @@ public sealed partial class TibiaCreatureAtlas
                 var colPx = sheet.Pixels[srcRow + x];
                 if (colPx.A < 32)
                     continue;
+
+                if (y > curMaxY)
+                    curMaxY = y;
 
                 if (paletteMode != "none")
                     colPx = RemapVariantPixel(colPx, paletteMode);
@@ -138,7 +142,10 @@ public sealed partial class TibiaCreatureAtlas
             }
         }
 
-        dst.BlitRgba(rgba, cs, cs, 0, 0, dst.Width, dst.Height);
+        // Ancora a base real da criatura (pés/patas/base) rente ao chão (dst.Height - 1) para NUNCA parecer flutuar!
+        var bottomGapSrc = curMaxY >= 0 ? (cs - 1 - curMaxY) : 0;
+        var shiftY = bottomGapSrc > 0 ? (int)MathF.Round(bottomGapSrc * (dst.Height / (float)cs)) : 0;
+        dst.BlitRgba(rgba, cs, cs, 0, shiftY, dst.Width, dst.Height);
         return true;
     }
 
