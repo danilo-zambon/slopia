@@ -102,28 +102,31 @@ public sealed partial class TibiaTerrainAtlas
 
     private TibiaPixelCanvas BuildTerrainTransitionsAtlas()
     {
-        var atlas = new TibiaPixelCanvas(12 * TileSize, TransitionGroundOrder.Length * TileSize);
+        // Constrói diretamente em resolução HD 64×64 copiando da amostra real do terreno (GroundTexture),
+        // recortada por uma máscara orgânica pixelada em grade nativa 32×32 (blocos nítidos 2×2 sem desfoque alfa!):
+        // - 100% mesma cor e relevo do piso base (zero emenda de brilho entre piso e borda)
+        // - Silhueta natural pixelada (tufos, ondas, degraus pixel-art de 1-2 px) que casa 0.00px nas emendas e quinas!
+        var atlas = new TibiaPixelCanvas(12 * HdTileSize, TransitionGroundOrder.Length * HdTileSize);
 
         for (var row = 0; row < TransitionGroundOrder.Length; row++)
         {
             var tile = TransitionGroundOrder[row];
             _transitionRows[tile] = row;
 
-            // Recorta todas as 12 peças diretamente da textura OTSP real do próprio terreno,
-            // garantindo 100% de correspondência de cor/textura E 100% de continuidade geométrica nas quinas!
             var baseSample = new TibiaPixelCanvas(TileSize, TileSize);
             PaintGroundTile(baseSample, tile, f: 0);
+            var hdSample = baseSample.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f);
 
             for (var p = 0; p < 12; p++)
             {
                 var piece = (TerrainTransitionPiece)p;
-                var cell = new TibiaPixelCanvas(TileSize, TileSize);
-                PaintSeamlessTransitionPiece(cell, baseSample, tile, piece);
-                atlas.BlitFrom(cell, p * TileSize, row * TileSize);
+                var cell = new TibiaPixelCanvas(HdTileSize, HdTileSize);
+                PaintOrganicPixelatedTransitionPiece(cell, hdSample, tile, piece);
+                atlas.BlitFrom(cell, p * HdTileSize, row * HdTileSize);
             }
         }
 
-        return atlas.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.0f);
+        return atlas;
     }
 
     /// <summary>
@@ -162,59 +165,146 @@ public sealed partial class TibiaTerrainAtlas
         return atlas.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.0f);
     }
 
+    private static (float OrganicAmp, int TuftMod) GetOrganicTransitionStyle(TileType tile) => tile switch
+    {
+        TileType.Grass or TileType.JungleFloor or TileType.CherryGround or TileType.SavannaGrass or
+        TileType.MushroomFloor or TileType.Swamp => (2.35f, 4),
+        TileType.Sand or TileType.Snow or TileType.AshGround or TileType.GraveyardSoil or
+        TileType.AbyssGround or TileType.PvpGround or TileType.Water or TileType.Lava => (1.85f, 6),
+        _ => (1.30f, 8)
+    };
+
     /// <summary>
-    /// Pinta uma peça de transição 100% contínua e nítida entre tiles vizinhos (SEM listra branca e SEM listra preta!):
-    /// - BandDepth = 9.0px e FilletRadius = 7.0px (encontro exato em 16.0px => tangência 0.00px entre bordas e quinas).
-    /// - Borda pixel-art nítida com anti-aliasing suave de ~1px (featherHalf = 0.70f), preservando 100% da força
-    ///   visual das 4 quinas externas (Outer) e 4 quinas internas (Inner) sem duplicação de alfa nem contornos artificiais!
+    /// Pinta uma peça de transição orgânica e pixelada (100% pixel art nítido — ZERO blur alfa, ZERO linha preta/branca!):
+    /// - Grade nativa 32×32 projetada em blocos 2×2 nítidos sobre a textura HD 64×64 real do terreno.
+    /// - Perturbação orgânica multi-harmônica + dentes pixel-art que se anulam EXATAMENTE nas emendas (0, 16, 32)
+    ///   e nas tangentes das quinas (theta = 0 e π/2), garantindo 100% de encaixe entre tiles e quinas!
+    /// - Tufos/grãos isolados de 1 pixel nativo na borda externa para acabamento orgânico natural estilo Tibia.
     /// </summary>
-    private static void PaintSeamlessTransitionPiece(
-        TibiaPixelCanvas dst,
-        TibiaPixelCanvas sample,
+    private static void PaintOrganicPixelatedTransitionPiece(
+        TibiaPixelCanvas dstHd,
+        TibiaPixelCanvas sampleHd,
         TileType tile,
         TerrainTransitionPiece piece)
     {
-        const float bandDepth = 9.0f;
-        const float filletRadius = 7.0f; // bandDepth + filletRadius = 16.0f (centro exato do tile => tangência 0.00px!)
-        const float featherHalf = 0.70f;
+        const float bandDepth = 8.5f;
+        const float filletRadius = 7.5f; // bandDepth + filletRadius = 16.0f (encontro exato no centro do tile!)
+        var (organicAmp, tuftMod) = GetOrganicTransitionStyle(tile);
+        var seed = ((int)tile * 97) + ((int)piece * 31) + 701;
 
         for (var y = 0; y < TileSize; y++)
         {
-            var fy = y + 0.5f;
             for (var x = 0; x < TileSize; x++)
             {
-                var fx = x + 0.5f;
+                var (d, env) = EvaluateOrganicPixelDistance(x, y, piece, bandDepth, filletRadius, organicAmp, seed);
 
-                // Para quinas externas (Outer), evita redesenhar por cima da faixa já 100% opaca das bordas EdgeN/E/S/W,
-                // eliminando qualquer degrau de alfa duplo na junção entre quina e borda!
-                if (piece == TerrainTransitionPiece.OuterNW && (fx < bandDepth - 1.0f || fy < bandDepth - 1.0f))
-                    continue;
-                if (piece == TerrainTransitionPiece.OuterNE && ((TileSize - fx) < bandDepth - 1.0f || fy < bandDepth - 1.0f))
-                    continue;
-                if (piece == TerrainTransitionPiece.OuterSW && (fx < bandDepth - 1.0f || (TileSize - fy) < bandDepth - 1.0f))
-                    continue;
-                if (piece == TerrainTransitionPiece.OuterSE && ((TileSize - fx) < bandDepth - 1.0f || (TileSize - fy) < bandDepth - 1.0f))
-                    continue;
-
-                var d = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth, filletRadius);
-                if (d >= featherHalf)
-                    continue;
-
-                var srcCol = sample.GetPixel(x, y);
-                if (d <= -featherHalf)
+                var include = d <= 0f;
+                if (!include && d <= 1.15f && env > 0.22f)
                 {
-                    dst.SetPixel(x, y, srcCol);
+                    // Tufos/pedrinhas soltas de 1 pixel pixel-art na borda externa (100% opaco, sem borrar!)
+                    var h = TibiaPixelCanvas.PixelHash(x, y, seed + 409);
+                    include = (h % tuftMod) == 0;
                 }
-                else
-                {
-                    // Anti-aliasing limpo (~1.4px) preservando exatamente a cor real do terreno (zero linha preta/branca!)
-                    var t = Math.Clamp((featherHalf - d) / (featherHalf * 2f), 0f, 1f);
-                    var smooth = t * t * (3f - 2f * t);
-                    var alpha = (byte)Math.Clamp((int)MathF.Round(srcCol.A * smooth), 0, 255);
-                    if (alpha > 8)
-                        dst.SetPixel(x, y, new Color(srcCol.R, srcCol.G, srcCol.B, alpha));
-                }
+
+                if (!include)
+                    continue;
+
+                // Copia bloco nítido 2×2 direto da textura HD real do terreno (visual genuinamente pixelado!)
+                var hx0 = x * 2;
+                var hy0 = y * 2;
+                dstHd.SetPixel(hx0, hy0, sampleHd.GetPixel(hx0, hy0));
+                dstHd.SetPixel(hx0 + 1, hy0, sampleHd.GetPixel(hx0 + 1, hy0));
+                dstHd.SetPixel(hx0, hy0 + 1, sampleHd.GetPixel(hx0, hy0 + 1));
+                dstHd.SetPixel(hx0 + 1, hy0 + 1, sampleHd.GetPixel(hx0 + 1, hy0 + 1));
             }
+        }
+    }
+
+    private static float ComputeOrganicWave(float t, float amp, int seed)
+    {
+        // t em [0, 32]; env = |sin(π * t / 16)| => 0 EXATO em t = 0, 16 e 32 (emendas e encontros de quina!)
+        var u = t / 16f;
+        var env = MathF.Abs(MathF.Sin(u * MathF.PI));
+        if (env < 0.02f)
+            return 0f;
+
+        var p1 = (seed % 17) * 0.37f;
+        var p2 = ((seed / 7) % 13) * 0.51f;
+        var wave =
+            (MathF.Sin(u * MathF.PI * 2f + p1) * 0.52f) +
+            (MathF.Sin(u * MathF.PI * 3f + p2) * 0.30f);
+
+        // Dentes pixel-art em passos de 2 pixels nativos para textura orgânica bem legível
+        var toothCell = (int)MathF.Floor(t * 0.5f);
+        var tooth = ((TibiaPixelCanvas.PixelHash(toothCell, seed, 313) % 5) - 2) * 0.24f;
+        return env * amp * (wave + tooth);
+    }
+
+    private static (float Distance, float Envelope) EvaluateOrganicPixelDistance(
+        int x,
+        int y,
+        TerrainTransitionPiece piece,
+        float bandDepth,
+        float filletRadius,
+        float organicAmp,
+        int seed)
+    {
+        var fx = x + 0.5f;
+        var fy = y + 0.5f;
+        var bf = bandDepth + filletRadius;
+        var baseDist = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth, filletRadius);
+
+        switch (piece)
+        {
+            case TerrainTransitionPiece.EdgeN:
+            case TerrainTransitionPiece.EdgeS:
+            {
+                var env = MathF.Abs(MathF.Sin((fx / 16f) * MathF.PI));
+                var off = ComputeOrganicWave(fx, organicAmp, seed);
+                return (baseDist - off, env);
+            }
+            case TerrainTransitionPiece.EdgeW:
+            case TerrainTransitionPiece.EdgeE:
+            {
+                var env = MathF.Abs(MathF.Sin((fy / 16f) * MathF.PI));
+                var off = ComputeOrganicWave(fy, organicAmp, seed);
+                return (baseDist - off, env);
+            }
+
+            case TerrainTransitionPiece.InnerNW:
+            case TerrainTransitionPiece.InnerNE:
+            case TerrainTransitionPiece.InnerSW:
+            case TerrainTransitionPiece.InnerSE:
+            {
+                var dx = piece is TerrainTransitionPiece.InnerNE or TerrainTransitionPiece.InnerSE ? (TileSize - fx) : fx;
+                var dy = piece is TerrainTransitionPiece.InnerSW or TerrainTransitionPiece.InnerSE ? (TileSize - fy) : fy;
+                var theta = MathF.Atan2(dy, dx); // [0, π/2]
+                var env = MathF.Sin(2f * theta); // 0 exato em 0° e 90° (encontro perfeito com Edge!)
+                var arcT = (theta / (MathF.PI * 0.5f)) * 16f;
+                var off = ComputeOrganicWave(arcT, organicAmp * 0.88f, seed);
+                return (baseDist - off, env);
+            }
+
+            case TerrainTransitionPiece.OuterNW:
+            case TerrainTransitionPiece.OuterNE:
+            case TerrainTransitionPiece.OuterSW:
+            case TerrainTransitionPiece.OuterSE:
+            {
+                var rx = piece is TerrainTransitionPiece.OuterNE or TerrainTransitionPiece.OuterSE ? (TileSize - fx) : fx;
+                var ry = piece is TerrainTransitionPiece.OuterSW or TerrainTransitionPiece.OuterSE ? (TileSize - fy) : fy;
+                if (rx > bf || ry > bf)
+                    return (99f, 0f);
+                var dx = bf - rx;
+                var dy = bf - ry;
+                var theta = MathF.Atan2(dy, dx); // [0, π/2]
+                var env = MathF.Sin(2f * theta); // 0 exato nas tangentes com EdgeN/E/S/W!
+                var arcT = (theta / (MathF.PI * 0.5f)) * 16f;
+                var off = ComputeOrganicWave(arcT, organicAmp * 0.85f, seed);
+                return (baseDist - off, env);
+            }
+
+            default:
+                return (baseDist, 0f);
         }
     }
 
