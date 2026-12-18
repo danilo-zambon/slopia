@@ -107,11 +107,13 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly ScreenSurface _constellationSurfaceWide;
     private readonly ScreenSurface _skillPreviewSurface;
     private readonly ScreenSurface _minimapHudSurface;
+    private readonly ScreenSurface _tibiaEquipHudSurface;
     private readonly ScreenSurface _worldMapSurface;
     private readonly ScreenSurface _worldMapSurfaceWide;
     private readonly ScreenSurface _bestiaryPreviewSurface;
     private readonly ScreenSurface _tooltipSurface;
     private readonly TibiaGraphicsEngine _tibiaGfx;
+    private readonly TibiaUiChromeRenderer _tibiaUiChrome;
     private readonly TibiaWorldRenderer _tibiaWorldRenderer;
     private readonly TibiaBattleRenderer _tibiaBattleRenderer;
     private readonly ConstellationTreeRenderer _constellationRenderer;
@@ -215,6 +217,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _serverHistory = serverHistory;
         _network.OnAuthenticated = (url, user) => _serverHistory.RecordSuccessfulConnection(url, user);
         _tibiaGfx = new TibiaGraphicsEngine(SadConsole.Host.Global.GraphicsDevice);
+        _tibiaUiChrome = new TibiaUiChromeRenderer(SadConsole.Host.Global.GraphicsDevice, _tibiaGfx);
+        TibiaSpriteRenderStep.InsertBeforeSurface(this, _tibiaUiChrome.DrawChrome);
         _tibiaWorldRenderer = new TibiaWorldRenderer(_tibiaGfx)
         {
             OnDoorToggled = open => _audio.PlaySfx(open ? RetroSfx.DoorOpen : RetroSfx.DoorClose, 0.05f, 0.72f),
@@ -476,6 +480,20 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         TibiaSpriteRenderStep.AttachToSurface(_bestiaryPreviewSurface, DrawBestiaryMonsterPreview);
         Children.Add(_bestiaryPreviewSurface);
 
+        // Paperdoll Clássico 3×3 de Equipamentos estilo Tibia na barra lateral direita (sprites reais 32×32 OTSP!)
+        _tibiaEquipHudSurface = new ScreenSurface(13, 8)
+        {
+            Font = Font,
+            FontSize = FontSize,
+            UsePixelPositioning = true,
+            Position = new Point(FontSize.X * (HudPanelX + 1), FontSize.Y * 11),
+            UseMouse = false,
+            UseKeyboard = false,
+            IsVisible = false
+        };
+        TibiaSpriteRenderStep.AttachToSurface(_tibiaEquipHudSurface, _tibiaUiChrome.DrawRightSidebarEquipmentGrid);
+        Children.Add(_tibiaEquipHudSurface);
+
         // Camada de tooltip sempre acima de mapa, sprites e combate (evita recorte de Z-order!)
         _tooltipSurface = new ScreenSurface(ScreenWidth, ScreenHeight)
         {
@@ -490,7 +508,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _tooltipSurface.Surface.DefaultBackground = Color.Transparent;
         Children.Add(_tooltipSurface);
 
-        Surface.DefaultBackground = QudTheme.VoidBg;
+        Surface.DefaultBackground = Color.Transparent;
         Surface.DefaultForeground = QudTheme.TextPrimary;
         IsFocused = true;
         UseKeyboard = true;
@@ -1453,6 +1471,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _hoveredStageEnemyId = null;
 
         var state = _network.GetFullStateSnapshot();
+        _tibiaUiChrome.BeginFrame(FontSize.X, FontSize.Y, state.Sheet);
+        _tibiaUiChrome.SetHoveredEquipSlot(null);
         if (!_network.IsConnected || state.Welcome is null || state.World is null)
         {
             _mapSurface.IsVisible = false;
@@ -1467,6 +1487,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _constellationSurfaceWide.IsVisible = false;
             _skillPreviewSurface.IsVisible = false;
             _minimapHudSurface.IsVisible = false;
+            _tibiaEquipHudSurface.IsVisible = false;
             _worldMapSurface.IsVisible = false;
             _worldMapSurfaceWide.IsVisible = false;
             _bestiaryPreviewSurface.IsVisible = false;
@@ -1508,6 +1529,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _skillPreviewSurface.IsVisible = false;
         _previewSkillBlueprint = null;
         _minimapHudSurface.IsVisible = false;
+        _tibiaEquipHudSurface.IsVisible = false;
         _worldMapSurface.IsVisible = false;
         _worldMapSurfaceWide.IsVisible = false;
         _bestiaryPreviewSurface.IsVisible = false;
@@ -1566,6 +1588,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _constellationSurfaceWide.IsVisible = false;
             _skillPreviewSurface.IsVisible = false;
             _minimapHudSurface.IsVisible = false;
+            _tibiaEquipHudSurface.IsVisible = false;
             _worldMapSurface.IsVisible = false;
             _worldMapSurfaceWide.IsVisible = false;
             RenderAwakeningModal(awakening);
@@ -1634,9 +1657,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var surf = _tooltipSurface.Surface;
         surf.Clear();
 
-        var bg = new Color(13, 17, 24);
-        var border = new Color(76, 94, 110);
-        var textFg = new Color(224, 232, 240);
+        var bg = QudTheme.PanelBgSolid;
+        var border = QudTheme.BorderBright;
+        var textFg = QudTheme.TextPrimary;
 
         for (var r = 0; r < boxH; r++)
         {
@@ -1647,13 +1670,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 var isLeft = c == 0;
                 var isRight = c == boxW - 1;
 
-                if (isTop && isLeft) surf.SetGlyph(x + c, y + r, 218, border, bg);       // ┌
-                else if (isTop && isRight) surf.SetGlyph(x + c, y + r, 191, border, bg); // ┐
-                else if (isBot && isLeft) surf.SetGlyph(x + c, y + r, 192, border, bg);  // └
-                else if (isBot && isRight) surf.SetGlyph(x + c, y + r, 217, border, bg); // ┘
-                else if (isTop || isBot) surf.SetGlyph(x + c, y + r, 196, border, bg);   // ─
-                else if (isLeft || isRight) surf.SetGlyph(x + c, y + r, 179, border, bg);// │
-                else surf.SetGlyph(x + c, y + r, ' ', textFg, bg);
+                if (isTop || isBot || isLeft || isRight)
+                    surf.SetGlyph(x + c, y + r, ' ', border, QudTheme.HeaderBg);
+                else
+                    surf.SetGlyph(x + c, y + r, ' ', textFg, bg);
             }
         }
 
@@ -1867,26 +1887,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             const int boxH = 4;
 
             var isParty = state.PendingPartyInvite is not null;
-            var borderCol = isParty ? QudTheme.AccentEmerald : QudTheme.AccentMagenta;
-            var alertBg = isParty ? new Color(12, 34, 24, 245) : new Color(36, 14, 38, 245);
+            var headerBg = isParty ? new Color(36, 74, 52, 250) : new Color(76, 36, 80, 250);
+            var alertBg = QudTheme.PanelBgSolid;
 
-            // Desenha moldura na camada superior (acima dos sprites do mapa!)
+            // Painel sólido estilo janela clássica Tibia (sem bordas ASCII Qud)
             for (var r = 0; r < boxH; r++)
             {
-                for (var c = 0; c < boxW; c++)
-                {
-                    var ch = (r, c) switch
-                    {
-                        (0, 0) => 201,
-                        (0, boxW - 1) => 187,
-                        (boxH - 1, 0) => 200,
-                        (boxH - 1, boxW - 1) => 188,
-                        _ when r == 0 || r == boxH - 1 => 205,
-                        _ when c == 0 || c == boxW - 1 => 186,
-                        _ => ' '
-                    };
-                    surf.SetGlyph(boxX + c, boxY + r, ch, borderCol, alertBg);
-                }
+                var rowBg = r == 0 || r == boxH - 1 ? headerBg : alertBg;
+                surf.Print(boxX, boxY + r, new string(' ', boxW), QudTheme.TextPrimary, rowBg);
             }
 
             if (isParty && state.PendingPartyInvite is { } pinv)
@@ -2020,26 +2028,22 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         var my = Math.Clamp(menu.AnchorCellY, 1, Math.Max(1, ScreenHeight - menuH - 1));
         _playerContextMenuBounds = new Rectangle(mx, my, menuW, menuH);
 
-        // Moldura clássica Tibia com fundo de pedra escura e borda dourada
+        // Moldura clássica Tibia com fundo sólido de pedra/ardósia e barra superior
+        var ctxBg = QudTheme.PanelBgSolid;
         for (var ry = my; ry < my + menuH; ry++)
-            surf.Print(mx, ry, new string(' ', menuW), QudTheme.TextPrimary, QudTheme.PanelBg);
+            surf.Print(mx, ry, new string(' ', menuW), QudTheme.TextPrimary, ctxBg);
 
-        surf.Print(mx, my, "+" + new string('-', menuW - 2) + "+", QudTheme.BorderGold, QudTheme.HeaderBg);
-        var title = AsciiUiHelpers.Truncate($" {targetName} Nv.{targetLevel} ", menuW - 2);
+        surf.Print(mx, my, new string(' ', menuW), QudTheme.BorderGold, QudTheme.HeaderBg);
+        var title = AsciiUiHelpers.Truncate($" {targetName} (Nv.{targetLevel})", menuW - 2);
         surf.Print(mx + 1, my, title, QudTheme.AccentGold, QudTheme.HeaderBg);
-        surf.Print(mx, my + menuH - 1, "+" + new string('-', menuW - 2) + "+", QudTheme.BorderGold, QudTheme.PanelBg);
-        for (var ry = my + 1; ry < my + menuH - 1; ry++)
-        {
-            surf.Print(mx, ry, "|", QudTheme.BorderGold, QudTheme.PanelBg);
-            surf.Print(mx + menuW - 1, ry, "|", QudTheme.BorderGold, QudTheme.PanelBg);
-        }
+        surf.Print(mx, my + menuH - 1, new string(' ', menuW), QudTheme.BorderGold, QudTheme.HeaderBg);
 
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
             var rowY = my + 1 + i;
             var hovered = IsMouseInRect(mx + 1, rowY, menuW - 2, 1);
-            var rowBg = hovered ? QudTheme.HoverBg : QudTheme.PanelBg;
+            var rowBg = hovered ? QudTheme.HoverBg : ctxBg;
             var rowFg = hovered ? Color.White : item.Fg;
             var line = (" " + AsciiUiHelpers.Truncate(item.Label, menuW - 4)).PadRight(menuW - 2);
             surf.Print(mx + 1, rowY, line, rowFg, rowBg);
@@ -2073,11 +2077,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         const int ox = 2;
         AsciiUiHelpers.DrawBox(this, ox, 1, 84, 34, "SLOPIA - LOGIN DE CONTA UNICA (QUALQUER CLIENTE)", QudTheme.BorderBright);
 
-        this.Print(ox + 23, 3, "  ____  _     ___  ____ ___    _   ", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(ox + 23, 4, " / ___|| |   / _ \\|  _ \\_ _|  / \\  ", QudTheme.AccentCyan, QudTheme.PanelBg);
-        this.Print(ox + 23, 5, " \\___ \\| |  | | | | |_) | |  / _ \\ ", QudTheme.BorderBright, QudTheme.PanelBg);
-        this.Print(ox + 23, 6, "  ___) | |__| |_| |  __/| | / ___ \\", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(ox + 23, 7, " |____/|_____\\___/|_|  |___/_/   \\_\\", QudTheme.TextPrimary, QudTheme.PanelBg);
+        // Brasão limpo estilo Tibia (ZERO banner ASCII de terminal Caves of Qud!)
+        AsciiUiHelpers.DrawBox(this, ox + 12, 3, 60, 5, null, QudTheme.BorderGold, QudTheme.VoidBg);
+        this.Print(ox + 33, 4, "S L O P I A", QudTheme.AccentGold, Color.Transparent);
+        this.Print(ox + 20, 6, "MMORPG Tatico 2.5D  -  36 Classes  -  Mundo Vivo", QudTheme.TextMuted, Color.Transparent);
 
         var cls = _classes[_selectedClassIndex];
 
@@ -3278,8 +3281,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }, fixedWidth: 11, tooltip: "Abrir Mapa do Mundo Interativo com Nevoa de Guerra [Tab]");
 
         // =========================================================================
-        // 2. PAINEL CENTRAL DIREITO — STATUS & VITAIS ESTILO TIBIA (y = 10..22)
-        //    Barras clássicas HP vermelho / MP azul / EXP ouro + Atributos + Campo [F]/[G]
+        // 2. PAINEL CENTRAL DIREITO — PAPERDOLL DE EQUIPAMENTOS 3×3 + VITAIS ESTILO TIBIA (y = 10..22)
+        //    Esquerda: Paperdoll 3×3 GPU com sprites reais 32×32 OTSP (Elmo/Amuleto/Arma/Armadura/Escudo/Botas)
+        //    Direita: Barras GPU HP Vermelho / MP Azul / EXP Ouro, Ouro, Zona e Habilidades de Campo [F]/[G]
         // =========================================================================
         var zoneBorder = world.CurrentZoneType switch
         {
@@ -3287,48 +3291,61 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             ZoneType.OpenPvp => QudTheme.BorderCrimson,
             _ => QudTheme.BorderTeal
         };
-        AsciiUiHelpers.DrawBox(this, hudX, 10, 34, 13, AsciiUiHelpers.Truncate(self.Name.ToUpperInvariant(), 20), zoneBorder, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBox(this, hudX, 10, 34, 13, AsciiUiHelpers.Truncate($"{self.Name} (Nv.{self.Level})", 28), zoneBorder, QudTheme.PanelBg);
 
-        this.Print(cx, 11, AsciiUiHelpers.Truncate($"Nv.{self.Level} | {world.Gold}g | {FormatBiomeLabel(world.CurrentBiome)}", 30), QudTheme.AccentGold, QudTheme.PanelBg);
-        if (!string.IsNullOrEmpty(self.BirthClassName))
-            this.Print(cx, 12, AsciiUiHelpers.Truncate($"{self.BirthClassName} / {self.SpecializedClassName}", 30), QudTheme.AccentCyan, QudTheme.PanelBg);
+        // Ativa o Paperdoll GPU 3×3 na metade esquerda do painel (hudX+1..hudX+13, y=11..18)
+        _tibiaEquipHudSurface.IsVisible = true;
+        if (IsMouseInRect(hudX + 1, 11, 13, 8))
+        {
+            var relNx = Math.Clamp((_mouseScreenPos.X - _tibiaEquipHudSurface.Position.X) / Math.Max(1f, _tibiaEquipHudSurface.Surface.Width * _tibiaEquipHudSurface.FontSize.X), 0f, 0.999f);
+            var relNy = Math.Clamp((_mouseScreenPos.Y - _tibiaEquipHudSurface.Position.Y) / Math.Max(1f, _tibiaEquipHudSurface.Surface.Height * _tibiaEquipHudSurface.FontSize.Y), 0f, 0.999f);
+            var hovSlot = TibiaUiChromeRenderer.PickEquipSlotAtNormalized(relNx, relNy);
+            _tibiaUiChrome.SetHoveredEquipSlot(hovSlot);
+            if (hovSlot is { } hs)
+            {
+                if (sheet?.Equipped.TryGetValue(hs, out var eqItem) == true && eqItem is not null)
+                {
+                    var upgTag = eqItem.UpgradeLevel > 0 ? $" +{eqItem.UpgradeLevel}" : "";
+                    var atkStat = Math.Max(eqItem.BonusAtk, eqItem.BonusMatk);
+                    var defStat = Math.Max(eqItem.BonusDef, eqItem.BonusMdef);
+                    _hoverInfoText = $"[{PtBrLabels.FormatSlot(hs)}] {eqItem.Name}{upgTag} ({eqItem.Rarity})\n+{atkStat} Atk/Mag | +{defStat} Def\nClique para gerenciar no Inventario [I].";
+                }
+                else
+                    _hoverInfoText = $"Slot [{PtBrLabels.FormatSlot(hs)}] vazio.\nClique para abrir o Inventario [I] e equipar itens.";
+            }
+        }
+        _hotspots.Add(new UiHotspot(hudX + 1, 11, 13, 8, () => _overlay = ActiveOverlay.Inventory));
 
-        // Barra de Vida VERMELHA clássica estilo Tibia + valor
-        this.Print(cx, 13, "HP", QudTheme.AccentCrimson, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, cx + 3, 13, 18, self.Hp, self.MaxHp, QudTheme.AccentCrimson, QudTheme.VoidBg);
-        this.Print(cx + 22, 13, AsciiUiHelpers.Truncate($"{self.Hp}/{self.MaxHp}", 8), QudTheme.TextPrimary, QudTheme.PanelBg);
+        // Coluna direita de vitais clássicos do Tibia (x = hudX + 15..32)
+        var vx = hudX + 15;
+        this.Print(vx, 11, "HP", QudTheme.AccentCrimson, QudTheme.PanelBg);
+        this.Print(vx + 3, 11, AsciiUiHelpers.Truncate($"{self.Hp}/{self.MaxHp}", 14), QudTheme.TextPrimary, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, vx, 12, 15, self.Hp, self.MaxHp, QudTheme.AccentCrimson, QudTheme.VoidBg);
 
-        // Barra de Mana AZUL clássica estilo Tibia + valor
-        this.Print(cx, 14, "MP", QudTheme.AccentCobalt, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, cx + 3, 14, 18, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
-        this.Print(cx + 22, 14, AsciiUiHelpers.Truncate($"{self.Mp}/{self.MaxMp}", 8), QudTheme.TextPrimary, QudTheme.PanelBg);
+        this.Print(vx, 13, "MP", QudTheme.AccentCobalt, QudTheme.PanelBg);
+        this.Print(vx + 3, 13, AsciiUiHelpers.Truncate($"{self.Mp}/{self.MaxMp}", 14), QudTheme.TextPrimary, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, vx, 14, 15, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
 
-        // Barra de EXP dourada
-        this.Print(cx, 15, "XP", QudTheme.AccentGold, QudTheme.PanelBg);
-        AsciiUiHelpers.DrawBar(this, cx + 3, 15, 18, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
         var xpPct = world.XpToNextLevel > 0 ? Math.Clamp((int)(world.Xp * 100L / world.XpToNextLevel), 0, 100) : 0;
-        this.Print(cx + 22, 15, $"{xpPct,3}%", QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(vx, 15, $"EXP {xpPct,3}%", QudTheme.AccentGold, QudTheme.PanelBg);
+        AsciiUiHelpers.DrawBar(this, vx, 16, 15, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
 
-        // Alertas rápidos de estado (PvP Lock / Furtivo / Convite / Pontos livres)
-        if (world.CombatLockSeconds > 0)
-            this.Print(cx, 16, $"[!] TRAVA PVP: {world.CombatLockSeconds}s", QudTheme.AccentCrimson, QudTheme.DangerBg);
-        else if (world.IsStealthed)
-            this.Print(cx, 16, "[FURTIVO - OCULTO]", QudTheme.AccentEmerald, QudTheme.HeaderBg);
-        else if (state.PendingPartyInvite is not null || state.PendingDuelInvite is not null || state.PendingTradeFromName is not null)
-            this.Print(cx, 16, "[!] CONVITE PENDENTE [P]/[T]", QudTheme.AccentGold, QudTheme.HeaderBg);
-        else if (world.UnspentStatPoints > 0 || world.UnspentSkillPoints > 0)
-            this.Print(cx, 16, $"PONTOS! Atr:{world.UnspentStatPoints}[C] Hab:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.HeaderBg);
-        else
-            this.Print(cx, 16, world.CurrentZoneType == ZoneType.SafeTown ? "Zona Segura (Vila)" : (world.CurrentZoneType == ZoneType.OpenPvp ? "Zona PvP Aberta!" : "Territorio Selvagem"),
-                world.CurrentZoneType == ZoneType.SafeTown ? QudTheme.AccentEmerald : (world.CurrentZoneType == ZoneType.OpenPvp ? QudTheme.AccentCrimson : QudTheme.TextMuted), QudTheme.PanelBg);
-
-        // Atributos compactos + Inventário
-        var s = world.SelfStats;
         var bagCount = sheet?.Inventory.Count ?? 0;
-        var eqCount = sheet?.Equipped.Count ?? 0;
-        this.Print(cx, 17, $"FOR:{s.Str,3} VIT:{s.Vit,3} MAG:{s.Mag,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(cx, 18, $"ESP:{s.Spr,3} DES:{s.Dex,3} SOR:{s.Lck,3}", QudTheme.TextPrimary, QudTheme.PanelBg);
-        this.Print(cx, 19, $"Equip:{eqCount}/9 | Mochila:{bagCount} | WS:{state.DiscoveredWaystones.Count}", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(vx, 17, AsciiUiHelpers.Truncate($"Ouro: {world.Gold}g", 17), QudTheme.AccentGold, QudTheme.PanelBg);
+        this.Print(vx, 18, AsciiUiHelpers.Truncate($"Mochila:{bagCount} WS:{state.DiscoveredWaystones.Count}", 17), QudTheme.TextMuted, QudTheme.PanelBg);
+
+        // Barra de status / alertas / zona abaixo do Paperdoll (y = 19)
+        if (world.CombatLockSeconds > 0)
+            this.Print(cx, 19, $"[!] TRAVA PVP: {world.CombatLockSeconds}s", QudTheme.AccentCrimson, QudTheme.DangerBg);
+        else if (world.IsStealthed)
+            this.Print(cx, 19, "[FURTIVO - OCULTO]", QudTheme.AccentEmerald, QudTheme.HeaderBg);
+        else if (state.PendingPartyInvite is not null || state.PendingDuelInvite is not null || state.PendingTradeFromName is not null)
+            this.Print(cx, 19, "[!] CONVITE PENDENTE [P]/[T]", QudTheme.AccentGold, QudTheme.HeaderBg);
+        else if (world.UnspentStatPoints > 0 || world.UnspentSkillPoints > 0)
+            this.Print(cx, 19, $"PONTOS! Atr:{world.UnspentStatPoints}[C] Hab:{world.UnspentSkillPoints}[K]", QudTheme.AccentGold, QudTheme.HeaderBg);
+        else
+            this.Print(cx, 19, AsciiUiHelpers.Truncate($"{FormatBiomeLabel(world.CurrentBiome)} ({(world.CurrentZoneType == ZoneType.SafeTown ? "Segura" : world.CurrentZoneType == ZoneType.OpenPvp ? "PvP!" : "PvE")})", 30),
+                world.CurrentZoneType == ZoneType.SafeTown ? QudTheme.AccentEmerald : (world.CurrentZoneType == ZoneType.OpenPvp ? QudTheme.AccentCrimson : QudTheme.TextMuted), QudTheme.PanelBg);
 
         // Habilidades de Campo Overworld ([F] Nascença | [G] Especializada)
         var f0Lbl = world.FieldSlot0CooldownSec > 0

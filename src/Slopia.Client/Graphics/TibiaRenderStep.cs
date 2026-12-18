@@ -97,5 +97,24 @@ public sealed class TibiaSpriteRenderStep : IRenderStep
         }
     }
 
+    /// <summary>
+    /// Insere um passo GPU RGBA 32-bit ANTES do passo de texto da ScreenSurface (para molduras, botões,
+    /// barras e papel de parede de pedra estilo Tibia desenhados atrás do texto transparente a 60 FPS!).
+    /// </summary>
+    public static void InsertBeforeSurface(ScreenSurface surface, Action<SpriteBatch, int, int> drawAction)
+    {
+        if (surface.Renderer is ScreenSurfaceRenderer ssr)
+        {
+            var step = new TibiaSpriteRenderStep(drawAction)
+            {
+                SortOrder = SadConsole.Renderers.Constants.RenderStepSortValues.Surface > 0
+                    ? SadConsole.Renderers.Constants.RenderStepSortValues.Surface - 1
+                    : 0
+            };
+            ssr.Steps.Add(step);
+            ssr.Steps.Sort(CompareSteps);
+        }
+    }
+
     private static int CompareSteps(IRenderStep a, IRenderStep b) => a.SortOrder.CompareTo(b.SortOrder);
 }

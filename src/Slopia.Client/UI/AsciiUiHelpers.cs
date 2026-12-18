@@ -69,53 +69,39 @@ public static class AsciiUiHelpers
         Color borderColor,
         Color? fillBg = null)
     {
-        var bg = fillBg ?? QudTheme.PanelBg;
+        var hasTitle = !string.IsNullOrWhiteSpace(title) && width > 6;
+        var recessed = fillBg.HasValue && fillBg.Value == QudTheme.VoidBg;
+
+        // Delega a moldura 3D chanfrada de pedra/granito estilo Tibia diretamente para a GPU (ZERO ASCII CP437!)
+        Slopia.Client.Graphics.TibiaUiChromeRenderer.Active?.AddBox(x, y, width, height, borderColor, hasTitle, recessed);
+
+        // Limpa células para fundo transparente deixando apenas o texto nítido sobre o cromo GPU estilo Tibia
         for (var row = y; row < y + height; row++)
         {
             for (var col = x; col < x + width; col++)
             {
-                var isTop = row == y;
-                var isBottom = row == y + height - 1;
-                var isLeft = col == x;
-                var isRight = col == x + width - 1;
-
-                if (isTop && isLeft)
-                    console.SetGlyph(col, row, GlyphTopLeft, borderColor, bg);
-                else if (isTop && isRight)
-                    console.SetGlyph(col, row, GlyphTopRight, borderColor, bg);
-                else if (isBottom && isLeft)
-                    console.SetGlyph(col, row, GlyphBottomLeft, borderColor, bg);
-                else if (isBottom && isRight)
-                    console.SetGlyph(col, row, GlyphBottomRight, borderColor, bg);
-                else if (isTop || isBottom)
-                    console.SetGlyph(col, row, GlyphHoriz, borderColor, bg);
-                else if (isLeft || isRight)
-                    console.SetGlyph(col, row, GlyphVert, borderColor, bg);
-                else
-                    console.SetGlyph(col, row, ' ', QudTheme.TextPrimary, bg);
+                console.SetGlyph(col, row, ' ', QudTheme.TextPrimary, Color.Transparent);
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(title) && width > 8)
+        if (hasTitle)
         {
-            var maxTitle = width - 6;
-            var safeTitle = ToSafeAscii(title.Trim());
+            var maxTitle = width - 4;
+            var safeTitle = ToSafeAscii(title!.Trim());
             if (safeTitle.Length > maxTitle)
                 safeTitle = safeTitle[..maxTitle];
 
-            var startX = x + 2;
-            console.SetGlyph(startX, y, GlyphTitleLeft, borderColor, bg);
-            console.Print(startX + 1, y, $" {safeTitle} ", QudTheme.AccentGold, QudTheme.HeaderBg);
-            console.SetGlyph(startX + safeTitle.Length + 3, y, GlyphTitleRight, borderColor, bg);
+            var startX = x + Math.Max(2, (width - safeTitle.Length) / 2);
+            console.Print(startX, y, safeTitle, QudTheme.TextPrimary, Color.Transparent);
         }
     }
 
     public static void DrawDivider(SadConsoleCanvas console, int x, int y, int width, Color? color = null)
     {
-        var fg = color ?? QudTheme.BorderTeal;
+        Slopia.Client.Graphics.TibiaUiChromeRenderer.Active?.AddDivider(x, y, width);
         for (var i = 0; i < width; i++)
         {
-            console.SetGlyph(x + i, y, GlyphSepHoriz, fg, QudTheme.PanelBg);
+            console.SetGlyph(x + i, y, ' ', QudTheme.TextPrimary, Color.Transparent);
         }
     }
 
@@ -129,17 +115,13 @@ public static class AsciiUiHelpers
         Color fillColor,
         Color emptyColor)
     {
-        var ratio = max <= 0 ? 0.0 : Math.Clamp((double)current / max, 0.0, 1.0);
-        var filled = (int)Math.Round(ratio * barWidth);
-
-        console.SetGlyph(x, y, '[', QudTheme.BorderTeal, QudTheme.PanelBg);
-        for (var i = 0; i < barWidth; i++)
+        var ratio = max <= 0 ? 0f : Math.Clamp((float)current / max, 0f, 1f);
+        var totalW = barWidth + 2;
+        Slopia.Client.Graphics.TibiaUiChromeRenderer.Active?.AddBar(x, y, totalW, ratio, fillColor);
+        for (var i = 0; i < totalW; i++)
         {
-            var glyph = i < filled ? GlyphBlockFull : GlyphBlockLight;
-            var fg = i < filled ? fillColor : emptyColor;
-            console.SetGlyph(x + 1 + i, y, glyph, fg, QudTheme.VoidBg);
+            console.SetGlyph(x + i, y, ' ', QudTheme.TextPrimary, Color.Transparent);
         }
-        console.SetGlyph(x + 1 + barWidth, y, ']', QudTheme.BorderTeal, QudTheme.PanelBg);
     }
 
     public static void DrawButton(
@@ -152,15 +134,19 @@ public static class AsciiUiHelpers
         bool isActive = false,
         int? fixedWidth = null)
     {
-        var text = $" {ToSafeAscii(label)} ";
-        if (fixedWidth.HasValue && text.Length < fixedWidth.Value)
-            text = text.PadRight(fixedWidth.Value);
-        else if (fixedWidth.HasValue && text.Length > fixedWidth.Value)
-            text = text[..fixedWidth.Value];
+        var clean = ToSafeAscii(label).Trim();
+        var w = fixedWidth ?? (clean.Length + 2);
+        if (clean.Length > Math.Max(1, w - 2))
+            clean = clean[..Math.Max(1, w - 2)];
 
-        var bg = isHovered ? QudTheme.HoverBg : (isActive ? QudTheme.SelectedBg : QudTheme.HeaderBg);
-        var textFg = isHovered ? QudTheme.AccentGold : fg;
-        console.Print(x, y, text, textFg, bg);
+        Slopia.Client.Graphics.TibiaUiChromeRenderer.Active?.AddButton(x, y, w, 1, isHovered, isActive, fg);
+
+        for (var i = 0; i < w; i++)
+            console.SetGlyph(x + i, y, ' ', fg, Color.Transparent);
+
+        var padLeft = Math.Max(0, (w - clean.Length) / 2);
+        var textFg = isHovered ? QudTheme.AccentGold : (isActive ? Color.White : fg);
+        console.Print(x + padLeft, y, clean, textFg, Color.Transparent);
     }
 
     public static void DrawCompactBar(
@@ -174,34 +160,13 @@ public static class AsciiUiHelpers
         Color emptyColor,
         Color bgColor)
     {
-        var ratio = max <= 0 ? 0.0 : Math.Clamp(current / max, 0.0, 1.0);
-        var exactFilled = ratio * barWidth;
-        var fullCells = (int)Math.Floor(exactFilled);
-        var frac = exactFilled - fullCells;
-
-        console.SetGlyph(x, y, '[', QudTheme.BorderTeal, bgColor);
-        for (var i = 0; i < barWidth; i++)
+        var ratio = max <= 0 ? 0f : Math.Clamp((float)(current / max), 0f, 1f);
+        var totalW = barWidth + 2;
+        Slopia.Client.Graphics.TibiaUiChromeRenderer.Active?.AddBar(x, y, totalW, ratio, fillColor);
+        for (var i = 0; i < totalW; i++)
         {
-            int glyph;
-            Color fg;
-            if (i < fullCells)
-            {
-                glyph = GlyphBlockFull;
-                fg = fillColor;
-            }
-            else if (i == fullCells && frac >= 0.35)
-            {
-                glyph = GlyphBlockMed;
-                fg = fillColor;
-            }
-            else
-            {
-                glyph = GlyphBlockLight;
-                fg = emptyColor;
-            }
-            console.SetGlyph(x + 1 + i, y, glyph, fg, QudTheme.VoidBg);
+            console.SetGlyph(x + i, y, ' ', QudTheme.TextPrimary, Color.Transparent);
         }
-        console.SetGlyph(x + 1 + barWidth, y, ']', QudTheme.BorderTeal, bgColor);
     }
 
     public static List<string> WrapText(string? text, int maxWidth, int maxLines = 20)

@@ -1,7 +1,7 @@
 # 07 — Contexto Ativo (Estado Atual do Projeto)
 
-> **Fase Atual:** **Todas as Fases (0–5) Concluídas — Slopia v6.3 (Interface Clássica Estilo Tibia, Minimapa Superior Direito, Chat Minimizado por Padrão, Árvore de Habilidades Esculpida com Ícones OTSP + Pan no Botão do Meio, 100% Tradução PT-BR de Skills & Ciclo Dia/Noite Suave)**  
-> **Última atualização:** 2026-12-17
+> **Fase Atual:** **Todas as Fases (0–5) Concluídas — Slopia v6.3.3 (Interface 100% GPU Clássica Estilo Tibia com Paperdoll 3×3, Emendas Seamless de Terrenos, Transições Universais 100%, Plantas Animadas Inteiras, Fonte Monumental com Bacia de Água & Colisão Autoritativa de Objetos Sólidos)**  
+> **Última atualização:** 2026-12-18
 
 ## 1. Marcos Concluídos
 - **Fase 0 (`6993d1a`):** Memory Bank (`00`–`07`), `AGENTS.md`, `.gitignore` e decisões estruturais.
@@ -235,6 +235,21 @@
     - **Menu de Contexto Estilo Tibia no Botão Direito:** clicar com o botão direito sobre outro jogador no mapa (ou na Battle List do HUD direito) abre menu flutuante dourado/pedra com *Convidar p/ Grupo (Party)*, *Desafiar Duelo (PvP)*, *Atacar (PvP Aberto)* (em zona PvP), *Propor Troca (Trade)*, *Inspecionar Grimório*, *Convidar p/ Guilda* (para Líder/Oficial), *Sussurrar (`/w`)* e *Cancelar*.
     - **Balões de Fala Fixos no Local (Estilo Tibia):** mensagens em `_activeSpeechBubbles` permanecem fixas nas coordenadas exatas `(OriginX, OriginY)` onde foram faladas (não seguem o jogador ao andar) e são ancoradas acima do nameplate GPU (`originY - 1.42f`) com empilhamento anti-sobreposição.
   - **Qualidade:** **178/178 testes xUnit aprovados** (**0 avisos e 0 erros** no build `Release`).
+- **Atualização v6.3.3 (Interface 100% GPU Clássica Estilo Tibia, Emendas Seamless, Transições Universais, Animação Inteira de Plantas, Fonte com Bacia de Água, Casas Corrigidas & Colisão Autoritativa de Objetos):**
+  - **Emendas 100% Seamless, Padrão Contínuo em Masmorras, Transições Universais (Road ↔ TownFloor & Todos os Terrenos) e Plantas da Cidade Sem Corte (`TibiaPixelCanvas.cs`, `TibiaTerrainAtlas.Otsp.cs`, `TibiaTerrainAtlas.Connected.cs`, `TibiaTerrainAtlas.Transitions.cs`, `TibiaWorldRenderer.cs`):**
+    - `UpscaleToHd25D` e `Apply25DMicroRelief` ganharam modo `wrapEdges: true` + `HarmonizeSeamlessTileEdges`, eliminando completamente as linhas divisórias entre tiles; `Snow` (`#145`) e `TownFloor` (`#159`) estabilizados sem alternância brusca.
+    - Pisos padronizados (`DungeonFloor`, `HouseFloor`, `RuinsFloor`, `CaveFloor`, `TownFloor`, `Road`) mudados de hash aleatório para ladrilhamento periódico 2×2 `((mx & 1) | ((my & 1) << 1))`, garantindo encaixe perfeito nas masmorras e casas.
+    - `Road` removido do modo conectado isolado e integrado (junto a `Bridge`, `Dock`, `HouseFloor`, `DeepWater`, `VoidAir`) ao `TransitionGroundOrder`, dando transição orgânica pixelada a **100% dos terrenos** (incluindo `Road` ↔ `TownFloor`).
+    - Overlays transparentes de solo (`FlowerBed`, `TrapTile`, `StairsUp`, `StairsDown`, `MineRail`) movidos para `PASSO 1b2` (após as transições de borda), impedindo que flores e plantas nos canteiros da cidade sejam cortadas.
+  - **Animação Contínua de Plantas Inteiras, Fonte Monumental com Bacia de Água & Objetos de Casas Corrigidos (`TibiaTerrainAtlas.Otsp.cs`, `TibiaTerrainAtlas.Decor.cs`, `TibiaWorldRenderer.cs`, `WorldStructures.cs`):**
+    - `ApplyPixelWindSway` reescrito com curvatura contínua `Pow(hNorm, 0.72f)` desde a raiz (`2px` em flores/arbustos/samambaias, `8px` em árvores, `16px` em árvores gigantes) + respiração de copa inteira (`wholeFoliageBreathe: true`), animando toda a planta organicamente em vez de só o topo.
+    - **Fonte Central Monumental (`PaintMonumentalCityFountain`):** ampliada para `2.48×` tile com ampla bacia de pedra e água turquesa no nível mais baixo, ondulações concêntricas animadas, cortinas de água e jato superior.
+    - Corrigidos objetos/tiles bugados dentro de casas: escada `StairsUp` trocada da rampa 2×2 quebrada `#1001` por `PaintCleanTibiaStairsUp` 3/4 nítida; `Bookshelf` corrigida para `#1209`; `StreetLamp` redesenhado como poste medieval em pé (`PaintMedievalStreetLamp`); removido o `Monument` externo musgoso de dentro da Biblioteca/Guarda de Vila de Slopia (substituído por `Altar`/leitura `#1181`).
+  - **Colisão Autoritativa Compartilhada para Objetos Sólidos (`WorldDecorCatalog.cs`, `WorldSimulation.cs`, `TibiaWorldRenderer.cs`, `WorldDecorCollisionTests.cs`):**
+    - Criado catálogo determinístico compartilhado entre servidor e cliente (`WorldDecorCatalog`), bloqueando passagem de jogadores e monstros por objetos sólidos (`BarrelWood`, `BarrelLarge`, `CrateWood`, `CrateStacked`, `WoodTable`, `WoodChair`, `VelvetChair`, `BenchWood`, `Bookshelf`, `StreetLamp`, `LogPile`, `StoneWell`, `CrystalRock`, `FallenLog`, `Cactus*`, `PottedPlant*`, `CeramicVase`, `BerryBush`, `LeafyBush`) enquanto flores, samambaias, cogumelos, pedrinhas, teias e ossos seguem transponíveis.
+  - **Interface 100% GPU Clássica Estilo Tibia (`TibiaUiChromeRenderer.cs`, `TibiaRenderStep.cs`, `QudTheme.cs`, `AsciiUiHelpers.cs`, `SlopiaRootScreen.cs`):**
+    - Eliminado todo o chrome ASCII estilo Caves of Qud (`╔══╡╞══╗║╚╝` e `[████░░]`): `TibiaUiChromeRenderer` renderiza em 60 FPS GPU (via `InsertBeforeSurface`, `SortOrder = Surface - 1`) papel de parede de granito/pedra ardósia clássico do Tibia, molduras chanfradas 3D com barra de título rebaixada, botões metálicos 3D clicáveis (hover/pressed), barras suaves GPU de HP/MP/XP/BTA, divisores gravados e **Paperdoll de Equipamentos 3×3 GPU** no painel direito exibindo os sprites reais 32×32 OTSP dos 9 slots (`Amulet`, `Helmet`, `Ring2`, `MainHand`, `Armor`, `OffHand`, `Ring1`, `Pants`, `Boots`) + silhuetas de slots vazios e tooltips interativos.
+  - **Qualidade:** **196/196 testes xUnit aprovados** (incluindo 18 casos novos em `WorldDecorCollisionTests.cs`) com **0 avisos e 0 erros** no build `Release`.
 
 ## 2. Variáveis de Ambiente do Servidor (IA Local)
 - `SLOPIA_PORT` (`5050` padrão)
