@@ -407,6 +407,7 @@ public sealed class TibiaWorldRenderer
 
         var waterFrame = (int)(_elapsed * 4.5);
         var propFrame = (int)(_elapsed * 6.5);
+        var windFrame = (int)(_elapsed * 2.4);
         var idleEntityFrame = (int)(_elapsed * 4.2);
         var spawnAmbientFx = _elapsed >= _nextSparkleSpawnTime;
         if (spawnAmbientFx) _nextSparkleSpawnTime = _elapsed + 0.14;
@@ -469,11 +470,18 @@ public sealed class TibiaWorldRenderer
                     var src = _gfx.Terrain.GetGroundSourceRect(groundTile, variant);
                     sb.Draw(_gfx.Terrain.GroundTexture, dst, src, Color.White);
 
-                    // Overlays transparentes (FlowerBed, TrapTile, StairsUp, StairsDown) são estáticos por tile (nunca piscam!)
+                    // Overlays transparentes (FlowerBed balança suavemente na brisa; demais overlays são estáveis!)
                     if (isTransparentOverlay)
                     {
                         var ovFrame = tile == TileType.FlowerBed ? (TibiaPixelCanvas.PixelHash(mx, my, 41) & 3) : 0;
-                        sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(tile, ovFrame), Color.White);
+                        var flowerDst = dst;
+                        if (tile == TileType.FlowerBed)
+                        {
+                            var swayStep = (windFrame + ((mx * 3 + my * 5) & 3)) & 3;
+                            var swayPx = swayStep == 1 ? 1 : (swayStep == 3 ? -1 : 0);
+                            flowerDst = new Rectangle(dst.X + swayPx, dst.Y, dst.Width, dst.Height);
+                        }
+                        sb.Draw(_gfx.Terrain.GroundTexture, flowerDst, _gfx.Terrain.GetGroundSourceRect(tile, ovFrame), Color.White);
                     }
                 }
 
@@ -776,9 +784,23 @@ public sealed class TibiaWorldRenderer
                     {
                         var shRect = new Rectangle((int)(gCenterX - gDrawW * 0.42f), (int)(rowBottomY - tilePx * 0.72f), (int)(gDrawW * 0.84f), (int)(tilePx * 0.72f));
                         sb.Draw(_gfx.Terrain.ShadowEllipseTexture, shRect, Color.White);
-                        var gSrc = _gfx.Terrain.GetGiantPropSourceRect(giantKind, 0);
+                        var giantFrame = isGiantTree
+                            ? ((windFrame + ((mx * 3 + my * 5) & 3)) & 3)
+                            : (giantKind == TibiaTerrainAtlas.GiantPropKind.GiantVolcanicMountain
+                                ? ((propFrame + ((mx + my) & 3)) & 3)
+                                : 0);
+                        var gSrc = _gfx.Terrain.GetGiantPropSourceRect(giantKind, giantFrame);
                         var gDst = new Rectangle((int)MathF.Round(gLeft), (int)MathF.Round(rowBottomY - gDrawH), (int)MathF.Ceiling(gDrawW), (int)MathF.Ceiling(gDrawH));
                         sb.Draw(_gfx.Terrain.GiantPropsTexture, gDst, gSrc, Color.White);
+                        if (spawnAmbientFx && isGiantTree && _sparkles.Count < 140 && _fxRng.Next(12) == 0)
+                        {
+                            var leafCol = giantKind == TibiaTerrainAtlas.GiantPropKind.GiantTreeCherry
+                                ? new Color(255, 186, 224)
+                                : (giantKind == TibiaTerrainAtlas.GiantPropKind.GiantTreeMushroom
+                                    ? new Color(164, 248, 236)
+                                    : new Color(118, 206, 84));
+                            SpawnWorldBurst(mx - 0.5f, my - 0.35f, 1, leafCol, new Color(238, 246, 178));
+                        }
                         if (giantKind == TibiaTerrainAtlas.GiantPropKind.GiantVolcanicMountain)
                             lightSources.Add((gCenterX, rowBottomY - gDrawH * 0.72f, new Color(255, 118, 34, 110), tilePx * 2.8f));
                         else if (giantKind == TibiaTerrainAtlas.GiantPropKind.GiantTreeMushroom)
@@ -823,9 +845,15 @@ public sealed class TibiaWorldRenderer
                         {
                             var decorDst = new Rectangle((int)MathF.Round(dDrawX), (int)MathF.Round(dDrawY), (int)MathF.Ceiling(dW), (int)MathF.Ceiling(dH));
                             var fx = decorFlipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-                            sb.Draw(_gfx.Terrain.DecorTexture, decorDst, _gfx.Terrain.GetDecorSourceRect(decorKind), Color.White, 0f, Vector2.Zero, fx, 0f);
+                            var decorFrame = TibiaTerrainAtlas.IsAnimatedDecor(decorKind)
+                                ? (((TibiaTerrainAtlas.IsFastAnimatedDecor(decorKind) ? propFrame : windFrame) + ((mx * 5 + my * 3) & 3)) & 3)
+                                : 0;
+                            sb.Draw(_gfx.Terrain.DecorTexture, decorDst, _gfx.Terrain.GetDecorSourceRect(decorKind, decorFrame), Color.White, 0f, Vector2.Zero, fx, 0f);
                             if (TibiaTerrainAtlas.IsLightEmittingDecor(decorKind))
-                                lightSources.Add((dDrawX + dW * 0.5f, dBottom - dH * 0.76f, new Color(255, 198, 96, 118), tilePx * 2.5f));
+                            {
+                                var lampFlicker = 1f + MathF.Sin((float)_elapsed * 11f + mx * 1.7f + my) * 0.08f;
+                                lightSources.Add((dDrawX + dW * 0.5f, dBottom - dH * 0.76f, new Color(255, 198, 96, 118), tilePx * 2.5f * lampFlicker));
+                            }
                         }
                     }
                     continue;
@@ -893,9 +921,14 @@ public sealed class TibiaWorldRenderer
                     {
                         pf = UpdateAndGetChestAnimFrame(world, mx, my, propFrame);
                     }
+                    else if (tile is TileType.Tree or TileType.EnemyBanner)
+                    {
+                        // Ondas de vento orgânicas percorrendo a floresta e bandeiras!
+                        pf = (windFrame + ((mx * 3 + my * 5) & 3)) & 3;
+                    }
                     else
                     {
-                        var isAnimatedProp = tile is TileType.Campfire or TileType.Forge or TileType.Fountain or TileType.Waystone or TileType.Crystal or TileType.DungeonPortal;
+                        var isAnimatedProp = tile is TileType.Campfire or TileType.Forge or TileType.Fountain or TileType.Waystone or TileType.Crystal or TileType.DungeonPortal or TileType.Altar or TileType.Monument;
                         pf = isAnimatedProp ? ((propFrame + ((mx * 3 + my) & 3)) & 3) : 0;
                     }
                     var src = _gfx.Terrain.GetPropSourceRect(propKind, pf);
@@ -918,13 +951,23 @@ public sealed class TibiaWorldRenderer
                             SpawnWorldBurst(mx + 0.5f, my + 0.45f, 1, new Color(164, 232, 255), Color.White);
                         else if (tile is TileType.Waystone or TileType.DungeonPortal && _fxRng.Next(4) == 0)
                             SpawnWorldBurst(mx + 0.5f, my + 0.5f, 1, tile == TileType.Waystone ? new Color(96, 232, 255) : new Color(196, 108, 255), Color.White);
+                        else if (tile == TileType.Tree && _fxRng.Next(18) == 0)
+                        {
+                            var leafCol = tileBiome == BiomeType.CherryBlossom
+                                ? new Color(255, 186, 224)
+                                : (tileBiome == BiomeType.MushroomGrove
+                                    ? new Color(164, 248, 236)
+                                    : new Color(116, 204, 82));
+                            SpawnWorldBurst(mx + 0.5f, my + 0.1f, 1, leafCol, new Color(236, 244, 178));
+                        }
                     }
                 }
 
-                if (tile is TileType.Campfire or TileType.Forge)
+                if (tile is TileType.Campfire or TileType.Forge or TileType.Altar)
                 {
                     var flicker = 1f + MathF.Sin((float)_elapsed * 14f + mx) * 0.09f;
-                    lightSources.Add((baseLeft + tilePx * 0.5f, rowBottomY - tilePx * 0.55f, new Color(255, 168, 62, tile == TileType.Forge ? 135 : 125), tilePx * 2.8f * flicker));
+                    var lCol = tile == TileType.Altar ? new Color(255, 218, 112, 92) : new Color(255, 168, 62, tile == TileType.Forge ? 135 : 125);
+                    lightSources.Add((baseLeft + tilePx * 0.5f, rowBottomY - tilePx * 0.55f, lCol, tilePx * (tile == TileType.Altar ? 2.1f : 2.8f) * flicker));
                 }
                 else if (tile == TileType.Waystone)
                 {

@@ -58,39 +58,142 @@ public sealed partial class TibiaTerrainAtlas
         1480, 1491, 1589, 1613, 1646, 1649, 2583, 2585
     ];
 
-    public Rectangle GetDecorSourceRect(DecorKind kind)
+    public Rectangle GetDecorSourceRect(DecorKind kind, int frame = 0)
     {
-        var idx = (int)kind;
-        var col = idx % 8;
-        var row = idx / 8;
+        var row = (int)kind;
+        var col = ((frame % FramesPerTile) + FramesPerTile) % FramesPerTile;
         return new Rectangle(col * HdTileSize, row * HdTileSize, HdTileSize, HdTileSize);
     }
 
     public static bool IsLightEmittingDecor(DecorKind kind) => kind == DecorKind.StreetLamp;
 
+    public static bool IsAnimatedDecor(DecorKind kind) => kind is
+        DecorKind.BerryBush or DecorKind.LeafyBush or DecorKind.FernPlant or
+        DecorKind.FlowerBlue or DecorKind.FlowerWhite or DecorKind.FlowerPurple or DecorKind.FlowerRed or
+        DecorKind.PottedPlantFlower or DecorKind.PottedPlantSprout or
+        DecorKind.LilyPad or DecorKind.StreetLamp or
+        DecorKind.MushroomRed or DecorKind.MushroomGold or
+        DecorKind.CrystalRock or DecorKind.SpiderWeb or DecorKind.StoneWell;
+
+    public static bool IsFastAnimatedDecor(DecorKind kind) => kind is
+        DecorKind.StreetLamp or DecorKind.CrystalRock or DecorKind.StoneWell;
+
     private TibiaPixelCanvas BuildDecorAtlas()
     {
-        var atlas = new TibiaPixelCanvas(8 * TileSize, 4 * TileSize);
+        // 4 quadros animados (colunas 0..3) × 32 objetos decorativos (linhas 0..31) — 0ms por frame em 60 FPS!
+        var atlas = new TibiaPixelCanvas(FramesPerTile * TileSize, DecorOtspItemIds.Length * TileSize);
         var pack = OtspSpritePack.Default;
         if (pack is null)
             return atlas;
 
         for (var i = 0; i < DecorOtspItemIds.Length; i++)
         {
-            var col = i % 8;
-            var row = i / 8;
+            var kind = (DecorKind)i;
             var itemId = DecorOtspItemIds[i];
             if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
                 continue;
 
-            var cell = new TibiaPixelCanvas(TileSize, TileSize);
-            var isGroundFlat = (DecorKind)i is DecorKind.Pebbles or DecorKind.LilyPad or DecorKind.SpiderWeb or DecorKind.Bones;
+            var isGroundFlat = kind is DecorKind.Pebbles or DecorKind.LilyPad or DecorKind.SpiderWeb or DecorKind.Bones;
             var pad = isGroundFlat ? 2 : 3;
-            cell.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
-                alignBottom: !isGroundFlat, maxScale: isGroundFlat ? 1.1f : 1.0f);
-            atlas.BlitFrom(cell, col * TileSize, row * TileSize);
+
+            for (var f = 0; f < FramesPerTile; f++)
+            {
+                var cell = new TibiaPixelCanvas(TileSize, TileSize);
+                cell.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
+                    alignBottom: !isGroundFlat, maxScale: isGroundFlat ? 1.1f : 1.0f);
+
+                ApplyDecorFrameAnimation(cell, kind, f);
+                atlas.BlitFrom(cell, f * TileSize, i * TileSize);
+            }
         }
 
         return atlas;
+    }
+
+    private static void ApplyDecorFrameAnimation(TibiaPixelCanvas cell, DecorKind kind, int f)
+    {
+        switch (kind)
+        {
+            // Arbustos: folhagem balançando suavemente ao vento com base presa no chão!
+            case DecorKind.BerryBush:
+            case DecorKind.LeafyBush:
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 9, maxShiftX: 2, clothRipple: false);
+                if (kind == DecorKind.BerryBush && f is 1 or 2)
+                    cell.BlendPixel(13 + (f * 2), 16, new Color(255, 118, 132, 185));
+                break;
+
+            // Samambaias e flores silvestres: leve inclinação na brisa!
+            case DecorKind.FernPlant:
+            case DecorKind.FlowerBlue:
+            case DecorKind.FlowerWhite:
+            case DecorKind.FlowerPurple:
+            case DecorKind.FlowerRed:
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 7, maxShiftX: 1, clothRipple: false);
+                break;
+
+            // Vasos com plantas: vaso imóvel na base, folhas balançam no topo!
+            case DecorKind.PottedPlantFlower:
+            case DecorKind.PottedPlantSprout:
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 15, maxShiftX: 1, clothRipple: false);
+                break;
+
+            // Vitória-régia flutuando suavemente na água
+            case DecorKind.LilyPad:
+                if (f != 0)
+                {
+                    var dx = f == 1 ? 1 : (f == 3 ? -1 : 0);
+                    var dy = f == 2 ? -1 : 0;
+                    var src = (Color[])cell.Pixels.Clone();
+                    Array.Clear(cell.Pixels, 0, cell.Pixels.Length);
+                    for (var y = 0; y < cell.Height; y++)
+                    {
+                        var ny = y + dy;
+                        if (ny < 0 || ny >= cell.Height) continue;
+                        for (var x = 0; x < cell.Width; x++)
+                        {
+                            var nx = x + dx;
+                            if (nx < 0 || nx >= cell.Width) continue;
+                            cell.Pixels[ny * cell.Width + nx] = src[y * cell.Width + x];
+                        }
+                    }
+                }
+                break;
+
+            // Poste/lamparina com chama cintilante viva!
+            case DecorKind.StreetLamp:
+            {
+                var glowA = f switch { 1 => 96, 2 => 136, 3 => 96, _ => 68 };
+                cell.FillCircle(16, 10, 6.5f, new Color(255, 204, 88, glowA));
+                cell.BlendPixel(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 9 - (f & 1), new Color(255, 250, 198, 245));
+                break;
+            }
+
+            // Cogumelos com esporos sutis brilhando
+            case DecorKind.MushroomRed:
+            case DecorKind.MushroomGold:
+                if (f is 1 or 2)
+                {
+                    var sporeCol = kind == DecorKind.MushroomGold ? new Color(255, 240, 132, 215) : new Color(255, 214, 196, 200);
+                    cell.BlendPixel(13 + f * 2, 11 - (f & 1) * 2, sporeCol);
+                }
+                break;
+
+            // Rocha com cristal: brilho cintilante
+            case DecorKind.CrystalRock:
+                cell.BlendPixel(12 + (f * 2), 14 + (f & 1) * 2, new Color(216, 252, 255, 235));
+                if (f is 1 or 3)
+                    cell.BlendPixel(19 - f, 18, new Color(138, 234, 255, 200));
+                break;
+
+            // Teia de aranha tremulando levemente na corrente de ar
+            case DecorKind.SpiderWeb:
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 6, maxShiftX: 1, clothRipple: true);
+                break;
+
+            // Poço de pedra: brilho sutil da água lá dentro
+            case DecorKind.StoneWell:
+                cell.BlendPixel(14 + (f & 1) * 3, 15 + ((f >> 1) & 1), new Color(184, 236, 255, 210));
+                break;
+        }
     }
 }

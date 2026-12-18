@@ -39,6 +39,7 @@ public sealed partial class TibiaTerrainAtlas
 
     private static readonly TileType[] TransitionGroundOrder =
     [
+        TileType.DeepWater,
         TileType.Water,
         TileType.Lava,
         TileType.Sand,
@@ -56,14 +57,16 @@ public sealed partial class TibiaTerrainAtlas
         TileType.CaveFloor,
         TileType.RuinsFloor,
         TileType.DungeonFloor,
-        TileType.TownFloor
+        TileType.TownFloor,
+        TileType.HouseFloor
     ];
 
     public static int GetTerrainTransitionPriority(TileType tile) => tile switch
     {
-        TileType.DeepWater => 1,
-        TileType.Water => 2,
-        TileType.Lava => 4,
+        TileType.VoidAir => 1,
+        TileType.DeepWater => 2,
+        TileType.Water => 4,
+        TileType.Lava => 6,
         TileType.Sand => 10,
         TileType.AshGround => 14,
         TileType.AbyssGround => 16,
@@ -80,6 +83,7 @@ public sealed partial class TibiaTerrainAtlas
         TileType.RuinsFloor => 52,
         TileType.DungeonFloor => 56,
         TileType.TownFloor => 64,
+        TileType.HouseFloor => 68,
         _ => 0
     };
 

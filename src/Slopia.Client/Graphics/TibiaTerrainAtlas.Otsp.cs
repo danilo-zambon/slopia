@@ -256,21 +256,21 @@ public sealed partial class TibiaTerrainAtlas
             case PropKind.DoorVerticalWood:
                 return PaintAlignedAnimatedDoor(c, pack, isWoodWall: true, isVertical: true, openStage: f);
 
-            // Árvores: 1 único itemId alinhado na base do tile (palmeira real 2584!)
+            // Árvores animadas ao vento (4 quadros: tronco firme na base + copa balançando suavemente + detalhes de bioma!)
             case PropKind.TreeOak:
-                return BlitOtspPropItem(c, pack, 1506, 0, 0, 32, 47);
+                return PaintAnimatedTreeProp(c, pack, 1506, f, biomeFx: 0);
             case PropKind.TreePine:
-                return BlitOtspPropItem(c, pack, 1508, 0, 0, 32, 47);
+                return PaintAnimatedTreeProp(c, pack, 1508, f, biomeFx: 2);
             case PropKind.TreeCherry:
-                return BlitOtspPropItem(c, pack, 1530, 0, 0, 32, 47);
+                return PaintAnimatedTreeProp(c, pack, 1530, f, biomeFx: 1);
             case PropKind.TreePalm:
-                return BlitOtspPropItem(c, pack, 2584, 0, 0, 32, 47);
+                return PaintAnimatedTreeProp(c, pack, 2584, f, biomeFx: 0, maxSwayX: 2);
             case PropKind.TreeDead:
-                return BlitOtspPropItem(c, pack, 1501, 0, 2, 32, 45);
+                return PaintAnimatedTreeProp(c, pack, 1501, f, biomeFx: 0, maxSwayX: 1, yOff: 2, targetH: 45);
             case PropKind.TreeMushroom:
-                return BlitOtspPropItem(c, pack, 1586, 0, 4, 32, 43);
+                return PaintAnimatedTreeProp(c, pack, 1586, f, biomeFx: 3, maxSwayX: 1, yOff: 4, targetH: 43);
             case PropKind.TreeSwamp:
-                return BlitOtspPropItem(c, pack, 1533, 0, 0, 32, 47);
+                return PaintAnimatedTreeProp(c, pack, 1533, f, biomeFx: 0);
 
             // Fogueira 1121 + chama viva animada em 4 quadros!
             case PropKind.Campfire:
@@ -326,16 +326,34 @@ public sealed partial class TibiaTerrainAtlas
 
             case PropKind.Crystal:
                 c.FillCircle(16, 29, 10f, new Color(118, 214, 255, pulseAlpha));
-                return BlitOtspPropItem(c, pack, 1650, 2, 16, 28, 30);
+                if (!BlitOtspPropItem(c, pack, 1650, 2, 16, 28, 30)) return false;
+                // Cintilação cristalina pixel-art em 4 quadros
+                c.BlendPixel(13 + ((f * 2) % 7), 22 + (f & 1) * 3, new Color(240, 252, 255, 235));
+                c.BlendPixel(19 - (f % 4), 29 - (f % 3), new Color(172, 240, 255, 215));
+                return true;
 
             case PropKind.Monument:
-                return BlitOtspPropItem(c, pack, 1157, 0, 2, 32, 45);
+                if (!BlitOtspPropItem(c, pack, 1157, 0, 2, 32, 45)) return false;
+                if (f is 1 or 2)
+                    c.BlendPixel(15 + (f & 1) * 2, 12 + (f & 1) * 2, new Color(255, 244, 192, 210));
+                return true;
 
             case PropKind.Altar:
-                return BlitOtspPropItem(c, pack, 1181, 0, 10, 32, 37);
+                c.FillCircle(16, 24, 9.5f, new Color(255, 206, 98, pulseAlpha));
+                if (!BlitOtspPropItem(c, pack, 1181, 0, 10, 32, 37)) return false;
+                // Chama/runas sagradas pulsando sobre o altar
+                c.FillEllipse(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 17 - (f & 1), 2.2f, 3.0f, new Color(255, 218, 96, 175));
+                c.BlendPixel(16, 15 - (f & 1), new Color(255, 250, 200, 240));
+                return true;
 
             case PropKind.EnemyBanner:
-                return BlitOtspPropItem(c, pack, 1179, 0, 4, 32, 43, tint: new Color(240, 86, 86), tintStrength: 0.50f);
+            {
+                if (!BlitOtspPropItem(c, pack, 1179, 0, 4, 32, 43, tint: new Color(240, 86, 86), tintStrength: 0.50f))
+                    return false;
+                // Bandeira tremulando ao vento (mastro firme na base + tecido ondulando no topo/meio!)
+                ApplyPixelWindSway(c, f, lockedBottomRows: 12, maxShiftX: 2, clothRipple: true);
+                return true;
+            }
 
             case PropKind.DungeonPortal:
                 c.FillCircle(16, 30, 13f, new Color(176, 88, 255, pulseAlpha + 24));
@@ -628,25 +646,39 @@ public sealed partial class TibiaTerrainAtlas
                 if (!pack.TryComposeItem(152, out var w, out var h, out var rgba))
                     return false;
 
+                // Borda orgânica pixelada (100% consistente com todas as transições de terreno!) + pedrinhas soltas na beirada
                 for (var y = 0; y < TileSize; y++)
                 {
                     for (var x = 0; x < TileSize; x++)
                     {
-                        var edgeInset = 0f;
-                        if (!hasN && y < 5) edgeInset = MathF.Max(edgeInset, (5 - y) / 5f);
-                        if (!hasS && y > 26) edgeInset = MathF.Max(edgeInset, (y - 26) / 5f);
-                        if (!hasW && x < 5) edgeInset = MathF.Max(edgeInset, (5 - x) / 5f);
-                        if (!hasE && x > 26) edgeInset = MathF.Max(edgeInset, (x - 26) / 5f);
-                        if (!hasN && !hasW && x < 9 && y < 9)
-                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((9 - x) * (9 - x) + (9 - y) * (9 - y)) / 9f - 0.65f) * 3f);
-                        if (!hasN && !hasE && x > 22 && y < 9)
-                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((x - 22) * (x - 22) + (9 - y) * (9 - y)) / 9f - 0.65f) * 3f);
-                        if (!hasS && !hasW && x < 9 && y > 22)
-                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((9 - x) * (9 - x) + (y - 22) * (y - 22)) / 9f - 0.65f) * 3f);
-                        if (!hasS && !hasE && x > 22 && y > 22)
-                            edgeInset = MathF.Max(edgeInset, (MathF.Sqrt((x - 22) * (x - 22) + (y - 22) * (y - 22)) / 9f - 0.65f) * 3f);
+                        var jitterN = !hasN ? ((TibiaPixelCanvas.PixelHash(x / 2, mask, 501) % 3) - 1) : 0;
+                        var jitterS = !hasS ? ((TibiaPixelCanvas.PixelHash(x / 2, mask, 509) % 3) - 1) : 0;
+                        var jitterW = !hasW ? ((TibiaPixelCanvas.PixelHash(y / 2, mask, 521) % 3) - 1) : 0;
+                        var jitterE = !hasE ? ((TibiaPixelCanvas.PixelHash(y / 2, mask, 541) % 3) - 1) : 0;
 
-                        if (edgeInset > 0.65f)
+                        var minY = !hasN ? (3 + jitterN) : 0;
+                        var maxY = !hasS ? (28 + jitterS) : 31;
+                        var minX = !hasW ? (3 + jitterW) : 0;
+                        var maxX = !hasE ? (28 + jitterE) : 31;
+
+                        var inside = x >= minX && x <= maxX && y >= minY && y <= maxY;
+                        if (inside)
+                        {
+                            // Cantos externos arredondados/pixelados quando 2 lados são livres
+                            if (!hasN && !hasW && x < 8 && y < 8 && ((8 - x) + (8 - y) > 9)) inside = false;
+                            if (!hasN && !hasE && x > 23 && y < 8 && ((x - 23) + (8 - y) > 9)) inside = false;
+                            if (!hasS && !hasW && x < 8 && y > 23 && ((8 - x) + (y - 23) > 9)) inside = false;
+                            if (!hasS && !hasE && x > 23 && y > 23 && ((x - 23) + (y - 23) > 9)) inside = false;
+                        }
+
+                        // Pedrinhas isoladas de 1px na borda natural da estrada
+                        if (!inside && x >= minX - 1 && x <= maxX + 1 && y >= minY - 1 && y <= maxY + 1)
+                        {
+                            if ((TibiaPixelCanvas.PixelHash(x, y, 811 + mask) % 6) == 0)
+                                inside = true;
+                        }
+
+                        if (!inside)
                             continue;
 
                         var idx = (y * w + x) * 4;
@@ -663,13 +695,27 @@ public sealed partial class TibiaTerrainAtlas
                 var plankId = horiz ? 172 : 171;
                 if (!pack.TryComposeItem(plankId, out var w, out var h, out var rgba))
                     return false;
-                c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize);
+                // Ponte de tábuas com extremidades levemente chanfradas/pixeladas para conexão natural com margens e água
+                for (var y = 0; y < TileSize; y++)
+                {
+                    for (var x = 0; x < TileSize; x++)
+                    {
+                        var notch = (TibiaPixelCanvas.PixelHash(x / 2, y / 2, 613 + mask) & 1);
+                        if (!hasN && y < notch) continue;
+                        if (!hasS && y > 31 - notch) continue;
+                        if (!hasW && !horiz && x < notch) continue;
+                        if (!hasE && !horiz && x > 31 - notch) continue;
+                        var idx = (y * w + x) * 4;
+                        if (rgba[idx + 3] > 0)
+                            c.SetPixel(x, y, new Color(rgba[idx], rgba[idx + 1], rgba[idx + 2], (byte)255));
+                    }
+                }
                 var rail = new Color(96, 60, 32);
                 var railHi = new Color(152, 102, 56);
-                if (!hasN) { c.FillRect(0, 0, 32, 3, rail); c.DrawLine(0, 0, 31, 0, railHi); }
-                if (!hasS) { c.FillRect(0, 29, 32, 3, rail); c.DrawLine(0, 29, 31, 29, railHi); }
-                if (!hasW && !horiz) { c.FillRect(0, 0, 3, 32, rail); }
-                if (!hasE && !horiz) { c.FillRect(29, 0, 3, 32, rail); }
+                if (!hasN) { c.FillRect(0, 1, 32, 3, rail); c.DrawLine(0, 1, 31, 1, railHi); }
+                if (!hasS) { c.FillRect(0, 28, 32, 3, rail); c.DrawLine(0, 28, 31, 28, railHi); }
+                if (!hasW && !horiz) { c.FillRect(1, 0, 3, 32, rail); }
+                if (!hasE && !horiz) { c.FillRect(28, 0, 3, 32, rail); }
                 return true;
             }
 
@@ -713,6 +759,136 @@ public sealed partial class TibiaTerrainAtlas
             return false;
 
         c.BlitRgbaFitted(rgba, w, h, 0, 12, GiantPropWidth, GiantPropHeight - 14, alignBottom: true, tint: tint, tintStrength: tintStr, maxScale: 1.5f);
+
+        // Animação viva em 4 quadros para Árvores Ancestrais 2×2 (vento na copa + pétalas/esporos) e Vulcões (magma/fumaça)!
+        if (kind is GiantPropKind.GiantTreeOak or GiantPropKind.GiantTreeCherry or GiantPropKind.GiantTreePine or GiantPropKind.GiantTreeSwamp or GiantPropKind.GiantTreeMushroom)
+        {
+            ApplyPixelWindSway(c, f, lockedBottomRows: 28, maxShiftX: 2, clothRipple: false);
+            if (kind == GiantPropKind.GiantTreeCherry)
+            {
+                c.BlendPixel(18 + (f * 4), 26 + (f * 6), new Color(255, 186, 220, 235));
+                c.BlendPixel(44 - (f * 3), 34 + ((f + 2) % 4) * 5, new Color(255, 208, 234, 220));
+            }
+            else if (kind == GiantPropKind.GiantTreeMushroom)
+            {
+                var glowA = f switch { 1 => 68, 2 => 104, 3 => 68, _ => 36 };
+                c.FillCircle(32, 46, 18f, new Color(142, 248, 232, glowA));
+                c.BlendPixel(22 + f * 3, 30 - (f & 1) * 3, new Color(188, 255, 248, 235));
+                c.BlendPixel(42 - f * 2, 34 - ((f + 1) & 1) * 3, new Color(188, 255, 248, 225));
+            }
+        }
+        else if (kind == GiantPropKind.GiantVolcanicMountain)
+        {
+            var glowA = f switch { 1 => 96, 2 => 145, 3 => 96, _ => 62 };
+            c.FillCircle(32, 24, 11f, new Color(255, 118, 32, glowA));
+            c.FillEllipse(32 + (f == 1 ? -1 : f == 3 ? 1 : 0), 19 - (f & 1), 5f, 3f, new Color(255, 198, 68, 175));
+            c.BlendPixel(29 + (f % 4), 10 - (f * 2), new Color(164, 152, 168, 155));
+            c.BlendPixel(35 - (f % 3), 7 - ((f + 1) % 3) * 2, new Color(142, 134, 148, 120));
+        }
+
         return true;
+    }
+
+    private static bool PaintAnimatedTreeProp(
+        TibiaPixelCanvas c,
+        OtspSpritePack pack,
+        int itemId,
+        int f,
+        int biomeFx,
+        int maxSwayX = 2,
+        int yOff = 0,
+        int targetH = 47)
+    {
+        if (!BlitOtspPropItem(c, pack, itemId, 0, yOff, 32, targetH))
+            return false;
+
+        ApplyPixelWindSway(c, f, lockedBottomRows: 15, maxShiftX: maxSwayX, clothRipple: false);
+
+        if (biomeFx == 1) // Cerejeira: pétalas caindo
+        {
+            c.BlendPixel(9 + f * 3, 18 + f * 4, new Color(255, 188, 224, 235));
+            c.BlendPixel(23 - f * 2, 24 + ((f + 2) & 3) * 3, new Color(255, 212, 238, 220));
+        }
+        else if (biomeFx == 2) // Pinheiro: cintilação sutil de neve
+        {
+            if (f is 1 or 3)
+                c.BlendPixel(13 + (f * 2), 14 + (f & 1) * 4, new Color(242, 250, 255, 215));
+        }
+        else if (biomeFx == 3) // Cogumelo gigante: bioluminescência pulsante
+        {
+            var glowA = f switch { 1 => 56, 2 => 88, 3 => 56, _ => 28 };
+            c.FillCircle(16, 24, 10f, new Color(148, 250, 236, glowA));
+            c.BlendPixel(11 + f * 2, 17 - (f & 1) * 2, new Color(192, 255, 246, 230));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Aplica animação orgânica pixel-art de balanço ao vento em 4 quadros (0=neutro, 1=leste, 2=brisa leve, 3=oeste):
+    /// mantém a base (tronco/raízes/vaso/mastro) 100% fixa no chão e balança suavemente a parte superior.
+    /// </summary>
+    internal static void ApplyPixelWindSway(
+        TibiaPixelCanvas c,
+        int frame,
+        int lockedBottomRows,
+        int maxShiftX,
+        bool clothRipple)
+    {
+        var f = ((frame % 4) + 4) % 4;
+        if (f == 0)
+            return;
+
+        var src = (Color[])c.Pixels.Clone();
+        Array.Clear(c.Pixels, 0, c.Pixels.Length);
+
+        var baseRow = Math.Max(1, c.Height - lockedBottomRows);
+        var topOpaqueY = baseRow;
+        for (var y = 0; y < baseRow; y++)
+        {
+            for (var x = 0; x < c.Width; x++)
+            {
+                if (src[y * c.Width + x].A >= 24)
+                {
+                    topOpaqueY = y;
+                    goto FoundTop;
+                }
+            }
+        }
+    FoundTop:
+        var span = Math.Max(1, baseRow - topOpaqueY);
+
+        for (var y = 0; y < c.Height; y++)
+        {
+            var shiftX = 0;
+            if (y < baseRow)
+            {
+                var hNorm = Math.Clamp((baseRow - y) / (float)span, 0f, 1f);
+                if (clothRipple)
+                {
+                    // Onda lateral contínua em bandeiras/tecidos
+                    var wave = MathF.Sin((hNorm * 4.5f) + (f * MathF.PI * 0.5f));
+                    shiftX = (int)MathF.Round(wave * maxShiftX * MathF.Sqrt(hNorm));
+                }
+                else
+                {
+                    var dir = f == 1 ? 1f : (f == 3 ? -1f : 0.45f);
+                    // Leve variação entre camadas da copa para parecer folhas vivas mexendo ao vento
+                    var leafFlutter = ((y / 4) & 1) == 0 ? 1.0f : 0.65f;
+                    var bend = hNorm * hNorm * dir * maxShiftX * leafFlutter;
+                    shiftX = (int)MathF.Round(bend);
+                }
+            }
+
+            for (var x = 0; x < c.Width; x++)
+            {
+                var px = src[y * c.Width + x];
+                if (px.A == 0)
+                    continue;
+                var nx = x + shiftX;
+                if (nx >= 0 && nx < c.Width)
+                    c.Pixels[y * c.Width + nx] = px;
+            }
+        }
     }
 }
