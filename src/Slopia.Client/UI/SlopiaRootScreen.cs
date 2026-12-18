@@ -35,6 +35,13 @@ internal sealed record ActiveSpeechBubble(
     bool IsNpc,
     double ExpiresAtSeconds);
 
+internal sealed record PlayerContextMenuState(
+    string TargetPlayerId,
+    string TargetPlayerName,
+    int TargetLevel,
+    int AnchorCellX,
+    int AnchorCellY);
+
 internal enum ActiveOverlay : byte
 {
     None = 0,
@@ -128,8 +135,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private ChatTab _activeChatTab = ChatTab.Global;
     private readonly int[] _unreadByTab = new int[4];
 
-    // Balões de fala estilo Tibia acima dos personagens + rastreamento de convites
+    // Balões de fala estilo Tibia (fixos no local onde foram falados!) + menu de contexto botão direito em jogadores
     private readonly List<ActiveSpeechBubble> _activeSpeechBubbles = [];
+    private PlayerContextMenuState? _playerContextMenu;
+    private Rectangle _playerContextMenuBounds;
     private string? _lastAlertedPartyInviteKey;
     private string? _lastAlertedDuelInviteKey;
 
@@ -980,6 +989,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     {
         if (keyboard.IsKeyPressed(Keys.Escape))
         {
+            if (_playerContextMenu is not null)
+            {
+                _playerContextMenu = null;
+                return true;
+            }
             _overlay = ActiveOverlay.PauseMenu;
             return true;
         }
@@ -1739,33 +1753,21 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             //    com fonte compacta estilo Tibia (TibiaMiniFont) e empilhamento inteligente em TibiaWorldRenderer (nunca desaparecem!).
             var occupied = new bool[ScreenWidth, ScreenHeight];
 
-            // 2. Balões de fala estilo Tibia acompanhando suavemente jogadores e NPCs!
-            var groupedBySpeaker = _activeSpeechBubbles
+            // 2. Balões de fala estilo Tibia: permanecem FIXOS no tile exato (OriginX, OriginY) onde a mensagem foi falada
+            //    (não seguem o personagem ao andar!) e ficam sempre ACIMA do nome do personagem sem sobreposição!
+            var groupedBySpot = _activeSpeechBubbles
                 .Where(b => b.Z == world.CurrentZ)
-                .GroupBy(b => b.SpeakerId)
+                .GroupBy(b => (b.SpeakerId, b.OriginX, b.OriginY))
                 .ToList();
 
-            foreach (var group in groupedBySpeaker)
+            foreach (var group in groupedBySpot)
             {
                 var latest = group.Last();
                 float worldX = latest.OriginX;
                 float worldY = latest.OriginY;
-                if (latest.IsNpc)
-                {
-                    if (_tibiaWorldRenderer.TryGetEntityRenderPosition($"npc:{latest.SpeakerId}", out var nrx, out var nry))
-                    { worldX = nrx; worldY = nry; }
-                    else if (world.Npcs?.FirstOrDefault(n => n.Id == latest.SpeakerId) is { } liveNpc)
-                    { worldX = liveNpc.X; worldY = liveNpc.Y; }
-                }
-                else
-                {
-                    if (_tibiaWorldRenderer.TryGetEntityRenderPosition($"pl:{latest.SpeakerId}", out var prx, out var pry))
-                    { worldX = prx; worldY = pry; }
-                    else if (world.Players.FirstOrDefault(p => p.Id == latest.SpeakerId) is { } livePlayer)
-                    { worldX = livePlayer.X; worldY = livePlayer.Y; }
-                }
 
-                if (!TryWorldToConsoleCell(worldX, worldY - 0.78f, out var centerCellX, out var anchorCellY))
+                // Âncora bem acima do nameplate GPU (cabeça em -0.82, nameplate/HP em -1.18 => base do balão em -1.42!)
+                if (!TryWorldToConsoleCell(worldX, worldY - 1.42f, out var centerCellX, out var anchorCellY))
                     continue;
 
                 var speechColor = latest.IsNpc
@@ -1779,14 +1781,36 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 foreach (var bubble in group)
                     lines.AddRange(AsciiUiHelpers.WrapText(bubble.Text, 28, maxLines: 2));
 
+                var maxLineLen = lines.Max(l => l.Length);
+                var blockX0 = Math.Clamp(centerCellX - (maxLineLen / 2), mapStartX, Math.Max(mapStartX, mapEndX - maxLineLen + 1));
                 var baseRow = Math.Max(mapStartY, anchorCellY - lines.Count + 1);
+
+                // Empilha para cima se outro balão já ocupar aquelas células no mesmo local
+                for (var shift = 0; shift < 8 && baseRow > mapStartY; shift++)
+                {
+                    var collides = false;
+                    for (var i = 0; i < lines.Count && !collides; i++)
+                    {
+                        var ry = baseRow + i;
+                        if (ry < mapStartY || ry > mapEndY) continue;
+                        for (var cx = blockX0; cx < Math.Min(mapEndX + 1, blockX0 + maxLineLen); cx++)
+                        {
+                            if (occupied[cx, ry]) { collides = true; break; }
+                        }
+                    }
+                    if (!collides) break;
+                    baseRow = Math.Max(mapStartY, baseRow - 1);
+                }
+
                 for (var i = 0; i < lines.Count; i++)
                 {
                     var rowY = baseRow + i;
-                    if (rowY > mapEndY) break;
+                    if (rowY < mapStartY || rowY > mapEndY) continue;
                     var ln = lines[i];
                     var startX = Math.Clamp(centerCellX - (ln.Length / 2), mapStartX, Math.Max(mapStartX, mapEndX - ln.Length + 1));
                     surf.Print(startX, rowY, ln, speechColor, speechBg);
+                    for (var cx = startX; cx < Math.Min(ScreenWidth, startX + ln.Length); cx++)
+                        occupied[cx, rowY] = true;
                 }
             }
 
@@ -1900,8 +1924,135 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
         }
 
+        // 4. Menu de Contexto Estilo Tibia ao clicar com BOTÃO DIREITO sobre outro jogador!
+        if (isExploring && _playerContextMenu is not null && state.World is { } ctxWorld)
+        {
+            RenderPlayerContextMenu(surf, state, ctxWorld, _playerContextMenu);
+        }
+        else if (!isExploring)
+        {
+            _playerContextMenu = null;
+            _playerContextMenuBounds = default;
+        }
+
         surf.IsDirty = true;
         _mapOverlaySurface.IsVisible = true;
+    }
+
+    private void RenderPlayerContextMenu(ICellSurface surf, ClientStateSnapshot state, WorldSnapshotMessage world, PlayerContextMenuState menu)
+    {
+        var liveTarget = world.Players.FirstOrDefault(p => p.Id == menu.TargetPlayerId);
+        var targetName = liveTarget?.Name ?? menu.TargetPlayerName;
+        var targetLevel = liveTarget?.Level ?? menu.TargetLevel;
+        var targetId = menu.TargetPlayerId;
+        var inOpenPvp = world.CurrentZoneType == ZoneType.OpenPvp;
+        var alreadyInParty = state.Party?.Members.Any(m => m.PlayerId == targetId) == true;
+        var canInviteGuild = state.GuildState?.Guild?.Members.Any(m => m.PlayerId == world.Self.Id && m.Role >= GuildRole.Officer) == true;
+
+        var items = new List<(string Label, Color Fg, Action OnClick, string Tooltip)>();
+
+        if (!alreadyInParty)
+        {
+            items.Add((
+                "Convidar p/ Grupo (Party)",
+                QudTheme.AccentEmerald,
+                () => _network.EnqueueSend(new PartyIntent("invite", targetId)),
+                $"Envia convite de Grupo para {targetName}"));
+        }
+
+        items.Add((
+            "Desafiar Duelo (PvP)",
+            QudTheme.AccentAmber,
+            () => _network.EnqueueSend(new DuelRequestIntent("challenge", targetId)),
+            $"Desafia {targetName} para um Duelo PvP consensual (sem perda de itens)"));
+
+        if (inOpenPvp)
+        {
+            items.Add((
+                "Atacar (PvP Aberto!)",
+                QudTheme.AccentCrimson,
+                () => _network.EnqueueSend(new PvpAttackIntent(targetId)),
+                $"Inicia ataque direto de PvP Aberto contra {targetName}!"));
+        }
+
+        items.Add((
+            "Propor Troca (Trade)",
+            QudTheme.AccentGold,
+            () => _network.EnqueueSend(new TradeIntent("request", targetId)),
+            $"Abre proposta de Troca Segura em 2 etapas com {targetName}"));
+
+        items.Add((
+            "Inspecionar Grimorio",
+            QudTheme.AccentCyan,
+            () => _network.EnqueueSend(new InspectGrimoireIntent(targetId)),
+            $"Abre o Grimorio e Individualidade de {targetName}"));
+
+        if (canInviteGuild)
+        {
+            items.Add((
+                "Convidar p/ Guilda",
+                QudTheme.AccentMagenta,
+                () => _network.EnqueueSend(new GuildIntent("invite", targetId)),
+                $"Convida {targetName} para a sua Guilda"));
+        }
+
+        items.Add((
+            "Sussurrar (/w)",
+            QudTheme.TextPrimary,
+            () =>
+            {
+                _chatMinimized = false;
+                _chatInputActive = true;
+                _chatBuffer.Clear();
+                _chatBuffer.Append($"/w {targetName} ");
+            },
+            $"Envia mensagem privada (/w {targetName}) no chat"));
+
+        items.Add((
+            "Cancelar",
+            QudTheme.TextDim,
+            () => { },
+            "Fecha este menu"));
+
+        const int menuW = 29;
+        var menuH = items.Count + 3;
+        var mx = Math.Clamp(menu.AnchorCellX, 1, Math.Max(1, ScreenWidth - menuW - 1));
+        var my = Math.Clamp(menu.AnchorCellY, 1, Math.Max(1, ScreenHeight - menuH - 1));
+        _playerContextMenuBounds = new Rectangle(mx, my, menuW, menuH);
+
+        // Moldura clássica Tibia com fundo de pedra escura e borda dourada
+        for (var ry = my; ry < my + menuH; ry++)
+            surf.Print(mx, ry, new string(' ', menuW), QudTheme.TextPrimary, QudTheme.PanelBg);
+
+        surf.Print(mx, my, "+" + new string('-', menuW - 2) + "+", QudTheme.BorderGold, QudTheme.HeaderBg);
+        var title = AsciiUiHelpers.Truncate($" {targetName} Nv.{targetLevel} ", menuW - 2);
+        surf.Print(mx + 1, my, title, QudTheme.AccentGold, QudTheme.HeaderBg);
+        surf.Print(mx, my + menuH - 1, "+" + new string('-', menuW - 2) + "+", QudTheme.BorderGold, QudTheme.PanelBg);
+        for (var ry = my + 1; ry < my + menuH - 1; ry++)
+        {
+            surf.Print(mx, ry, "|", QudTheme.BorderGold, QudTheme.PanelBg);
+            surf.Print(mx + menuW - 1, ry, "|", QudTheme.BorderGold, QudTheme.PanelBg);
+        }
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var rowY = my + 1 + i;
+            var hovered = IsMouseInRect(mx + 1, rowY, menuW - 2, 1);
+            var rowBg = hovered ? QudTheme.HoverBg : QudTheme.PanelBg;
+            var rowFg = hovered ? Color.White : item.Fg;
+            var line = (" " + AsciiUiHelpers.Truncate(item.Label, menuW - 4)).PadRight(menuW - 2);
+            surf.Print(mx + 1, rowY, line, rowFg, rowBg);
+
+            var capturedClick = item.OnClick;
+            _hotspots.Add(new UiHotspot(mx + 1, rowY, menuW - 2, 1, () =>
+            {
+                _playerContextMenu = null;
+                capturedClick();
+            }, item.Tooltip));
+            if (hovered && !string.IsNullOrWhiteSpace(item.Tooltip))
+                _hoverInfoText = item.Tooltip;
+        }
     }
 
     private void DrawOverlayButton(ICellSurface surf, int x, int y, string label, Color fg, Action onClick, string? tooltip = null)
@@ -3251,19 +3402,39 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         AsciiUiHelpers.DrawDivider(this, cx, 27, 30);
 
-        // Battle List estilo Tibia (monstros próximos clicáveis para focar ou Grupo ativo!)
+        // Battle List estilo Tibia (jogadores próximos com botão direito p/ Party/PvP + monstros próximos!)
+        var nearbyOtherPlayers = world.Players
+            .Where(p => p.Id != self.Id && Math.Abs(p.X - self.X) <= 12 && Math.Abs(p.Y - self.Y) <= 12)
+            .OrderBy(p => Math.Abs(p.X - self.X) + Math.Abs(p.Y - self.Y))
+            .Take(3)
+            .ToList();
         var nearbyMonsters = world.Monsters
             .Where(m => m.InBattleId is null && m.Hp > 0 && Math.Abs(m.X - self.X) <= 10 && Math.Abs(m.Y - self.Y) <= 10)
             .OrderBy(m => Math.Abs(m.X - self.X) + Math.Abs(m.Y - self.Y))
-            .Take(5)
+            .Take(Math.Max(2, 5 - nearbyOtherPlayers.Count))
             .ToList();
 
-        if (nearbyMonsters.Count > 0)
+        if (nearbyOtherPlayers.Count > 0 || nearbyMonsters.Count > 0)
         {
-            this.Print(cx, 28, $"CRIATURAS PROXIMAS ({nearbyMonsters.Count}):", QudTheme.AccentGold, QudTheme.PanelBg);
+            this.Print(cx, 28, $"BATTLE LIST ({nearbyOtherPlayers.Count + nearbyMonsters.Count}):", QudTheme.AccentGold, QudTheme.PanelBg);
             var rowY = 29;
+            foreach (var pl in nearbyOtherPlayers)
+            {
+                if (rowY >= 34) break;
+                var dist = Math.Abs(pl.X - self.X) + Math.Abs(pl.Y - self.Y);
+                var capturedPl = pl;
+                AddRowHotspot(cx, rowY, 30,
+                    () => _playerContextMenu = new PlayerContextMenuState(capturedPl.Id, capturedPl.Name, capturedPl.Level, Math.Max(2, _mouseCell.X - 28), _mouseCell.Y),
+                    $"{pl.Name} Nv.{pl.Level} - Clique ou Botao Direito para Party, Duelo, PvP, Troca e Grimorio!",
+                    onRightClick: () => _playerContextMenu = new PlayerContextMenuState(capturedPl.Id, capturedPl.Name, capturedPl.Level, Math.Max(2, _mouseCell.X - 28), _mouseCell.Y));
+                this.Print(cx, rowY, AsciiUiHelpers.Truncate($"@{pl.Name} Nv.{pl.Level}", 19).PadRight(19), QudTheme.AccentCyan, QudTheme.PanelBg);
+                AsciiUiHelpers.DrawBar(this, cx + 20, rowY, 7, pl.Hp, pl.MaxHp, QudTheme.AccentEmerald, QudTheme.VoidBg);
+                this.Print(cx + 28, rowY, $"{dist,2}", QudTheme.TextDim, QudTheme.PanelBg);
+                rowY++;
+            }
             foreach (var mon in nearbyMonsters)
             {
+                if (rowY >= 34) break;
                 var dist = Math.Abs(mon.X - self.X) + Math.Abs(mon.Y - self.Y);
                 var captured = mon;
                 AddRowHotspot(cx, rowY, 30, () =>

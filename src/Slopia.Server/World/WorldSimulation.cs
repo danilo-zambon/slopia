@@ -2221,6 +2221,23 @@ public sealed partial class WorldSimulation
         SpawnMonsterAtPosLocked(pos);
     }
 
+    public const int LowLevelAggroIgnoreMargin = 8;
+
+    /// <summary>
+    /// Inimigos comuns com nível muito abaixo do jogador (diferença >= 8 níveis) ficam intimidados
+    /// e não tentam perseguir nem iniciar combate por conta própria (Chefes e Guardiões de Baú ainda defendem seu posto).
+    /// </summary>
+    public static bool ShouldMonsterIgnorePlayerByLevel(
+        int monsterLevel,
+        int playerLevel,
+        bool isDungeonOrRaidBoss,
+        bool isChestGuard)
+    {
+        if (isDungeonOrRaidBoss || isChestGuard)
+            return false;
+        return playerLevel >= monsterLevel + LowLevelAggroIgnoreMargin;
+    }
+
     private void StepMonstersAiLocked(List<OutboundMessage> outbox)
     {
         var dirs = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) };
@@ -2250,6 +2267,10 @@ public sealed partial class WorldSimulation
                         continue;
 
                     if (inst is null && Map.GetZoneType(p.Record.X, p.Record.Y, p.Record.Z) == ZoneType.SafeTown)
+                        continue;
+
+                    // Inimigos muito abaixo do nível do jogador não tentam atacá-lo por conta própria!
+                    if (ShouldMonsterIgnorePlayerByLevel(monster.Level, p.Record.Level, monster.IsDungeonBoss || monster.IsRaidBoss, monster.GuardedChestPos.HasValue))
                         continue;
 
                     // Furtividade ativa (Manto de Furtividade / Bomba de Fumaça / Isca / Passo Relâmpago) torna o jogador invisível contra monstros!

@@ -7,7 +7,7 @@ using Slopia.Core.Protocol;
 
 namespace Slopia.Client.UI;
 
-internal readonly record struct UiHotspot(int X, int Y, int W, int H, Action OnClick, string? Tooltip = null);
+internal readonly record struct UiHotspot(int X, int Y, int W, int H, Action OnClick, string? Tooltip = null, Action? OnRightClick = null);
 
 public sealed partial class SlopiaRootScreen
 {
@@ -56,10 +56,10 @@ public sealed partial class SlopiaRootScreen
         }
     }
 
-    private bool AddRowHotspot(int x, int y, int w, Action onClick, string? tooltip = null)
+    private bool AddRowHotspot(int x, int y, int w, Action onClick, string? tooltip = null, Action? onRightClick = null)
     {
         var hovered = IsMouseInRect(x, y, w, 1);
-        _hotspots.Add(new UiHotspot(x, y, w, 1, onClick, tooltip));
+        _hotspots.Add(new UiHotspot(x, y, w, 1, onClick, tooltip, onRightClick));
         if (hovered && !string.IsNullOrWhiteSpace(tooltip))
         {
             _hoverInfoText = tooltip;
@@ -279,6 +279,21 @@ public sealed partial class SlopiaRootScreen
         if (state.Mouse.LeftClicked)
         {
             _hoverTrackStartSeconds = _elapsedSeconds;
+
+            // Se o menu de contexto estilo Tibia estiver aberto, clique fora dele fecha sem disparar movimento acidental!
+            if (_playerContextMenu is not null)
+            {
+                var insideMenu = _mouseCell.X >= _playerContextMenuBounds.X &&
+                                 _mouseCell.X < _playerContextMenuBounds.X + _playerContextMenuBounds.Width &&
+                                 _mouseCell.Y >= _playerContextMenuBounds.Y &&
+                                 _mouseCell.Y < _playerContextMenuBounds.Y + _playerContextMenuBounds.Height;
+                if (!insideMenu)
+                {
+                    _playerContextMenu = null;
+                    return true;
+                }
+            }
+
             // Verifica botões/linhas clicáveis registrados na última renderização (do topo para baixo)
             for (var i = _hotspots.Count - 1; i >= 0; i--)
             {
@@ -335,15 +350,48 @@ public sealed partial class SlopiaRootScreen
                 return true;
             }
         }
-        else if (state.Mouse.RightClicked &&
-                 _network.IsConnected && snap.World is not null &&
-                 _overlay == ActiveOverlay.None &&
-                 (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
-                 TryGetHoveredMapWorldCoord(out _, out _))
+        else if (state.Mouse.RightClicked)
         {
-            // Clique direito no mapa interage rapidamente (mesmo que [E])
-            _network.EnqueueSend(new InteractIntent());
-            return true;
+            // 1. Verifica hotspots com ação de botão direito (ex.: Battle List de jogadores no HUD!)
+            for (var i = _hotspots.Count - 1; i >= 0; i--)
+            {
+                var h = _hotspots[i];
+                if (h.OnRightClick is not null &&
+                    _mouseCell.X >= h.X && _mouseCell.X < h.X + h.W &&
+                    _mouseCell.Y >= h.Y && _mouseCell.Y < h.Y + h.H)
+                {
+                    _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.60f);
+                    h.OnRightClick();
+                    return true;
+                }
+            }
+
+            // 2. Clique direito no mapa: se clicou sobre outro jogador, abre o Menu de Contexto estilo Tibia (Party, Duelo, PvP, Troca, Grimório, Guilda, /w)!
+            if (_network.IsConnected && snap.World is not null &&
+                _overlay == ActiveOverlay.None &&
+                (snap.Battle is null || snap.Battle.Battle.Outcome != BattleOutcome.Ongoing) &&
+                TryGetHoveredMapWorldCoordFloat(out var wxFloat, out var wyFloat))
+            {
+                var clickedPlayer = FindOtherPlayerAtMapPoint(snap.World, wxFloat, wyFloat);
+                if (clickedPlayer is not null)
+                {
+                    _playerContextMenu = new PlayerContextMenuState(
+                        clickedPlayer.Id,
+                        clickedPlayer.Name,
+                        clickedPlayer.Level,
+                        _mouseCell.X,
+                        _mouseCell.Y);
+                    _audio.PlaySfx(RetroSfx.UiClick, 0.04f, 0.62f);
+                    return true;
+                }
+
+                // Caso contrário, fecha menu (se aberto) e interage rapidamente (mesmo que [E])
+                _playerContextMenu = null;
+                _network.EnqueueSend(new InteractIntent());
+                return true;
+            }
+
+            _playerContextMenu = null;
         }
 
         return base.ProcessMouse(state);
@@ -392,10 +440,10 @@ public sealed partial class SlopiaRootScreen
         }
     }
 
-    private bool TryGetHoveredMapWorldCoord(out int worldX, out int worldY)
+    private bool TryGetHoveredMapWorldCoordFloat(out float wxFloat, out float wyFloat)
     {
-        worldX = 0;
-        worldY = 0;
+        wxFloat = 0f;
+        wyFloat = 0f;
         if (!_mouseOnScreen)
             return false;
 
@@ -412,8 +460,54 @@ public sealed partial class SlopiaRootScreen
         if (relX < 0 || relX >= surfW || relY < 0 || relY >= surfH)
             return false;
 
-        var wxFloat = _tibiaWorldRenderer.CameraCenterX + ((relX - (surfW * 0.5f)) / _tibiaTilePx) + 0.5f;
-        var wyFloat = _tibiaWorldRenderer.CameraCenterY + ((relY - (surfH * 0.5f)) / _tibiaTilePx) + 0.5f;
+        wxFloat = _tibiaWorldRenderer.CameraCenterX + ((relX - (surfW * 0.5f)) / _tibiaTilePx) + 0.5f;
+        wyFloat = _tibiaWorldRenderer.CameraCenterY + ((relY - (surfH * 0.5f)) / _tibiaTilePx) + 0.5f;
+        return true;
+    }
+
+    private PlayerSummaryDto? FindOtherPlayerAtMapPoint(WorldSnapshotMessage world, float wxFloat, float wyFloat)
+    {
+        var tileX = (int)MathF.Floor(wxFloat);
+        var tileY = (int)MathF.Floor(wyFloat);
+
+        // Primeiro tenta acerto exato no tile, depois tolerância sobre o corpo/cabeça do sprite 3/4!
+        PlayerSummaryDto? best = null;
+        var bestDist = float.MaxValue;
+        foreach (var pl in world.Players)
+        {
+            if (pl.Id == world.Self.Id) continue;
+            var px = (float)pl.X;
+            var py = (float)pl.Y;
+            if (_tibiaWorldRenderer.TryGetEntityRenderPosition($"pl:{pl.Id}", out var rx, out var ry))
+            {
+                px = rx;
+                py = ry;
+            }
+
+            if (pl.X == tileX && pl.Y == tileY)
+                return pl;
+
+            var dx = MathF.Abs((px + 0.5f) - wxFloat);
+            var dy = (py + 0.5f) - wyFloat; // positivo acima do centro do tile (corpo/cabeça do personagem)
+            if (dx <= 0.65f && dy >= -0.55f && dy <= 0.95f)
+            {
+                var d = dx + MathF.Abs(dy);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = pl;
+                }
+            }
+        }
+        return best;
+    }
+
+    private bool TryGetHoveredMapWorldCoord(out int worldX, out int worldY)
+    {
+        worldX = 0;
+        worldY = 0;
+        if (!TryGetHoveredMapWorldCoordFloat(out var wxFloat, out var wyFloat))
+            return false;
         worldX = (int)MathF.Floor(wxFloat);
         worldY = (int)MathF.Floor(wyFloat);
         if (_lastMapIsInfinite)
