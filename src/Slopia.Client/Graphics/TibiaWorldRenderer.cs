@@ -441,16 +441,22 @@ public sealed class TibiaWorldRenderer
 
                 if (TibiaTerrainAtlas.TryGetConnectedGroundKind(groundTile, out var connGroundKind))
                 {
-                    // Para estradas com cantos arredondados e trilhos transparentes, desenha o piso real ao redor por baixo!
+                    // Para estradas com cantos arredondados e trilhos transparentes, grava o piso subjacente real em groundGrid
+                    // para que transições e quinas de rios/biomas conectem perfeitamente até debaixo da estrada,
+                    // desenhando a estrada/trilho conectada logo após o Passo 1b!
                     if (connGroundKind is TibiaTerrainAtlas.ConnectedGroundKind.Road or TibiaTerrainAtlas.ConnectedGroundKind.MineRail)
                     {
                         var underTile = ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, groundTile, tileBiome);
+                        groundGrid[gx, gy] = underTile;
                         var underVar = TibiaPixelCanvas.PixelHash(mx, my, 17) & 3;
                         sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(underTile, underVar), Color.White);
                     }
-                    var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, groundTile);
-                    var src = _gfx.Terrain.GetConnectedGroundSourceRect(connGroundKind, gMask);
-                    sb.Draw(_gfx.Terrain.ConnectedGroundTexture, dst, src, Color.White);
+                    else
+                    {
+                        var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, groundTile);
+                        var src = _gfx.Terrain.GetConnectedGroundSourceRect(connGroundKind, gMask);
+                        sb.Draw(_gfx.Terrain.ConnectedGroundTexture, dst, src, Color.White);
+                    }
                 }
                 else
                 {
@@ -524,12 +530,26 @@ public sealed class TibiaWorldRenderer
                     neighborOverlayTypes.Sort((a, b) => TibiaTerrainAtlas.GetTerrainTransitionPriority(a).CompareTo(TibiaTerrainAtlas.GetTerrainTransitionPriority(b)));
 
                 var dst = new Rectangle(dstX, dstY, dstW, dstH);
+                var pN = TibiaTerrainAtlas.GetTerrainTransitionPriority(n);
+                var pE = TibiaTerrainAtlas.GetTerrainTransitionPriority(e);
+                var pS = TibiaTerrainAtlas.GetTerrainTransitionPriority(s);
+                var pW = TibiaTerrainAtlas.GetTerrainTransitionPriority(w);
+
                 foreach (var ov in neighborOverlayTypes)
                 {
+                    var ovPrio = TibiaTerrainAtlas.GetTerrainTransitionPriority(ov);
                     var hasN = n == ov;
                     var hasE = e == ov;
                     var hasS = s == ov;
                     var hasW = w == ov;
+
+                    // Em junções de 3 biomas/terrenos (ex.: Grama ao Norte + Areia ao Oeste de um Rio),
+                    // a camada de maior prioridade completa a quina externa arredondada (OuterNW/NE/SW/SE)
+                    // mantendo 100% dos blocos e curvas conectados sem quinas quadradas!
+                    var covN = pN > myPrio && pN <= ovPrio;
+                    var covE = pE > myPrio && pE <= ovPrio;
+                    var covS = pS > myPrio && pS <= ovPrio;
+                    var covW = pW > myPrio && pW <= ovPrio;
 
                     void DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece piece)
                     {
@@ -542,18 +562,45 @@ public sealed class TibiaWorldRenderer
                     if (hasS) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
                     if (hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
 
-                    // Quinas externas arredondadas (quando 2 lados adjacentes são do outro ambiente!)
-                    if (hasN && hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
-                    if (hasN && hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
-                    if (hasS && hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
-                    if (hasS && hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
+                    // Quinas externas côncavas arredondadas (tanto para mesmo terreno quanto junções de 2 terrenos!)
+                    if ((hasN && covW) || (hasW && covN)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
+                    if ((hasN && covE) || (hasE && covN)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
+                    if ((hasS && covW) || (hasW && covS)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
+                    if ((hasS && covE) || (hasE && covS)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
 
-                    // Quinas internas diagonais suaves (quando apenas o diagonal muda)
+                    // Quinas internas convexas diagonais suaves (quando apenas o diagonal muda)
                     if (!hasN && !hasW && nw == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNW);
                     if (!hasN && !hasE && ne == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNE);
                     if (!hasS && !hasW && sw == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSW);
                     if (!hasS && !hasE && se == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSE);
                 }
+            }
+        }
+
+        // ===================== PASSO 1b2: ESTRADAS & TRILHOS CONECTADOS SOBRE AS TRANSIÇÕES =====================
+        for (var gy = 0; gy < gridH; gy++)
+        {
+            var my = minMy + gy;
+            var dstY = (int)MathF.Floor(WorldToScreenY(my));
+            var dstH = (int)MathF.Floor(WorldToScreenY(my + 1)) - dstY;
+            if (dstY + dstH < 0 || dstY > pixelHeight) continue;
+
+            for (var gx = 0; gx < gridW; gx++)
+            {
+                var rawTile = grid[gx, gy];
+                if (rawTile is not (TileType.Road or TileType.MineRail))
+                    continue;
+                if (!TibiaTerrainAtlas.TryGetConnectedGroundKind(rawTile, out var roadKind))
+                    continue;
+
+                var mx = minMx + gx;
+                var dstX = (int)MathF.Floor(WorldToScreenX(mx));
+                var dstW = (int)MathF.Floor(WorldToScreenX(mx + 1)) - dstX;
+                if (dstX + dstW < 0 || dstX > pixelWidth) continue;
+
+                var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, rawTile);
+                var src = _gfx.Terrain.GetConnectedGroundSourceRect(roadKind, gMask);
+                sb.Draw(_gfx.Terrain.ConnectedGroundTexture, new Rectangle(dstX, dstY, dstW, dstH), src, Color.White);
             }
         }
 

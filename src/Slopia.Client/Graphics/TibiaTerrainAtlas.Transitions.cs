@@ -163,9 +163,10 @@ public sealed partial class TibiaTerrainAtlas
     }
 
     /// <summary>
-    /// Pinta uma peça de transição 100% contínua e natural entre tiles vizinhos (SEM listra branca e SEM listra preta!):
+    /// Pinta uma peça de transição 100% contínua e nítida entre tiles vizinhos (SEM listra branca e SEM listra preta!):
     /// - BandDepth = 9.0px e FilletRadius = 7.0px (encontro exato em 16.0px => tangência 0.00px entre bordas e quinas).
-    /// - Transição suave com feather puro de alfa sobre a textura real do terreno, fundindo rios, praias e biomas sem contorno artificial!
+    /// - Borda pixel-art nítida com anti-aliasing suave de ~1px (featherHalf = 0.70f), preservando 100% da força
+    ///   visual das 4 quinas externas (Outer) e 4 quinas internas (Inner) sem duplicação de alfa nem contornos artificiais!
     /// </summary>
     private static void PaintSeamlessTransitionPiece(
         TibiaPixelCanvas dst,
@@ -175,12 +176,26 @@ public sealed partial class TibiaTerrainAtlas
     {
         const float bandDepth = 9.0f;
         const float filletRadius = 7.0f; // bandDepth + filletRadius = 16.0f (centro exato do tile => tangência 0.00px!)
-        const float featherHalf = 1.6f;
+        const float featherHalf = 0.70f;
 
         for (var y = 0; y < TileSize; y++)
         {
+            var fy = y + 0.5f;
             for (var x = 0; x < TileSize; x++)
             {
+                var fx = x + 0.5f;
+
+                // Para quinas externas (Outer), evita redesenhar por cima da faixa já 100% opaca das bordas EdgeN/E/S/W,
+                // eliminando qualquer degrau de alfa duplo na junção entre quina e borda!
+                if (piece == TerrainTransitionPiece.OuterNW && (fx < bandDepth - 1.0f || fy < bandDepth - 1.0f))
+                    continue;
+                if (piece == TerrainTransitionPiece.OuterNE && ((TileSize - fx) < bandDepth - 1.0f || fy < bandDepth - 1.0f))
+                    continue;
+                if (piece == TerrainTransitionPiece.OuterSW && (fx < bandDepth - 1.0f || (TileSize - fy) < bandDepth - 1.0f))
+                    continue;
+                if (piece == TerrainTransitionPiece.OuterSE && ((TileSize - fx) < bandDepth - 1.0f || (TileSize - fy) < bandDepth - 1.0f))
+                    continue;
+
                 var d = EvaluateSeamlessSignedDistance(x, y, piece, bandDepth, filletRadius);
                 if (d >= featherHalf)
                     continue;
@@ -192,11 +207,11 @@ public sealed partial class TibiaTerrainAtlas
                 }
                 else
                 {
-                    // Curva suave (smoothstep) de transparência pura sem escurecer nem clarear a borda!
+                    // Anti-aliasing limpo (~1.4px) preservando exatamente a cor real do terreno (zero linha preta/branca!)
                     var t = Math.Clamp((featherHalf - d) / (featherHalf * 2f), 0f, 1f);
                     var smooth = t * t * (3f - 2f * t);
                     var alpha = (byte)Math.Clamp((int)MathF.Round(srcCol.A * smooth), 0, 255);
-                    if (alpha > 4)
+                    if (alpha > 8)
                         dst.SetPixel(x, y, new Color(srcCol.R, srcCol.G, srcCol.B, alpha));
                 }
             }
