@@ -105,7 +105,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
 
     public TibiaTerrainAtlas(GraphicsDevice device)
     {
-        GroundTexture = BuildGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f).ToTexture2D(device);
+        GroundTexture = BuildGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f, wrapEdges: true).ToTexture2D(device);
         PropsTexture = BuildPropsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.28f).ToTexture2D(device);
         ConnectedWallsTexture = BuildConnectedWallsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.30f).ToTexture2D(device);
         ConnectedGroundTexture = BuildConnectedGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f).ToTexture2D(device);

@@ -30,9 +30,10 @@ public sealed partial class TibiaTerrainAtlas
 
     public static bool TryGetConnectedGroundKind(TileType tile, out ConnectedGroundKind kind)
     {
+        // Estradas (Road) agora usam piso contínuo + transições orgânicas pixeladas 12-peças universais
+        // para fundir suavemente com TownFloor, Grass, Sand, Snow, Swamp, Bridge e TODOS os demais terrenos!
         switch (tile)
         {
-            case TileType.Road: kind = ConnectedGroundKind.Road; return true;
             case TileType.Bridge: kind = ConnectedGroundKind.Bridge; return true;
             case TileType.MineRail: kind = ConnectedGroundKind.MineRail; return true;
             default: kind = default; return false;

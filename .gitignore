@@ -27,6 +27,9 @@ TestResults/
 Thumbs.db
 desktop.ini
 
+# Local reference art folders (never commit!)
+pixelart/
+
 # Slopia Runtime Data (SQLite worlds, logs, local secrets/overrides)
 worlds/
 *.db

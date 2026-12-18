@@ -1299,7 +1299,7 @@ public sealed class TibiaPixelCanvas
     /// 2) Relevo direcional 2.5D HD (luz quente NW + sombra fria SE + micro-chanfro especular de silhueta).
     /// Pré-calculado uma única vez no carregamento (0 ms por quadro em 60 FPS!).
     /// </summary>
-    public TibiaPixelCanvas UpscaleToHd25D(int cellW = 0, int cellH = 0, float reliefStrength = 0.26f)
+    public TibiaPixelCanvas UpscaleToHd25D(int cellW = 0, int cellH = 0, float reliefStrength = 0.26f, bool wrapEdges = false)
     {
         var cw = cellW > 0 ? cellW : Width;
         var ch = cellH > 0 ? cellH : Height;
@@ -1322,15 +1322,15 @@ public sealed class TibiaPixelCanvas
         {
             var cy0 = (y / ch) * ch;
             var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
-            var yUp = y > cy0 ? y - 1 : cy0;
-            var yDn = y < cy1 ? y + 1 : cy1;
+            var yUp = y > cy0 ? y - 1 : (wrapEdges ? cy1 : cy0);
+            var yDn = y < cy1 ? y + 1 : (wrapEdges ? cy0 : cy1);
 
             for (var x = 0; x < Width; x++)
             {
                 var cx0 = (x / cw) * cw;
                 var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
-                var xLt = x > cx0 ? x - 1 : cx0;
-                var xRt = x < cx1 ? x + 1 : cx1;
+                var xLt = x > cx0 ? x - 1 : (wrapEdges ? cx1 : cx0);
+                var xRt = x < cx1 ? x + 1 : (wrapEdges ? cx0 : cx1);
 
                 var p = Pixels[y * Width + x];
                 var a = Pixels[yUp * Width + x];  // Norte
@@ -1357,7 +1357,7 @@ public sealed class TibiaPixelCanvas
         }
 
         if (reliefStrength > 0.01f)
-            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength);
+            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength, wrapEdges);
 
         return dst;
     }
@@ -1365,8 +1365,9 @@ public sealed class TibiaPixelCanvas
     /// <summary>
     /// Aplica micro-sombreamento de relevo 2.5D HD (luz quente NW → sombra fria SE + realce de bordas)
     /// respeitando rigorosamente os limites de cada célula (cellW × cellH) do atlas!
+    /// Quando <paramref name="wrapEdges"/> é true (pisos contínuos), envolve as bordas da célula sem gerar divisórias entre tiles!
     /// </summary>
-    public void Apply25DMicroRelief(int cellW = 0, int cellH = 0, float strength = 0.24f)
+    public void Apply25DMicroRelief(int cellW = 0, int cellH = 0, float strength = 0.24f, bool wrapEdges = false)
     {
         if (strength <= 0.01f || Width < 4 || Height < 4)
             return;
@@ -1382,8 +1383,8 @@ public sealed class TibiaPixelCanvas
         {
             var cy0 = (y / ch) * ch;
             var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
-            var yUp = y > cy0 ? y - 1 : cy0;
-            var yDn = y < cy1 ? y + 1 : cy1;
+            var yUp = y > cy0 ? y - 1 : (wrapEdges ? cy1 : cy0);
+            var yDn = y < cy1 ? y + 1 : (wrapEdges ? cy0 : cy1);
 
             for (var x = 0; x < Width; x++)
             {
@@ -1393,8 +1394,8 @@ public sealed class TibiaPixelCanvas
 
                 var cx0 = (x / cw) * cw;
                 var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
-                var xLt = x > cx0 ? x - 1 : cx0;
-                var xRt = x < cx1 ? x + 1 : cx1;
+                var xLt = x > cx0 ? x - 1 : (wrapEdges ? cx1 : cx0);
+                var xRt = x < cx1 ? x + 1 : (wrapEdges ? cx0 : cx1);
 
                 var pN = src[yUp * Width + x];
                 var pS = src[yDn * Width + x];

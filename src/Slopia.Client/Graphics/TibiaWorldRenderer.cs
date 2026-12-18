@@ -442,14 +442,11 @@ public sealed class TibiaWorldRenderer
 
                 if (TibiaTerrainAtlas.TryGetConnectedGroundKind(groundTile, out var connGroundKind))
                 {
-                    // Para estradas com cantos arredondados e trilhos transparentes, grava o piso subjacente real em groundGrid
-                    // para que transições e quinas de rios/biomas conectem perfeitamente até debaixo da estrada,
-                    // desenhando a estrada/trilho conectada logo após o Passo 1b!
-                    if (connGroundKind is TibiaTerrainAtlas.ConnectedGroundKind.Road or TibiaTerrainAtlas.ConnectedGroundKind.MineRail)
+                    if (connGroundKind == TibiaTerrainAtlas.ConnectedGroundKind.MineRail)
                     {
                         var underTile = ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, groundTile, tileBiome);
                         groundGrid[gx, gy] = underTile;
-                        var underVar = TibiaPixelCanvas.PixelHash(mx, my, 17) & 3;
+                        var underVar = (mx & 1) | ((my & 1) << 1);
                         sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(underTile, underVar), Color.White);
                     }
                     else
@@ -461,28 +458,16 @@ public sealed class TibiaWorldRenderer
                 }
                 else
                 {
-                    // Apenas líquidos (Água e Lava) animam com waterFrame; demais pisos são 100% estáveis por coordenada!
+                    // Apenas líquidos (Água e Lava) animam com waterFrame;
+                    // demais pisos usam tiling espacial periódico 2×2 ((mx&1)|((my&1)<<1)) para manter padrões de
+                    // masmorras, pisos de pedra, tábuas de madeira e grama perfeitamente orientados e sem divisórias!
                     var isFluid = groundTile is TileType.Water or TileType.DeepWater or TileType.Lava;
                     var variant = isFluid
                         ? waterFrame
-                        : (TibiaPixelCanvas.PixelHash(mx, my, 17) & 3);
+                        : ((mx & 1) | ((my & 1) << 1));
 
                     var src = _gfx.Terrain.GetGroundSourceRect(groundTile, variant);
                     sb.Draw(_gfx.Terrain.GroundTexture, dst, src, Color.White);
-
-                    // Overlays transparentes (FlowerBed balança suavemente na brisa; demais overlays são estáveis!)
-                    if (isTransparentOverlay)
-                    {
-                        var ovFrame = tile == TileType.FlowerBed ? (TibiaPixelCanvas.PixelHash(mx, my, 41) & 3) : 0;
-                        var flowerDst = dst;
-                        if (tile == TileType.FlowerBed)
-                        {
-                            var swayStep = (windFrame + ((mx * 3 + my * 5) & 3)) & 3;
-                            var swayPx = swayStep == 1 ? 1 : (swayStep == 3 ? -1 : 0);
-                            flowerDst = new Rectangle(dst.X + swayPx, dst.Y, dst.Width, dst.Height);
-                        }
-                        sb.Draw(_gfx.Terrain.GroundTexture, flowerDst, _gfx.Terrain.GetGroundSourceRect(tile, ovFrame), Color.White);
-                    }
                 }
 
                 if (tile == TileType.Lava)
@@ -585,7 +570,8 @@ public sealed class TibiaWorldRenderer
             }
         }
 
-        // ===================== PASSO 1b2: ESTRADAS & TRILHOS CONECTADOS SOBRE AS TRANSIÇÕES =====================
+        // ===================== PASSO 1b2: OVERLAYS TRANSPARENTES (FLORES, ESCADAS, ARMADILHAS & TRILHOS) SOBRE AS TRANSIÇÕES =====================
+        // Desenhados DEPOIS do Passo 1b para que transições de calçada/terreno NUNCA cortem plantas, flores ou escadas!
         for (var gy = 0; gy < gridH; gy++)
         {
             var my = minMy + gy;
@@ -596,19 +582,30 @@ public sealed class TibiaWorldRenderer
             for (var gx = 0; gx < gridW; gx++)
             {
                 var rawTile = grid[gx, gy];
-                if (rawTile is not (TileType.Road or TileType.MineRail))
-                    continue;
-                if (!TibiaTerrainAtlas.TryGetConnectedGroundKind(rawTile, out var roadKind))
-                    continue;
-
                 var mx = minMx + gx;
                 var dstX = (int)MathF.Floor(WorldToScreenX(mx));
                 var dstW = (int)MathF.Floor(WorldToScreenX(mx + 1)) - dstX;
                 if (dstX + dstW < 0 || dstX > pixelWidth) continue;
 
-                var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, rawTile);
-                var src = _gfx.Terrain.GetConnectedGroundSourceRect(roadKind, gMask);
-                sb.Draw(_gfx.Terrain.ConnectedGroundTexture, new Rectangle(dstX, dstY, dstW, dstH), src, Color.White);
+                var dst = new Rectangle(dstX, dstY, dstW, dstH);
+                if (rawTile == TileType.MineRail && TibiaTerrainAtlas.TryGetConnectedGroundKind(rawTile, out var railKind))
+                {
+                    var gMask = ComputeGroundMask(grid, gx, gy, gridW, gridH, rawTile);
+                    var src = _gfx.Terrain.GetConnectedGroundSourceRect(railKind, gMask);
+                    sb.Draw(_gfx.Terrain.ConnectedGroundTexture, dst, src, Color.White);
+                }
+                else if (TibiaTerrainAtlas.HasTransparentGroundOverlay(rawTile))
+                {
+                    var ovFrame = rawTile == TileType.FlowerBed ? (TibiaPixelCanvas.PixelHash(mx, my, 41) & 3) : 0;
+                    var ovDst = dst;
+                    if (rawTile == TileType.FlowerBed)
+                    {
+                        var swayStep = (windFrame + ((mx * 3 + my * 5) & 3)) & 3;
+                        var swayPx = swayStep == 1 ? 1 : (swayStep == 3 ? -1 : 0);
+                        ovDst = new Rectangle(dst.X + swayPx, dst.Y, dst.Width, dst.Height);
+                    }
+                    sb.Draw(_gfx.Terrain.GroundTexture, ovDst, _gfx.Terrain.GetGroundSourceRect(rawTile, ovFrame), Color.White);
+                }
             }
         }
 

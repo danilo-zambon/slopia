@@ -57,8 +57,11 @@ public sealed partial class TibiaTerrainAtlas
         TileType.CaveFloor,
         TileType.RuinsFloor,
         TileType.DungeonFloor,
+        TileType.Road,
         TileType.TownFloor,
-        TileType.HouseFloor
+        TileType.HouseFloor,
+        TileType.Bridge,
+        TileType.Dock
     ];
 
     public static int GetTerrainTransitionPriority(TileType tile) => tile switch
@@ -82,8 +85,11 @@ public sealed partial class TibiaTerrainAtlas
         TileType.CaveFloor => 48,
         TileType.RuinsFloor => 52,
         TileType.DungeonFloor => 56,
+        TileType.Road => 60,
         TileType.TownFloor => 64,
         TileType.HouseFloor => 68,
+        TileType.Bridge => 70,
+        TileType.Dock => 70,
         _ => 0
     };
 
@@ -119,7 +125,7 @@ public sealed partial class TibiaTerrainAtlas
 
             var baseSample = new TibiaPixelCanvas(TileSize, TileSize);
             PaintGroundTile(baseSample, tile, f: 0);
-            var hdSample = baseSample.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f);
+            var hdSample = baseSample.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f, wrapEdges: true);
 
             for (var p = 0; p < 12; p++)
             {

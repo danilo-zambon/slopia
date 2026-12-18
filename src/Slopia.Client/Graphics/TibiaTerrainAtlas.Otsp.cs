@@ -51,7 +51,20 @@ public sealed partial class TibiaTerrainAtlas
                 return BlitOtspGroundPattern(c, pack, 137, f, new Color(168, 196, 132), 0.22f);
 
             case TileType.Snow:
-                return BlitOtspGroundVariant(c, pack, [145, 200, 201, 202], f);
+                if (!BlitOtspGroundPattern(c, pack, 145, f))
+                    return false;
+                // Brilho sutil de neve sem trocar para tiles cinzas (#200-#202) que criavam divisórias visíveis!
+                if (f >= 1)
+                {
+                    var seed = 620 + f * 53;
+                    for (var i = 0; i < 4; i++)
+                    {
+                        var px = 2 + (TibiaPixelCanvas.PixelHash(i, 1, seed) % 28);
+                        var py = 2 + (TibiaPixelCanvas.PixelHash(i, 2, seed) % 28);
+                        c.BlendPixel(px, py, new Color(224, 240, 255, 110));
+                    }
+                }
+                return true;
 
             case TileType.MushroomFloor:
                 return BlitOtspGroundPattern(c, pack, 139, f, new Color(188, 150, 228), 0.34f);
@@ -75,7 +88,7 @@ public sealed partial class TibiaTerrainAtlas
                 return BlitOtspGroundPattern(c, pack, 152, f);
 
             case TileType.TownFloor:
-                return BlitOtspGroundVariant(c, pack, [159, 160, 159, 160], f);
+                return BlitOtspGroundPattern(c, pack, 159, f);
 
             case TileType.HouseFloor:
                 return BlitOtspGroundPattern(c, pack, 171, f);
@@ -166,7 +179,32 @@ public sealed partial class TibiaTerrainAtlas
         if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba, phase: 0, patternX: px, patternY: py))
             return false;
         c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        // Harmoniza suavemente a borda externa de 1px (esq<->dir e topo<->base) para eliminar divisórias entre tiles!
+        HarmonizeSeamlessTileEdges(c);
         return true;
+    }
+
+    private static void HarmonizeSeamlessTileEdges(TibiaPixelCanvas c)
+    {
+        for (var y = 0; y < c.Height; y++)
+        {
+            var left = c.GetPixel(0, y);
+            var right = c.GetPixel(c.Width - 1, y);
+            if (left.A < 200 || right.A < 200) continue;
+            var mid = TibiaPixelCanvas.LerpColor(left, right, 0.5f);
+            c.SetPixel(0, y, TibiaPixelCanvas.LerpColor(left, mid, 0.42f));
+            c.SetPixel(c.Width - 1, y, TibiaPixelCanvas.LerpColor(right, mid, 0.42f));
+        }
+
+        for (var x = 0; x < c.Width; x++)
+        {
+            var top = c.GetPixel(x, 0);
+            var bot = c.GetPixel(x, c.Height - 1);
+            if (top.A < 200 || bot.A < 200) continue;
+            var mid = TibiaPixelCanvas.LerpColor(top, bot, 0.5f);
+            c.SetPixel(x, 0, TibiaPixelCanvas.LerpColor(top, mid, 0.42f));
+            c.SetPixel(x, c.Height - 1, TibiaPixelCanvas.LerpColor(bot, mid, 0.42f));
+        }
     }
 
     private static bool BlitOtspGroundVariant(
@@ -181,6 +219,7 @@ public sealed partial class TibiaTerrainAtlas
         if (!pack.TryComposeItem(id, out var w, out var h, out var rgba))
             return false;
         c.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        HarmonizeSeamlessTileEdges(c);
         return true;
     }
 
