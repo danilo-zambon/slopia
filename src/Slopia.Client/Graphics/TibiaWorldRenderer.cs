@@ -862,7 +862,7 @@ public sealed class TibiaWorldRenderer
                 {
                     TileType.Tree => 2.10f * naturalVar,       // Árvores com porte variado (1.93× .. 2.42× tiles — florestas vivas!)
                     TileType.Mountain => 1.95f * naturalVar,
-                    TileType.Fountain => 1.92f,
+                    TileType.Fountain => 2.48f,                // Fonte monumental da praça com ampla bacia d'água na base!
                     TileType.Monument => 1.72f,
                     TileType.Waystone => 1.60f,
                     TileType.DungeonPortal => 1.58f,

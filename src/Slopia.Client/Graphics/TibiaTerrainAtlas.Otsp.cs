@@ -141,17 +141,14 @@ public sealed partial class TibiaTerrainAtlas
                 return false;
 
             case TileType.StairsUp:
-                if (pack.TryComposeItem(1001, out var uw, out var uh, out var uRgba))
-                {
-                    c.BlitRgbaFitted(uRgba, uw, uh, 0, 0, TileSize, TileSize, alignBottom: true, maxScale: 1.0f);
-                    return true;
-                }
-                return false;
+                // Escada 3/4 estilo Tibia limpa e legível dentro de 32×32 (substituindo a rampa 2×2 cortada #1001!)
+                PaintCleanTibiaStairsUp(c);
+                return true;
 
             case TileType.StairsDown:
                 if (pack.TryComposeItem(995, out var dw, out var dh, out var dRgba))
                 {
-                    c.BlitRgbaFitted(dRgba, dw, dh, 0, 0, TileSize, TileSize, alignBottom: false, maxScale: 1.0f);
+                    c.BlitRgbaFitted(dRgba, dw, dh, 1, 1, TileSize - 2, TileSize - 2, alignBottom: false, maxScale: 1.0f);
                     return true;
                 }
                 return false;
@@ -347,12 +344,9 @@ public sealed partial class TibiaTerrainAtlas
                 return true;
             }
 
-            // Fonte 1151 + água cintilante animada em 4 quadros!
+            // Fonte Monumental estilo Tibia com ampla bacia de água no nível mais baixo + jatos e ondas animadas em 4 quadros!
             case PropKind.Fountain:
-                if (!BlitOtspPropItem(c, pack, 1151, 0, 4, 32, 43)) return false;
-                c.FillEllipse(16, 24, 5f, 3f, new Color(120, 220, 255, pulseAlpha));
-                c.BlendPixel(14 + (f & 1), 15 + (f % 2), new Color(210, 246, 255, 225));
-                c.BlendPixel(17 - (f & 1), 17 + ((f + 1) % 2), new Color(240, 252, 255, 210));
+                PaintMonumentalCityFountain(c, f);
                 return true;
 
             case PropKind.Waystone:
@@ -799,10 +793,10 @@ public sealed partial class TibiaTerrainAtlas
 
         c.BlitRgbaFitted(rgba, w, h, 0, 12, GiantPropWidth, GiantPropHeight - 14, alignBottom: true, tint: tint, tintStrength: tintStr, maxScale: 1.5f);
 
-        // Animação viva em 4 quadros para Árvores Ancestrais 2×2 (vento na copa + pétalas/esporos) e Vulcões (magma/fumaça)!
+        // Animação viva em 4 quadros para Árvores Ancestrais 2×2 (vento orgânico em toda a copa + pétalas/esporos) e Vulcões!
         if (kind is GiantPropKind.GiantTreeOak or GiantPropKind.GiantTreeCherry or GiantPropKind.GiantTreePine or GiantPropKind.GiantTreeSwamp or GiantPropKind.GiantTreeMushroom)
         {
-            ApplyPixelWindSway(c, f, lockedBottomRows: 28, maxShiftX: 2, clothRipple: false);
+            ApplyPixelWindSway(c, f, lockedBottomRows: 16, maxShiftX: 2, clothRipple: false, wholeFoliageBreathe: true);
             if (kind == GiantPropKind.GiantTreeCherry)
             {
                 c.BlendPixel(18 + (f * 4), 26 + (f * 6), new Color(255, 186, 220, 235));
@@ -828,6 +822,103 @@ public sealed partial class TibiaTerrainAtlas
         return true;
     }
 
+    private static void PaintCleanTibiaStairsUp(TibiaPixelCanvas c)
+    {
+        // Escada de madeira/pedra 3/4 limpa estilo Tibia (cabe 100% em 32×32 com degraus claros e corrimãos!)
+        var frameDark = new Color(56, 36, 22);
+        var woodLit = new Color(172, 122, 72);
+        var woodMid = new Color(132, 88, 48);
+        var woodDark = new Color(86, 54, 28);
+        var railHi = new Color(196, 148, 92);
+
+        // Fundo de vão de escada + 5 degraus subindo do sul para o norte
+        c.FillRect(4, 3, 24, 27, new Color(34, 24, 18, 210));
+        for (var step = 0; step < 5; step++)
+        {
+            var sy = 4 + step * 5;
+            c.FillRect(6, sy, 20, 3, woodLit);
+            c.FillRect(6, sy + 2, 20, 1, woodMid);
+            c.FillRect(6, sy + 3, 20, 2, woodDark);
+            c.DrawLine(6, sy, 25, sy, railHi);
+        }
+        // Corrimãos laterais 3/4
+        c.FillRect(4, 3, 3, 27, woodMid);
+        c.DrawLine(4, 3, 4, 29, railHi);
+        c.DrawLine(6, 3, 6, 29, frameDark);
+        c.FillRect(25, 3, 3, 27, woodMid);
+        c.DrawLine(25, 3, 25, 29, railHi);
+        c.DrawLine(27, 3, 27, 29, frameDark);
+        c.AddOutlineInRect(3, 2, 26, 29, new Color(22, 16, 14));
+    }
+
+    private static void PaintMonumentalCityFountain(TibiaPixelCanvas c, int f)
+    {
+        // Fonte Monumental da Cidade estilo Tibia:
+        // 1) Nível mais baixo: ampla bacia octogonal/oval de pedra cheia de água azul-turquesa com ondas animadas!
+        var stoneHi = new Color(198, 194, 184);
+        var stoneMid = new Color(142, 138, 132);
+        var stoneDark = new Color(86, 84, 82);
+        var stoneDeep = new Color(46, 46, 50);
+        var waterDeep = new Color(28, 108, 174);
+        var waterMid = new Color(56, 162, 218);
+        var waterLit = new Color(128, 224, 252);
+        var foam = new Color(232, 250, 255);
+
+        // Base de pedra larga ocupando toda a largura inferior (y = 26..46)
+        c.FillEllipseShaded(16, 38, 15.2f, 8.2f, stoneMid, stoneDark, stoneDeep, PixelMaterial.Stone);
+        c.FillEllipseShaded(16, 35, 15.0f, 7.6f, stoneHi, stoneMid, stoneDark, PixelMaterial.Stone);
+
+        // Grande espelho d'água azul-turquesa no nível mais baixo (y = 29..41)
+        c.FillEllipseShaded(16, 35, 12.6f, 5.8f, waterLit, waterMid, waterDeep, PixelMaterial.Slime);
+
+        // Ondas concêntricas animadas e espuma onde os jatos caem na bacia inferior!
+        var rippleR = 5.5f + (f * 1.6f);
+        var rippleRy = rippleR * 0.44f;
+        for (var a = 0; a < 24; a++)
+        {
+            var ang = a * (MathF.PI * 2f / 24f);
+            var rx = (int)MathF.Round(16 + MathF.Cos(ang) * rippleR);
+            var ry = (int)MathF.Round(35 + MathF.Sin(ang) * rippleRy);
+            if (rx >= 4 && rx <= 27 && ry >= 30 && ry <= 40)
+                c.BlendPixel(rx, ry, new Color(196, 244, 255, f == 3 ? 120 : 185));
+        }
+        // Espuma nas quedas d'água esquerda e direita
+        c.FillEllipse(9, 35 + (f & 1), 2.4f, 1.3f, new Color(foam.R, foam.G, foam.B, (byte)215));
+        c.FillEllipse(23, 35 + ((f + 1) & 1), 2.4f, 1.3f, new Color(foam.R, foam.G, foam.B, (byte)215));
+
+        // 2) Pedestal central esculpido + segunda bacia intermediária (y = 18..34)
+        c.FillRectShaded(13, 24, 6, 11, stoneHi, stoneMid, stoneDark, material: PixelMaterial.Stone);
+        c.FillEllipseShaded(16, 23, 7.8f, 3.6f, stoneHi, stoneMid, stoneDark, PixelMaterial.Stone);
+        c.FillEllipseShaded(16, 22, 6.0f, 2.4f, waterLit, waterMid, waterDeep, PixelMaterial.Slime);
+
+        // Cortinas de água caindo da bacia intermediária para a grande bacia inferior!
+        var dropShift = f % 2;
+        for (var y = 23; y <= 35; y++)
+        {
+            var bright = ((y + f) % 3) == 0;
+            var col = bright ? foam : waterLit;
+            c.BlendPixel(10 - (y > 30 ? 1 : 0), y, new Color(col.R, col.G, col.B, (byte)220));
+            c.BlendPixel(11, y, new Color(waterMid.R, waterMid.G, waterMid.B, (byte)175));
+            c.BlendPixel(21, y, new Color(waterMid.R, waterMid.G, waterMid.B, (byte)175));
+            c.BlendPixel(22 + (y > 30 ? 1 : 0), y, new Color(col.R, col.G, col.B, (byte)220));
+        }
+
+        // 3) Coluna superior + bico ornamental lançando jatos de água no topo (y = 4..21)
+        c.FillRectShaded(14, 12, 4, 10, stoneHi, stoneMid, stoneDark, material: PixelMaterial.Stone);
+        c.FillCircleShaded(16, 11, 3.2f, stoneHi, stoneMid, stoneDark, PixelMaterial.Stone);
+
+        // Arcos animados de jato d'água no topo da fonte
+        var arcH = 4 + dropShift;
+        c.DrawLine(16, 9, 13, 6 + dropShift, foam);
+        c.DrawLine(13, 6 + dropShift, 11, 14 + dropShift, waterLit);
+        c.DrawLine(16, 9, 19, 6 + ((f + 1) & 1), foam);
+        c.DrawLine(19, 6 + ((f + 1) & 1), 21, 14 + ((f + 1) & 1), waterLit);
+        c.BlendPixel(16, arcH, foam);
+        c.BlendPixel(15 + (f & 1), arcH + 1, waterLit);
+
+        c.AddSelectiveOutlineInRect(0, 3, 32, 44, new Color(22, 24, 30));
+    }
+
     private static bool PaintAnimatedTreeProp(
         TibiaPixelCanvas c,
         OtspSpritePack pack,
@@ -841,7 +932,8 @@ public sealed partial class TibiaTerrainAtlas
         if (!BlitOtspPropItem(c, pack, itemId, 0, yOff, 32, targetH))
             return false;
 
-        ApplyPixelWindSway(c, f, lockedBottomRows: 15, maxShiftX: maxSwayX, clothRipple: false);
+        // Trava apenas o tronco/raízes na base (8px) e anima TODA a copa organicamente sem corte!
+        ApplyPixelWindSway(c, f, lockedBottomRows: 8, maxShiftX: maxSwayX, clothRipple: false, wholeFoliageBreathe: true);
 
         if (biomeFx == 1) // Cerejeira: pétalas caindo
         {
@@ -864,15 +956,16 @@ public sealed partial class TibiaTerrainAtlas
     }
 
     /// <summary>
-    /// Aplica animação orgânica pixel-art de balanço ao vento em 4 quadros (0=neutro, 1=leste, 2=brisa leve, 3=oeste):
-    /// mantém a base (tronco/raízes/vaso/mastro) 100% fixa no chão e balança suavemente a parte superior.
+    /// Aplica animação orgânica pixel-art de balanço ao vento em 4 quadros (0=neutro, 1=leste, 2=respiro/folhagem, 3=oeste):
+    /// anima a planta/copa INTEIRA com curvatura contínua suave desde logo acima das raízes (sem partir a sprite no meio!).
     /// </summary>
     internal static void ApplyPixelWindSway(
         TibiaPixelCanvas c,
         int frame,
         int lockedBottomRows,
         int maxShiftX,
-        bool clothRipple)
+        bool clothRipple,
+        bool wholeFoliageBreathe = false)
     {
         var f = ((frame % 4) + 4) % 4;
         if (f == 0)
@@ -881,43 +974,60 @@ public sealed partial class TibiaTerrainAtlas
         var src = (Color[])c.Pixels.Clone();
         Array.Clear(c.Pixels, 0, c.Pixels.Length);
 
-        var baseRow = Math.Max(1, c.Height - lockedBottomRows);
-        var topOpaqueY = baseRow;
-        for (var y = 0; y < baseRow; y++)
+        var bottomOpaqueY = c.Height - 1;
+        var topOpaqueY = 0;
+        var foundAny = false;
+        for (var y = 0; y < c.Height; y++)
         {
             for (var x = 0; x < c.Width; x++)
             {
                 if (src[y * c.Width + x].A >= 24)
                 {
-                    topOpaqueY = y;
-                    goto FoundTop;
+                    if (!foundAny) { topOpaqueY = y; foundAny = true; }
+                    bottomOpaqueY = y;
+                    break;
                 }
             }
         }
-    FoundTop:
+        if (!foundAny) return;
+
+        var baseRow = Math.Max(topOpaqueY + 2, bottomOpaqueY - lockedBottomRows);
         var span = Math.Max(1, baseRow - topOpaqueY);
 
         for (var y = 0; y < c.Height; y++)
         {
             var shiftX = 0;
+            var shiftY = 0;
             if (y < baseRow)
             {
                 var hNorm = Math.Clamp((baseRow - y) / (float)span, 0f, 1f);
                 if (clothRipple)
                 {
-                    // Onda lateral contínua em bandeiras/tecidos
                     var wave = MathF.Sin((hNorm * 4.5f) + (f * MathF.PI * 0.5f));
                     shiftX = (int)MathF.Round(wave * maxShiftX * MathF.Sqrt(hNorm));
                 }
                 else
                 {
-                    var dir = f == 1 ? 1f : (f == 3 ? -1f : 0.45f);
-                    // Leve variação entre camadas da copa para parecer folhas vivas mexendo ao vento
-                    var leafFlutter = ((y / 4) & 1) == 0 ? 1.0f : 0.65f;
-                    var bend = hNorm * hNorm * dir * maxShiftX * leafFlutter;
-                    shiftX = (int)MathF.Round(bend);
+                    // Curva suave contínua (pow 0.72) que move corpo médio + superior da planta juntos,
+                    // evitando o defeito de apenas o topo deslizar enquanto o meio fica travado!
+                    var curve = MathF.Pow(hNorm, 0.72f);
+                    if (f == 1)
+                        shiftX = (int)MathF.Round(curve * maxShiftX);
+                    else if (f == 3)
+                        shiftX = -(int)MathF.Round(curve * maxShiftX);
+                    else if (f == 2)
+                    {
+                        // Quadro 2: respiro orgânico da folhagem inteira (sutil acomodação vertical + leve brisa)
+                        shiftX = hNorm > 0.35f ? (int)MathF.Round(MathF.Sin(hNorm * MathF.PI) * Math.Max(1, maxShiftX * 0.5f)) : 0;
+                        if (wholeFoliageBreathe && hNorm > 0.25f)
+                            shiftY = 1;
+                    }
                 }
             }
+
+            var ny = y + shiftY;
+            if (ny < 0 || ny >= c.Height)
+                continue;
 
             for (var x = 0; x < c.Width; x++)
             {
@@ -926,7 +1036,7 @@ public sealed partial class TibiaTerrainAtlas
                     continue;
                 var nx = x + shiftX;
                 if (nx >= 0 && nx < c.Width)
-                    c.Pixels[y * c.Width + nx] = px;
+                    c.Pixels[ny * c.Width + nx] = px;
             }
         }
     }

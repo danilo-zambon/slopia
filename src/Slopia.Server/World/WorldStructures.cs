@@ -557,7 +557,8 @@ public sealed class WorldStructureRegistry
         DrawHollowRect(cx + 5, cy + 5, maxX - 3, maxY - 3, 0, TileType.StoneWall, TileType.HouseFloor, BiomeType.Town);
         SetTile(cx + 10, cy + 5, 0, TileType.Door, BiomeType.Town);
         SetTile(cx + 5, cy + 9, 0, TileType.Door, BiomeType.Town);
-        SetTile(maxX - 6, maxY - 6, 0, TileType.Monument, BiomeType.Town);
+        // Atril de livros interno (Altar #1181) no lugar de estátua externa musgosa dentro da Biblioteca!
+        SetTile(maxX - 6, maxY - 6, 0, TileType.Altar, BiomeType.Town);
         _plaqueTiles[(maxX - 6, maxY - 6, 0)] = info;
 
         // Preserva posições exatas dos 4 NPCs da Vila (Aldo, Bram, Guarda, Erudita)

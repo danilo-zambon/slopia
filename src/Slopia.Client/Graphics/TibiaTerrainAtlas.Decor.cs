@@ -53,7 +53,7 @@ public sealed partial class TibiaTerrainAtlas
     private static readonly int[] DecorOtspItemIds =
     [
         1088, 1089, 2700, 1110, 1185, 1108, 1115, 1104,
-        1095, 1103, 1100, 1189, 1167, 1143, 1153, 1271,
+        1095, 1103, 1100, 1209, 1167, 1143, 1153, 1271,
         1315, 1342, 1344, 1401, 1394, 1405, 1406, 1479,
         1480, 1491, 1589, 1613, 1646, 1649, 2583, 2585
     ];
@@ -99,10 +99,17 @@ public sealed partial class TibiaTerrainAtlas
             for (var f = 0; f < FramesPerTile; f++)
             {
                 var cell = new TibiaPixelCanvas(TileSize, TileSize);
-                cell.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
-                    alignBottom: !isGroundFlat, maxScale: isGroundFlat ? 1.1f : 1.0f);
-
-                ApplyDecorFrameAnimation(cell, kind, f);
+                if (kind == DecorKind.StreetLamp)
+                {
+                    // Poste de ferro forjado estilo Tibia com base de pedra e lanterna de vidro acesa!
+                    PaintMedievalStreetLamp(cell, f);
+                }
+                else
+                {
+                    cell.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
+                        alignBottom: !isGroundFlat, maxScale: isGroundFlat ? 1.1f : 1.0f);
+                    ApplyDecorFrameAnimation(cell, kind, f);
+                }
                 atlas.BlitFrom(cell, f * TileSize, i * TileSize);
             }
         }
@@ -110,31 +117,60 @@ public sealed partial class TibiaTerrainAtlas
         return atlas;
     }
 
+    private static void PaintMedievalStreetLamp(TibiaPixelCanvas c, int f)
+    {
+        var ironLit = new Color(118, 124, 138);
+        var ironMid = new Color(68, 72, 84);
+        var ironDark = new Color(36, 38, 46);
+        var stoneMid = new Color(138, 136, 132);
+        var stoneDark = new Color(76, 76, 80);
+
+        // Pedestal de pedra + mastro vertical de ferro
+        c.FillRect(11, 26, 10, 4, stoneMid);
+        c.FillRect(11, 29, 10, 1, stoneDark);
+        c.FillRect(14, 10, 4, 17, ironMid);
+        c.DrawLine(14, 10, 14, 26, ironLit);
+        c.DrawLine(17, 10, 17, 26, ironDark);
+
+        // Cabeça da lanterna medieval + vidro com chama quente animada
+        c.FillRect(11, 4, 10, 2, ironLit);
+        c.FillRect(12, 6, 8, 6, new Color(255, 194, 72));
+        var flameShift = f == 1 ? -1 : (f == 3 ? 1 : 0);
+        c.FillRect(14 + flameShift, 7, 4, 4, new Color(255, 246, 176));
+        c.FillRect(11, 12, 10, 2, ironMid);
+        c.DrawLine(12, 6, 12, 11, ironDark);
+        c.DrawLine(19, 6, 19, 11, ironDark);
+        c.AddSelectiveOutlineInRect(9, 2, 14, 29, new Color(18, 18, 24));
+
+        var glowA = f switch { 1 => 92, 2 => 130, 3 => 92, _ => 66 };
+        c.FillCircle(16, 9, 7.2f, new Color(255, 204, 88, glowA));
+    }
+
     private static void ApplyDecorFrameAnimation(TibiaPixelCanvas cell, DecorKind kind, int f)
     {
         switch (kind)
         {
-            // Arbustos: folhagem balançando suavemente ao vento com base presa no chão!
+            // Arbustos: planta INTEIRA balança organicamente com base mínima (2px) fixa na raiz!
             case DecorKind.BerryBush:
             case DecorKind.LeafyBush:
-                ApplyPixelWindSway(cell, f, lockedBottomRows: 9, maxShiftX: 2, clothRipple: false);
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 2, maxShiftX: 2, clothRipple: false, wholeFoliageBreathe: true);
                 if (kind == DecorKind.BerryBush && f is 1 or 2)
-                    cell.BlendPixel(13 + (f * 2), 16, new Color(255, 118, 132, 185));
+                    cell.BlendPixel(13 + (f * 2), 17, new Color(255, 118, 132, 185));
                 break;
 
-            // Samambaias e flores silvestres: leve inclinação na brisa!
+            // Samambaias e flores silvestres: planta INTEIRA balança suavemente na brisa!
             case DecorKind.FernPlant:
             case DecorKind.FlowerBlue:
             case DecorKind.FlowerWhite:
             case DecorKind.FlowerPurple:
             case DecorKind.FlowerRed:
-                ApplyPixelWindSway(cell, f, lockedBottomRows: 7, maxShiftX: 1, clothRipple: false);
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 2, maxShiftX: 1, clothRipple: false, wholeFoliageBreathe: true);
                 break;
 
-            // Vasos com plantas: vaso imóvel na base, folhas balançam no topo!
+            // Vasos com plantas: vaso imóvel na base (11px), toda a folhagem acima balança!
             case DecorKind.PottedPlantFlower:
             case DecorKind.PottedPlantSprout:
-                ApplyPixelWindSway(cell, f, lockedBottomRows: 15, maxShiftX: 1, clothRipple: false);
+                ApplyPixelWindSway(cell, f, lockedBottomRows: 11, maxShiftX: 1, clothRipple: false, wholeFoliageBreathe: true);
                 break;
 
             // Vitória-régia flutuando suavemente na água
