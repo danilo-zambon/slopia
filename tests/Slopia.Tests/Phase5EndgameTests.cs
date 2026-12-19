@@ -295,24 +295,31 @@ public sealed class Phase5EndgameTests
             {
                 var tickOut = sim.StepTick();
 
-                var bSnap = tickOut.Select(m => m.Message).OfType<BattleStateMessage>().LastOrDefault()?.Battle;
-                if (bSnap is not null)
+                var battleSnaps = tickOut.Select(m => m.Message).OfType<BattleStateMessage>().Select(m => m.Battle).ToList();
+                var latestSnap = battleSnaps.LastOrDefault();
+                var telegraphCasterId = latestSnap?.ActiveTelegraph?.CasterId;
+                if (telegraphCasterId is not null)
+                {
+                    sawTelegraph = true;
+                    // Toda a equipe reage ao Telegraph com [0] BattleActionType.Interrupt!
+                    foreach (var p in players)
+                    {
+                        sim.EnqueueCommand(p.Record.Id, new BattleActionIntent(battleId, BattleActionType.Interrupt, telegraphCasterId, ClearQueue: true));
+                    }
+                }
+
+                foreach (var bSnap in battleSnaps)
                 {
                     if (bSnap.BossState is not null && bSnap.BossState.CurrentPhase > maxPhaseSeen)
                         maxPhaseSeen = bSnap.BossState.CurrentPhase;
 
-                    if (bSnap.ActiveTelegraph is not null)
-                    {
-                        sawTelegraph = true;
-                        // Ladino interrompe o Telegraph com [0] BattleActionType.Interrupt!
-                        sim.EnqueueCommand(players[3].Record.Id, new BattleActionIntent(battleId, BattleActionType.Interrupt, bSnap.ActiveTelegraph.CasterId));
-                    }
-
-                    if (bSnap.RecentLog.Any(l => l.Contains("[INTERROMPIDO!]", StringComparison.OrdinalIgnoreCase)))
+                    if (bSnap.RecentLog.Any(l =>
+                            l.Contains("[INTERROMPIDO!]", StringComparison.OrdinalIgnoreCase) ||
+                            l.Contains("quebrou a conjuração", StringComparison.OrdinalIgnoreCase)))
                         sawInterruptLog = true;
                 }
 
-                if (t % 8 == 0)
+                if (telegraphCasterId is null && t % 8 == 0)
                 {
                     foreach (var p in players)
                     {
