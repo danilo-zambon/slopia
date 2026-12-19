@@ -130,7 +130,9 @@ public sealed partial class TibiaCreatureAtlas : IDisposable
 
         static Texture2D BakeHd(TibiaPixelCanvas canvas, int cellW, int cellH, GraphicsDevice dev)
         {
-            canvas.Apply25DMicroRelief(cellW, cellH, strength: 0.22f);
+            _ = cellW;
+            _ = cellH;
+            canvas.ApplyTibiaMasterPaletteGrade(isGround: false);
             return canvas.ToTexture2D(dev);
         }
 

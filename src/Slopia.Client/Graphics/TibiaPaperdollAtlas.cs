@@ -62,7 +62,7 @@ public sealed class TibiaPaperdollAtlas : IDisposable
     {
         if (TrySynthesizeOtspSheet(sig, out var otspCanvas))
         {
-            otspCanvas.Apply25DMicroRelief(CellSize, CellSize, strength: 0.20f);
+            otspCanvas.ApplyTibiaMasterPaletteGrade(isGround: false);
             return otspCanvas.ToTexture2D(_device);
         }
 

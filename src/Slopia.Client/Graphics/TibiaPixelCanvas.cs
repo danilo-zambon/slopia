@@ -1297,6 +1297,10 @@ public sealed class TibiaPixelCanvas
     /// Eleva o atlas pixel-art para resolução 2× HD (ex.: 32×32 → 64×64, 32×48 → 64×96) com:
     /// 1) Scale2x / EPX consciente de bordas (suaviza diagonais sem borrar, respeitando os limites de cada célula do atlas para ZERO sangramento!);
     /// 2) Relevo direcional 2.5D HD (luz quente NW + sombra fria SE + micro-chanfro especular de silhueta).
+    /// <summary>
+    /// Eleva o canvas para grade inteira 2× 100% crocante estilo Tibia clássico (ZERO borramento Scale2x!)
+    /// aplicando a paleta mestre unificada do Tibia (pisos terrosos/dessaturados para entidades saltarem
+    /// da tela, e contraste nítido em objetos, muros e criaturas).
     /// Pré-calculado uma única vez no carregamento (0 ms por quadro em 60 FPS!).
     /// </summary>
     public TibiaPixelCanvas UpscaleToHd25D(int cellW = 0, int cellH = 0, float reliefStrength = 0.26f, bool wrapEdges = false)
@@ -1305,61 +1309,199 @@ public sealed class TibiaPixelCanvas
         var ch = cellH > 0 ? cellH : Height;
         var dst = new TibiaPixelCanvas(Width * 2, Height * 2);
 
-        static bool ColorNear(Color a, Color b)
-        {
-            if (a.A < 24 && b.A < 24) return true;
-            if (a.A < 24 || b.A < 24) return false;
-            return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= 38;
-        }
-
-        static Color BlendHalf(Color a, Color b) => new(
-            (byte)((a.R + b.R) >> 1),
-            (byte)((a.G + b.G) >> 1),
-            (byte)((a.B + b.B) >> 1),
-            (byte)((a.A + b.A) >> 1));
-
+        // Upscale inteiro 2× pixel-perfect (cada pixel 32×32 vira um bloco exato 2×2 nítido,
+        // preservando 100% os contornos escuros de 1px e o dithering granular clássico do Tibia!)
         for (var y = 0; y < Height; y++)
         {
-            var cy0 = (y / ch) * ch;
-            var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
-            var yUp = y > cy0 ? y - 1 : (wrapEdges ? cy1 : cy0);
-            var yDn = y < cy1 ? y + 1 : (wrapEdges ? cy0 : cy1);
-
+            var dy = y * 2;
+            var srcRow = y * Width;
+            var dstRow0 = dy * dst.Width;
+            var dstRow1 = (dy + 1) * dst.Width;
             for (var x = 0; x < Width; x++)
             {
-                var cx0 = (x / cw) * cw;
-                var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
-                var xLt = x > cx0 ? x - 1 : (wrapEdges ? cx1 : cx0);
-                var xRt = x < cx1 ? x + 1 : (wrapEdges ? cx0 : cx1);
-
-                var p = Pixels[y * Width + x];
-                var a = Pixels[yUp * Width + x];  // Norte
-                var b = Pixels[y * Width + xRt];  // Leste
-                var c = Pixels[y * Width + xLt];  // Oeste
-                var d = Pixels[yDn * Width + x];  // Sul
-
-                Color e0 = p, e1 = p, e2 = p, e3 = p;
-                if (!ColorNear(c, b) && !ColorNear(a, d))
-                {
-                    if (ColorNear(a, c)) e0 = BlendHalf(a, c);
-                    if (ColorNear(a, b)) e1 = BlendHalf(a, b);
-                    if (ColorNear(d, c)) e2 = BlendHalf(d, c);
-                    if (ColorNear(d, b)) e3 = BlendHalf(d, b);
-                }
-
+                var p = Pixels[srcRow + x];
                 var dx = x * 2;
-                var dy = y * 2;
-                dst.Pixels[dy * dst.Width + dx] = e0;
-                dst.Pixels[dy * dst.Width + dx + 1] = e1;
-                dst.Pixels[(dy + 1) * dst.Width + dx] = e2;
-                dst.Pixels[(dy + 1) * dst.Width + dx + 1] = e3;
+                dst.Pixels[dstRow0 + dx] = p;
+                dst.Pixels[dstRow0 + dx + 1] = p;
+                dst.Pixels[dstRow1 + dx] = p;
+                dst.Pixels[dstRow1 + dx + 1] = p;
             }
         }
 
-        if (reliefStrength > 0.01f)
-            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength, wrapEdges);
+        // Paleta mestre unificada estilo Tibia clássico:
+        // - Pisos (wrapEdges = true): mais terrosos/dessaturados com leve contraste de rejunte para
+        //   personagens, monstros, itens e magias saltarem visualmente do chão!
+        // - Props/Muros/Criaturas: contraste nítido sem aspecto plástico.
+        if (wrapEdges)
+        {
+            dst.ApplyTibiaMasterPaletteGrade(isGround: true);
+        }
+        else if (reliefStrength > 0.01f)
+        {
+            dst.ApplyTibiaMasterPaletteGrade(isGround: false);
+            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength * 0.28f, wrapEdges: false);
+        }
 
         return dst;
+    }
+
+    /// <summary>
+    /// Aplica a paleta mestre unificada do Tibia clássico (saturação controlada nos terrenos,
+    /// luz quente NW e sombras levemente frias SE) garantindo coesão visual entre todos os atlas.
+    /// </summary>
+    public void ApplyTibiaMasterPaletteGrade(bool isGround)
+    {
+        var satScale = isGround ? 0.84f : 0.96f;
+        var contrast = isGround ? 1.08f : 1.05f;
+        var lumaShift = isGround ? -0.025f : 0.005f;
+
+        for (var i = 0; i < Pixels.Length; i++)
+        {
+            var p = Pixels[i];
+            if (p.A < 24)
+                continue;
+
+            // Preserva contornos quase pretos (característica marcante do pixel art do Tibia)
+            if (p.R < 26 && p.G < 26 && p.B < 30)
+                continue;
+
+            var r = p.R / 255f;
+            var g = p.G / 255f;
+            var b = p.B / 255f;
+
+            var luma = 0.299f * r + 0.587f * g + 0.114f * b;
+
+            // Ajusta saturação em direção à luminância (terrenos menos "neon", mais terrosos estilo Tibia)
+            r = luma + (r - luma) * satScale;
+            g = luma + (g - luma) * satScale;
+            b = luma + (b - luma) * satScale;
+
+            // Curva de contraste centrada em 0.48 + leve calor nos médios/claros e sombra fria nos escuros
+            r = (r - 0.48f) * contrast + 0.48f + lumaShift;
+            g = (g - 0.48f) * contrast + 0.48f + lumaShift;
+            b = (b - 0.48f) * contrast + 0.48f + lumaShift;
+
+            if (luma > 0.55f)
+            {
+                r += 0.014f;
+                g += 0.006f;
+                b -= 0.008f;
+            }
+            else if (luma < 0.35f)
+            {
+                r -= 0.008f;
+                b += 0.010f;
+            }
+
+            Pixels[i] = new Color(
+                Math.Clamp((int)MathF.Round(r * 255f), 0, 255),
+                Math.Clamp((int)MathF.Round(g * 255f), 0, 255),
+                Math.Clamp((int)MathF.Round(b * 255f), 0, 255),
+                (int)p.A);
+        }
+    }
+
+    /// <summary>
+    /// Harmoniza sprite-sheets externos (ex.: monstros PNG 64×64/96×96) para a MESMA grade
+    /// pixel-art crocante 2×2, paleta mestre e contorno escuro 1px (2px em HD) das criaturas OTSP do Tibia!
+    /// </summary>
+    public void SnapAndOutlineTibiaSprite(int nativeCellSize = 32)
+    {
+        if (Width < 16 || Height < 16 || nativeCellSize < 16)
+            return;
+
+        var step = Math.Max(2, Width / nativeCellSize);
+        var lowW = Math.Max(1, Width / step);
+        var lowH = Math.Max(1, Height / step);
+        var low = new Color[lowW * lowH];
+
+        // 1. Quantiza para a grade nativa 32×32 (ou 48×48 em chefes) com preservação de pixels sólidos
+        for (var ly = 0; ly < lowH; ly++)
+        {
+            for (var lx = 0; lx < lowW; lx++)
+            {
+                var rSum = 0;
+                var gSum = 0;
+                var bSum = 0;
+                var solidCount = 0;
+                var total = step * step;
+
+                for (var sy = 0; sy < step; sy++)
+                {
+                    var py = Math.Min(Height - 1, ly * step + sy);
+                    for (var sx = 0; sx < step; sx++)
+                    {
+                        var px = Math.Min(Width - 1, lx * step + sx);
+                        var c = Pixels[py * Width + px];
+                        if (c.A >= 110)
+                        {
+                            rSum += c.R;
+                            gSum += c.G;
+                            bSum += c.B;
+                            solidCount++;
+                        }
+                    }
+                }
+
+                if (solidCount * 2 >= total && solidCount > 0)
+                {
+                    // Quantização sutil de paleta (estilo rampa de 6 tons Tibia) para remover ruído fotográfico
+                    var rr = ((rSum / solidCount + 4) / 8) * 8;
+                    var gg = ((gSum / solidCount + 4) / 8) * 8;
+                    var bb = ((bSum / solidCount + 4) / 8) * 8;
+                    low[ly * lowW + lx] = new Color(Math.Clamp(rr, 0, 255), Math.Clamp(gg, 0, 255), Math.Clamp(bb, 0, 255), 255);
+                }
+                else
+                {
+                    low[ly * lowW + lx] = Color.Transparent;
+                }
+            }
+        }
+
+        // 2. Aplica contorno 1px estilo Tibia autêntico (#121218) ao redor da silhueta nativa
+        var outlined = (Color[])low.Clone();
+        var outlineCol = new Color(18, 18, 24, 255);
+        for (var ly = 0; ly < lowH; ly++)
+        {
+            for (var lx = 0; lx < lowW; lx++)
+            {
+                if (low[ly * lowW + lx].A >= 128)
+                    continue;
+
+                var adj =
+                    (lx > 0 && low[ly * lowW + (lx - 1)].A >= 128) ||
+                    (lx + 1 < lowW && low[ly * lowW + (lx + 1)].A >= 128) ||
+                    (ly > 0 && low[(ly - 1) * lowW + lx].A >= 128) ||
+                    (ly + 1 < lowH && low[(ly + 1) * lowW + lx].A >= 128);
+                if (adj)
+                    outlined[ly * lowW + lx] = outlineCol;
+            }
+        }
+
+        // 3. Reprojeta em blocos inteiros nítidos (step × step) + paleta mestre Tibia
+        Clear();
+        for (var ly = 0; ly < lowH; ly++)
+        {
+            for (var lx = 0; lx < lowW; lx++)
+            {
+                var c = outlined[ly * lowW + lx];
+                if (c.A < 32)
+                    continue;
+                for (var sy = 0; sy < step; sy++)
+                {
+                    var py = ly * step + sy;
+                    if (py >= Height) break;
+                    for (var sx = 0; sx < step; sx++)
+                    {
+                        var px = lx * step + sx;
+                        if (px >= Width) break;
+                        Pixels[py * Width + px] = c;
+                    }
+                }
+            }
+        }
+
+        ApplyTibiaMasterPaletteGrade(isGround: false);
     }
 
     /// <summary>

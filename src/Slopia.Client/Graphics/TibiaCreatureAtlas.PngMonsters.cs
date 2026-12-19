@@ -146,6 +146,8 @@ public sealed partial class TibiaCreatureAtlas
         var bottomGapSrc = curMaxY >= 0 ? (cs - 1 - curMaxY) : 0;
         var shiftY = bottomGapSrc > 0 ? (int)MathF.Round(bottomGapSrc * (dst.Height / (float)cs)) : 0;
         dst.BlitRgba(rgba, cs, cs, 0, shiftY, dst.Width, dst.Height);
+        // Harmoniza com a mesma grade crocante 32×32→64×64 (ou 48×48→96×96), paleta e contorno 1px das criaturas Tibia/OTSP!
+        dst.SnapAndOutlineTibiaSprite(nativeCellSize: Math.Max(32, dst.Width / 2));
         return true;
     }
 
