@@ -603,56 +603,92 @@ public sealed partial class TibiaTerrainAtlas
             return false;
         }
 
-        var topY = hasN ? 0 : 8;
-        var frontY = 20;
-        var outline = new Color(14, 12, 18);
+        var topY = hasN ? 0 : 7;
+        var frontY = 19;
+        var outline = new Color(16, 14, 20);
+        // Largura da face lateral Leste oblíqua 45° (clássica projeção NW→SE do Tibia!)
+        var eastSideW = hasE ? 0 : 6;
+        var frontW = 32 - eastSideW;
 
-        // Topo elevado da parede (iluminado pelo alto, bem separado do chão!)
-        c.BlitRgba(topRgba, tw, th, 0, topY, 32, frontY - topY, 0, 0, tw, Math.Min(th, frontY - topY), tintTop, topStr);
+        // 1. Topo elevado da parede (iluminado a Noroeste, bem destacado do chão!)
+        c.BlitRgba(topRgba, tw, th, 0, topY, frontW, frontY - topY, 0, 0, Math.Min(tw, frontW), Math.Min(th, frontY - topY), tintTop, topStr);
 
         if (hasS)
         {
-            // Segmento vertical contínuo: mantém topo elevado + leve relevo lateral para distinguir do piso!
-            c.BlitRgba(topRgba, tw, th, 0, frontY, 32, PropHeight - frontY, 0, 0, tw, Math.Min(th, PropHeight - frontY), tintTop, topStr);
+            // Segmento vertical contínuo: topo + face lateral Leste sombreada em 45° para profundidade real!
+            c.BlitRgba(topRgba, tw, th, 0, frontY, frontW, PropHeight - frontY, 0, 0, Math.Min(tw, frontW), Math.Min(th, PropHeight - frontY), tintTop, topStr);
             if (!hasW)
-                c.FillRect(2, topY + 2, 2, PropHeight - topY - 2, new Color(255, 250, 236, 48));
-            if (!hasE)
-                c.FillRect(27, topY + 2, 3, PropHeight - topY - 2, new Color(12, 12, 20, 82));
+                c.FillRect(2, topY + 2, 2, PropHeight - topY - 2, new Color(255, 250, 236, 56));
         }
         else
         {
-            // Face vertical frontal (25–35% mais escura que o topo + chanfro luminoso na quina superior + rodapé escuro!)
-            c.BlitRgba(frontRgba, fw, fh, 0, frontY, 32, PropHeight - frontY, 0, 0, fw, Math.Min(fh, PropHeight - frontY), tintFront, frontStr);
-            // Linhas horizontais sutis de alvenaria / tábuas para leitura instantânea de parede vertical
-            c.DrawLine(1, frontY + 9, 30, frontY + 9, new Color(18, 16, 24, 72));
-            c.DrawLine(1, frontY + 18, 30, frontY + 18, new Color(18, 16, 24, 72));
-            // Quina superior nítida (separa o topo da face vertical)
-            c.DrawLine(0, frontY - 1, 31, frontY - 1, outline);
-            c.DrawLine(0, frontY, 31, frontY, rimLight);
-            c.DrawLine(0, frontY + 1, 31, frontY + 1, new Color(rimLight.R, rimLight.G, rimLight.B, (byte)85));
+            // 2. Face vertical Sul (25–38% mais escura que o topo + fiadas de tijolos/tábuas + quina luminosa + rodapé escuro!)
+            c.BlitRgba(frontRgba, fw, fh, 0, frontY, frontW, PropHeight - frontY, 0, 0, Math.Min(fw, frontW), Math.Min(fh, PropHeight - frontY), tintFront, frontStr);
+            // Fiadas de alvenaria / tábuas horizontais + juntas verticais alternadas estilo Tibia
+            for (var fy = frontY + 7; fy < PropHeight - 5; fy += 7)
+            {
+                c.DrawLine(1, fy, frontW - 1, fy, new Color(16, 14, 22, 92));
+                c.DrawLine(1, fy + 1, frontW - 1, fy + 1, new Color(255, 248, 234, 34));
+                var brickOff = (((fy - frontY) / 7) & 1) == 0 ? 7 : 15;
+                for (var bx = brickOff; bx < frontW - 2; bx += 14)
+                    c.DrawLine(bx, fy, bx, Math.Min(PropHeight - 4, fy + 6), new Color(16, 14, 22, 80));
+            }
+            // Quina superior nítida separando topo da face frontal
+            c.DrawLine(0, frontY - 1, frontW - 1, frontY - 1, outline);
+            c.DrawLine(0, frontY, frontW - 1, frontY, rimLight);
             // Rodapé escuro ancorando firmemente a parede no piso
-            c.FillRect(0, PropHeight - 4, 32, 2, baseShade);
-            c.DrawLine(0, PropHeight - 2, 31, PropHeight - 2, outline);
-            c.DrawLine(0, PropHeight - 1, 31, PropHeight - 1, outline);
+            c.FillRect(0, PropHeight - 4, frontW, 2, baseShade);
+            c.DrawLine(0, PropHeight - 2, frontW - 1, PropHeight - 2, outline);
+            c.DrawLine(0, PropHeight - 1, frontW - 1, PropHeight - 1, outline);
+        }
+
+        // 3. Face Lateral Leste Oblíqua 45° (quando não há parede à Leste: sombra lateral profunda NW→SE estilo Tibia!)
+        if (!hasE)
+        {
+            var sideX = frontW;
+            c.BlitRgba(frontRgba, fw, fh, sideX, topY + 2, eastSideW, PropHeight - topY - 2, 0, 0, eastSideW, Math.Min(fh, PropHeight - topY - 2), tintFront, Math.Min(0.82f, frontStr + 0.24f));
+            // Escurece progressivamente para criar a sombra lateral oblíqua característica das casas do Tibia
+            c.FillRect(sideX, topY + 2, eastSideW, PropHeight - topY - 2, new Color(12, 14, 24, 96));
+            // Linha diagonal 45° no topo ligando quina NW→NE
+            for (var d = 0; d < eastSideW; d++)
+            {
+                if (!hasN)
+                {
+                    c.SetPixel(sideX + d, Math.Min(PropHeight - 1, topY + d), outline);
+                    if (topY + d + 1 < PropHeight)
+                        c.SetPixel(sideX + d, topY + d + 1, rimLight);
+                }
+                if (!hasS)
+                {
+                    var diagY = Math.Min(PropHeight - 1, frontY + d);
+                    c.SetPixel(sideX + d, diagY, outline);
+                    c.SetPixel(sideX + d, PropHeight - 1, outline);
+                    c.SetPixel(sideX + d, PropHeight - 2, outline);
+                }
+            }
+            // Aresta vertical separando face frontal da face lateral Leste
+            c.DrawLine(sideX, topY + 1, sideX, PropHeight - 1, outline);
+            c.DrawLine(30, topY + (hasN ? 0 : eastSideW - 1), 30, PropHeight - 1, outline);
+            c.DrawLine(31, topY + (hasN ? 0 : eastSideW - 1), 31, PropHeight - 1, outline);
+        }
+
+        // 4. Pilares de quina (quoins) nas extremidades expostas de StoneWall/WoodWall
+        if (!hasN && !hasW && kind is ConnectedWallKind.StoneWall or ConnectedWallKind.WoodWall)
+        {
+            c.FillRect(2, topY + 2, 4, 4, new Color(rimLight.R, rimLight.G, rimLight.B, (byte)90));
         }
 
         if (!hasN)
         {
-            c.DrawLine(0, topY, 31, topY, outline);
-            c.DrawLine(0, topY + 1, 31, topY + 1, outline);
-            c.DrawLine(0, topY + 2, 31, topY + 2, rimLight);
+            c.DrawLine(0, topY, frontW - 1, topY, outline);
+            c.DrawLine(0, topY + 1, frontW - 1, topY + 1, outline);
+            c.DrawLine(0, topY + 2, frontW - 1, topY + 2, rimLight);
         }
         if (!hasW)
         {
             c.DrawLine(0, topY, 0, PropHeight - 1, outline);
             c.DrawLine(1, topY, 1, PropHeight - 1, outline);
             c.DrawLine(2, topY + 2, 2, PropHeight - 3, rimLight);
-        }
-        if (!hasE)
-        {
-            c.DrawLine(29, topY + 2, 29, PropHeight - 3, baseShade);
-            c.DrawLine(30, topY, 30, PropHeight - 1, outline);
-            c.DrawLine(31, topY, 31, PropHeight - 1, outline);
         }
 
         return true;

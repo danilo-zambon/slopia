@@ -113,6 +113,8 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         ShoreEdgeTransitionsTexture = BuildShoreEdgeTransitionsAtlas().ToTexture2D(device);
         GiantPropsTexture = BuildGiantPropsAtlas().UpscaleToHd25D(GiantPropWidth, GiantPropHeight, reliefStrength: 0.28f).ToTexture2D(device);
         DecorTexture = BuildDecorAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.28f).ToTexture2D(device);
+        RoofsTexture = BuildRoofsAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.16f).ToTexture2D(device);
+        WallArchTexture = BuildWallArchAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.14f).ToTexture2D(device);
         LightHaloTexture = BuildLightHaloCanvas().ToTexture2D(device);
         ShadowEllipseTexture = BuildShadowEllipseCanvas().ToTexture2D(device);
 
@@ -1270,6 +1272,8 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
         ShoreEdgeTransitionsTexture.Dispose();
         GiantPropsTexture.Dispose();
         DecorTexture.Dispose();
+        RoofsTexture.Dispose();
+        WallArchTexture.Dispose();
         LightHaloTexture.Dispose();
         ShadowEllipseTexture.Dispose();
         WhitePixelTexture.Dispose();

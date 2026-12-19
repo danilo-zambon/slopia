@@ -71,6 +71,7 @@ public sealed class TibiaWorldRenderer
     private readonly Dictionary<string, EntityMotionState> _motion = new(StringComparer.Ordinal);
     private readonly Dictionary<(int X, int Y, int Z), DoorAnimState> _doorStates = new();
     private readonly Dictionary<(int X, int Y, int Z), ChestAnimState> _chestStates = new();
+    private readonly Dictionary<(int MinX, int MinY), float> _roofAlphaByBuilding = new();
     private readonly List<AmbientParticle> _particles = [];
     private readonly List<WorldSparkle> _sparkles = [];
     private readonly Random _fxRng = new(2026);
@@ -902,6 +903,50 @@ public sealed class TibiaWorldRenderer
                     }
                     var wSrc = _gfx.Terrain.GetConnectedWallSourceRect(wallKind, wMask);
                     sb.Draw(_gfx.Terrain.ConnectedWallsTexture, dst, wSrc, Color.White);
+
+                    // Acessórios arquitetônicos Tibia na face Sul de muros expostos: Janelas medievais, Tochas de parede e Musgo!
+                    if ((wMask & TibiaTerrainAtlas.MaskS) == 0 && gy + 1 < gridH)
+                    {
+                        var southTile = grid[gx, gy + 1];
+                        var northGround = gy > 0 ? groundGrid[gx, gy - 1] : TileType.VoidAir;
+                        var adjDoor =
+                            (gx > 0 && grid[gx - 1, gy] == TileType.Door) ||
+                            (gx + 1 < gridW && grid[gx + 1, gy] == TileType.Door);
+                        var isHorizontalWall = (wMask & TibiaTerrainAtlas.MaskW) != 0 && (wMask & TibiaTerrainAtlas.MaskE) != 0;
+                        var faceDst = new Rectangle(dst.X, (int)MathF.Round(rowBottomY - tilePx * 0.96f), dst.Width, (int)MathF.Ceiling(tilePx * 0.96f));
+
+                        if (!adjDoor && isHorizontalWall &&
+                            wallKind is TibiaTerrainAtlas.ConnectedWallKind.StoneWall or TibiaTerrainAtlas.ConnectedWallKind.WoodWall &&
+                            northGround == TileType.HouseFloor &&
+                            southTile is TileType.TownFloor or TileType.Road or TileType.Grass or TileType.Sand or TileType.Snow &&
+                            ((mx + my * 3) & 3) == 1)
+                        {
+                            // Janela medieval com venezianas (acende luz âmbar acolhedora ao Entardecer e à Noite!)
+                            var litNight = world.CurrentZ < 0 || world.TimePhase is WorldTimePhase.Dusk or WorldTimePhase.Night;
+                            var winKind = litNight ? TibiaTerrainAtlas.WallArchKind.WindowNight : TibiaTerrainAtlas.WallArchKind.WindowDay;
+                            sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(winKind, propFrame), Color.White);
+                            if (litNight)
+                                lightSources.Add((faceDst.Center.X, faceDst.Center.Y, new Color(255, 198, 102, 82), tilePx * 1.9f));
+                        }
+                        else if (!adjDoor &&
+                                 wallKind is TibiaTerrainAtlas.ConnectedWallKind.StoneWall or TibiaTerrainAtlas.ConnectedWallKind.CaveWall or TibiaTerrainAtlas.ConnectedWallKind.WoodWall &&
+                                 southTile is TileType.TownFloor or TileType.Road or TileType.DungeonFloor or TileType.CaveFloor or TileType.HouseFloor or TileType.RuinsFloor &&
+                                 (TibiaPixelCanvas.PixelHash(mx, my, 4919) % 100) < 22)
+                        {
+                            // Tocha medieval de ferro presa na parede (chama animada 4 quadros + luz quente dinâmica!)
+                            var torchFrame = (propFrame + ((mx + my) & 3)) & 3;
+                            sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.WallTorch, torchFrame), Color.White);
+                            var flicker = 1f + MathF.Sin((float)_elapsed * 12f + mx * 1.3f + my) * 0.08f;
+                            lightSources.Add((faceDst.Center.X, faceDst.Y + faceDst.Height * 0.36f, new Color(255, 174, 68, 128), tilePx * 2.75f * flicker));
+                        }
+                        else if (wallKind is TibiaTerrainAtlas.ConnectedWallKind.StoneWall or TibiaTerrainAtlas.ConnectedWallKind.CaveWall &&
+                                 (TibiaPixelCanvas.PixelHash(mx, my, 7127) % 100) < 34)
+                        {
+                            // Musgo / umidade orgânica na base do muro de pedra
+                            var mossVar = TibiaPixelCanvas.PixelHash(mx, my, 317) & 3;
+                            sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.WallMossBase, mossVar), Color.White);
+                        }
+                    }
                 }
                 else if (tile == TileType.Door)
                 {
@@ -1170,6 +1215,12 @@ public sealed class TibiaWorldRenderer
                     lightSources.Add((dst.Center.X, dst.Bottom - tilePx * 0.5f, new Color(255, 192, 92, 120), tilePx * 3.0f));
                 }
             }
+        }
+
+        // ===================== PASSO 2b: TELHADOS DINÂMICOS OBLÍQUOS ESTILO TIBIA (SOMEM AO ENTRAR NA CASA!) =====================
+        if (world.CurrentZ == 0)
+        {
+            DrawDynamicTibiaHouseRoofs(sb, grid, groundGrid, gridW, gridH, minMx, minMy, world, tilePx, pixelWidth, pixelHeight, WorldToScreenX, WorldToScreenY);
         }
 
         // ===================== PASSO 3: CICLO DIA/NOITE, ILUMINAÇÃO DINÂMICA TIBIA & CLIMA 60 FPS =====================
@@ -1822,6 +1873,190 @@ public sealed class TibiaWorldRenderer
 
         kind = default;
         return false;
+    }
+
+    /// <summary>
+    /// Desenha telhados inclinados oblíquos 45° estilo Tibia sobre casas fechadas no térreo (Z == 0):
+    /// - Casas em que o jogador NÃO está dentro ficam cobertas por telhas (Terracotta/SlateBlue/Thatch)
+    ///   com cumeeira Norte, beiral Sul com caibros e face lateral Leste 45°;
+    /// - Assim que o jogador entra na casa (pisa em HouseFloor ou atravessa a porta dela), o telhado
+    ///   daquela construção específica desvanece suavemente revelando todo o interior!
+    /// </summary>
+    private void DrawDynamicTibiaHouseRoofs(
+        SpriteBatch sb,
+        TileType[,] grid,
+        TileType[,] groundGrid,
+        int gridW,
+        int gridH,
+        int minMx,
+        int minMy,
+        WorldSnapshotMessage world,
+        float tilePx,
+        int pixelWidth,
+        int pixelHeight,
+        Func<float, float> worldToScreenX,
+        Func<float, float> worldToScreenY)
+    {
+        var compId = new int[gridW, gridH];
+        var nextComp = 1;
+        var queue = new Queue<(int Gx, int Gy)>();
+        var selfGx = world.Self.X - minMx;
+        var selfGy = world.Self.Y - minMy;
+
+        static bool IsHouseWall(TileType t) => t is TileType.StoneWall or TileType.WoodWall or TileType.Palisade or TileType.Door;
+
+        // 1. Identifica componentes conexos de interior (HouseFloor) na tela visível
+        var buildings = new List<(int Id, List<(int Gx, int Gy)> Cells, int MinWx, int MinWy, bool PlayerInside, int WoodWalls, int StoneWalls, int WallSides)>();
+
+        for (var gy = 1; gy < gridH - 1; gy++)
+        {
+            for (var gx = 1; gx < gridW - 1; gx++)
+            {
+                if (compId[gx, gy] != 0 || groundGrid[gx, gy] != TileType.HouseFloor)
+                    continue;
+
+                var id = nextComp++;
+                var cells = new List<(int Gx, int Gy)>(32);
+                var minWx = int.MaxValue;
+                var minWy = int.MaxValue;
+                var woodWalls = 0;
+                var stoneWalls = 0;
+                var hasWallN = false;
+                var hasWallS = false;
+                var hasWallW = false;
+                var hasWallE = false;
+                var playerInside = false;
+
+                compId[gx, gy] = id;
+                queue.Enqueue((gx, gy));
+
+                while (queue.Count > 0)
+                {
+                    var (cx, cy) = queue.Dequeue();
+                    cells.Add((cx, cy));
+                    var wx = minMx + cx;
+                    var wy = minMy + cy;
+                    if (wx < minWx) minWx = wx;
+                    if (wy < minWy) minWy = wy;
+
+                    if (cx == selfGx && cy == selfGy)
+                        playerInside = true;
+
+                    // Checa os 4 vizinhos cardinais
+                    var dirs = (ReadOnlySpan<(int Dx, int Dy)>)[(0, -1), (0, 1), (-1, 0), (1, 0)];
+                    for (var d = 0; d < 4; d++)
+                    {
+                        var nx = cx + dirs[d].Dx;
+                        var ny = cy + dirs[d].Dy;
+                        if (nx < 0 || nx >= gridW || ny < 0 || ny >= gridH)
+                            continue;
+
+                        var nt = grid[nx, ny];
+                        if (nt == TileType.Door && nx == selfGx && ny == selfGy)
+                            playerInside = true;
+
+                        if (IsHouseWall(nt))
+                        {
+                            if (d == 0) hasWallN = true;
+                            else if (d == 1) hasWallS = true;
+                            else if (d == 2) hasWallW = true;
+                            else hasWallE = true;
+
+                            if (nt == TileType.WoodWall || nt == TileType.Palisade) woodWalls++;
+                            else if (nt == TileType.StoneWall) stoneWalls++;
+                        }
+                        else if (compId[nx, ny] == 0 && groundGrid[nx, ny] == TileType.HouseFloor)
+                        {
+                            compId[nx, ny] = id;
+                            queue.Enqueue((nx, ny));
+                        }
+                    }
+                }
+
+                var wallSides = (hasWallN ? 1 : 0) + (hasWallS ? 1 : 0) + (hasWallW ? 1 : 0) + (hasWallE ? 1 : 0);
+                // Exige pelo menos 3 tiles internos e muros em 2+ lados para evitar telhado em varandas/decks abertos
+                if (cells.Count >= 3 && wallSides >= 2)
+                {
+                    buildings.Add((id, cells, minWx, minWy, playerInside, woodWalls, stoneWalls, wallSides));
+                }
+            }
+        }
+
+        if (buildings.Count == 0)
+            return;
+
+        // 2. Renderiza cada telhado oblíquo 45° com fade suave ao entrar/sair
+        var isAstralZone = world.ZoneName.Contains("Astral", StringComparison.OrdinalIgnoreCase);
+        var obliqueShiftX = -tilePx * 0.16f;
+        var obliqueShiftY = -tilePx * 0.56f;
+
+        foreach (var b in buildings)
+        {
+            var key = (b.MinWx, b.MinWy);
+            var targetAlpha = b.PlayerInside ? 0f : 1f;
+            if (!_roofAlphaByBuilding.TryGetValue(key, out var curAlpha))
+                curAlpha = targetAlpha;
+
+            // Fade suave 60 FPS (~0.14s) igual transição de telhado do Tibia!
+            if (curAlpha < targetAlpha) curAlpha = MathF.Min(targetAlpha, curAlpha + 0.14f);
+            else if (curAlpha > targetAlpha) curAlpha = MathF.Max(targetAlpha, curAlpha - 0.16f);
+            _roofAlphaByBuilding[key] = curAlpha;
+
+            if (curAlpha <= 0.02f)
+                continue;
+
+            var style = isAstralZone
+                ? TibiaTerrainAtlas.RoofStyle.SlateBlue
+                : (b.WoodWalls > b.StoneWalls * 1.4f
+                    ? TibiaTerrainAtlas.RoofStyle.Thatch
+                    : TibiaTerrainAtlas.RoofStyle.Terracotta);
+
+            var roofTint = new Color((byte)255, (byte)255, (byte)255, (byte)(curAlpha * 255f));
+            var shadowCol = new Color((byte)10, (byte)12, (byte)20, (byte)(curAlpha * 74f));
+
+            // Primeiro sombra projetada do telhado, depois telhas em ordem Y
+            foreach (var (gx, gy) in b.Cells)
+            {
+                var mx = minMx + gx;
+                var my = minMy + gy;
+                var rx = (int)MathF.Floor(worldToScreenX(mx) + obliqueShiftX);
+                var ry = (int)MathF.Floor(worldToScreenY(my) + obliqueShiftY);
+                var rw = (int)MathF.Ceiling(tilePx) + 1;
+                var rh = (int)MathF.Ceiling(tilePx) + 1;
+                if (rx + rw < -tilePx || rx > pixelWidth + tilePx || ry + rh < -tilePx || ry > pixelHeight + tilePx)
+                    continue;
+
+                var hasRoofN = gy > 0 && compId[gx, gy - 1] == b.Id;
+                var hasRoofS = gy + 1 < gridH && compId[gx, gy + 1] == b.Id;
+                var hasRoofE = gx + 1 < gridW && compId[gx + 1, gy] == b.Id;
+
+                // Sombra suave sob o beiral Sul e lateral Leste do telhado
+                if (!hasRoofS)
+                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(rx, ry + rh - 2, rw, Math.Max(4, (int)(tilePx * 0.14f))), shadowCol);
+                if (!hasRoofE)
+                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(rx + rw - 2, ry + 3, Math.Max(4, (int)(tilePx * 0.14f)), rh), shadowCol);
+
+                var piece = !hasRoofN
+                    ? TibiaTerrainAtlas.RoofPiece.NorthRidge
+                    : (!hasRoofS
+                        ? TibiaTerrainAtlas.RoofPiece.SouthEave
+                        : (!hasRoofE ? TibiaTerrainAtlas.RoofPiece.EastSide : TibiaTerrainAtlas.RoofPiece.Body));
+
+                var dst = new Rectangle(rx, ry, rw, rh);
+                sb.Draw(_gfx.Terrain.RoofsTexture, dst, _gfx.Terrain.GetRoofSourceRect(style, piece), roofTint);
+
+                // Se for quina NE ou SE (borda Leste + Norte/Sul simultâneos), sobrepõe também o sombreado Leste 45°
+                if (!hasRoofE && piece is TibiaTerrainAtlas.RoofPiece.NorthRidge or TibiaTerrainAtlas.RoofPiece.SouthEave)
+                {
+                    var eastClipW = Math.Max(4, rw / 4);
+                    sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dst.Right - eastClipW, dst.Y, eastClipW, dst.Height), new Color((byte)14, (byte)12, (byte)22, (byte)(curAlpha * 78f)));
+                }
+            }
+        }
+
+        // Mantém dicionário compacto sem crescer indefinidamente ao explorar o mundo infinito
+        if (_roofAlphaByBuilding.Count > 96)
+            _roofAlphaByBuilding.Clear();
     }
 
     private void DrawRectOutline(SpriteBatch sb, Rectangle r, Color col, int t)
