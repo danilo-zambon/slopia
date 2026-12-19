@@ -52,7 +52,7 @@ internal enum ActiveOverlay : byte
     SocialParty = 5,
     Trade = 6,
     Waystones = 7,
-    PauseMenu = 8,
+    Options = 8,
     DeleteCharacterConfirm = 9,
     DeathScreen = 10,
     Grimoire = 11,
@@ -184,6 +184,9 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private readonly StringBuilder _deleteConfirmBuffer = new();
 
     private ActiveOverlay _overlay = ActiveOverlay.None;
+    private bool _isFullScreen;
+    private bool _loginOptionsOpen;
+    private bool _battleOptionsOpen;
     private int _inventoryTab; // 0 = Equipamentos & Mochila, 1 = Habilidades Ativas (Equipar ate 10)
     private int _inventoryCursor;
     private bool _inventoryFocusSlots;
@@ -209,9 +212,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         string initialPassword,
         string initialServerUrl,
         string? preferredClassId,
-        bool autoConnect)
+        bool autoConnect,
+        bool startFullScreen = true)
         : base(ScreenWidth, ScreenHeight)
     {
+        _isFullScreen = startFullScreen;
         _network = network;
         _audio = audio;
         _serverHistory = serverHistory;
@@ -694,18 +699,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     public override bool ProcessKeyboard(Keyboard keyboard)
     {
-        if (keyboard.IsKeyPressed(Keys.F11))
-        {
-            Game.Instance.ToggleFullScreen();
-            return true;
-        }
-
-        if (keyboard.IsKeyPressed(Keys.F9))
-        {
-            _audio.ToggleMute();
-            return true;
-        }
-
         var state = _network.GetFullStateSnapshot();
 
         if (!_network.IsConnected || state.Welcome is null)
@@ -769,8 +762,19 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         if (state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing)
         {
             _overlay = ActiveOverlay.None;
+            if (_battleOptionsOpen)
+            {
+                if (keyboard.IsKeyPressed(Keys.Escape))
+                {
+                    _battleOptionsOpen = false;
+                    return true;
+                }
+                return HandleOptionsKeyboard(keyboard, isLoggedIn: true, inBattle: true);
+            }
             return HandleBattleKeyboard(keyboard, state.Welcome.PlayerId, state.Battle.Battle);
         }
+
+        _battleOptionsOpen = false;
 
         if (state.PendingDeath is not null)
         {
@@ -840,9 +844,24 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private bool HandleLoginKeyboard(Keyboard keyboard)
     {
-        if (keyboard.IsKeyPressed(Keys.Escape) && _network.IsConnecting)
+        if (_loginOptionsOpen)
         {
-            _network.Disconnect("Conexao cancelada.");
+            if (keyboard.IsKeyPressed(Keys.Escape))
+            {
+                _loginOptionsOpen = false;
+                return true;
+            }
+            return HandleOptionsKeyboard(keyboard, isLoggedIn: false, inBattle: false);
+        }
+
+        if (keyboard.IsKeyPressed(Keys.Escape))
+        {
+            if (_network.IsConnecting)
+            {
+                _network.Disconnect("Conexao cancelada.");
+                return true;
+            }
+            _loginOptionsOpen = true;
             return true;
         }
 
@@ -1012,7 +1031,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 _playerContextMenu = null;
                 return true;
             }
-            _overlay = ActiveOverlay.PauseMenu;
+            _overlay = ActiveOverlay.Options;
             return true;
         }
 
@@ -1166,6 +1185,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         if (keyboard.IsKeyPressed(Keys.Escape))
         {
+            if (_overlay == ActiveOverlay.DeleteCharacterConfirm)
+            {
+                _deleteConfirmBuffer.Clear();
+                _overlay = ActiveOverlay.Options;
+                return true;
+            }
             if (_overlay == ActiveOverlay.Trade && state.ActiveTrade is not null)
                 _network.EnqueueSend(new TradeIntent("cancel"));
             if (_overlay == ActiveOverlay.NpcDialog)
@@ -1222,7 +1247,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         // Menus modais ou com entrada de texto têm prioridade absoluta (zero conflito de atalhos!)
         if (_overlay == ActiveOverlay.DeathScreen) return HandleDeathScreenKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.DeleteCharacterConfirm) return HandleDeleteConfirmKeyboard(keyboard);
-        if (_overlay == ActiveOverlay.PauseMenu) return HandlePauseMenuKeyboard(keyboard);
+        if (_overlay == ActiveOverlay.Options) return HandleOptionsKeyboard(keyboard, isLoggedIn: true, inBattle: false);
         if (_overlay == ActiveOverlay.NpcDialog) return HandleNpcDialogKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.Trade) return HandleTradeOverlayKeyboard(keyboard, state);
         if (_overlay == ActiveOverlay.Depot) return HandleDepotKeyboard(keyboard, state);
@@ -1365,6 +1390,12 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
     private bool HandleBattleKeyboard(Keyboard keyboard, string selfId, BattleSnapshotDto battle)
     {
+        if (keyboard.IsKeyPressed(Keys.Escape))
+        {
+            _battleOptionsOpen = true;
+            return true;
+        }
+
         if (keyboard.IsKeyPressed(Keys.Enter))
         {
             OpenChatInput();
@@ -1491,7 +1522,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _worldMapSurface.IsVisible = false;
             _worldMapSurfaceWide.IsVisible = false;
             _bestiaryPreviewSurface.IsVisible = false;
-            RenderLoginScreen();
+            if (_loginOptionsOpen)
+                RenderOptionsOverlay(state, isLoggedIn: false, inBattle: false);
+            else
+                RenderLoginScreen();
             RenderFullTooltipOverlay();
             return;
         }
@@ -1511,16 +1545,19 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
 
         var inBattle = state.Battle is not null && state.Battle.Battle.Outcome == BattleOutcome.Ongoing;
+        if (!inBattle)
+            _battleOptionsOpen = false;
+        var showBattleOptions = inBattle && _battleOptionsOpen;
         var isExploring = !inBattle && _overlay == ActiveOverlay.None;
         var wideExplore = isExploring && _chatMinimized;
-        var wideBattle = inBattle && _chatMinimized;
+        var wideBattle = inBattle && !showBattleOptions && _chatMinimized;
 
         _mapSurface.IsVisible = isExploring && !wideExplore;
         _mapSurfaceWide.IsVisible = wideExplore;
         _mapOverlaySurface.IsVisible = false;
-        _combatStageSurface.IsVisible = inBattle && !wideBattle;
+        _combatStageSurface.IsVisible = inBattle && !showBattleOptions && !wideBattle;
         _combatStageSurfaceWide.IsVisible = wideBattle;
-        _combatPopupSurface.IsVisible = inBattle && !wideBattle;
+        _combatPopupSurface.IsVisible = inBattle && !showBattleOptions && !wideBattle;
         _combatPopupSurfaceWide.IsVisible = wideBattle;
         _itemPreviewSurface.IsVisible = false;
         _previewItemSprite = null;
@@ -1537,12 +1574,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
 
         var fullWidthOverlay = !inBattle && _overlay == ActiveOverlay.SkillTree && state.Sheet is not null;
 
-        if (inBattle)
+        if (showBattleOptions)
+            RenderOptionsOverlay(state, isLoggedIn: true, inBattle: true);
+        else if (inBattle)
             RenderBattleArena(state.Welcome.PlayerId, state.Battle!.Battle, state.World.CurrentBiome, wideBattle);
         else if (_overlay == ActiveOverlay.DeathScreen && state.PendingDeath is not null)
             RenderDeathScreenOverlay(state);
-        else if (_overlay == ActiveOverlay.PauseMenu)
-            RenderPauseMenuOverlay(state);
+        else if (_overlay == ActiveOverlay.Options)
+            RenderOptionsOverlay(state, isLoggedIn: true, inBattle: false);
         else if (_overlay == ActiveOverlay.DeleteCharacterConfirm)
             RenderDeleteConfirmOverlay(state);
         else if (_overlay == ActiveOverlay.Inventory && state.Sheet is not null)
@@ -2161,9 +2200,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             AddButton(ox + 24, 26, ">>> ENTRAR / CRIAR CONTA <<<", QudTheme.AccentEmerald, TriggerLoginConnect, fixedWidth: 32);
         }
 
-        AddButton(ox + 4, 29, _audio.IsMuted ? "[F9] Som: DES" : "[F9] Som: LIG", _audio.IsMuted ? QudTheme.TextMuted : QudTheme.AccentEmerald, () => _audio.ToggleMute(), isActive: !_audio.IsMuted, fixedWidth: 16);
-        AddButton(ox + 22, 29, "[F11] Tela Cheia", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 19);
-        this.Print(ox + 43, 29, "[TAB/Setas] Campos | Ctrl+C/V/X", QudTheme.TextMuted, QudTheme.PanelBg);
+        this.Print(ox + 4, 29, "[TAB/Setas] Campos  |  Ctrl+C/V/X  |  [ESC] Opcoes", QudTheme.TextMuted, QudTheme.PanelBg);
 
         AsciiUiHelpers.PrintWrapped(this, ox + 4, 31, 76, 3, $"Status: {_network.StatusText}", QudTheme.AccentAmber, QudTheme.PanelBg);
 
@@ -2219,14 +2256,28 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         this.Print(sx + 2, 33, "Ordenado pelo ultimo acesso!", QudTheme.TextDim, QudTheme.PanelBg);
     }
 
-    private bool HandlePauseMenuKeyboard(Keyboard keyboard)
+    private void ToggleFullScreenOption()
+    {
+        _isFullScreen = !_isFullScreen;
+        Game.Instance.ToggleFullScreen();
+    }
+
+    private void CloseOptionsMenu()
+    {
+        _loginOptionsOpen = false;
+        _battleOptionsOpen = false;
+        if (_overlay == ActiveOverlay.Options)
+            _overlay = ActiveOverlay.None;
+    }
+
+    private bool HandleOptionsKeyboard(Keyboard keyboard, bool isLoggedIn, bool inBattle)
     {
         if (keyboard.IsKeyPressed(Keys.D1) || keyboard.IsKeyPressed(Keys.Enter))
         {
-            _overlay = ActiveOverlay.None;
+            CloseOptionsMenu();
             return true;
         }
-        if (keyboard.IsKeyPressed(Keys.D2) || keyboard.IsKeyPressed(Keys.L))
+        if (isLoggedIn && (keyboard.IsKeyPressed(Keys.D2) || keyboard.IsKeyPressed(Keys.L)))
         {
             LogoutToCharacterSelect();
             return true;
@@ -2237,7 +2288,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             Game.Instance.MonoGameInstance.Exit();
             return true;
         }
-        if (keyboard.IsKeyPressed(Keys.D4))
+        if (isLoggedIn && !inBattle && keyboard.IsKeyPressed(Keys.D4))
         {
             _deleteConfirmBuffer.Clear();
             _overlay = ActiveOverlay.DeleteCharacterConfirm;
@@ -2283,6 +2334,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
     private void LogoutToCharacterSelect()
     {
         _overlay = ActiveOverlay.None;
+        _loginOptionsOpen = false;
+        _battleOptionsOpen = false;
         _autoBattleEnabled = false;
         _chatInputActive = false;
         _npcTalkInputActive = false;
@@ -2300,53 +2353,86 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         _network.Disconnect();
     }
 
-    private void RenderPauseMenuOverlay(ClientStateSnapshot state)
+    private void RenderOptionsOverlay(ClientStateSnapshot state, bool isLoggedIn, bool inBattle)
     {
-        var ox = OverlayOriginX;
-        var pw = OverlayStandardWidth;
+        var ox = isLoggedIn ? OverlayOriginX : 29;
+        var pw = isLoggedIn ? OverlayStandardWidth : 70;
         var world = state.World;
-        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, "MENU DO JOGO & TROCA DE PERSONAGEM", QudTheme.BorderGold);
+        AsciiUiHelpers.DrawBox(this, ox, 0, pw, 36, "OPCOES", QudTheme.BorderGold);
 
-        this.Print(ox + 4, 4, "OPCOES DA SESSAO ATUAL:", QudTheme.AccentCyan, QudTheme.PanelBg);
-        if (world is not null)
+        // ===== SEÇÃO 1: VÍDEO & ÁUDIO (TODAS AS OPÇÕES FORA DE GAMEPLAY) =====
+        this.Print(ox + 4, 3, "VIDEO & TELA", QudTheme.AccentGold, QudTheme.PanelBg);
+        AddButton(
+            ox + 4,
+            5,
+            _isFullScreen ? "Modo de Tela: Tela Cheia  (Trocar p/ Janela)" : "Modo de Tela: Janela      (Trocar p/ Tela Cheia)",
+            QudTheme.AccentGold,
+            ToggleFullScreenOption,
+            isActive: _isFullScreen,
+            fixedWidth: 54,
+            tooltip: "Alterna entre modo Tela Cheia e modo Janela");
+
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 7, pw - 4);
+        this.Print(ox + 4, 8, "AUDIO & VOLUME", QudTheme.AccentCyan, QudTheme.PanelBg);
+        AddButton(
+            ox + 4,
+            10,
+            _audio.IsMuted ? "Som Geral: DESLIGADO (Mudo)" : "Som Geral: LIGADO",
+            _audio.IsMuted ? QudTheme.TextMuted : QudTheme.AccentEmerald,
+            () => _audio.ToggleMute(),
+            isActive: !_audio.IsMuted,
+            fixedWidth: 36,
+            tooltip: "Liga ou desliga todo o audio do jogo");
+
+        var bgmPct = (int)MathF.Round(_audio.BgmVolume * 100);
+        var sfxPct = (int)MathF.Round(_audio.SfxVolume * 100);
+        this.Print(ox + 4, 12, $"Musica (BGM): {bgmPct,3}%", QudTheme.AccentCyan, QudTheme.PanelBg);
+        AddButton(ox + 24, 12, "-", QudTheme.AccentGold, () => _audio.SetBgmVolume(_audio.BgmVolume - 0.10f), fixedWidth: 3, tooltip: "Diminuir volume da musica");
+        AsciiUiHelpers.DrawCompactBar(this, ox + 28, 12, 18, bgmPct, 100, QudTheme.AccentCyan, QudTheme.BorderTeal, QudTheme.VoidBg);
+        AddButton(ox + 47, 12, "+", QudTheme.AccentGold, () => _audio.SetBgmVolume(_audio.BgmVolume + 0.10f), fixedWidth: 3, tooltip: "Aumentar volume da musica");
+
+        this.Print(ox + 4, 14, $"Efeitos (SFX):{sfxPct,3}%", QudTheme.AccentEmerald, QudTheme.PanelBg);
+        AddButton(ox + 24, 14, "-", QudTheme.AccentGold, () => _audio.SetSfxVolume(_audio.SfxVolume - 0.10f), fixedWidth: 3, tooltip: "Diminuir volume dos efeitos sonoros");
+        AsciiUiHelpers.DrawCompactBar(this, ox + 28, 14, 18, sfxPct, 100, QudTheme.AccentEmerald, QudTheme.BorderTeal, QudTheme.VoidBg);
+        AddButton(ox + 47, 14, "+", QudTheme.AccentGold, () => _audio.SetSfxVolume(_audio.SfxVolume + 0.10f), fixedWidth: 3, tooltip: "Aumentar volume dos efeitos sonoros");
+
+        // ===== SEÇÃO 2: SESSÃO & SISTEMA =====
+        AsciiUiHelpers.DrawDivider(this, ox + 2, 16, pw - 4);
+        this.Print(ox + 4, 17, "SESSAO & SISTEMA", QudTheme.AccentGold, QudTheme.PanelBg);
+
+        if (isLoggedIn && world is not null)
         {
-            this.Print(ox + 4, 6, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level})", QudTheme.AccentGold, QudTheme.PanelBg);
-            this.Print(ox + 4, 7, $"Classes:    {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
+            this.Print(ox + 4, 19, $"Personagem: {AsciiUiHelpers.ToSafeAscii(world.Self.Name)} (Nv.{world.Self.Level}) | {AsciiUiHelpers.ToSafeAscii(world.Self.BirthClassName)} / {AsciiUiHelpers.ToSafeAscii(world.Self.SpecializedClassName)}", QudTheme.TextPrimary, QudTheme.PanelBg);
             if (world.CombatLockSeconds > 0)
             {
-                this.Print(ox + 4, 9, $"[AVISO] Trava de Combate PvP ativa ({world.CombatLockSeconds}s)!", QudTheme.AccentCrimson, QudTheme.DangerBg);
-                this.Print(ox + 4, 10, "Ao sair agora, seu personagem permanecera no mundo ate o fim da trava.", QudTheme.AccentAmber, QudTheme.PanelBg);
+                this.Print(ox + 4, 20, $"[AVISO] Trava PvP ativa ({world.CombatLockSeconds}s): ao sair, o personagem fica no mundo.", QudTheme.AccentCrimson, QudTheme.DangerBg);
             }
         }
 
-        AddButton(ox + 12, 13, "[1] Continuar Jogando", QudTheme.AccentEmerald, () => _overlay = ActiveOverlay.None, fixedWidth: 42);
-        AddButton(ox + 12, 16, "[2] Sair / Trocar de Personagem", QudTheme.AccentGold, LogoutToCharacterSelect, fixedWidth: 42, tooltip: "Voltar a tela inicial para escolher ou criar outro personagem");
-        AddButton(ox + 12, 19, "[3] Fechar Jogo", QudTheme.AccentAmber, () =>
+        AddButton(ox + 10, 22, isLoggedIn ? "[1] Continuar Jogando" : "[1] Voltar ao Login", QudTheme.AccentEmerald, CloseOptionsMenu, fixedWidth: 44);
+        if (isLoggedIn)
+        {
+            AddButton(ox + 10, 24, "[2] Sair / Trocar de Personagem", QudTheme.AccentGold, LogoutToCharacterSelect, fixedWidth: 44, tooltip: "Voltar a tela inicial para escolher ou criar outro personagem");
+        }
+        AddButton(ox + 10, isLoggedIn ? 26 : 25, "[3] Fechar Jogo", QudTheme.AccentAmber, () =>
         {
             _network.Disconnect();
             Game.Instance.MonoGameInstance.Exit();
-        }, fixedWidth: 42, tooltip: "Encerrar o cliente de Slopia com seguranca");
-        AddButton(ox + 12, 22, "[4] Excluir Personagem (Permanente)", QudTheme.AccentCrimson, () =>
+        }, fixedWidth: 44, tooltip: "Encerrar o cliente de Slopia com seguranca");
+
+        if (isLoggedIn && !inBattle)
         {
-            _deleteConfirmBuffer.Clear();
-            _overlay = ActiveOverlay.DeleteCharacterConfirm;
-        }, fixedWidth: 42, tooltip: "Apaga permanentemente este personagem (pede digitacao de 'excluir')");
+            AddButton(ox + 10, 28, "[4] Excluir Personagem (Permanente)", QudTheme.AccentCrimson, () =>
+            {
+                _deleteConfirmBuffer.Clear();
+                _overlay = ActiveOverlay.DeleteCharacterConfirm;
+            }, fixedWidth: 44, tooltip: "Apaga permanentemente este personagem (pede digitacao de 'excluir')");
+        }
 
-        // Controles separados de Volume de Música (BGM) e Efeitos Sonoros (SFX)
-        var bgmPct = (int)MathF.Round(_audio.BgmVolume * 100);
-        var sfxPct = (int)MathF.Round(_audio.SfxVolume * 100);
-        this.Print(ox + 6, 25, $"Musica (BGM): {bgmPct,3}%", QudTheme.AccentCyan, QudTheme.PanelBg);
-        AddButton(ox + 26, 25, "-", QudTheme.AccentGold, () => _audio.SetBgmVolume(_audio.BgmVolume - 0.10f), fixedWidth: 3);
-        AsciiUiHelpers.DrawCompactBar(this, ox + 30, 25, 16, bgmPct, 100, QudTheme.AccentCyan, QudTheme.BorderTeal, QudTheme.VoidBg);
-        AddButton(ox + 47, 25, "+", QudTheme.AccentGold, () => _audio.SetBgmVolume(_audio.BgmVolume + 0.10f), fixedWidth: 3);
+        if (isLoggedIn)
+            this.Print(ox + 4, 31, "Progresso, inventario, skills e ouro sao salvos automaticamente.", QudTheme.TextMuted, QudTheme.PanelBg);
 
-        this.Print(ox + 6, 27, $"Efeitos (SFX):{sfxPct,3}%", QudTheme.AccentEmerald, QudTheme.PanelBg);
-        AddButton(ox + 26, 27, "-", QudTheme.AccentGold, () => _audio.SetSfxVolume(_audio.SfxVolume - 0.10f), fixedWidth: 3);
-        AsciiUiHelpers.DrawCompactBar(this, ox + 30, 27, 16, sfxPct, 100, QudTheme.AccentEmerald, QudTheme.BorderTeal, QudTheme.VoidBg);
-        AddButton(ox + 47, 27, "+", QudTheme.AccentGold, () => _audio.SetSfxVolume(_audio.SfxVolume + 0.10f), fixedWidth: 3);
-
-        this.Print(ox + 4, 30, "Progresso, inventario, skills e ouro sao salvos automaticamente.", QudTheme.TextMuted, QudTheme.PanelBg);
-        AddButton(ox + 52, 33, "[ESC] Voltar", QudTheme.TextMuted, () => _overlay = ActiveOverlay.None);
+        AddButton(ox + pw - 16, 33, "[ESC] Voltar", QudTheme.TextMuted, CloseOptionsMenu, fixedWidth: 14);
     }
 
     private void RenderDeleteConfirmOverlay(ClientStateSnapshot state)
@@ -2387,7 +2473,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AddButton(ox + 20, 28, "[ESC] Cancelar e Voltar", QudTheme.AccentEmerald, () =>
         {
             _deleteConfirmBuffer.Clear();
-            _overlay = ActiveOverlay.PauseMenu;
+            _overlay = ActiveOverlay.Options;
         }, fixedWidth: 26);
     }
 
@@ -3414,8 +3500,8 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
                 .FirstOrDefault();
             _network.EnqueueSend(new InspectGrimoireIntent(nearestOther?.Id ?? self.Id));
         }, isActive: _overlay == ActiveOverlay.Grimoire, fixedWidth: 9, tooltip: "Grimorio de Individualidade [V]");
-        AddButton(cx + 10, 26, _audio.IsMuted ? "Som:X" : "Som:O", _audio.IsMuted ? QudTheme.TextDim : QudTheme.AccentEmerald, () => _audio.ToggleMute(), isActive: !_audio.IsMuted, fixedWidth: 9, tooltip: "Ligar/Desligar audio [F9]");
-        AddButton(cx + 20, 26, "ESC", QudTheme.AccentAmber, () => _overlay = ActiveOverlay.PauseMenu, fixedWidth: 10, tooltip: "Menu / Configuracoes / Sair [ESC]");
+        AddButton(cx + 10, 26, "M:Way", QudTheme.AccentCyan, () => _overlay = _overlay == ActiveOverlay.Waystones ? ActiveOverlay.None : ActiveOverlay.Waystones, isActive: _overlay == ActiveOverlay.Waystones, fixedWidth: 9, tooltip: "Waystones - Pedras de Teleporte [M]");
+        AddButton(cx + 20, 26, _chatMinimized ? "H:+Ch" : "H:-Ch", _chatMinimized ? QudTheme.AccentGold : QudTheme.AccentCyan, ToggleChatMinimized, isActive: !_chatMinimized, fixedWidth: 10, tooltip: "Abrir ou minimizar o Chat lateral [H/F8]");
 
         AsciiUiHelpers.DrawDivider(this, cx, 27, 30);
 
@@ -3437,7 +3523,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             var rowY = 29;
             foreach (var pl in nearbyOtherPlayers)
             {
-                if (rowY >= 34) break;
+                if (rowY >= 35) break;
                 var dist = Math.Abs(pl.X - self.X) + Math.Abs(pl.Y - self.Y);
                 var capturedPl = pl;
                 AddRowHotspot(cx, rowY, 30,
@@ -3451,7 +3537,7 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             }
             foreach (var mon in nearbyMonsters)
             {
-                if (rowY >= 34) break;
+                if (rowY >= 35) break;
                 var dist = Math.Abs(mon.X - self.X) + Math.Abs(mon.Y - self.Y);
                 var captured = mon;
                 AddRowHotspot(cx, rowY, 30, () =>
@@ -3490,10 +3576,6 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             this.Print(cx, 30, "Use WASD/Mouse para explorar", QudTheme.TextDim, QudTheme.PanelBg);
             this.Print(cx, 31, "ou [H] para abrir o Chat.", QudTheme.TextDim, QudTheme.PanelBg);
         }
-
-        // Barra inferior compacta do painel direito (Chat + Tela Cheia)
-        AddButton(cx, 34, _chatMinimized ? "[H] +Chat" : "[H] -Chat", _chatMinimized ? QudTheme.AccentGold : QudTheme.AccentCyan, ToggleChatMinimized, isActive: !_chatMinimized, fixedWidth: 14, tooltip: "Abrir ou minimizar o Chat lateral [H/F8]");
-        AddButton(cx + 15, 34, "[F11] Tela", QudTheme.AccentGold, () => Game.Instance.ToggleFullScreen(), fixedWidth: 15, tooltip: "Alternar Tela Cheia / Janela [F11]");
     }
 
     private void RenderVerticalChatPanel(bool wideExplore, bool inBattle)

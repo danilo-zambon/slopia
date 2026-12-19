@@ -16,7 +16,7 @@ var password = string.Empty;
 var serverUrl = mostRecentServer?.Url ?? "ws://127.0.0.1:5050/ws";
 string? preferredClassId = null;
 var autoConnect = false;
-var startFullScreen = true; // Abre preenchendo a tela toda (16:9 borderless fullscreen); use --windowed ou [F11] para janela
+var startFullScreen = true; // Abre preenchendo a tela toda (16:9 borderless fullscreen); use --windowed ou [ESC] Opcoes para janela
 var uiScale = 2; // 128×36 em escala 2x (2048×1152 — proporção exata 16:9) com sprites 32×32 nítidos
 
 for (var i = 0; i < args.Length; i++)
@@ -60,7 +60,7 @@ var startup = new Builder()
     .ConfigureFonts(true)
     .SetDefaultFontSize(fontSizeEnum)
     .SetWindowSizeInCells(SlopiaRootScreen.ScreenWidth, SlopiaRootScreen.ScreenHeight)
-    .SetStartingScreen(_ => new SlopiaRootScreen(networkClient, audioEngine, serverHistory, classCatalog, playerName, password, serverUrl, preferredClassId, autoConnect))
+    .SetStartingScreen(_ => new SlopiaRootScreen(networkClient, audioEngine, serverHistory, classCatalog, playerName, password, serverUrl, preferredClassId, autoConnect, startFullScreen))
     .IsStartingScreenFocused(true)
     .OnStart((_, _) =>
     {
