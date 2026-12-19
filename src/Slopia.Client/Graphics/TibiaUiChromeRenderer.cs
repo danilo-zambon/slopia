@@ -18,19 +18,33 @@ public sealed class TibiaUiChromeRenderer : IDisposable
 {
     public static TibiaUiChromeRenderer? Active { get; private set; }
 
+    public enum TibiaUiIcon : byte
+    {
+        Heart = 0,
+        ManaDrop = 1,
+        GoldCoin = 2,
+        Backpack = 3,
+        CompassRose = 4
+    }
+
     private readonly record struct BoxCmd(int X, int Y, int W, int H, Color Accent, bool HasTitle, bool Recessed);
     private readonly record struct ButtonCmd(int X, int Y, int W, int H, bool IsHovered, bool IsActive, Color Accent);
     private readonly record struct BarCmd(int X, int Y, int W, float Ratio, Color FillColor);
     private readonly record struct DividerCmd(int X, int Y, int W);
+    private readonly record struct IconCmd(int X, int Y, int W, int H, TibiaUiIcon Icon);
 
     private readonly TibiaGraphicsEngine _gfx;
     private readonly Texture2D _stoneTex;
     private readonly Texture2D _heartTex;
     private readonly Texture2D _manaDropTex;
+    private readonly Texture2D _goldCoinTex;
+    private readonly Texture2D _backpackTex;
+    private readonly Texture2D _compassRoseTex;
     private readonly List<BoxCmd> _boxes = new(32);
     private readonly List<ButtonCmd> _buttons = new(96);
     private readonly List<BarCmd> _bars = new(32);
     private readonly List<DividerCmd> _dividers = new(32);
+    private readonly List<IconCmd> _icons = new(16);
 
     private int _cellW = 16;
     private int _cellH = 16;
@@ -45,6 +59,9 @@ public sealed class TibiaUiChromeRenderer : IDisposable
         _stoneTex = BuildClassicTibiaStoneTexture().ToTexture2D(device);
         _heartTex = BuildHeartIcon().ToTexture2D(device);
         _manaDropTex = BuildManaDropIcon().ToTexture2D(device);
+        _goldCoinTex = BuildGoldCoinIcon().ToTexture2D(device);
+        _backpackTex = BuildBackpackIcon().ToTexture2D(device);
+        _compassRoseTex = BuildCompassRoseIcon().ToTexture2D(device);
         Active = this;
     }
 
@@ -57,9 +74,13 @@ public sealed class TibiaUiChromeRenderer : IDisposable
         _buttons.Clear();
         _bars.Clear();
         _dividers.Clear();
+        _icons.Clear();
     }
 
     public void SetHoveredEquipSlot(EquipmentSlot? slot) => _hoveredEquipSlot = slot;
+
+    public void AddIcon(int x, int y, TibiaUiIcon icon, int spanW = 1, int spanH = 1) =>
+        _icons.Add(new IconCmd(x, y, Math.Max(1, spanW), Math.Max(1, spanH), icon));
 
     public void AddBox(int x, int y, int w, int h, SadColor accent, bool hasTitle, bool recessed = false) =>
         _boxes.Add(new BoxCmd(x, y, w, h, ToXna(accent), hasTitle, recessed));
@@ -122,6 +143,13 @@ public sealed class TibiaUiChromeRenderer : IDisposable
             // Chanfro inferior/direito sombreado (2px)
             sb.Draw(px, new Rectangle(r.X + 2, r.Bottom - 2, Math.Max(1, r.Width - 3), 1), botShad);
             sb.Draw(px, new Rectangle(r.Right - 2, r.Y + 2, 1, Math.Max(1, r.Height - 3)), botShad);
+            // Rebites metálicos discretos nos 4 cantos (acabamento clássico Tibia.pic!)
+            var rivetHi = new Color(164, 166, 174, 210);
+            var rivetLo = new Color(24, 24, 30, 220);
+            sb.Draw(px, new Rectangle(r.X + 3, r.Y + 3, 2, 2), rivetHi);
+            sb.Draw(px, new Rectangle(r.Right - 5, r.Y + 3, 2, 2), rivetHi);
+            sb.Draw(px, new Rectangle(r.X + 3, r.Bottom - 5, 2, 2), rivetLo);
+            sb.Draw(px, new Rectangle(r.Right - 5, r.Bottom - 5, 2, 2), rivetLo);
         }
 
         // 3. Divisórias gravadas em baixo-relevo (sulco de pedra 2px)
@@ -190,6 +218,25 @@ public sealed class TibiaUiChromeRenderer : IDisposable
                 sb.Draw(px, new Rectangle(fillRect.X, fillRect.Bottom - Math.Max(1, innerH / 3), fillRect.Width, Math.Max(1, innerH / 3)),
                     new Color(0, 0, 0, 72));
             }
+        }
+
+        // 6. Ícones GPU nítidos estilo Tibia (Coração HP, Gota MP, Moedas, Mochila e Rosa dos Ventos!)
+        foreach (var ic in _icons)
+        {
+            var tex = ic.Icon switch
+            {
+                TibiaUiIcon.Heart => _heartTex,
+                TibiaUiIcon.ManaDrop => _manaDropTex,
+                TibiaUiIcon.GoldCoin => _goldCoinTex,
+                TibiaUiIcon.Backpack => _backpackTex,
+                _ => _compassRoseTex
+            };
+            var boxW = ic.W * _cellW;
+            var boxH = ic.H * _cellH;
+            var sz = Math.Max(12, Math.Min(boxW, boxH) - (ic.Icon == TibiaUiIcon.CompassRose ? 2 : 4));
+            var dx = ic.X * _cellW + (boxW - sz) / 2;
+            var dy = ic.Y * _cellH + (boxH - sz) / 2;
+            sb.Draw(tex, new Rectangle(dx, dy, sz, sz), Color.White);
         }
     }
 
@@ -446,6 +493,76 @@ public sealed class TibiaUiChromeRenderer : IDisposable
         return c;
     }
 
+    private static TibiaPixelCanvas BuildGoldCoinIcon()
+    {
+        var c = new TibiaPixelCanvas(12, 12);
+        c.FillCircle(6, 6, 4.3f, new Color(214, 164, 34));
+        c.FillCircle(5, 5, 3.0f, new Color(252, 222, 88));
+        c.FillRect(5, 4, 2, 4, new Color(182, 126, 22));
+        c.SetPixel(4, 4, Color.White);
+        c.AddOutlineInRect(0, 0, 12, 12, new Color(34, 24, 12));
+        return c;
+    }
+
+    private static TibiaPixelCanvas BuildBackpackIcon()
+    {
+        var c = new TibiaPixelCanvas(12, 12);
+        c.FillRect(3, 3, 6, 7, new Color(138, 86, 44));
+        c.FillRect(4, 2, 4, 2, new Color(102, 62, 30));
+        c.FillRect(3, 4, 6, 2, new Color(172, 114, 62));
+        c.FillRect(5, 6, 2, 2, new Color(238, 198, 72)); // Fivela dourada
+        c.AddOutlineInRect(1, 1, 10, 10, new Color(26, 18, 14));
+        return c;
+    }
+
+    private static TibiaPixelCanvas BuildCompassRoseIcon()
+    {
+        var c = new TibiaPixelCanvas(32, 32);
+        var bronzeDark = new Color(76, 56, 32);
+        var bronzeMid = new Color(148, 114, 58);
+        var goldHi = new Color(234, 198, 106);
+        var bg = new Color(34, 36, 44);
+        var outline = new Color(16, 16, 22);
+
+        // Anel externo metálico clássico da bússola do Tibia
+        c.FillCircle(16, 16, 14.5f, bronzeDark);
+        c.FillCircle(16, 16, 13.0f, bronzeMid);
+        c.FillCircle(16, 16, 11.2f, bg);
+
+        // Pontas diagonais menores (NE/NW/SE/SW)
+        for (var i = 1; i <= 7; i++)
+        {
+            c.SetPixel(16 - i, 16 - i, bronzeMid);
+            c.SetPixel(16 + i, 16 - i, bronzeMid);
+            c.SetPixel(16 - i, 16 + i, bronzeDark);
+            c.SetPixel(16 + i, 16 + i, bronzeDark);
+        }
+
+        // Pontas cardinais N/S/E/W (ponta Norte vermelha/dourada destacada!)
+        for (var d = 0; d < 10; d++)
+        {
+            var halfW = Math.Max(0, (10 - d) / 4);
+            // Norte (vermelho rubi + brilho)
+            for (var x = -halfW; x <= halfW; x++)
+                c.SetPixel(16 + x, 15 - d, x <= 0 ? new Color(232, 64, 58) : new Color(156, 32, 32));
+            // Sul
+            for (var x = -halfW; x <= halfW; x++)
+                c.SetPixel(16 + x, 16 + d, x <= 0 ? goldHi : bronzeDark);
+            // Oeste
+            for (var y = -halfW; y <= halfW; y++)
+                c.SetPixel(15 - d, 16 + y, y <= 0 ? goldHi : bronzeDark);
+            // Leste
+            for (var y = -halfW; y <= halfW; y++)
+                c.SetPixel(16 + d, 16 + y, y <= 0 ? goldHi : bronzeDark);
+        }
+
+        // Pino central dourado
+        c.FillCircle(16, 16, 2.3f, goldHi);
+        c.SetPixel(15, 15, Color.White);
+        c.AddOutlineInRect(0, 0, 32, 32, outline);
+        return c;
+    }
+
     private static Color ToXna(SadColor c) => new(c.R, c.G, c.B, c.A);
 
     private static Color BlendAccent(Color a, Color b, float t) => new(
@@ -460,5 +577,8 @@ public sealed class TibiaUiChromeRenderer : IDisposable
         _stoneTex.Dispose();
         _heartTex.Dispose();
         _manaDropTex.Dispose();
+        _goldCoinTex.Dispose();
+        _backpackTex.Dispose();
+        _compassRoseTex.Dispose();
     }
 }

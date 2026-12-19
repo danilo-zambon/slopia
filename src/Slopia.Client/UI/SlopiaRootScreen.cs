@@ -3348,11 +3348,11 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
             _network.EnqueueSend(new RequestWorldMapIntent(_worldMapFloorZ));
         }));
 
-        // Controles laterais estilo Tibia à direita do Minimapa (x = hudX + 21..32)
+        // Controles laterais estilo Tibia à direita do Minimapa (x = hudX + 21..32): Rosa dos Ventos GPU + Zoom +/- + Andar/Hora/Clima!
         var rx = hudX + 21;
-        this.Print(rx + 4, 1, "N", QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(rx + 2, 2, "O + L", QudTheme.TextMuted, QudTheme.PanelBg);
-        this.Print(rx + 4, 3, "S", QudTheme.TextMuted, QudTheme.PanelBg);
+        _tibiaUiChrome.AddIcon(rx, 1, TibiaUiChromeRenderer.TibiaUiIcon.CompassRose, spanW: 5, spanH: 3);
+        AddButton(rx + 6, 1, "+", QudTheme.AccentGold, () => _minimapRenderer.AdjustHudZoom(-3), fixedWidth: 5, tooltip: "Aproximar Zoom do Minimapa");
+        AddButton(rx + 6, 2, "-", QudTheme.AccentGold, () => _minimapRenderer.AdjustHudZoom(3), fixedWidth: 5, tooltip: "Afastar Zoom do Minimapa");
 
         var floorTag = world.CurrentZ == 0 ? "Terreo" : (world.CurrentZ > 0 ? $"Andar +{world.CurrentZ}" : $"Sub {world.CurrentZ}");
         this.Print(rx, 4, AsciiUiHelpers.Truncate($"Z:{world.CurrentZ} {floorTag}", 11), QudTheme.AccentCyan, QudTheme.PanelBg);
@@ -3402,14 +3402,14 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         }
         _hotspots.Add(new UiHotspot(hudX + 1, 11, 13, 8, () => _overlay = ActiveOverlay.Inventory));
 
-        // Coluna direita de vitais clássicos do Tibia (x = hudX + 15..32)
+        // Coluna direita de vitais clássicos do Tibia (x = hudX + 15..32) com ícones GPU Coração/Gota/Moeda/Mochila!
         var vx = hudX + 15;
-        this.Print(vx, 11, "HP", QudTheme.AccentCrimson, QudTheme.PanelBg);
-        this.Print(vx + 3, 11, AsciiUiHelpers.Truncate($"{self.Hp}/{self.MaxHp}", 14), QudTheme.TextPrimary, QudTheme.PanelBg);
+        _tibiaUiChrome.AddIcon(vx, 11, TibiaUiChromeRenderer.TibiaUiIcon.Heart);
+        this.Print(vx + 2, 11, AsciiUiHelpers.Truncate($"{self.Hp}/{self.MaxHp}", 15), QudTheme.TextPrimary, QudTheme.PanelBg);
         AsciiUiHelpers.DrawBar(this, vx, 12, 15, self.Hp, self.MaxHp, QudTheme.AccentCrimson, QudTheme.VoidBg);
 
-        this.Print(vx, 13, "MP", QudTheme.AccentCobalt, QudTheme.PanelBg);
-        this.Print(vx + 3, 13, AsciiUiHelpers.Truncate($"{self.Mp}/{self.MaxMp}", 14), QudTheme.TextPrimary, QudTheme.PanelBg);
+        _tibiaUiChrome.AddIcon(vx, 13, TibiaUiChromeRenderer.TibiaUiIcon.ManaDrop);
+        this.Print(vx + 2, 13, AsciiUiHelpers.Truncate($"{self.Mp}/{self.MaxMp}", 15), QudTheme.TextPrimary, QudTheme.PanelBg);
         AsciiUiHelpers.DrawBar(this, vx, 14, 15, self.Mp, self.MaxMp, QudTheme.AccentCobalt, QudTheme.VoidBg);
 
         var xpPct = world.XpToNextLevel > 0 ? Math.Clamp((int)(world.Xp * 100L / world.XpToNextLevel), 0, 100) : 0;
@@ -3417,8 +3417,10 @@ public sealed partial class SlopiaRootScreen : SadConsoleCanvas
         AsciiUiHelpers.DrawBar(this, vx, 16, 15, world.Xp, world.XpToNextLevel, QudTheme.AccentGold, QudTheme.VoidBg);
 
         var bagCount = sheet?.Inventory.Count ?? 0;
-        this.Print(vx, 17, AsciiUiHelpers.Truncate($"Ouro: {world.Gold}g", 17), QudTheme.AccentGold, QudTheme.PanelBg);
-        this.Print(vx, 18, AsciiUiHelpers.Truncate($"Mochila:{bagCount} WS:{state.DiscoveredWaystones.Count}", 17), QudTheme.TextMuted, QudTheme.PanelBg);
+        _tibiaUiChrome.AddIcon(vx, 17, TibiaUiChromeRenderer.TibiaUiIcon.GoldCoin);
+        this.Print(vx + 2, 17, AsciiUiHelpers.Truncate($"{world.Gold}g", 15), QudTheme.AccentGold, QudTheme.PanelBg);
+        _tibiaUiChrome.AddIcon(vx, 18, TibiaUiChromeRenderer.TibiaUiIcon.Backpack);
+        this.Print(vx + 2, 18, AsciiUiHelpers.Truncate($"{bagCount} | WS:{state.DiscoveredWaystones.Count}", 15), QudTheme.TextMuted, QudTheme.PanelBg);
 
         // Barra de status / alertas / zona abaixo do Paperdoll (y = 19)
         if (world.CombatLockSeconds > 0)

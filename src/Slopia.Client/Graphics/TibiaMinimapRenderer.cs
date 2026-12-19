@@ -17,6 +17,9 @@ public sealed class TibiaMinimapRenderer
     private WorldMapStateMessage? _worldMap;
     private float _animTime;
 
+    // Zoom ao vivo do Minimapa no HUD direito (+ / - estilo Tibia)
+    private int _hudRadiusTiles = 20;
+
     // Câmera do Mapa do Mundo [Tab]
     private float _mapZoom = 1.0f;
     private float _targetZoom = 1.0f;
@@ -45,6 +48,7 @@ public sealed class TibiaMinimapRenderer
         _mapPan += (_targetPan - _mapPan) * lerp;
     }
 
+    public void AdjustHudZoom(int deltaRadius) => _hudRadiusTiles = Math.Clamp(_hudRadiusTiles + deltaRadius, 10, 26);
     public void AdjustZoom(float delta) => _targetZoom = Math.Clamp(_targetZoom + delta, 0.40f, 3.0f);
     public void PanByPixels(float dx, float dy) => _targetPan += new Vector2(dx, dy);
     public void Recenter() { _targetZoom = 1.0f; _targetPan = Vector2.Zero; }
@@ -103,7 +107,7 @@ public sealed class TibiaMinimapRenderer
 
         var selfX = _world.Self.X;
         var selfY = _world.Self.Y;
-        const int radiusTiles = 22;
+        var radiusTiles = _hudRadiusTiles;
         var span = radiusTiles * 2 + 1;
         var tileW = Math.Max(1f, (float)pixelWidth / span);
         var tileH = Math.Max(1f, (float)pixelHeight / span);
