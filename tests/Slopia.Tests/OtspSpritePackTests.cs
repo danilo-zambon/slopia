@@ -139,4 +139,64 @@ public sealed class OtspSpritePackTests
             }
         }
     }
+
+    [Fact]
+    public void OtspSpritePack_PixelArtFullTibiaPack_VerifiesAllMapGrounds4x4Borders12PieceWallsDoorsTreesAndDecor()
+    {
+        var fullPack = OtspSpritePack.PixelArtPack;
+        if (fullPack is null)
+            return;
+
+        // 1. Pisos seamless 4×4 (PatternX/PatternY) e líquidos animados reais do Tibia
+        int[] mapGrounds =
+        [
+            106, 870, 408, 351, 499, 416, 103, 231, 799, 1019, 1020,
+            293, 109, 970, 937, 837, 1007, 982, 1152, 622, 629, 728, 412, 1958, 1158
+        ];
+        foreach (var gid in mapGrounds)
+        {
+            Assert.True(fullPack.TryComposeItem(gid, out var gw, out var gh, out var grgba), $"Piso Tibia #{gid} falhou.");
+            Assert.True(OtspSpritePack.ComputeOpaqueBounds(grgba, gw, gh).W >= 24, $"Piso Tibia #{gid} deveria preencher o tile.");
+        }
+
+        // Verifica que a grama #106 possui variações reais na matriz 4×4 (PatternX × PatternY)!
+        Assert.True(fullPack.TryComposeItem(106, out _, out _, out var grass00, patternX: 0, patternY: 0));
+        Assert.True(fullPack.TryComposeItem(106, out _, out _, out var grass12, patternX: 1, patternY: 2));
+        Assert.False(grass00.AsSpan().SequenceEqual(grass12), "Grama #106 deve usar a matriz nativa 4×4 do Tibia com tiles distintos.");
+
+        // 2. Conjuntos completos de 12 bordas reais desenhadas à mão do Tibia (Grama #4531..4542, Pedra #4543..4554, Neve #4503..4514)
+        int[] borderBases = [4531, 4543, 4503];
+        foreach (var bBase in borderBases)
+        {
+            for (var off = 0; off < 12; off++)
+            {
+                var bid = bBase + off;
+                Assert.True(fullPack.TryComposeItem(bid, out var bw, out var bh, out var brgba), $"Borda 12-peças Tibia #{bid} falhou.");
+                Assert.Equal(32, bw);
+                Assert.Equal(32, bh);
+                Assert.True(OtspSpritePack.ComputeOpaqueBounds(brgba, bw, bh).W > 0, $"Borda Tibia #{bid} vazia.");
+            }
+        }
+
+        // 3. Paredes isométricas 45° 64×64, Portas + Arcos, Árvores 64×64, Pontes e Decorações verificadas visualmente
+        int[] archAndDecor =
+        [
+            1450, 1451, 1456, 1452, 1482, 1484, // Stone walls + door archways
+            1512, 1513, 1518, 1514,             // Wood walls
+            1294, 1295, 1300, 1296,             // Cave walls
+            1536, 1539, 4460, 4461, 4462,       // Palisade & Rocky mountains/cliffs
+            6853, 6855, 6850, 6852, 5271, 5272, 5273, 5274, // Closed & Open doors
+            3614, 3615, 3616, 3618, 3625, 3633, 3639, 3743, // 64×64 Trees (Oak, Pine, Willow, Cherry, Palm, Dead, Giant)
+            1178, 1179, 1180, 1188, 1189, 1190,             // Log bridges
+            2535, 2025, 2027, 2118, 1998, 1949, 1959, 2018, 2010, // Forge, Statue, Monument, Altar, Fire, Waystone, Portal, Torch
+            2983, 2984, 306, 2519, 2481, 2471, 2469, 2472, 2350, 2358, 2374, 2370, 2371, 2463,
+            2109, 3718, 1930, 1931, 182, 3677, 3678, 3679, 3680, 3672, 3724, 3726, 3699, 3681,
+            3745, 3719, 4573, 4575, 608, 3115, 3641, 3638
+        ];
+        foreach (var id in archAndDecor)
+        {
+            Assert.True(fullPack.TryComposeItem(id, out var w, out var h, out var rgba), $"Item arquitetônico/decor Tibia #{id} falhou.");
+            Assert.True(OtspSpritePack.ComputeOpaqueBounds(rgba, w, h).W > 0, $"Item Tibia #{id} sem pixels opacos.");
+        }
+    }
 }

@@ -5,47 +5,47 @@ using Slopia.Core.Sprites;
 namespace Slopia.Client.Graphics;
 
 /// <summary>
-/// Atlas GPU de 32 objetos decorativos vivos do OpenTibia Sprite Pack (vasos de plantas, arbustos,
-/// samambaias, flores variadas, cactos, vitórias-régias, cogumelos, barris, caixotes, bancos,
-/// mesas, estantes, postes de luz, teias de aranha, rochas com cristais, ossadas e troncos caídos)
-/// para povoar cidades, casas, florestas, desertos, pântanos, cavernas e masmorras sem obstruir caminhos!
+/// Atlas GPU 64×64 nativo (1:1 pixel-exact com Tibia 10.98 / 8.60) de 32 objetos decorativos vivos:
+/// vasos de plantas, arbustos, samambaias, flores variadas, cactos gigantes 2×2, vitórias-régias, cogumelos,
+/// barris com aros de ferro, caixotes, bancos duplos, mesas, estantes cheias de livros coloridos,
+/// postes de luz animados 2×2, poços de pedra, teias de aranha, cristais, ossadas e troncos caídos.
 /// </summary>
 public sealed partial class TibiaTerrainAtlas
 {
     public enum DecorKind : byte
     {
-        PottedPlantFlower = 0, // 1088 Vaso com flor
-        PottedPlantSprout = 1, // 1089 Vaso com muda
-        CeramicVase = 2,       // 2700 Vaso de cerâmica
-        BarrelWood = 3,        // 1110 Barril
-        BarrelLarge = 4,       // 1185 Barril grande
-        CrateWood = 5,         // 1108 Caixote
-        CrateStacked = 6,      // 1115 Caixote grande
-        WoodTable = 7,         // 1104 Mesa
-        WoodChair = 8,         // 1095 Cadeira
-        VelvetChair = 9,       // 1102 Poltrona
-        BenchWood = 10,        // 1098 Banco
-        Bookshelf = 11,        // 1209 Estante de livros
-        StreetLamp = 12,       // 1169 Poste/lamparina (emite luz à noite!)
-        LogPile = 13,          // 1143 Pilha de lenha
-        StoneWell = 14,        // 1153 Bacia/poço de pedra
-        SpiderWeb = 15,        // 1271 Teia de aranha
-        FlowerBlue = 16,       // 1315 Flor azul
-        FlowerWhite = 17,      // 1342 Flor branca
-        FlowerPurple = 18,     // 1344 Lavanda/roxa
-        FlowerRed = 19,        // 1401 Flores vermelhas
-        LilyPad = 20,          // 1394 Vitória-régia
-        MushroomRed = 21,      // 1405 Cogumelo vermelho
-        MushroomGold = 22,     // 1406 Cogumelo dourado
-        BerryBush = 23,        // 1479 Arbusto frutífero
-        LeafyBush = 24,        // 1480 Arbusto florido
-        FernPlant = 25,        // 1491 Samambaia
-        FallenLog = 26,        // 1589 Tronco caído
-        Pebbles = 27,          // 1613 Pedrinhas
-        CrystalRock = 28,      // 1646 Pedra com cristal azul
-        Bones = 29,            // 1649 Ossada
-        CactusTall = 30,       // 2583 Cacto grande
-        CactusCluster = 31     // 2585 Cacto pequeno
+        PottedPlantFlower = 0, // Vaso com flor
+        PottedPlantSprout = 1, // Vaso com muda
+        CeramicVase = 2,       // Vaso de cerâmica
+        BarrelWood = 3,        // Barril de madeira com aros de ferro (#2519)
+        BarrelLarge = 4,       // Tonel grande (#2481)
+        CrateWood = 5,         // Caixote de madeira (#2471)
+        CrateStacked = 6,      // Baú/caixote reforçado (#2469)
+        WoodTable = 7,         // Mesa de madeira Tibia 64×64 (#2350)
+        WoodChair = 8,         // Cadeira de madeira (#2358)
+        VelvetChair = 9,       // Poltrona estofada vermelha (#2374)
+        BenchWood = 10,        // Banco comprido de madeira (#2370+#2371)
+        Bookshelf = 11,        // Estante 64×64 repleta de livros coloridos (#2463)
+        StreetLamp = 12,       // Poste de luz medieval 64×64 animado (#2109)
+        LogPile = 13,          // Pilha de lenha (#3718)
+        StoneWell = 14,        // Poço de pedra 64×64 (#1930)
+        SpiderWeb = 15,        // Teia de aranha (#182)
+        FlowerBlue = 16,       // Flores silvestres azuis (#3678)
+        FlowerWhite = 17,      // Flores silvestres brancas (#3680)
+        FlowerPurple = 18,     // Flores silvestres roxas (#3679)
+        FlowerRed = 19,        // Flores silvestres vermelhas (#3677)
+        LilyPad = 20,          // Vitória-régia florida (#3672)
+        MushroomRed = 21,      // Cogumelo vermelho (#3724)
+        MushroomGold = 22,     // Cogumelos dourados (#3726)
+        BerryBush = 23,        // Arbusto com frutas (#3699)
+        LeafyBush = 24,        // Arbusto frondoso (#3681)
+        FernPlant = 25,        // Samambaia 64×64 (#3745)
+        FallenLog = 26,        // Tronco caído (#3719)
+        Pebbles = 27,          // Pedrinhas (#4573)
+        CrystalRock = 28,      // Aglomerado de cristal azul (#608)
+        Bones = 29,            // Ossada (#3115)
+        CactusTall = 30,       // Cacto saguaro gigante 64×64 (#3641)
+        CactusCluster = 31     // Cacto florido 64×64 (#3638)
     }
 
     public Texture2D DecorTexture { get; private set; } = null!;
@@ -59,48 +59,48 @@ public sealed partial class TibiaTerrainAtlas
         1480, 1491, 1589, 1613, 1646, 1649, 2583, 2585
     ];
 
-    // IDs verificados no cliente Tibia completo (pixelart/ Tibia.dat 10.98 / 8.60)
+    // IDs 100% verificados visualmente nos contact sheets PNG de pixelart/Clientes/tibia1000/Tibia.dat
     private static readonly int[] DecorFullTibiaItemIds =
     [
-        2983, // 0: PottedPlantFlower (flower bowl)
-        2984, // 1: PottedPlantSprout (honey flower)
-        306,  // 2: CeramicVase (flower pot)
-        2431, // 3: BarrelWood
-        2432, // 4: BarrelLarge
-        2471, // 5: CrateWood
-        2469, // 6: CrateStacked
-        2318, // 7: WoodTable
-        2359, // 8: WoodChair (virada natural p/ mesa!)
-        2403, // 9: VelvetChair (poltrona estofada)
-        2362, // 10: BenchWood (banco de madeira)
-        2441, // 11: Bookshelf (estante de livros)
-        2914, // 12: StreetLamp (renderiza PaintMedievalStreetLamp + luz!)
-        3705, // 13: LogPile
-        1977, // 14: StoneWell
-        182,  // 15: SpiderWeb (teia de aranha real Tibia)
-        2981, // 16: FlowerBlue / god flowers
-        102,  // 17: FlowerWhite
-        2984, // 18: FlowerPurple
-        2983, // 19: FlowerRed
-        3669, // 20: LilyPad (vitória-régia)
-        3724, // 21: MushroomRed (red mushroom)
-        3726, // 22: MushroomGold (orange/gold mushroom)
-        3700, // 23: BerryBush (arbusto Tibia animado!)
-        3699, // 24: LeafyBush (arbusto Tibia animado!)
-        3738, // 25: FernPlant (samambaia Tibia animada!)
-        3706, // 26: FallenLog (tronco caído 2x1!)
-        3737, // 27: Pebbles / rasteira
-        3061, // 28: CrystalRock (life crystal)
-        3115, // 29: Bones (ossada real Tibia)
-        3702, // 30: CactusTall (cacto gigante Tibia!)
-        3701  // 31: CactusCluster (cacto médio Tibia!)
+        2983, // 0: PottedPlantFlower
+        2984, // 1: PottedPlantSprout
+        306,  // 2: CeramicVase
+        2519, // 3: BarrelWood (barril de madeira real com aros de ferro!)
+        2481, // 4: BarrelLarge (tonel grande de madeira!)
+        2471, // 5: CrateWood (caixote de madeira real!)
+        2469, // 6: CrateStacked (caixote reforçado!)
+        2350, // 7: WoodTable (mesa de madeira real 64×64 do Tibia!)
+        2358, // 8: WoodChair (cadeira de madeira real do Tibia!)
+        2374, // 9: VelvetChair (poltrona estofada vermelha real do Tibia!)
+        2370, // 10: BenchWood (composto com #2371 p/ banco inteiro!)
+        2463, // 11: Bookshelf (estante 64×64 real repleta de livros coloridos!)
+        2109, // 12: StreetLamp (poste de luz 64×64 real animado do Tibia!)
+        3718, // 13: LogPile
+        1930, // 14: StoneWell (poço de pedra 64×64 real com corda e balde!)
+        182,  // 15: SpiderWeb
+        3678, // 16: FlowerBlue
+        3680, // 17: FlowerWhite
+        3679, // 18: FlowerPurple
+        3677, // 19: FlowerRed
+        3672, // 20: LilyPad (vitória-régia real com flor de lótus!)
+        3724, // 21: MushroomRed
+        3726, // 22: MushroomGold
+        3699, // 23: BerryBush
+        3681, // 24: LeafyBush
+        3745, // 25: FernPlant (samambaia frondosa 64×64 real do Tibia!)
+        3719, // 26: FallenLog
+        4573, // 27: Pebbles (pedrinhas naturais do chão do Tibia!)
+        608,  // 28: CrystalRock (cristais azuis reais do Tibia!)
+        3115, // 29: Bones
+        3641, // 30: CactusTall (cacto saguaro 64×64 real do Tibia!)
+        3638  // 31: CactusCluster (cacto florido 64×64 real do Tibia!)
     ];
 
     public Rectangle GetDecorSourceRect(DecorKind kind, int frame = 0)
     {
         var row = (int)kind;
         var col = ((frame % FramesPerTile) + FramesPerTile) % FramesPerTile;
-        return new Rectangle(col * HdTileSize, row * HdTileSize, HdTileSize, HdTileSize);
+        return new Rectangle(col * HdDecorSize, row * HdDecorSize, HdDecorSize, HdDecorSize);
     }
 
     public static bool IsLightEmittingDecor(DecorKind kind) => kind == DecorKind.StreetLamp;
@@ -118,18 +118,81 @@ public sealed partial class TibiaTerrainAtlas
 
     private TibiaPixelCanvas BuildDecorAtlas()
     {
-        // 4 quadros animados (colunas 0..3) × 32 objetos decorativos (linhas 0..31) — 0ms por frame em 60 FPS!
-        var atlas = new TibiaPixelCanvas(FramesPerTile * TileSize, DecorOtspItemIds.Length * TileSize);
+        // 4 quadros animados (colunas 0..3) × 32 objetos decorativos em células nativas 64×64 (ZERO perda de pixels!)
+        var atlas = new TibiaPixelCanvas(FramesPerTile * DecorCellSize, DecorOtspItemIds.Length * DecorCellSize);
         var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return atlas;
 
-        var idTable = pack.IsFullTibiaClientPack ? DecorFullTibiaItemIds : DecorOtspItemIds;
+        if (pack.IsFullTibiaClientPack)
+        {
+            for (var i = 0; i < DecorFullTibiaItemIds.Length; i++)
+            {
+                var kind = (DecorKind)i;
+                var itemId = DecorFullTibiaItemIds[i];
 
-        for (var i = 0; i < idTable.Length; i++)
+                for (var f = 0; f < FramesPerTile; f++)
+                {
+                    var cell = new TibiaPixelCanvas(DecorCellSize, DecorCellSize);
+
+                    if (kind == DecorKind.StreetLamp && pack.TryGetItem(2109, out var lampThing))
+                    {
+                        var phase = lampThing.Phases > 1 ? ((f * 2) % lampThing.Phases) : 0;
+                        if (pack.TryComposeItem(2109, out var lw, out var lh, out var lRgba, phase: phase))
+                        {
+                            var cw = Math.Min(64, lw);
+                            var ch = Math.Min(64, lh);
+                            cell.BlitRgba(lRgba, lw, lh, 64 - cw, 64 - ch, cw, ch, lw - cw, lh - ch, cw, ch);
+                        }
+                        else
+                        {
+                            var sub = new TibiaPixelCanvas(32, 32);
+                            PaintMedievalStreetLamp(sub, f);
+                            cell.BlitFrom(sub, 32, 32);
+                        }
+                    }
+                    else if (kind == DecorKind.StoneWell &&
+                             pack.TryComposeItem(1930, out var ww1, out var wh1, out var wRgba1) &&
+                             pack.TryComposeItem(1931, out var ww2, out var wh2, out var wRgba2))
+                    {
+                        // Compõe as 2 metades reais do poço do Tibia (#1930 esq + #1931 dir) sem corte lateral!
+                        var cw1 = Math.Min(64, ww1);
+                        var ch1 = Math.Min(64, wh1);
+                        cell.BlitRgba(wRgba1, ww1, wh1, Math.Max(0, 48 - cw1), 64 - ch1, cw1, ch1, ww1 - cw1, wh1 - ch1, cw1, ch1);
+                        var cw2 = Math.Min(32, ww2);
+                        var ch2 = Math.Min(64, wh2);
+                        cell.BlitRgba(wRgba2, ww2, wh2, 48, 64 - ch2, Math.Min(16, cw2), ch2, 0, wh2 - ch2, Math.Min(16, cw2), ch2);
+                        ApplyDecorFrameAnimation(cell, kind, f);
+                    }
+                    else if (kind == DecorKind.BenchWood &&
+                             pack.TryComposeItem(2370, out var bw1, out var bh1, out var bRgba1) &&
+                             pack.TryComposeItem(2371, out var bw2, out var bh2, out var bRgba2))
+                    {
+                        // Compõe as 2 metades reais (#2370 + #2371) formando um banco de madeira Tibia completo!
+                        cell.BlitRgba(bRgba1, bw1, bh1, 16, 64 - Math.Min(32, bh1), Math.Min(32, bw1), Math.Min(32, bh1));
+                        cell.BlitRgba(bRgba2, bw2, bh2, 32, 64 - Math.Min(32, bh2), Math.Min(32, bw2), Math.Min(32, bh2));
+                    }
+                    else if (pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
+                    {
+                        // Âncora 1:1 nativa do Tibia no canto inferior-direito (64 - w, 64 - h) — ZERO downsampling!
+                        var cw = Math.Min(64, w);
+                        var ch = Math.Min(64, h);
+                        cell.BlitRgba(rgba, w, h, 64 - cw, 64 - ch, cw, ch, w - cw, h - ch, cw, ch);
+                        ApplyDecorFrameAnimation(cell, kind, f);
+                    }
+
+                    atlas.BlitFrom(cell, f * DecorCellSize, i * DecorCellSize);
+                }
+            }
+
+            return atlas;
+        }
+
+        // Fallback CC-BY-4.0 (otsp.dat 32×32 posicionado no quadrante âncora inferior-direito 32,32)
+        for (var i = 0; i < DecorOtspItemIds.Length; i++)
         {
             var kind = (DecorKind)i;
-            var itemId = idTable[i];
+            var itemId = DecorOtspItemIds[i];
             if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
                 continue;
 
@@ -138,19 +201,21 @@ public sealed partial class TibiaTerrainAtlas
 
             for (var f = 0; f < FramesPerTile; f++)
             {
-                var cell = new TibiaPixelCanvas(TileSize, TileSize);
+                var sub = new TibiaPixelCanvas(TileSize, TileSize);
                 if (kind == DecorKind.StreetLamp)
                 {
-                    // Poste de ferro forjado estilo Tibia com base de pedra e lanterna de vidro acesa!
-                    PaintMedievalStreetLamp(cell, f);
+                    PaintMedievalStreetLamp(sub, f);
                 }
                 else
                 {
-                    cell.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
+                    sub.BlitRgbaFitted(rgba, w, h, pad, pad, TileSize - pad * 2, TileSize - pad * 2,
                         alignBottom: !isGroundFlat, maxScale: isGroundFlat ? 1.1f : 1.0f);
-                    ApplyDecorFrameAnimation(cell, kind, f);
+                    ApplyDecorFrameAnimation(sub, kind, f);
                 }
-                atlas.BlitFrom(cell, f * TileSize, i * TileSize);
+
+                var cell = new TibiaPixelCanvas(DecorCellSize, DecorCellSize);
+                cell.BlitFrom(sub, 32, 32);
+                atlas.BlitFrom(cell, f * DecorCellSize, i * DecorCellSize);
             }
         }
 
@@ -165,14 +230,12 @@ public sealed partial class TibiaTerrainAtlas
         var stoneMid = new Color(138, 136, 132);
         var stoneDark = new Color(76, 76, 80);
 
-        // Pedestal de pedra + mastro vertical de ferro
         c.FillRect(11, 26, 10, 4, stoneMid);
         c.FillRect(11, 29, 10, 1, stoneDark);
         c.FillRect(14, 10, 4, 17, ironMid);
         c.DrawLine(14, 10, 14, 26, ironLit);
         c.DrawLine(17, 10, 17, 26, ironDark);
 
-        // Cabeça da lanterna medieval + vidro com chama quente animada
         c.FillRect(11, 4, 10, 2, ironLit);
         c.FillRect(12, 6, 8, 6, new Color(255, 194, 72));
         var flameShift = f == 1 ? -1 : (f == 3 ? 1 : 0);
@@ -188,6 +251,8 @@ public sealed partial class TibiaTerrainAtlas
 
     private static void ApplyDecorFrameAnimation(TibiaPixelCanvas cell, DecorKind kind, int f)
     {
+        var off = cell.Width >= 64 ? 32 : 0;
+
         switch (kind)
         {
             // Arbustos: planta INTEIRA balança organicamente com base mínima (2px) fixa na raiz!
@@ -195,7 +260,7 @@ public sealed partial class TibiaTerrainAtlas
             case DecorKind.LeafyBush:
                 ApplyPixelWindSway(cell, f, lockedBottomRows: 2, maxShiftX: 2, clothRipple: false, wholeFoliageBreathe: true);
                 if (kind == DecorKind.BerryBush && f is 1 or 2)
-                    cell.BlendPixel(13 + (f * 2), 17, new Color(255, 118, 132, 185));
+                    cell.BlendPixel(off + 13 + (f * 2), off + 17, new Color(255, 118, 132, 185));
                 break;
 
             // Samambaias e flores silvestres: planta INTEIRA balança suavemente na brisa!
@@ -239,8 +304,8 @@ public sealed partial class TibiaTerrainAtlas
             case DecorKind.StreetLamp:
             {
                 var glowA = f switch { 1 => 96, 2 => 136, 3 => 96, _ => 68 };
-                cell.FillCircle(16, 10, 6.5f, new Color(255, 204, 88, glowA));
-                cell.BlendPixel(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 9 - (f & 1), new Color(255, 250, 198, 245));
+                cell.FillCircle(off + 16, off + 10, 6.5f, new Color(255, 204, 88, glowA));
+                cell.BlendPixel(off + 16 + (f == 1 ? -1 : f == 3 ? 1 : 0), off + 9 - (f & 1), new Color(255, 250, 198, 245));
                 break;
             }
 
@@ -250,15 +315,15 @@ public sealed partial class TibiaTerrainAtlas
                 if (f is 1 or 2)
                 {
                     var sporeCol = kind == DecorKind.MushroomGold ? new Color(255, 240, 132, 215) : new Color(255, 214, 196, 200);
-                    cell.BlendPixel(13 + f * 2, 11 - (f & 1) * 2, sporeCol);
+                    cell.BlendPixel(off + 13 + f * 2, off + 11 - (f & 1) * 2, sporeCol);
                 }
                 break;
 
             // Rocha com cristal: brilho cintilante
             case DecorKind.CrystalRock:
-                cell.BlendPixel(12 + (f * 2), 14 + (f & 1) * 2, new Color(216, 252, 255, 235));
+                cell.BlendPixel(off + 12 + (f * 2), off + 14 + (f & 1) * 2, new Color(216, 252, 255, 235));
                 if (f is 1 or 3)
-                    cell.BlendPixel(19 - f, 18, new Color(138, 234, 255, 200));
+                    cell.BlendPixel(off + 19 - f, off + 18, new Color(138, 234, 255, 200));
                 break;
 
             // Teia de aranha tremulando levemente na corrente de ar
@@ -268,7 +333,7 @@ public sealed partial class TibiaTerrainAtlas
 
             // Poço de pedra: brilho sutil da água lá dentro
             case DecorKind.StoneWell:
-                cell.BlendPixel(14 + (f & 1) * 3, 15 + ((f >> 1) & 1), new Color(184, 236, 255, 210));
+                cell.BlendPixel(off + 14 + (f & 1) * 3, off + 15 + ((f >> 1) & 1), new Color(184, 236, 255, 210));
                 break;
         }
     }

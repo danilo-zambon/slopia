@@ -191,8 +191,8 @@ public sealed class Phase2RpgTests
             // Aloca +1 em MAG
             sim.EnqueueCommand(player.Record.Id, new AllocateStatIntent(StatKind.Mag));
 
-            // Desbloqueia nó conectado do Anel 1 da Constelação Unificada
-            var ring1Node = sheet.AvailableTreeNodes.First(n => n.Ring == 1 && n.RequiredLevel <= 2);
+            // Desbloqueia nó conectado do Anel 1 da Constelação Unificada (custo 1 ponto)
+            var ring1Node = sheet.AvailableTreeNodes.First(n => n.Ring == 1 && n.RequiredLevel <= 2 && n.PointCost == 1);
             player.Record.Level = Math.Max(2, ring1Node.RequiredLevel);
             sim.EnqueueCommand(player.Record.Id, new UnlockSkillNodeIntent(ring1Node.NodeId));
 

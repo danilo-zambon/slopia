@@ -1298,6 +1298,32 @@ public sealed class TibiaPixelCanvas
     /// 1) Scale2x / EPX consciente de bordas (suaviza diagonais sem borrar, respeitando os limites de cada célula do atlas para ZERO sangramento!);
     /// 2) Relevo direcional 2.5D HD (luz quente NW + sombra fria SE + micro-chanfro especular de silhueta).
     /// <summary>
+    /// Duplica o canvas em escala inteira exata 2× (1 pixel 32×32 -> bloco nítido 2×2 em 64×64)
+    /// preservando 100% os pixels originais desenhados à mão dos sprites do Tibia sem qualquer borramento ou filtro.
+    /// </summary>
+    public TibiaPixelCanvas UpscaleExact2x()
+    {
+        var dst = new TibiaPixelCanvas(Width * 2, Height * 2);
+        for (var y = 0; y < Height; y++)
+        {
+            var dy = y * 2;
+            var srcRow = y * Width;
+            var dstRow0 = dy * dst.Width;
+            var dstRow1 = (dy + 1) * dst.Width;
+            for (var x = 0; x < Width; x++)
+            {
+                var p = Pixels[srcRow + x];
+                var dx = x * 2;
+                dst.Pixels[dstRow0 + dx] = p;
+                dst.Pixels[dstRow0 + dx + 1] = p;
+                dst.Pixels[dstRow1 + dx] = p;
+                dst.Pixels[dstRow1 + dx + 1] = p;
+            }
+        }
+        return dst;
+    }
+
+    /// <summary>
     /// Eleva o canvas para resolução 2.5D HD 2× detalhada (refinamento de curvas xBR/EPX com preservação
     /// estrita de contornos escuros 1px + micro-sombreamento direcional 2.5D NW→SE + wrapEdges seamless em terrenos!).
     /// Pré-calculado uma única vez no carregamento (0 ms por quadro em 60 FPS!).

@@ -568,7 +568,7 @@ public sealed class TibiaBattleRenderer
                 var tile = (y == 0 && _currentBiome is BiomeType.Volcano or BiomeType.Ashlands)
                     ? TileType.Lava
                     : ((y == 0 && _currentBiome == BiomeType.Swamp) ? TileType.Water : groundTile);
-                var variant = tile is TileType.Lava or TileType.Water ? (waterFrame + x) : (TibiaPixelCanvas.PixelHash(x, y, 83) & 3);
+                var variant = tile is TileType.Lava or TileType.Water ? (waterFrame + x) : ((x & 3) | ((y & 3) << 2));
                 var src = _gfx.Terrain.GetGroundSourceRect(tile, variant);
                 var dst = new Rectangle((int)(x * tileW) + shakeX, (int)(y * tileH), (int)MathF.Ceiling(tileW), (int)MathF.Ceiling(tileH));
                 sb.Draw(_gfx.Terrain.GroundTexture, dst, src, Color.White);
@@ -597,7 +597,7 @@ public sealed class TibiaBattleRenderer
             var pk = isTorch ? TibiaTerrainAtlas.PropKind.Campfire : borderProp;
             var pFrame = (isTorch || pk == TibiaTerrainAtlas.PropKind.Crystal) ? ((propFrame + dx) & 3) : 0;
             var src = _gfx.Terrain.GetPropSourceRect(pk, pFrame);
-            var dst = new Rectangle((int)(dx * tileW) + shakeX, (int)(tileH * 0.25f), (int)MathF.Ceiling(tileW), (int)MathF.Ceiling(tileH * 1.5f));
+            var dst = new Rectangle((int)((dx - 1) * tileW) + shakeX, (int)(-tileH * 0.25f), (int)MathF.Ceiling(tileW * 2f), (int)MathF.Ceiling(tileH * 2f));
             sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White);
             if (isTorch)
             {

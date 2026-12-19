@@ -460,7 +460,7 @@ public sealed class TibiaWorldRenderer
                     {
                         var underTile = ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, groundTile, tileBiome);
                         groundGrid[gx, gy] = underTile;
-                        var underVar = (mx & 1) | ((my & 1) << 1);
+                        var underVar = (mx & 3) | ((my & 3) << 2);
                         sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(underTile, underVar), Color.White);
                     }
                     else
@@ -473,12 +473,11 @@ public sealed class TibiaWorldRenderer
                 else
                 {
                     // Apenas líquidos (Água e Lava) animam com waterFrame;
-                    // demais pisos usam tiling espacial periódico 2×2 ((mx&1)|((my&1)<<1)) para manter padrões de
-                    // masmorras, pisos de pedra, tábuas de madeira e grama perfeitamente orientados e sem divisórias!
+                    // demais pisos usam a matriz espacial completa 4×4 ((mx&3)|((my&3)<<2)) nativa do Tibia!
                     var isFluid = groundTile is TileType.Water or TileType.DeepWater or TileType.Lava;
                     var variant = isFluid
                         ? waterFrame
-                        : ((mx & 1) | ((my & 1) << 1));
+                        : ((mx & 3) | ((my & 3) << 2));
 
                     var src = _gfx.Terrain.GetGroundSourceRect(groundTile, variant);
                     sb.Draw(_gfx.Terrain.GroundTexture, dst, src, Color.White);
@@ -537,26 +536,18 @@ public sealed class TibiaWorldRenderer
                     neighborOverlayTypes.Sort((a, b) => TibiaTerrainAtlas.GetTerrainTransitionPriority(a).CompareTo(TibiaTerrainAtlas.GetTerrainTransitionPriority(b)));
 
                 var dst = new Rectangle(dstX, dstY, dstW, dstH);
-                var pN = TibiaTerrainAtlas.GetTerrainTransitionPriority(n);
-                var pE = TibiaTerrainAtlas.GetTerrainTransitionPriority(e);
-                var pS = TibiaTerrainAtlas.GetTerrainTransitionPriority(s);
-                var pW = TibiaTerrainAtlas.GetTerrainTransitionPriority(w);
 
                 foreach (var ov in neighborOverlayTypes)
                 {
-                    var ovPrio = TibiaTerrainAtlas.GetTerrainTransitionPriority(ov);
                     var hasN = n == ov;
                     var hasE = e == ov;
                     var hasS = s == ov;
                     var hasW = w == ov;
 
-                    // Em junções de 3 biomas/terrenos (ex.: Grama ao Norte + Areia ao Oeste de um Rio),
-                    // a camada de maior prioridade completa a quina externa arredondada (OuterNW/NE/SW/SE)
-                    // mantendo 100% dos blocos e curvas conectados sem quinas quadradas!
-                    var covN = pN > myPrio && pN <= ovPrio;
-                    var covE = pE > myPrio && pE <= ovPrio;
-                    var covS = pS > myPrio && pS <= ovPrio;
-                    var covW = pW > myPrio && pW <= ovPrio;
+                    var outNW = hasN && hasW;
+                    var outNE = hasN && hasE;
+                    var outSW = hasS && hasW;
+                    var outSE = hasS && hasE;
 
                     void DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece piece)
                     {
@@ -564,16 +555,17 @@ public sealed class TibiaWorldRenderer
                             sb.Draw(_gfx.Terrain.TerrainTransitionsTexture, dst, src, Color.White);
                     }
 
-                    if (hasN) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeN);
-                    if (hasE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeE);
-                    if (hasS) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
-                    if (hasW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
+                    // Regra 12-peças sem sobreposição dupla estilo RME/Tibia:
+                    // Outer já contém os 2 lados completos + curva côncava; Edge só desenha lados não cobertos por Outer!
+                    if (outNW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
+                    if (outNE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
+                    if (outSW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
+                    if (outSE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
 
-                    // Quinas externas côncavas arredondadas (tanto para mesmo terreno quanto junções de 2 terrenos!)
-                    if ((hasN && covW) || (hasW && covN)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
-                    if ((hasN && covE) || (hasE && covN)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
-                    if ((hasS && covW) || (hasW && covS)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
-                    if ((hasS && covE) || (hasE && covS)) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
+                    if (hasN && !outNW && !outNE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeN);
+                    if (hasE && !outNE && !outSE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeE);
+                    if (hasS && !outSW && !outSE) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
+                    if (hasW && !outNW && !outSW) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
 
                     // Quinas internas convexas diagonais suaves (quando apenas o diagonal muda)
                     if (!hasN && !hasW && nw == ov) DrawPiece(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNW);
@@ -676,14 +668,19 @@ public sealed class TibiaWorldRenderer
                         sb.Draw(_gfx.Terrain.ShoreEdgeTransitionsTexture, dst, src, Color.White);
                     }
 
-                    if (hasN) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeN);
-                    if (hasE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeE);
-                    if (hasS) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
-                    if (hasW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
-                    if (hasN && hasW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
-                    if (hasN && hasE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
-                    if (hasS && hasW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
-                    if (hasS && hasE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
+                    var outNW = hasN && hasW;
+                    var outNE = hasN && hasE;
+                    var outSW = hasS && hasW;
+                    var outSE = hasS && hasE;
+
+                    if (outNW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNW);
+                    if (outNE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterNE);
+                    if (outSW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSW);
+                    if (outSE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.OuterSE);
+                    if (hasN && !outNW && !outNE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeN);
+                    if (hasE && !outNE && !outSE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeE);
+                    if (hasS && !outSW && !outSE) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeS);
+                    if (hasW && !outNW && !outSW) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.EdgeW);
                     if (!hasN && !hasW && hasNw) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNW);
                     if (!hasN && !hasE && hasNe) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.InnerNE);
                     if (!hasS && !hasW && hasSw) DrawShore(TibiaTerrainAtlas.TerrainTransitionPiece.InnerSW);
@@ -826,39 +823,30 @@ public sealed class TibiaWorldRenderer
                 if (giantClaimed[gx, gy])
                     continue;
 
+                // Retângulo 2×2 nativo do Tibia ancorado no canto inferior-direito (mx, my) com precisão inteira zero-seam!
+                var dst2X = (int)MathF.Floor(WorldToScreenX(mx - 1));
+                var dst2Y = (int)MathF.Floor(WorldToScreenY(my - 1));
+                var dst2Right = (int)MathF.Floor(WorldToScreenX(mx + 1));
+                var dst2Bottom = (int)MathF.Floor(WorldToScreenY(my + 1));
+                var dst2W = dst2Right - dst2X;
+                var dst2H = dst2Bottom - dst2Y;
+                var tile1X = (int)MathF.Floor(WorldToScreenX(mx));
+                var tile1Y = (int)MathF.Floor(WorldToScreenY(my));
+                var tile1Dst = new Rectangle(tile1X, tile1Y, dst2Right - tile1X, dst2Bottom - tile1Y);
+                var isFullTibia = Slopia.Core.Sprites.OtspSpritePack.Preferred?.IsFullTibiaClientPack == true;
+
                 if (!TibiaTerrainAtlas.HasOverhangingProp(tile))
                 {
-                    // Decorações vivas determinísticas com tamanhos variados (incluindo objetos >1 tile!) e cadeiras viradas para a mesa!
+                    // Decorações vivas em densidade de pixels 1:1 nativa do Tibia (64×64 -> 2×2 tiles sem distorção!)
                     if (TryPickAmbientDecor(grid, gx, gy, gridW, gridH, mx, my, world.CurrentZ, out var decorKind, out var decorFlipX, out var decorOffsetX))
                     {
-                        var dLeft = WorldToScreenX(mx);
-                        var dBottom = WorldToScreenY(my + 1);
-                        var sizeVar = 0.94f + ((TibiaPixelCanvas.PixelHash(mx, my, 9029) % 28) / 100f); // 0.94..1.21 variação orgânica!
-                        var (dScaleW, dScaleH) = decorKind switch
+                        var offPx = (int)MathF.Round(decorOffsetX * tilePx);
+                        var decorDst = new Rectangle(dst2X + offPx, dst2Y, dst2W, dst2H);
+                        if (decorDst.Right >= -tilePx && decorDst.X <= pixelWidth + tilePx && decorDst.Bottom >= -tilePx && decorDst.Y <= pixelHeight + tilePx)
                         {
-                            TibiaTerrainAtlas.DecorKind.FallenLog => (1.78f, 1.18f),               // Tronco caído comprido (>1 tile!)
-                            TibiaTerrainAtlas.DecorKind.StreetLamp => (1.36f, 1.52f),              // Poste alto de rua
-                            TibiaTerrainAtlas.DecorKind.CactusTall => (1.38f * sizeVar, 1.54f * sizeVar),
-                            TibiaTerrainAtlas.DecorKind.Bookshelf => (1.42f, 1.48f),               // Estante grande encostada na parede
-                            TibiaTerrainAtlas.DecorKind.BenchWood => (1.44f, 1.12f),               // Banco comprido (>1 tile!)
-                            TibiaTerrainAtlas.DecorKind.WoodTable => (1.32f, 1.24f),               // Mesa robusta
-                            TibiaTerrainAtlas.DecorKind.WoodChair or TibiaTerrainAtlas.DecorKind.VelvetChair => (1.04f, 1.04f),
-                            TibiaTerrainAtlas.DecorKind.BerryBush or TibiaTerrainAtlas.DecorKind.LeafyBush => (1.28f * sizeVar, 1.26f * sizeVar),
-                            TibiaTerrainAtlas.DecorKind.CrystalRock => (1.26f * sizeVar, 1.34f * sizeVar),
-                            TibiaTerrainAtlas.DecorKind.BarrelLarge or TibiaTerrainAtlas.DecorKind.CrateStacked or TibiaTerrainAtlas.DecorKind.LogPile => (1.28f, 1.28f),
-                            TibiaTerrainAtlas.DecorKind.BarrelWood or TibiaTerrainAtlas.DecorKind.CrateWood => (1.14f, 1.14f),
-                            TibiaTerrainAtlas.DecorKind.PottedPlantFlower or TibiaTerrainAtlas.DecorKind.PottedPlantSprout or TibiaTerrainAtlas.DecorKind.CeramicVase => (1.14f, 1.18f),
-                            TibiaTerrainAtlas.DecorKind.FernPlant or TibiaTerrainAtlas.DecorKind.MushroomRed or TibiaTerrainAtlas.DecorKind.MushroomGold => (1.10f * sizeVar, 1.10f * sizeVar),
-                            _ => (1.04f, 1.04f)
-                        };
-                        var dW = tilePx * dScaleW;
-                        var dH = tilePx * dScaleH;
-                        var dDrawX = dLeft + (tilePx - dW) * 0.5f + (decorOffsetX * tilePx);
-                        var dDrawY = dBottom - dH;
-                        if (dDrawX + dW >= -tilePx && dDrawX <= pixelWidth + tilePx)
-                        {
-                            var decorDst = new Rectangle((int)MathF.Round(dDrawX), (int)MathF.Round(dDrawY), (int)MathF.Ceiling(dW), (int)MathF.Ceiling(dH));
-                            var fx = decorFlipX ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+                            // Em Tibia 45° NW->SE, nunca espelha móveis/objetos isométricos para não inverter a projeção!
+                            var allowFlip = !isFullTibia || decorKind is TibiaTerrainAtlas.DecorKind.WoodChair or TibiaTerrainAtlas.DecorKind.VelvetChair;
+                            var fx = (allowFlip && decorFlipX) ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
                             var decorFrame = TibiaTerrainAtlas.IsAnimatedDecor(decorKind)
                                 ? (((TibiaTerrainAtlas.IsFastAnimatedDecor(decorKind) ? propFrame : windFrame) + ((mx * 5 + my * 3) & 3)) & 3)
                                 : 0;
@@ -867,14 +855,18 @@ public sealed class TibiaWorldRenderer
                             if (decorKind == TibiaTerrainAtlas.DecorKind.WoodTable && (TibiaPixelCanvas.PixelHash(mx, my, 2741) % 100) < 68)
                             {
                                 var candleFrame = (propFrame + ((mx + my) & 3)) & 3;
-                                var candleDst = new Rectangle(decorDst.X + (int)(decorDst.Width * 0.08f), decorDst.Y - (int)(decorDst.Height * 0.14f), (int)(decorDst.Width * 0.84f), (int)(decorDst.Height * 0.84f));
+                                var candleDst = new Rectangle(
+                                    tile1Dst.X + offPx - (int)(tilePx * 0.22f),
+                                    tile1Dst.Y - (int)(tilePx * 0.34f),
+                                    tile1Dst.Width,
+                                    tile1Dst.Height);
                                 sb.Draw(_gfx.Terrain.WallArchTexture, candleDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.TableCandle, candleFrame), Color.White);
                                 lightSources.Add((candleDst.Center.X, candleDst.Center.Y, new Color(255, 198, 96, 92), tilePx * 1.85f));
                             }
                             if (TibiaTerrainAtlas.IsLightEmittingDecor(decorKind))
                             {
                                 var lampFlicker = 1f + MathF.Sin((float)_elapsed * 11f + mx * 1.7f + my) * 0.08f;
-                                lightSources.Add((dDrawX + dW * 0.5f, dBottom - dH * 0.76f, new Color(255, 198, 96, 118), tilePx * 2.5f * lampFlicker));
+                                lightSources.Add((tile1Dst.X + tile1Dst.Width * 0.25f, tile1Dst.Y - tilePx * 0.35f, new Color(255, 198, 96, 118), tilePx * 2.5f * lampFlicker));
                             }
                         }
                     }
@@ -882,48 +874,24 @@ public sealed class TibiaWorldRenderer
                 }
 
                 var baseLeft = WorldToScreenX(mx);
-                var naturalVar = 0.92f + ((TibiaPixelCanvas.PixelHash(mx, my, 6133) % 24) / 100f); // 0.92..1.15 variação orgânica de porte!
-                var propScale = tile switch
-                {
-                    TileType.Tree => 2.10f * naturalVar,       // Árvores com porte variado (1.93× .. 2.42× tiles — florestas vivas!)
-                    TileType.Mountain => 1.95f * naturalVar,
-                    TileType.Fountain => 2.48f,                // Fonte monumental da praça com ampla bacia d'água na base!
-                    TileType.Monument => 1.72f,
-                    TileType.Waystone => 1.60f,
-                    TileType.DungeonPortal => 1.58f,
-                    TileType.Altar => 1.52f,
-                    TileType.Forge => 1.50f,
-                    TileType.EnemyBanner => 1.44f,
-                    TileType.Crystal => 1.34f * naturalVar,
-                    TileType.Campfire => 1.22f,
-                    TileType.TreasureChest => 1.22f,
-                    _ => 1.0f                                  // Muros e Portas mantêm 1.0× exato para encaixe contínuo!
-                };
-                var drawW = tilePx * propScale;
-                var drawH = drawW * 1.5f;
-                var drawLeft = baseLeft + (tilePx - drawW) * 0.5f;
-                if (drawLeft + drawW < -tilePx || drawLeft > pixelWidth + tilePx || rowBottomY < -tilePx || rowBottomY - drawH > pixelHeight + tilePx)
+                if (dst2Right < -tilePx || dst2X > pixelWidth + tilePx || dst2Bottom < -tilePx || dst2Y > pixelHeight + tilePx)
                     continue;
 
-                var dst = new Rectangle(
-                    (int)MathF.Round(drawLeft),
-                    (int)MathF.Round(rowBottomY - drawH),
-                    (int)MathF.Ceiling(drawW),
-                    (int)MathF.Ceiling(drawH));
+                var dst = new Rectangle(dst2X, dst2Y, dst2W, dst2H);
 
                 if (TibiaTerrainAtlas.TryGetConnectedWallKind(tile, out var wallKind))
                 {
                     var wMask = ComputeWallMask(grid, gx, gy, gridW, gridH, tile);
-                    // Sombra projetada no chão a Sul e Leste (iluminação NW estilo Tibia!) para destacar paredes do piso!
+                    // Sombra projetada no chão a Sul e Leste (ancorada no tile real (mx, my)!)
                     if ((wMask & TibiaTerrainAtlas.MaskS) == 0)
                     {
-                        var shS = new Rectangle(dst.X, (int)MathF.Floor(rowBottomY), dst.Width, Math.Max(6, (int)(tilePx * 0.24f)));
-                        sb.Draw(_gfx.Terrain.WhitePixelTexture, shS, new Color(10, 12, 20, 92));
+                        var shS = new Rectangle(tile1Dst.X, tile1Dst.Bottom, tile1Dst.Width, Math.Max(4, (int)(tilePx * 0.18f)));
+                        sb.Draw(_gfx.Terrain.WhitePixelTexture, shS, new Color(10, 12, 20, 78));
                     }
                     if ((wMask & TibiaTerrainAtlas.MaskE) == 0)
                     {
-                        var shE = new Rectangle(dst.Right, (int)MathF.Floor(rowBottomY - tilePx * 0.88f), Math.Max(6, (int)(tilePx * 0.20f)), (int)MathF.Ceiling(tilePx * 0.96f));
-                        sb.Draw(_gfx.Terrain.WhitePixelTexture, shE, new Color(10, 12, 20, 78));
+                        var shE = new Rectangle(tile1Dst.Right, tile1Dst.Y, Math.Max(4, (int)(tilePx * 0.16f)), tile1Dst.Height);
+                        sb.Draw(_gfx.Terrain.WhitePixelTexture, shE, new Color(10, 12, 20, 68));
                     }
                     var wSrc = _gfx.Terrain.GetConnectedWallSourceRect(wallKind, wMask);
                     sb.Draw(_gfx.Terrain.ConnectedWallsTexture, dst, wSrc, Color.White);
@@ -937,7 +905,8 @@ public sealed class TibiaWorldRenderer
                             (gx > 0 && grid[gx - 1, gy] == TileType.Door) ||
                             (gx + 1 < gridW && grid[gx + 1, gy] == TileType.Door);
                         var isHorizontalWall = (wMask & TibiaTerrainAtlas.MaskW) != 0 && (wMask & TibiaTerrainAtlas.MaskE) != 0;
-                        var faceDst = new Rectangle(dst.X, (int)MathF.Round(rowBottomY - tilePx * 0.96f), dst.Width, (int)MathF.Ceiling(tilePx * 0.96f));
+                        var faceShift = isFullTibia ? (int)(tilePx * 0.24f) : 0;
+                        var faceDst = new Rectangle(tile1Dst.X - faceShift, (int)MathF.Round(rowBottomY - tilePx * 1.12f), tile1Dst.Width, (int)MathF.Ceiling(tilePx * 0.96f));
 
                         if (!adjDoor && isHorizontalWall &&
                             wallKind is TibiaTerrainAtlas.ConnectedWallKind.StoneWall or TibiaTerrainAtlas.ConnectedWallKind.WoodWall &&
@@ -945,7 +914,6 @@ public sealed class TibiaWorldRenderer
                             southTile is TileType.TownFloor or TileType.Road or TileType.Grass or TileType.Sand or TileType.Snow &&
                             ((mx + my * 3) & 3) == 1)
                         {
-                            // Janela medieval com venezianas (acende luz âmbar acolhedora ao Entardecer e à Noite!)
                             var litNight = world.CurrentZ < 0 || world.TimePhase is WorldTimePhase.Dusk or WorldTimePhase.Night;
                             var winKind = litNight ? TibiaTerrainAtlas.WallArchKind.WindowNight : TibiaTerrainAtlas.WallArchKind.WindowDay;
                             sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(winKind, propFrame), Color.White);
@@ -957,7 +925,6 @@ public sealed class TibiaWorldRenderer
                                  southTile is TileType.TownFloor or TileType.Road or TileType.DungeonFloor or TileType.CaveFloor or TileType.HouseFloor or TileType.RuinsFloor &&
                                  (TibiaPixelCanvas.PixelHash(mx, my, 4919) % 100) < 22)
                         {
-                            // Tocha medieval de ferro presa na parede (chama animada 4 quadros + luz quente dinâmica!)
                             var torchFrame = (propFrame + ((mx + my) & 3)) & 3;
                             sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.WallTorch, torchFrame), Color.White);
                             var flicker = 1f + MathF.Sin((float)_elapsed * 12f + mx * 1.3f + my) * 0.08f;
@@ -966,9 +933,8 @@ public sealed class TibiaWorldRenderer
                         else if (wallKind is TibiaTerrainAtlas.ConnectedWallKind.StoneWall or TibiaTerrainAtlas.ConnectedWallKind.CaveWall &&
                                  (TibiaPixelCanvas.PixelHash(mx, my, 7127) % 100) < 34)
                         {
-                            // Musgo / umidade orgânica na base do muro de pedra
                             var mossVar = TibiaPixelCanvas.PixelHash(mx, my, 317) & 3;
-                            sb.Draw(_gfx.Terrain.WallArchTexture, faceDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.WallMossBase, mossVar), Color.White);
+                            sb.Draw(_gfx.Terrain.WallArchTexture, tile1Dst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.WallMossBase, mossVar), Color.White);
                         }
                     }
                 }
@@ -976,6 +942,8 @@ public sealed class TibiaWorldRenderer
                 {
                     var doorFrame = UpdateAndGetDoorAnimFrame(world, mx, my);
                     var (doorProp, doorEffects) = PickDoorPropAndFlip(grid, gx, gy, gridW, gridH);
+                    if (isFullTibia)
+                        doorEffects = SpriteEffects.None; // Nunca espelha portas isométricas 45° NW->SE do Tibia!
                     var src = _gfx.Terrain.GetPropSourceRect(doorProp, doorFrame);
                     sb.Draw(_gfx.Terrain.PropsTexture, dst, src, Color.White, 0f, Vector2.Zero, doorEffects, 0f);
                 }
@@ -989,7 +957,6 @@ public sealed class TibiaWorldRenderer
                     }
                     else if (tile is TileType.Tree or TileType.EnemyBanner)
                     {
-                        // Ondas de vento orgânicas percorrendo a floresta e bandeiras!
                         pf = (windFrame + ((mx * 3 + my * 5) & 3)) & 3;
                     }
                     else
@@ -1001,9 +968,10 @@ public sealed class TibiaWorldRenderer
 
                     if (tile is TileType.Tree or TileType.Fountain or TileType.Waystone or TileType.Monument or TileType.TreasureChest or TileType.Crystal or TileType.Altar or TileType.Forge)
                     {
-                        var shW = drawW * (tile == TileType.Tree ? 0.72f : 0.84f);
-                        var shH = tilePx * (tile == TileType.Tree ? 0.54f : 0.44f);
-                        var shRect = new Rectangle((int)(baseLeft + tilePx * 0.5f - shW * 0.5f), (int)(rowBottomY - shH * 0.85f), (int)shW, (int)shH);
+                        var shW = tilePx * (tile == TileType.Fountain ? 1.75f : (tile == TileType.Tree ? 1.35f : 0.92f));
+                        var shH = tilePx * (tile == TileType.Tree ? 0.52f : 0.44f);
+                        var shCenterX = tile is TileType.Tree or TileType.Fountain ? (dst2X + dst2W * 0.54f) : (baseLeft + tilePx * 0.5f);
+                        var shRect = new Rectangle((int)(shCenterX - shW * 0.5f), (int)(rowBottomY - shH * 0.85f), (int)shW, (int)shH);
                         sb.Draw(_gfx.Terrain.ShadowEllipseTexture, shRect, Color.White);
                     }
 
@@ -2004,10 +1972,11 @@ public sealed class TibiaWorldRenderer
         if (buildings.Count == 0)
             return;
 
-        // 2. Renderiza cada telhado oblíquo 45° com fade suave ao entrar/sair
+        // 2. Renderiza cada telhado oblíquo 45° alinhado ao topo (-0.5, -0.5) das paredes isométricas do Tibia!
         var isAstralZone = world.ZoneName.Contains("Astral", StringComparison.OrdinalIgnoreCase);
-        var obliqueShiftX = -tilePx * 0.16f;
-        var obliqueShiftY = -tilePx * 0.56f;
+        var fullTibiaRoof = Slopia.Core.Sprites.OtspSpritePack.Preferred?.IsFullTibiaClientPack == true;
+        var obliqueShiftX = fullTibiaRoof ? -tilePx * 0.50f : -tilePx * 0.16f;
+        var obliqueShiftY = fullTibiaRoof ? -tilePx * 0.50f : -tilePx * 0.56f;
 
         foreach (var b in buildings)
         {
@@ -2126,20 +2095,21 @@ public sealed class TibiaWorldRenderer
                     ? (raw is TileType.Tree ? TileType.Grass : TileType.TownFloor)
                     : raw;
                 var isFluid = ground is TileType.Water or TileType.DeepWater or TileType.Lava;
-                var variant = isFluid ? waterFrame : ((mx & 1) | ((my & 1) << 1));
+                var variant = isFluid ? waterFrame : ((mx & 3) | ((my & 3) << 2));
                 var dst = new Rectangle(dstX, dstY, dstW, dstH);
                 sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(ground, variant), depthTint);
             }
         }
 
-        // Passo B: props principais (árvores, fontes, muros, montanhas) do andar inferior para dar vida ao panorama abaixo!
+        // Passo B: props principais (árvores, fontes, muros, montanhas) do andar inferior em 2×2 nativo!
         for (var my = minMy - 1; my <= maxMy; my++)
         {
             var ly = my - _originY;
             if (ly < 0 || ly >= belowRows.Length) continue;
             var rowStr = belowRows[ly];
-            var rowBottomY = worldToScreenY(my + 2);
-            if (rowBottomY < -tilePx || rowBottomY - tilePx * 2.5f > pixelHeight) continue;
+            var dst2Y = (int)MathF.Floor(worldToScreenY(my));
+            var dst2H = (int)MathF.Floor(worldToScreenY(my + 2)) - dst2Y;
+            if (dst2Y + dst2H < -tilePx || dst2Y > pixelHeight) continue;
 
             for (var mx = minMx - 1; mx <= maxMx; mx++)
             {
@@ -2148,12 +2118,11 @@ public sealed class TibiaWorldRenderer
                 var raw = TileGlyphs.FromChar(rowStr[lx]);
                 if (!TibiaTerrainAtlas.HasOverhangingProp(raw)) continue;
 
-                var drawW = raw == TileType.Tree ? tilePx * 1.85f : (raw == TileType.Fountain ? tilePx * 2.1f : tilePx);
-                var drawH = drawW * 1.5f;
-                var left = worldToScreenX(mx + 1) + (tilePx - drawW) * 0.5f;
-                if (left + drawW < -tilePx || left > pixelWidth + tilePx) continue;
+                var dst2X = (int)MathF.Floor(worldToScreenX(mx));
+                var dst2W = (int)MathF.Floor(worldToScreenX(mx + 2)) - dst2X;
+                if (dst2X + dst2W < -tilePx || dst2X > pixelWidth + tilePx) continue;
 
-                var dst = new Rectangle((int)MathF.Round(left), (int)MathF.Round(rowBottomY - drawH), (int)MathF.Ceiling(drawW), (int)MathF.Ceiling(drawH));
+                var dst = new Rectangle(dst2X, dst2Y, dst2W, dst2H);
                 var pk = TibiaTerrainAtlas.PickPropForTile(raw, fallbackBiome);
                 sb.Draw(_gfx.Terrain.PropsTexture, dst, _gfx.Terrain.GetPropSourceRect(pk, 0), propDepthTint);
             }

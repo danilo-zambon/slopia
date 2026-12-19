@@ -109,7 +109,12 @@ public sealed partial class TibiaTerrainAtlas
             for (var mask = 0; mask < 16; mask++)
             {
                 var cell = new TibiaPixelCanvas(PropWidth, PropHeight);
-                PaintConnectedWall(cell, kind, mask);
+                if (!TryPaintOtspConnectedWall(cell, kind, mask))
+                {
+                    var legacy = new TibiaPixelCanvas(32, 48);
+                    PaintConnectedWallFallback(legacy, kind, mask);
+                    cell.BlitFrom(legacy, 32, 16);
+                }
                 atlas.BlitFrom(cell, mask * PropWidth, row * PropHeight);
             }
         }
@@ -117,11 +122,8 @@ public sealed partial class TibiaTerrainAtlas
         return atlas;
     }
 
-    private static void PaintConnectedWall(TibiaPixelCanvas c, ConnectedWallKind kind, int mask)
+    private static void PaintConnectedWallFallback(TibiaPixelCanvas c, ConnectedWallKind kind, int mask)
     {
-        if (TryPaintOtspConnectedWall(c, kind, mask))
-            return;
-
         var hasN = (mask & MaskN) != 0;
         var hasE = (mask & MaskE) != 0;
         var hasS = (mask & MaskS) != 0;

@@ -172,7 +172,9 @@ public sealed partial class TibiaCreatureAtlas
             tint: tint,
             tintStrength: tintStrength);
 
-        var hdCrop = rawCrop.UpscaleToHd25D(unionW, unionH, reliefStrength: 0.24f);
+        var hdCrop = pack.IsFullTibiaClientPack
+            ? rawCrop.UpscaleExact2x()
+            : rawCrop.UpscaleToHd25D(unionW, unionH, reliefStrength: 0.24f);
         var hdRgba = new byte[hdCrop.Width * hdCrop.Height * 4];
         for (var i = 0; i < hdCrop.Pixels.Length; i++)
         {

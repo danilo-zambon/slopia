@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Slopia.Core.Models;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Client.Graphics;
 
@@ -112,20 +113,26 @@ public sealed partial class TibiaTerrainAtlas
 
     private TibiaPixelCanvas BuildTerrainTransitionsAtlas()
     {
-        // Constrói diretamente em resolução HD 64×64 copiando da amostra real do terreno (GroundTexture),
-        // recortada por uma máscara orgânica pixelada em grade nativa 32×32 (blocos nítidos 2×2 sem desfoque alfa!):
-        // - 100% mesma cor e relevo do piso base (zero emenda de brilho entre piso e borda)
-        // - Silhueta natural pixelada (tufos, ondas, degraus pixel-art de 1-2 px) que casa 0.00px nas emendas e quinas!
+        // Quando o cliente Tibia completo (pixelart/) está presente, carrega as BORDAS 12-PEÇAS REAIS DESENHADAS À MÃO DO TIBIA
+        // (#4531..#4542 Grama/Vegetação, #4543..#4554 Calçamento/Pedra, #4503..#4514 Neve) com UpscaleExact2x() 1:1,
+        // e para os demais pisos recorta a textura real 1:1 sem qualquer desfoque ou filtro emboss!
         var atlas = new TibiaPixelCanvas(12 * HdTileSize, TransitionGroundOrder.Length * HdTileSize);
+        var pack = OtspSpritePack.Preferred;
+        var isFullTibia = pack?.IsFullTibiaClientPack == true;
 
         for (var row = 0; row < TransitionGroundOrder.Length; row++)
         {
             var tile = TransitionGroundOrder[row];
             _transitionRows[tile] = row;
 
+            if (isFullTibia && TryBuildNativeTibiaBorderRow(atlas, pack!, tile, row))
+                continue;
+
             var baseSample = new TibiaPixelCanvas(TileSize, TileSize);
             PaintGroundTile(baseSample, tile, f: 0);
-            var hdSample = baseSample.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f, wrapEdges: true);
+            var hdSample = isFullTibia
+                ? baseSample.UpscaleExact2x()
+                : baseSample.UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f, wrapEdges: true);
 
             for (var p = 0; p < 12; p++)
             {
@@ -137,6 +144,78 @@ public sealed partial class TibiaTerrainAtlas
         }
 
         return atlas;
+    }
+
+    private static bool TryBuildNativeTibiaBorderRow(TibiaPixelCanvas atlas, OtspSpritePack pack, TileType tile, int row)
+    {
+        // Conjuntos 12-peças reais verificados visualmente em arch_sheet.png:
+        // Ordem no enum TerrainTransitionPiece:
+        // [0..3] EdgeN, EdgeE, EdgeS, EdgeW
+        // [4..7] OuterNW, OuterNE, OuterSW, OuterSE
+        // [8..11] InnerNW, InnerNE, InnerSW, InnerSE
+        int baseId;
+        Color? tint = null;
+        var tintStrength = 0f;
+
+        switch (tile)
+        {
+            case TileType.Grass:
+                baseId = 4531;
+                break;
+            case TileType.JungleFloor:
+                baseId = 4531;
+                tint = new Color(34, 118, 38);
+                tintStrength = 0.22f;
+                break;
+            case TileType.SavannaGrass:
+                baseId = 4531;
+                tint = new Color(194, 168, 72);
+                tintStrength = 0.34f;
+                break;
+            case TileType.CherryGround:
+                baseId = 4531;
+                tint = new Color(128, 178, 86);
+                tintStrength = 0.16f;
+                break;
+            case TileType.TownFloor:
+                baseId = 4543;
+                break;
+            case TileType.DungeonFloor:
+                baseId = 4543;
+                tint = new Color(82, 84, 96);
+                tintStrength = 0.28f;
+                break;
+            case TileType.RuinsFloor:
+                baseId = 4543;
+                tint = new Color(126, 122, 108);
+                tintStrength = 0.20f;
+                break;
+            case TileType.Snow:
+                baseId = 4503;
+                tint = new Color(244, 250, 255);
+                tintStrength = 0.38f;
+                break;
+            default:
+                return false;
+        }
+
+        // Mapeamento exato entre TerrainTransitionPiece (0..11) e o offset no bloco de 12 sprites do Tibia.dat:
+        // Tibia.dat: +0..+3 = EdgeN,E,S,W | +4..+7 = InnerNW,NE,SW,SE | +8..+11 = OuterNW,NE,SW,SE
+        ReadOnlySpan<int> tibiaOffsets = [0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7];
+
+        for (var p = 0; p < 12; p++)
+        {
+            var itemId = baseId + tibiaOffsets[p];
+            if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
+                return false;
+
+            var cell32 = new TibiaPixelCanvas(TileSize, TileSize);
+            cell32.BlitRgba(rgba, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+            var cellHd = cell32.UpscaleExact2x();
+            atlas.BlitFrom(cellHd, p * HdTileSize, row * HdTileSize);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -302,8 +381,18 @@ public sealed partial class TibiaTerrainAtlas
             {
                 var rx = piece is TerrainTransitionPiece.OuterNE or TerrainTransitionPiece.OuterSE ? (TileSize - fx) : fx;
                 var ry = piece is TerrainTransitionPiece.OuterSW or TerrainTransitionPiece.OuterSE ? (TileSize - fy) : fy;
-                if (rx > bf || ry > bf)
+                if (rx > bf && ry > bf)
                     return (99f, 0f);
+                if (rx > bf)
+                {
+                    var envX = MathF.Abs(MathF.Sin((rx / 16f) * MathF.PI));
+                    return (baseDist - ComputeOrganicWave(rx, organicAmp, seed), envX);
+                }
+                if (ry > bf)
+                {
+                    var envY = MathF.Abs(MathF.Sin((ry / 16f) * MathF.PI));
+                    return (baseDist - ComputeOrganicWave(ry, organicAmp, seed), envY);
+                }
                 var dx = bf - rx;
                 var dy = bf - ry;
                 var theta = MathF.Atan2(dy, dx); // [0, π/2]
@@ -362,38 +451,42 @@ public sealed partial class TibiaTerrainAtlas
                 return MathF.Sqrt(dx * dx + dy * dy) - bandDepth;
             }
 
-            // Quinas externas côncavas (fillet tangencial preenchendo suavemente o canto entre 2 bordas!)
+            // Quinas externas côncavas completas em L (união das 2 bordas + fillet tangencial igual ao Tibia!)
             case TerrainTransitionPiece.OuterNW:
             {
-                if (fx > bf || fy > bf) return 99f;
+                var edge = MathF.Min(fy - bandDepth, fx - bandDepth);
+                if (fx > bf || fy > bf) return edge;
                 var dx = bf - fx;
                 var dy = bf - fy;
-                return filletRadius - MathF.Sqrt(dx * dx + dy * dy);
+                return MathF.Min(edge, filletRadius - MathF.Sqrt(dx * dx + dy * dy));
             }
             case TerrainTransitionPiece.OuterNE:
             {
                 var rx = TileSize - fx;
-                if (rx > bf || fy > bf) return 99f;
+                var edge = MathF.Min(fy - bandDepth, rx - bandDepth);
+                if (rx > bf || fy > bf) return edge;
                 var dx = bf - rx;
                 var dy = bf - fy;
-                return filletRadius - MathF.Sqrt(dx * dx + dy * dy);
+                return MathF.Min(edge, filletRadius - MathF.Sqrt(dx * dx + dy * dy));
             }
             case TerrainTransitionPiece.OuterSW:
             {
                 var ry = TileSize - fy;
-                if (fx > bf || ry > bf) return 99f;
+                var edge = MathF.Min(ry - bandDepth, fx - bandDepth);
+                if (fx > bf || ry > bf) return edge;
                 var dx = bf - fx;
                 var dy = bf - ry;
-                return filletRadius - MathF.Sqrt(dx * dx + dy * dy);
+                return MathF.Min(edge, filletRadius - MathF.Sqrt(dx * dx + dy * dy));
             }
             case TerrainTransitionPiece.OuterSE:
             {
                 var rx = TileSize - fx;
                 var ry = TileSize - fy;
-                if (rx > bf || ry > bf) return 99f;
+                var edge = MathF.Min(ry - bandDepth, rx - bandDepth);
+                if (rx > bf || ry > bf) return edge;
                 var dx = bf - rx;
                 var dy = bf - ry;
-                return filletRadius - MathF.Sqrt(dx * dx + dy * dy);
+                return MathF.Min(edge, filletRadius - MathF.Sqrt(dx * dx + dy * dy));
             }
             default:
                 return 99f;

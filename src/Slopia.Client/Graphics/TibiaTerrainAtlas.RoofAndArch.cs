@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Slopia.Core.Sprites;
 
 namespace Slopia.Client.Graphics;
 
@@ -57,6 +58,15 @@ public sealed partial class TibiaTerrainAtlas
     {
         var styles = Enum.GetValues<RoofStyle>();
         var atlas = new TibiaPixelCanvas(4 * TileSize, styles.Length * TileSize);
+        var pack = OtspSpritePack.Preferred;
+        byte[]? tibiaShingleRgba = null;
+        int shingleW = 0, shingleH = 0;
+        if (pack is { IsFullTibiaClientPack: true } && pack.TryComposeItem(1158, out var sw, out var sh, out var sRgba))
+        {
+            tibiaShingleRgba = sRgba;
+            shingleW = sw;
+            shingleH = sh;
+        }
 
         foreach (var style in styles)
         {
@@ -86,7 +96,18 @@ public sealed partial class TibiaTerrainAtlas
             {
                 var piece = (RoofPiece)p;
                 var cell = new TibiaPixelCanvas(TileSize, TileSize);
-                PaintRoofPiece(cell, style, piece, hi, mid, dark, deep, trim);
+                if (tibiaShingleRgba is not null)
+                {
+                    if (style == RoofStyle.Terracotta)
+                        cell.BlitRgba(tibiaShingleRgba, shingleW, shingleH, 0, 0, TileSize, TileSize);
+                    else
+                        cell.BlitRgbaPaletteMapped(tibiaShingleRgba, shingleW, shingleH, 0, 0, TileSize, TileSize, deep, mid, hi);
+                    PaintTibiaRoofEdgeTrim(cell, piece, hi, dark, deep, trim);
+                }
+                else
+                {
+                    PaintRoofPiece(cell, style, piece, hi, mid, dark, deep, trim);
+                }
                 atlas.BlitFrom(cell, p * TileSize, (int)style * TileSize);
             }
         }
@@ -180,41 +201,94 @@ public sealed partial class TibiaTerrainAtlas
         }
     }
 
+    private static void PaintTibiaRoofEdgeTrim(
+        TibiaPixelCanvas c,
+        RoofPiece piece,
+        Color hi,
+        Color dark,
+        Color deep,
+        Color trim)
+    {
+        var outline = new Color(18, 14, 16);
+        if (piece == RoofPiece.NorthRidge)
+        {
+            c.FillRect(0, 0, 32, 1, outline);
+            c.FillRect(0, 1, 32, 2, TibiaPixelCanvas.LerpColor(hi, Color.White, 0.22f));
+            c.DrawLine(0, 3, 31, 3, dark);
+        }
+        else if (piece == RoofPiece.SouthEave)
+        {
+            c.DrawLine(0, 29, 31, 29, deep);
+            c.DrawLine(0, 30, 31, 30, outline);
+            for (var x = 3; x < 32; x += 8)
+                c.FillRect(x, 30, 2, 2, trim);
+        }
+        else if (piece == RoofPiece.EastSide)
+        {
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 26; x < 32; x++)
+                    c.SetPixel(x, y, TibiaPixelCanvas.LerpColor(c.GetPixel(x, y), deep, 0.45f));
+                c.SetPixel(31, y, outline);
+            }
+        }
+    }
+
     private static TibiaPixelCanvas BuildWallArchAtlas()
     {
         var kinds = Enum.GetValues<WallArchKind>();
         var atlas = new TibiaPixelCanvas(FramesPerTile * TileSize, kinds.Length * TileSize);
+        var pack = OtspSpritePack.Preferred;
+        var fullTibia = pack is { IsFullTibiaClientPack: true };
 
         for (var f = 0; f < FramesPerTile; f++)
         {
-            // 0. Janela medieval (Dia — vidro escuro reflexivo + venezianas de madeira + parapeito de pedra)
+            // 0. Janela medieval (Dia)
             var winDay = new TibiaPixelCanvas(TileSize, TileSize);
             PaintMedievalWindow(winDay, litNight: false, f);
             atlas.BlitFrom(winDay, f * TileSize, (int)WallArchKind.WindowDay * TileSize);
 
-            // 1. Janela medieval acesa (Entardecer/Noite — brilho âmbar acolhedor vindo de dentro da casa!)
+            // 1. Janela medieval acesa (Entardecer/Noite)
             var winNight = new TibiaPixelCanvas(TileSize, TileSize);
             PaintMedievalWindow(winNight, litNight: true, f);
             atlas.BlitFrom(winNight, f * TileSize, (int)WallArchKind.WindowNight * TileSize);
 
-            // 2. Tocha de ferro presa na parede (4 quadros animados de chama + faíscas!)
+            // 2. Tocha de parede real do Tibia (#2010/#2011) ou fallback
             var torch = new TibiaPixelCanvas(TileSize, TileSize);
-            PaintWallTorch(torch, f);
+            if (!(fullTibia && pack!.TryGetItem(2010, out var torchThing) &&
+                  pack.TryComposeItem(2010, out var tw, out var th, out var tRgba, phase: torchThing.Phases > 1 ? (f % torchThing.Phases) : 0)))
+            {
+                PaintWallTorch(torch, f);
+            }
+            else
+            {
+                torch.BlitRgba(tRgba, tw, th, 0, 0, Math.Min(32, tw), Math.Min(32, th), Math.Max(0, tw - 32), Math.Max(0, th - 32), Math.Min(32, tw), Math.Min(32, th));
+            }
             atlas.BlitFrom(torch, f * TileSize, (int)WallArchKind.WallTorch * TileSize);
 
-            // 3. Musgo/umidade na base de muros (4 variações orgânicas)
+            // 3. Musgo real do Tibia (#4575..#4578)
             var moss = new TibiaPixelCanvas(TileSize, TileSize);
-            PaintWallMossBase(moss, f);
+            if (!(fullTibia && pack!.TryComposeItem(4575 + (f & 3), out var mw, out var mh, out var mRgba)))
+                PaintWallMossBase(moss, f);
+            else
+                moss.BlitRgba(mRgba, mw, mh, 0, 0, Math.Min(32, mw), Math.Min(32, mh));
             atlas.BlitFrom(moss, f * TileSize, (int)WallArchKind.WallMossBase * TileSize);
 
-            // 4. Rachaduras sutis em pisos de pedra/masmorra (4 variações)
+            // 4. Pedrinhas/rachaduras reais de piso do Tibia (#4569..#4572)
             var crack = new TibiaPixelCanvas(TileSize, TileSize);
-            PaintStoneCrack(crack, f);
+            if (!(fullTibia && pack!.TryComposeItem(4569 + (f & 3), out var cw, out var ch, out var cRgba)))
+                PaintStoneCrack(crack, f);
+            else
+                crack.BlitRgba(cRgba, cw, ch, 0, 0, Math.Min(32, cw), Math.Min(32, ch));
             atlas.BlitFrom(crack, f * TileSize, (int)WallArchKind.StoneCrack * TileSize);
 
-            // 5. Tufos finos de grama / pedrinhas estilo Tibia mapping (4 variações)
+            // 5. Tufos de grama/trevos reais do Tibia (#3735, #3739, #3740, #3741)
+            int[] tuftIds = [3735, 3739, 3740, 3741];
             var tuft = new TibiaPixelCanvas(TileSize, TileSize);
-            PaintGrassTuftAndPebbles(tuft, f);
+            if (!(fullTibia && pack!.TryComposeItem(tuftIds[f & 3], out var gtw, out var gth, out var gtRgba)))
+                PaintGrassTuftAndPebbles(tuft, f);
+            else
+                tuft.BlitRgba(gtRgba, gtw, gth, 0, 0, Math.Min(32, gtw), Math.Min(32, gth));
             atlas.BlitFrom(tuft, f * TileSize, (int)WallArchKind.GrassTuft * TileSize);
 
             // 6. Tapete interno vermelho real (para casas/tavernas/lojas)

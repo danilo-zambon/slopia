@@ -15,17 +15,20 @@ namespace Slopia.Client.Graphics;
 public sealed partial class TibiaTerrainAtlas : IDisposable
 {
     public const int TileSize = 32;
-    public const int PropWidth = 32;
-    public const int PropHeight = 48;
+    public const int PropWidth = 64;
+    public const int PropHeight = 64;
+    public const int DecorCellSize = 64;
     public const int GiantPropWidth = 64;
     public const int GiantPropHeight = 96;
     public const int HdScale = 2;
     public const int HdTileSize = TileSize * HdScale;
     public const int HdPropWidth = PropWidth * HdScale;
     public const int HdPropHeight = PropHeight * HdScale;
+    public const int HdDecorSize = DecorCellSize * HdScale;
     public const int HdGiantPropWidth = GiantPropWidth * HdScale;
     public const int HdGiantPropHeight = GiantPropHeight * HdScale;
     public const int FramesPerTile = 4;
+    public const int GroundColumns = 16; // Matriz completa 4×4 (PatternX × PatternY) nativa dos pisos do Tibia!
 
     public Texture2D GroundTexture { get; }
     public Texture2D PropsTexture { get; }
@@ -105,16 +108,36 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
 
     public TibiaTerrainAtlas(GraphicsDevice device)
     {
-        GroundTexture = BuildGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f, wrapEdges: true).ToTexture2D(device);
-        PropsTexture = BuildPropsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.28f).ToTexture2D(device);
-        ConnectedWallsTexture = BuildConnectedWallsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.30f).ToTexture2D(device);
-        ConnectedGroundTexture = BuildConnectedGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.22f).ToTexture2D(device);
+        var isFullTibia = Slopia.Core.Sprites.OtspSpritePack.Preferred?.IsFullTibiaClientPack == true;
+
+        // No modo cliente Tibia completo (pixelart/), preserva 100% os pixels originais 32×32 e 64×64
+        // desenhados à mão (ZERO downsampling de 64×64->32×48 e ZERO filtro que borra a grama/pedra)!
+        GroundTexture = (isFullTibia
+            ? BuildGroundAtlas().UpscaleExact2x()
+            : BuildGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.18f, wrapEdges: true)).ToTexture2D(device);
+        PropsTexture = (isFullTibia
+            ? BuildPropsAtlas().UpscaleExact2x()
+            : BuildPropsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.22f)).ToTexture2D(device);
+        ConnectedWallsTexture = (isFullTibia
+            ? BuildConnectedWallsAtlas().UpscaleExact2x()
+            : BuildConnectedWallsAtlas().UpscaleToHd25D(PropWidth, PropHeight, reliefStrength: 0.22f)).ToTexture2D(device);
+        ConnectedGroundTexture = (isFullTibia
+            ? BuildConnectedGroundAtlas().UpscaleExact2x()
+            : BuildConnectedGroundAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.18f)).ToTexture2D(device);
         TerrainTransitionsTexture = BuildTerrainTransitionsAtlas().ToTexture2D(device);
         ShoreEdgeTransitionsTexture = BuildShoreEdgeTransitionsAtlas().ToTexture2D(device);
-        GiantPropsTexture = BuildGiantPropsAtlas().UpscaleToHd25D(GiantPropWidth, GiantPropHeight, reliefStrength: 0.28f).ToTexture2D(device);
-        DecorTexture = BuildDecorAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.28f).ToTexture2D(device);
-        RoofsTexture = BuildRoofsAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.16f).ToTexture2D(device);
-        WallArchTexture = BuildWallArchAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.14f).ToTexture2D(device);
+        GiantPropsTexture = (isFullTibia
+            ? BuildGiantPropsAtlas().UpscaleExact2x()
+            : BuildGiantPropsAtlas().UpscaleToHd25D(GiantPropWidth, GiantPropHeight, reliefStrength: 0.22f)).ToTexture2D(device);
+        DecorTexture = (isFullTibia
+            ? BuildDecorAtlas().UpscaleExact2x()
+            : BuildDecorAtlas().UpscaleToHd25D(DecorCellSize, DecorCellSize, reliefStrength: 0.22f)).ToTexture2D(device);
+        RoofsTexture = (isFullTibia
+            ? BuildRoofsAtlas().UpscaleExact2x()
+            : BuildRoofsAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.14f)).ToTexture2D(device);
+        WallArchTexture = (isFullTibia
+            ? BuildWallArchAtlas().UpscaleExact2x()
+            : BuildWallArchAtlas().UpscaleToHd25D(TileSize, TileSize, reliefStrength: 0.14f)).ToTexture2D(device);
         LightHaloTexture = BuildLightHaloCanvas().ToTexture2D(device);
         ShadowEllipseTexture = BuildShadowEllipseCanvas().ToTexture2D(device);
 
@@ -126,7 +149,7 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
     public Rectangle GetGroundSourceRect(TileType tile, int variantOrFrame)
     {
         var row = _groundRowByTile.TryGetValue(tile, out var r) ? r : 0;
-        var col = ((variantOrFrame % FramesPerTile) + FramesPerTile) % FramesPerTile;
+        var col = ((variantOrFrame % GroundColumns) + GroundColumns) % GroundColumns;
         return new Rectangle(col * HdTileSize, row * HdTileSize, HdTileSize, HdTileSize);
     }
 
@@ -238,14 +261,14 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
             TileType.VoidAir
         ];
 
-        var atlas = new TibiaPixelCanvas(FramesPerTile * TileSize, groundTiles.Length * TileSize);
+        var atlas = new TibiaPixelCanvas(GroundColumns * TileSize, groundTiles.Length * TileSize);
 
         for (var row = 0; row < groundTiles.Length; row++)
         {
             var tile = groundTiles[row];
             _groundRowByTile[tile] = row;
 
-            for (var frame = 0; frame < FramesPerTile; frame++)
+            for (var frame = 0; frame < GroundColumns; frame++)
             {
                 var cell = new TibiaPixelCanvas(TileSize, TileSize);
                 PaintGroundTile(cell, tile, frame);
@@ -703,8 +726,10 @@ public sealed partial class TibiaTerrainAtlas : IDisposable
                 var cell = new TibiaPixelCanvas(PropWidth, PropHeight);
                 if (!TryPaintOtspProp(cell, kind, frame))
                 {
-                    PaintProp(cell, kind, frame);
-                    cell.RefinePixelArtInRect(1, 1, PropWidth - 2, PropHeight - 2, applyInternalAA: true);
+                    var legacy = new TibiaPixelCanvas(32, 48);
+                    PaintProp(legacy, kind, frame);
+                    legacy.RefinePixelArtInRect(1, 1, 30, 46, applyInternalAA: true);
+                    cell.BlitFrom(legacy, 32, 16);
                 }
                 atlas.BlitFrom(cell, frame * PropWidth, row * PropHeight);
             }
