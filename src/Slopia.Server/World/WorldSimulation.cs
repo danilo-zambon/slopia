@@ -2498,6 +2498,7 @@ public sealed partial class WorldSimulation
         int vpOriginY = 0;
         string[]? vpTileRows = null;
         string[]? vpBiomeRows = null;
+        string[]? vpBelowTileRows = null;
         var vpDeltaUnchanged = false;
         if (inst is null)
         {
@@ -2517,6 +2518,10 @@ public sealed partial class WorldSimulation
             else
             {
                 (vpOriginX, vpOriginY, vpTileRows, vpBiomeRows) = Map.GetViewportTilesAndBiomes(viewer.Record.X, viewer.Record.Y, viewWidth: vpW, viewHeight: vpH, z: viewerZ);
+                if (viewerZ > 0)
+                {
+                    (_, _, vpBelowTileRows, _) = Map.GetViewportTilesAndBiomes(viewer.Record.X, viewer.Record.Y, viewWidth: vpW, viewHeight: vpH, z: viewerZ - 1);
+                }
                 viewer.LastSentViewportOriginX = vpOriginX;
                 viewer.LastSentViewportOriginY = vpOriginY;
                 viewer.LastSentViewportZ = viewerZ;
@@ -2580,7 +2585,8 @@ public sealed partial class WorldSimulation
             vpDeltaUnchanged,
             atmo.TimePhase,
             atmo.Hour24,
-            atmo.Weather);
+            atmo.Weather,
+            vpBelowTileRows);
     }
 
     private void BroadcastLogLocked(List<OutboundMessage> outbox, string category, string text, string? excludePlayerId = null)

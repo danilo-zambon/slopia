@@ -415,6 +415,15 @@ public sealed class TibiaWorldRenderer
         var lightSources = new List<(float Px, float Py, Color Tint, float Radius)>(48);
         var groundGrid = new TileType[gridW, gridH];
 
+        // ===================== PASSO 0: VISIBILIDADE MULTI-ANDAR ESTILO TIBIA (Z - 1 EM CASCATA (+1,+1) QUANDO Z > 0!) =====================
+        // Quando o jogador está em muralhas, torres de vigia, platôs ou 2º andar de tavernas (Z > 0),
+        // o andar imediatamente abaixo aparece deslocado em (+1, +1) tile igual ao Tibia clássico!
+        var showBelowFloor = world.CurrentZ > 0 && world.ViewportBelowTileRows is { Length: > 0 };
+        if (showBelowFloor)
+        {
+            DrawTibiaBelowFloorCascade(sb, world.ViewportBelowTileRows!, minMx, maxMx, minMy, maxMy, tilePx, pixelWidth, pixelHeight, waterFrame, world.CurrentBiome, WorldToScreenX, WorldToScreenY);
+        }
+
         // ===================== PASSO 1: CAMADA DE PISO CONTÍNUA (AUTO-TILING DE ESTRADAS/PONTES/TRILHOS + MEIO-TILES!) =====================
         for (var my = minMy; my <= maxMy; my++)
         {
@@ -433,6 +442,10 @@ public sealed class TibiaWorldRenderer
                     ? ResolveUnderlyingGroundForProp(grid, gx, gy, gridW, gridH, tile, tileBiome)
                     : tile;
                 groundGrid[gx, gy] = groundTile;
+
+                // Em andares elevados (Z > 0), VoidAir é AR ABERTO transparente revelando o andar inferior abaixo!
+                if (showBelowFloor && tile == TileType.VoidAir)
+                    continue;
 
                 var dstX = (int)MathF.Floor(WorldToScreenX(mx));
                 var dstW = (int)MathF.Floor(WorldToScreenX(mx + 1)) - dstX;
@@ -682,6 +695,9 @@ public sealed class TibiaWorldRenderer
             }
         }
 
+        // ===================== PASSO 1d: CAMADA DE "MAPPING" ESTILO TIBIA (RACHADURAS, TUFOS DE GRAMA, TAPETES INTERNOS & BORDA DE PRECIPÍCIO Z>0) =====================
+        DrawTibiaGroundMappingDetails(sb, grid, groundGrid, gridW, gridH, minMx, minMy, world, tilePx, pixelWidth, pixelHeight, showBelowFloor, WorldToScreenX, WorldToScreenY);
+
         // Retículo suave no tile (ou footprint multi-tile!) sob o ponteiro do mouse
         if (_hasHover)
         {
@@ -847,6 +863,14 @@ public sealed class TibiaWorldRenderer
                                 ? (((TibiaTerrainAtlas.IsFastAnimatedDecor(decorKind) ? propFrame : windFrame) + ((mx * 5 + my * 3) & 3)) & 3)
                                 : 0;
                             sb.Draw(_gfx.Terrain.DecorTexture, decorDst, _gfx.Terrain.GetDecorSourceRect(decorKind, decorFrame), Color.White, 0f, Vector2.Zero, fx, 0f);
+                            // Camada sobre a mesa (Mapping estilo Tibia: vela acesa + caneca de madeira sobre mesas internas!)
+                            if (decorKind == TibiaTerrainAtlas.DecorKind.WoodTable && (TibiaPixelCanvas.PixelHash(mx, my, 2741) % 100) < 68)
+                            {
+                                var candleFrame = (propFrame + ((mx + my) & 3)) & 3;
+                                var candleDst = new Rectangle(decorDst.X + (int)(decorDst.Width * 0.08f), decorDst.Y - (int)(decorDst.Height * 0.14f), (int)(decorDst.Width * 0.84f), (int)(decorDst.Height * 0.84f));
+                                sb.Draw(_gfx.Terrain.WallArchTexture, candleDst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.TableCandle, candleFrame), Color.White);
+                                lightSources.Add((candleDst.Center.X, candleDst.Center.Y, new Color(255, 198, 96, 92), tilePx * 1.85f));
+                            }
                             if (TibiaTerrainAtlas.IsLightEmittingDecor(decorKind))
                             {
                                 var lampFlicker = 1f + MathF.Sin((float)_elapsed * 11f + mx * 1.7f + my) * 0.08f;
@@ -2057,6 +2081,176 @@ public sealed class TibiaWorldRenderer
         // Mantém dicionário compacto sem crescer indefinidamente ao explorar o mundo infinito
         if (_roofAlphaByBuilding.Count > 96)
             _roofAlphaByBuilding.Clear();
+    }
+
+    /// <summary>
+    /// Renderiza o andar imediatamente abaixo (Z - 1) em perspectiva diagonal estilo Tibia (+1 tile X, +1 tile Y)
+    /// quando o jogador está em um andar elevado (Z > 0: torres, muralhas, platôs, 2º andar de tavernas).
+    /// </summary>
+    private void DrawTibiaBelowFloorCascade(
+        SpriteBatch sb,
+        string[] belowRows,
+        int minMx,
+        int maxMx,
+        int minMy,
+        int maxMy,
+        float tilePx,
+        int pixelWidth,
+        int pixelHeight,
+        int waterFrame,
+        BiomeType fallbackBiome,
+        Func<float, float> worldToScreenX,
+        Func<float, float> worldToScreenY)
+    {
+        // Escurecimento frio sutil de profundidade para destacar visualmente que o piso está 1 andar abaixo!
+        var depthTint = new Color(168, 174, 194, 255);
+        var propDepthTint = new Color(156, 164, 186, 255);
+
+        // Passo A: pisos do andar inferior deslocados em (+1, +1) tile igual ao Tibia
+        for (var my = minMy - 1; my <= maxMy; my++)
+        {
+            var ly = my - _originY;
+            if (ly < 0 || ly >= belowRows.Length) continue;
+            var rowStr = belowRows[ly];
+            var dstY = (int)MathF.Floor(worldToScreenY(my + 1));
+            var dstH = (int)MathF.Floor(worldToScreenY(my + 2)) - dstY;
+            if (dstY + dstH < 0 || dstY > pixelHeight) continue;
+
+            for (var mx = minMx - 1; mx <= maxMx; mx++)
+            {
+                var lx = mx - _originX;
+                if (lx < 0 || lx >= rowStr.Length) continue;
+                var raw = TileGlyphs.FromChar(rowStr[lx]);
+                if (raw == TileType.VoidAir) continue;
+
+                var dstX = (int)MathF.Floor(worldToScreenX(mx + 1));
+                var dstW = (int)MathF.Floor(worldToScreenX(mx + 2)) - dstX;
+                if (dstX + dstW < 0 || dstX > pixelWidth) continue;
+
+                var ground = TibiaTerrainAtlas.HasOverhangingProp(raw) || TibiaTerrainAtlas.HasTransparentGroundOverlay(raw)
+                    ? (raw is TileType.Tree ? TileType.Grass : TileType.TownFloor)
+                    : raw;
+                var isFluid = ground is TileType.Water or TileType.DeepWater or TileType.Lava;
+                var variant = isFluid ? waterFrame : ((mx & 1) | ((my & 1) << 1));
+                var dst = new Rectangle(dstX, dstY, dstW, dstH);
+                sb.Draw(_gfx.Terrain.GroundTexture, dst, _gfx.Terrain.GetGroundSourceRect(ground, variant), depthTint);
+            }
+        }
+
+        // Passo B: props principais (árvores, fontes, muros, montanhas) do andar inferior para dar vida ao panorama abaixo!
+        for (var my = minMy - 1; my <= maxMy; my++)
+        {
+            var ly = my - _originY;
+            if (ly < 0 || ly >= belowRows.Length) continue;
+            var rowStr = belowRows[ly];
+            var rowBottomY = worldToScreenY(my + 2);
+            if (rowBottomY < -tilePx || rowBottomY - tilePx * 2.5f > pixelHeight) continue;
+
+            for (var mx = minMx - 1; mx <= maxMx; mx++)
+            {
+                var lx = mx - _originX;
+                if (lx < 0 || lx >= rowStr.Length) continue;
+                var raw = TileGlyphs.FromChar(rowStr[lx]);
+                if (!TibiaTerrainAtlas.HasOverhangingProp(raw)) continue;
+
+                var drawW = raw == TileType.Tree ? tilePx * 1.85f : (raw == TileType.Fountain ? tilePx * 2.1f : tilePx);
+                var drawH = drawW * 1.5f;
+                var left = worldToScreenX(mx + 1) + (tilePx - drawW) * 0.5f;
+                if (left + drawW < -tilePx || left > pixelWidth + tilePx) continue;
+
+                var dst = new Rectangle((int)MathF.Round(left), (int)MathF.Round(rowBottomY - drawH), (int)MathF.Ceiling(drawW), (int)MathF.Ceiling(drawH));
+                var pk = TibiaTerrainAtlas.PickPropForTile(raw, fallbackBiome);
+                sb.Draw(_gfx.Terrain.PropsTexture, dst, _gfx.Terrain.GetPropSourceRect(pk, 0), propDepthTint);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Camada de "Mapping" estilo Tibia (PASSO 1d):
+    /// - Rachaduras sutis em lajes de pedra, masmorras, estradas e ruínas;
+    /// - Tufos finos de grama e pedrinhas em campos naturais;
+    /// - Tapetes medievais vermelhos/azuis no centro de interiores de casas (HouseFloor);
+    /// - Sombra de borda de precipício/muralha quando em andares elevados (Z > 0) sobre o andar inferior.
+    /// </summary>
+    private void DrawTibiaGroundMappingDetails(
+        SpriteBatch sb,
+        TileType[,] grid,
+        TileType[,] groundGrid,
+        int gridW,
+        int gridH,
+        int minMx,
+        int minMy,
+        WorldSnapshotMessage world,
+        float tilePx,
+        int pixelWidth,
+        int pixelHeight,
+        bool showBelowFloor,
+        Func<float, float> worldToScreenX,
+        Func<float, float> worldToScreenY)
+    {
+        var isAstralZone = world.ZoneName.Contains("Astral", StringComparison.OrdinalIgnoreCase);
+
+        for (var gy = 1; gy < gridH - 1; gy++)
+        {
+            var my = minMy + gy;
+            var dstY = (int)MathF.Floor(worldToScreenY(my));
+            var dstH = (int)MathF.Floor(worldToScreenY(my + 1)) - dstY;
+            if (dstY + dstH < 0 || dstY > pixelHeight) continue;
+
+            for (var gx = 1; gx < gridW - 1; gx++)
+            {
+                var mx = minMx + gx;
+                var raw = grid[gx, gy];
+                var ground = groundGrid[gx, gy];
+                if (raw == TileType.VoidAir)
+                    continue;
+
+                var dstX = (int)MathF.Floor(worldToScreenX(mx));
+                var dstW = (int)MathF.Floor(worldToScreenX(mx + 1)) - dstX;
+                if (dstX + dstW < 0 || dstX > pixelWidth) continue;
+
+                var dst = new Rectangle(dstX, dstY, dstW, dstH);
+
+                // Sombra profunda de borda de sacada/muralha sobre o andar abaixo (Z > 0)!
+                if (showBelowFloor)
+                {
+                    if (grid[gx, gy + 1] == TileType.VoidAir)
+                        sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dst.X, dst.Bottom, dst.Width, Math.Max(6, (int)(tilePx * 0.24f))), new Color(8, 10, 18, 118));
+                    if (grid[gx + 1, gy] == TileType.VoidAir)
+                        sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(dst.Right, dst.Y + 2, Math.Max(6, (int)(tilePx * 0.22f)), dst.Height), new Color(8, 10, 18, 104));
+                }
+
+                if (TibiaTerrainAtlas.HasOverhangingProp(raw) || TibiaTerrainAtlas.HasTransparentGroundOverlay(raw))
+                    continue;
+
+                var h = TibiaPixelCanvas.PixelHash(mx, my, 3691) % 100;
+                var variant = TibiaPixelCanvas.PixelHash(mx, my, 821) & 3;
+
+                if (ground is TileType.TownFloor or TileType.DungeonFloor or TileType.RuinsFloor or TileType.CaveFloor or TileType.Road)
+                {
+                    if (h < 15)
+                        sb.Draw(_gfx.Terrain.WallArchTexture, dst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.StoneCrack, variant), Color.White);
+                }
+                else if (ground is TileType.Grass or TileType.SavannaGrass or TileType.JungleFloor)
+                {
+                    if (h < 22)
+                        sb.Draw(_gfx.Terrain.WallArchTexture, dst, _gfx.Terrain.GetWallArchSourceRect(TibiaTerrainAtlas.WallArchKind.GrassTuft, variant), Color.White);
+                }
+                else if (ground == TileType.HouseFloor)
+                {
+                    // Tapete medieval central em interiores amplos (onde os 4 vizinhos cardinais também são HouseFloor!)
+                    if (grid[gx - 1, gy] == TileType.HouseFloor &&
+                        grid[gx + 1, gy] == TileType.HouseFloor &&
+                        grid[gx, gy - 1] == TileType.HouseFloor &&
+                        grid[gx, gy + 1] == TileType.HouseFloor &&
+                        ((mx + my * 2) % 7 == 0))
+                    {
+                        var rugKind = isAstralZone ? TibiaTerrainAtlas.WallArchKind.IndoorRugBlue : TibiaTerrainAtlas.WallArchKind.IndoorRugRed;
+                        sb.Draw(_gfx.Terrain.WallArchTexture, dst, _gfx.Terrain.GetWallArchSourceRect(rugKind, 0), Color.White);
+                    }
+                }
+            }
+        }
     }
 
     private void DrawRectOutline(SpriteBatch sb, Rectangle r, Color col, int t)

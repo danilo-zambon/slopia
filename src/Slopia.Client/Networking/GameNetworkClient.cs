@@ -63,6 +63,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
     private int _cachedVpZ = int.MinValue;
     private string[]? _cachedVpTileRows;
     private string[]? _cachedVpBiomeRows;
+    private string[]? _cachedVpBelowTileRows;
 
     public Action<string, string>? OnAuthenticated { get; set; }
 
@@ -385,6 +386,7 @@ public sealed class GameNetworkClient : IAsyncDisposable
                         _cachedVpZ = world.CurrentZ;
                         _cachedVpTileRows = world.ViewportTileRows;
                         _cachedVpBiomeRows = world.ViewportBiomeRows;
+                        _cachedVpBelowTileRows = world.ViewportBelowTileRows;
                         LatestWorld = world;
                     }
                     else if (world.ViewportDeltaUnchanged && _cachedVpTileRows is { Length: > 0 } && _cachedVpZ == world.CurrentZ)
@@ -394,7 +396,8 @@ public sealed class GameNetworkClient : IAsyncDisposable
                             ViewportOriginX = _cachedVpOriginX,
                             ViewportOriginY = _cachedVpOriginY,
                             ViewportTileRows = _cachedVpTileRows,
-                            ViewportBiomeRows = _cachedVpBiomeRows
+                            ViewportBiomeRows = _cachedVpBiomeRows,
+                            ViewportBelowTileRows = _cachedVpBelowTileRows
                         };
                     }
                     else

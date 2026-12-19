@@ -163,7 +163,8 @@ public sealed record WorldSnapshotMessage(
     bool ViewportDeltaUnchanged = false,
     WorldTimePhase TimePhase = WorldTimePhase.Day,
     int WorldHour = 10,
-    WorldWeatherKind Weather = WorldWeatherKind.Clear) : ServerMessage;
+    WorldWeatherKind Weather = WorldWeatherKind.Clear,
+    string[]? ViewportBelowTileRows = null) : ServerMessage;
 
 public sealed record CharacterSheetMessage(
     string PlayerId,
