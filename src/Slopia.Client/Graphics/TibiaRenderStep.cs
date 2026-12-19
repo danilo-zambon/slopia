@@ -17,6 +17,7 @@ public sealed class TibiaGraphicsEngine : IDisposable
     public TibiaItemSpriteSynthesizer ItemSprites { get; }
     public TibiaPaperdollAtlas Paperdoll { get; }
     public TibiaMiniFont MiniFont { get; }
+    public TibiaLightmapEngine Lightmap { get; }
 
     public TibiaGraphicsEngine(GraphicsDevice device)
     {
@@ -26,10 +27,12 @@ public sealed class TibiaGraphicsEngine : IDisposable
         ItemSprites = new TibiaItemSpriteSynthesizer(device);
         Paperdoll = new TibiaPaperdollAtlas(device);
         MiniFont = new TibiaMiniFont(device);
+        Lightmap = new TibiaLightmapEngine(device);
     }
 
     public void Dispose()
     {
+        Lightmap.Dispose();
         MiniFont.Dispose();
         Paperdoll.Dispose();
         ItemSprites.Dispose();

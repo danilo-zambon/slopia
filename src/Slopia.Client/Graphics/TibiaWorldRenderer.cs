@@ -1247,41 +1247,36 @@ public sealed class TibiaWorldRenderer
             DrawDynamicTibiaHouseRoofs(sb, grid, groundGrid, gridW, gridH, minMx, minMy, world, tilePx, pixelWidth, pixelHeight, WorldToScreenX, WorldToScreenY);
         }
 
-        // ===================== PASSO 3: CICLO DIA/NOITE, ILUMINAÇÃO DINÂMICA TIBIA & CLIMA 60 FPS =====================
-        // Escuridão ambiente SUAVE (Noite / Entardecer / Amanhecer / Subsolo Z < 0) sem lavar ou saturar demais as cores!
-        var isDark = false;
-        if (world.CurrentZ < 0)
-        {
-            var depthAlpha = world.ClearSubsoilVignette
-                ? (world.CurrentZ <= -3 ? 16 : 10)
-                : (world.CurrentZ <= -3 ? 44 : (world.CurrentZ == -2 ? 30 : 18));
-            sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(0, 0, pixelWidth, pixelHeight), new Color(8, 10, 24, depthAlpha));
-            isDark = true;
-        }
-        else
-        {
-            var ambientTint = world.TimePhase switch
-            {
-                WorldTimePhase.Dawn => new Color(255, 196, 132, 10),
-                WorldTimePhase.Dusk => new Color(210, 118, 76, 14),
-                WorldTimePhase.Night => new Color(12, 20, 48, 42),
-                _ => Color.Transparent
-            };
-            if (ambientTint.A > 0)
-            {
-                sb.Draw(_gfx.Terrain.WhitePixelTexture, new Rectangle(0, 0, pixelWidth, pixelHeight), ambientTint);
-                isDark = world.TimePhase is WorldTimePhase.Night or WorldTimePhase.Dusk;
-            }
-        }
+        // ===================== PASSO 3: ILUMINAÇÃO POR GRADE COLORIDA ESTILO TIBIA (TILE-GRID LIGHTMAP) & CLIMA 60 FPS =====================
+        // Substitui o antigo filtro plano por um lightmap multiplicativo bilinear em grade por tile:
+        // tochas, fogueiras, janelas, velas, forjas, cristais, lava e lanterna do herói iluminam os tiles ao redor
+        // com transições suaves exatamente como o cliente clássico do Tibia!
+        _gfx.Lightmap.RenderMultiplyLightmap(
+            sb,
+            gridW,
+            gridH,
+            minMx,
+            minMy,
+            tilePx,
+            world.CurrentZ,
+            world.TimePhase,
+            world.ClearSubsoilVignette,
+            lightSources,
+            WorldToScreenX,
+            WorldToScreenY);
 
-        // Halos luminosos quentes (fogueiras, forjas, cristais, lava, waystones, lanterna do herói) cortam a escuridão!
-        var lightBoost = isDark ? 1.48f : 1.0f;
-        var radiusBoost = isDark ? 1.32f : 1.0f;
+        // Leve brilho aditivo/bloom apenas sobre fontes luminosas intensas (fogueiras, tochas, lava, cristais, waystones)
+        var isDark = world.CurrentZ < 0 || world.TimePhase is WorldTimePhase.Night or WorldTimePhase.Dusk;
+        var bloomScale = isDark ? 0.52f : 0.34f;
         foreach (var (lx, ly, tint, radius) in lightSources)
         {
-            var r = (int)(radius * radiusBoost);
-            var boostedCol = new Color(tint.R, tint.G, tint.B, (byte)Math.Clamp((int)(tint.A * lightBoost), 0, 255));
-            sb.Draw(_gfx.Terrain.LightHaloTexture, new Rectangle((int)(lx - r), (int)(ly - r), r * 2, r * 2), boostedCol);
+            var r = (int)(radius * 0.68f);
+            var bloomAlpha = (byte)Math.Clamp((int)(tint.A * bloomScale), 0, 140);
+            if (bloomAlpha > 6)
+            {
+                var bloomCol = new Color(tint.R, tint.G, tint.B, bloomAlpha);
+                sb.Draw(_gfx.Terrain.LightHaloTexture, new Rectangle((int)(lx - r), (int)(ly - r), r * 2, r * 2), bloomCol);
+            }
         }
 
         // Clima Dinâmico 60 FPS (Chuva, Tempestade com relâmpagos sutis, Nevasca, Névoa, Cinzas)
