@@ -50,12 +50,50 @@ public sealed partial class TibiaTerrainAtlas
 
     public Texture2D DecorTexture { get; private set; } = null!;
 
+    // IDs no pacote fallback CC-BY-4.0 (otsp.dat)
     private static readonly int[] DecorOtspItemIds =
     [
         1088, 1089, 2700, 1110, 1185, 1108, 1115, 1104,
         1095, 1103, 1100, 1209, 1167, 1143, 1153, 1271,
         1315, 1342, 1344, 1401, 1394, 1405, 1406, 1479,
         1480, 1491, 1589, 1613, 1646, 1649, 2583, 2585
+    ];
+
+    // IDs verificados no cliente Tibia completo (pixelart/ Tibia.dat 10.98 / 8.60)
+    private static readonly int[] DecorFullTibiaItemIds =
+    [
+        2983, // 0: PottedPlantFlower (flower bowl)
+        2984, // 1: PottedPlantSprout (honey flower)
+        306,  // 2: CeramicVase (flower pot)
+        2431, // 3: BarrelWood
+        2432, // 4: BarrelLarge
+        2471, // 5: CrateWood
+        2469, // 6: CrateStacked
+        2318, // 7: WoodTable
+        2359, // 8: WoodChair (virada natural p/ mesa!)
+        2403, // 9: VelvetChair (poltrona estofada)
+        2362, // 10: BenchWood (banco de madeira)
+        2441, // 11: Bookshelf (estante de livros)
+        2914, // 12: StreetLamp (renderiza PaintMedievalStreetLamp + luz!)
+        3705, // 13: LogPile
+        1977, // 14: StoneWell
+        182,  // 15: SpiderWeb (teia de aranha real Tibia)
+        2981, // 16: FlowerBlue / god flowers
+        102,  // 17: FlowerWhite
+        2984, // 18: FlowerPurple
+        2983, // 19: FlowerRed
+        3669, // 20: LilyPad (vitória-régia)
+        3724, // 21: MushroomRed (red mushroom)
+        3726, // 22: MushroomGold (orange/gold mushroom)
+        3700, // 23: BerryBush (arbusto Tibia animado!)
+        3699, // 24: LeafyBush (arbusto Tibia animado!)
+        3738, // 25: FernPlant (samambaia Tibia animada!)
+        3706, // 26: FallenLog (tronco caído 2x1!)
+        3737, // 27: Pebbles / rasteira
+        3061, // 28: CrystalRock (life crystal)
+        3115, // 29: Bones (ossada real Tibia)
+        3702, // 30: CactusTall (cacto gigante Tibia!)
+        3701  // 31: CactusCluster (cacto médio Tibia!)
     ];
 
     public Rectangle GetDecorSourceRect(DecorKind kind, int frame = 0)
@@ -82,14 +120,16 @@ public sealed partial class TibiaTerrainAtlas
     {
         // 4 quadros animados (colunas 0..3) × 32 objetos decorativos (linhas 0..31) — 0ms por frame em 60 FPS!
         var atlas = new TibiaPixelCanvas(FramesPerTile * TileSize, DecorOtspItemIds.Length * TileSize);
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return atlas;
 
-        for (var i = 0; i < DecorOtspItemIds.Length; i++)
+        var idTable = pack.IsFullTibiaClientPack ? DecorFullTibiaItemIds : DecorOtspItemIds;
+
+        for (var i = 0; i < idTable.Length; i++)
         {
             var kind = (DecorKind)i;
-            var itemId = DecorOtspItemIds[i];
+            var itemId = idTable[i];
             if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba))
                 continue;
 

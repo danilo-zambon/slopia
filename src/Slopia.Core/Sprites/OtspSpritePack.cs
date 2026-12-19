@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using Microsoft.Win32.SafeHandles;
 
 namespace Slopia.Core.Sprites;
 
 /// <summary>
-/// Metadados de um objeto ("Thing") lido de um arquivo OpenTibia .dat (Protocolo 10.41 / extended).
+/// Metadados de um objeto ("Thing") lido de um arquivo Tibia / OpenTibia .dat
+/// (suporta Protocolo 8.60 não-estendido, Protocolo 10.41 estendido e Protocolo 10.57–11.00 com FrameGroups!).
 /// </summary>
 public sealed class OtspThingType
 {
@@ -16,6 +18,12 @@ public sealed class OtspThingType
     public required byte PatternZ { get; init; }
     public required byte Phases { get; init; }
     public required uint[] Sprites { get; init; }
+
+    /// <summary>
+    /// Grupo secundário de caminhada para Outfits com FrameGroups (Tibia 10.57+ / tibia1000).
+    /// Quando presente, <c>this</c> representa o grupo Idle (parado) e <see cref="WalkGroup"/> o ciclo de passos!
+    /// </summary>
+    public OtspThingType? WalkGroup { get; init; }
 
     public uint GetSpriteId(int w, int h, int layer, int x, int y, int z, int phase)
     {
@@ -34,19 +42,26 @@ public sealed class OtspThingType
 }
 
 /// <summary>
-/// Leitor binário 100% gerenciado e multiplataforma (Windows/Linux) do OpenTibia Sprite Pack (CC-BY-4.0):
-/// - Lê <c>otsp.dat</c> (Protocolo 10.41, extended=true) e <c>otsp.spr</c> (RLE 24-bit RGB com key magenta)
-/// - Decodifica tiles 32×32 em RGBA 32-bit com cache thread-safe
-/// - Compõe itens multi-tile (1×1, 2×2), efeitos animados, projéteis e outfits 4-direcionais com
-///   recoloração autêntica de 4 canais via Layer 1 (Head/Primary/Secondary/Detail) + Addons!
+/// Leitor binário 100% gerenciado e multiplataforma (Windows/Linux) de pacotes de sprites Tibia / OpenTibia:
+/// - Carrega automaticamente o pacote completo da pasta <c>pixelart/</c> (<c>Tibia.dat</c> + <c>Tibia.spr</c>, 8.60 ou 10.98/11.00)
+///   via <see cref="Preferred"/> com leitura RandomAccess Zero-LOH (0 MB de heap para o arquivo .spr bruto!),
+///   mantendo <see cref="Default"/> apontado para o pacote CC-BY-4.0 (<c>data/sprites/otsp/</c>) como fallback universal.
 /// </summary>
-public sealed class OtspSpritePack
+public sealed class OtspSpritePack : IDisposable
 {
     public const int SpriteTileSize = 32;
 
     private static readonly Lazy<OtspSpritePack?> DefaultInstance = new(TryLoadDefaultInternal, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<OtspSpritePack?> PixelArtInstance = new(TryLoadPixelArtInternal, LazyThreadSafetyMode.ExecutionAndPublication);
 
+    /// <summary>Pacote base CC-BY-4.0 empacotado em <c>data/sprites/otsp/</c>.</summary>
     public static OtspSpritePack? Default => DefaultInstance.Value;
+
+    /// <summary>Pacote completo de cliente Tibia descoberto na pasta <c>pixelart/</c> (quando disponível localmente).</summary>
+    public static OtspSpritePack? PixelArtPack => PixelArtInstance.Value;
+
+    /// <summary>Pacote ativo preferencial para toda a arte do jogo (<c>pixelart/</c> quando presente, senão <c>otsp</c>).</summary>
+    public static OtspSpritePack? Preferred => PixelArtPack ?? Default;
 
     public uint DatSignature { get; }
     public uint SprSignature { get; }
@@ -55,12 +70,18 @@ public sealed class OtspSpritePack
     public int EffectCount { get; }
     public int MissileCount { get; }
     public uint SpriteCount { get; }
+    public bool IsExtended { get; }
+
+    /// <summary>True quando carregado de um pacote completo Tibia (<c>pixelart/</c>) com catálogo completo de itens e criaturas.</summary>
+    public bool IsFullTibiaClientPack => ItemCount >= 10000 && OutfitCount >= 300;
 
     private readonly Dictionary<int, OtspThingType> _items;
     private readonly Dictionary<int, OtspThingType> _outfits;
     private readonly Dictionary<int, OtspThingType> _effects;
     private readonly Dictionary<int, OtspThingType> _missiles;
-    private readonly byte[] _sprBytes;
+    private readonly byte[]? _sprBytes;
+    private readonly SafeFileHandle? _sprHandle;
+    private readonly long _sprLength;
     private readonly ConcurrentDictionary<uint, byte[]?> _spriteCache = new();
 
     private OtspSpritePack(
@@ -71,11 +92,14 @@ public sealed class OtspSpritePack
         int effectCount,
         int missileCount,
         uint spriteCount,
+        bool isExtended,
         Dictionary<int, OtspThingType> items,
         Dictionary<int, OtspThingType> outfits,
         Dictionary<int, OtspThingType> effects,
         Dictionary<int, OtspThingType> missiles,
-        byte[] sprBytes)
+        byte[]? sprBytes,
+        SafeFileHandle? sprHandle,
+        long sprLength)
     {
         DatSignature = datSignature;
         SprSignature = sprSignature;
@@ -84,11 +108,14 @@ public sealed class OtspSpritePack
         EffectCount = effectCount;
         MissileCount = missileCount;
         SpriteCount = spriteCount;
+        IsExtended = isExtended;
         _items = items;
         _outfits = outfits;
         _effects = effects;
         _missiles = missiles;
         _sprBytes = sprBytes;
+        _sprHandle = sprHandle;
+        _sprLength = sprLength;
     }
 
     public static string? ResolveDefaultPackDirectory()
@@ -125,6 +152,54 @@ public sealed class OtspSpritePack
         return null;
     }
 
+    /// <summary>
+    /// Localiza a pasta <c>pixelart/</c> com os assets completos de referência do Tibia (10.98 / 8.60).
+    /// </summary>
+    public static (string DatPath, string SprPath)? ResolvePixelArtPackFiles()
+    {
+        var envDir = Environment.GetEnvironmentVariable("SLOPIA_PIXELART_DIR");
+        if (!string.IsNullOrWhiteSpace(envDir))
+        {
+            var envDat = Path.Combine(envDir, "Tibia.dat");
+            var envSpr = Path.Combine(envDir, "Tibia.spr");
+            if (File.Exists(envDat) && File.Exists(envSpr))
+                return (envDat, envSpr);
+        }
+
+        // Ordem de preferência dentro de pixelart/: pacotes Tibia completos (10.98 HD completo -> CaterOT 10 -> Cliente 10x -> Tibia 8.6 clássico)
+        string[] preferredSubdirs =
+        [
+            Path.Combine("pixelart", "Clientes", "tibia1000", "tibia1000"),
+            Path.Combine("pixelart", "Clientes", "CaterOT Client_10v3"),
+            Path.Combine("pixelart", "Clientes", "Cliente 10x"),
+            Path.Combine("pixelart", "Clientes", "tibia1000", "tibia1000", "download"),
+            Path.Combine("pixelart", "Clientes", "tibia 8.6"),
+            "pixelart"
+        ];
+
+        string[] roots = [AppContext.BaseDirectory, Directory.GetCurrentDirectory()];
+        foreach (var startRoot in roots)
+        {
+            if (string.IsNullOrWhiteSpace(startRoot))
+                continue;
+
+            var dir = new DirectoryInfo(startRoot);
+            for (var depth = 0; depth < 7 && dir is not null; depth++, dir = dir.Parent)
+            {
+                foreach (var sub in preferredSubdirs)
+                {
+                    var candidate = Path.Combine(dir.FullName, sub);
+                    var dat = Path.Combine(candidate, "Tibia.dat");
+                    var spr = Path.Combine(candidate, "Tibia.spr");
+                    if (File.Exists(dat) && File.Exists(spr))
+                        return (dat, spr);
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static OtspSpritePack? TryLoadDefaultInternal()
     {
         var dir = ResolveDefaultPackDirectory();
@@ -141,8 +216,29 @@ public sealed class OtspSpritePack
         }
     }
 
+    private static OtspSpritePack? TryLoadPixelArtInternal()
+    {
+        var files = ResolvePixelArtPackFiles();
+        if (files is null)
+            return null;
+
+        try
+        {
+            return Load(files.Value.DatPath, files.Value.SprPath);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static OtspSpritePack LoadFromDirectory(string directory)
     {
+        var tibiaDat = Path.Combine(directory, "Tibia.dat");
+        var tibiaSpr = Path.Combine(directory, "Tibia.spr");
+        if (File.Exists(tibiaDat) && File.Exists(tibiaSpr))
+            return Load(tibiaDat, tibiaSpr);
+
         var datPath = Path.Combine(directory, "otsp.dat");
         var sprPath = Path.Combine(directory, "otsp.spr");
         return Load(datPath, sprPath);
@@ -151,86 +247,254 @@ public sealed class OtspSpritePack
     public static OtspSpritePack Load(string datPath, string sprPath)
     {
         var datBytes = File.ReadAllBytes(datPath);
-        var sprBytes = File.ReadAllBytes(sprPath);
+        var sprInfo = new FileInfo(sprPath);
+        var sprLen = sprInfo.Length;
 
-        using var ms = new MemoryStream(datBytes, writable: false);
-        using var br = new BinaryReader(ms);
+        byte[]? sprBytes = null;
+        SafeFileHandle? sprHandle = null;
+        Span<byte> header = stackalloc byte[8];
 
-        var datSig = br.ReadUInt32();
-        var itemCount = br.ReadUInt16();
-        var outfitCount = br.ReadUInt16();
-        var effectCount = br.ReadUInt16();
-        var missileCount = br.ReadUInt16();
+        // Para arquivos pequenos (<= 16 MB, como otsp.spr), carrega em RAM;
+        // Para pacotes grandes (50..300 MB, como Tibia.spr em pixelart/), usa RandomAccess thread-safe Zero-LOH!
+        if (sprLen <= 16 * 1024 * 1024)
+        {
+            sprBytes = File.ReadAllBytes(sprPath);
+            sprBytes.AsSpan(0, Math.Min(8, sprBytes.Length)).CopyTo(header);
+        }
+        else
+        {
+            sprHandle = File.OpenHandle(sprPath, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+            _ = RandomAccess.Read(sprHandle, header, 0);
+        }
 
-        var items = new Dictionary<int, OtspThingType>(itemCount);
-        for (var id = 100; id <= itemCount; id++)
-            items[id] = ReadThing(br, id);
+        var sprSig = BitConverter.ToUInt32(header[..4]);
 
-        var outfits = new Dictionary<int, OtspThingType>(outfitCount);
-        for (var id = 1; id <= outfitCount; id++)
-            outfits[id] = ReadThing(br, id);
+        // Detecta automaticamente o protocolo binário do .dat (10.57+ FrameGroups vs 10.41 Extended vs 8.60 Classic)
+        if (TryParseDat(datBytes, isExtended: true, hasFrameGroups: true, hasFrameDurations: true, out var parsed) ||
+            TryParseDat(datBytes, isExtended: true, hasFrameGroups: false, hasFrameDurations: false, out parsed) ||
+            TryParseDat(datBytes, isExtended: false, hasFrameGroups: false, hasFrameDurations: false, out parsed))
+        {
+            var isExt = parsed.IsExtended;
+            var sprCount = isExt
+                ? BitConverter.ToUInt32(header.Slice(4, 4))
+                : BitConverter.ToUInt16(header.Slice(4, 2));
 
-        var effects = new Dictionary<int, OtspThingType>(effectCount);
-        for (var id = 1; id <= effectCount; id++)
-            effects[id] = ReadThing(br, id);
+            return new OtspSpritePack(
+                parsed.DatSig,
+                sprSig,
+                parsed.ItemCount,
+                parsed.OutfitCount,
+                parsed.EffectCount,
+                parsed.MissileCount,
+                sprCount,
+                isExt,
+                parsed.Items,
+                parsed.Outfits,
+                parsed.Effects,
+                parsed.Missiles,
+                sprBytes,
+                sprHandle,
+                sprLen);
+        }
 
-        var missiles = new Dictionary<int, OtspThingType>(missileCount);
-        for (var id = 1; id <= missileCount; id++)
-            missiles[id] = ReadThing(br, id);
-
-        var sprSig = BitConverter.ToUInt32(sprBytes, 0);
-        var sprCount = BitConverter.ToUInt32(sprBytes, 4);
-
-        return new OtspSpritePack(
-            datSig, sprSig,
-            itemCount, outfitCount, effectCount, missileCount, sprCount,
-            items, outfits, effects, missiles, sprBytes);
+        sprHandle?.Dispose();
+        throw new InvalidDataException($"Formato de arquivo .dat nao reconhecido: {datPath}");
     }
 
-    private static OtspThingType ReadThing(BinaryReader br, int id)
+    private readonly record struct ParsedDatResult(
+        uint DatSig,
+        int ItemCount,
+        int OutfitCount,
+        int EffectCount,
+        int MissileCount,
+        bool IsExtended,
+        Dictionary<int, OtspThingType> Items,
+        Dictionary<int, OtspThingType> Outfits,
+        Dictionary<int, OtspThingType> Effects,
+        Dictionary<int, OtspThingType> Missiles);
+
+    private static bool TryParseDat(
+        byte[] datBytes,
+        bool isExtended,
+        bool hasFrameGroups,
+        bool hasFrameDurations,
+        out ParsedDatResult result)
     {
-        while (true)
+        result = default;
+        try
         {
-            var attr = br.ReadByte();
-            if (attr == 0xFF)
-                break;
+            using var ms = new MemoryStream(datBytes, writable: false);
+            using var br = new BinaryReader(ms);
 
-            switch (attr)
+            var datSig = br.ReadUInt32();
+            var itemCount = br.ReadUInt16();
+            var outfitCount = br.ReadUInt16();
+            var effectCount = br.ReadUInt16();
+            var missileCount = br.ReadUInt16();
+
+            var items = new Dictionary<int, OtspThingType>(itemCount);
+            for (var id = 100; id <= itemCount; id++)
+                items[id] = ReadThing(br, id, isOutfit: false, isExtended, hasFrameGroups: false, hasFrameDurations);
+
+            var outfits = new Dictionary<int, OtspThingType>(outfitCount);
+            for (var id = 1; id <= outfitCount; id++)
+                outfits[id] = ReadThing(br, id, isOutfit: true, isExtended, hasFrameGroups, hasFrameDurations);
+
+            var effects = new Dictionary<int, OtspThingType>(effectCount);
+            for (var id = 1; id <= effectCount; id++)
+                effects[id] = ReadThing(br, id, isOutfit: false, isExtended, hasFrameGroups: false, hasFrameDurations);
+
+            var missiles = new Dictionary<int, OtspThingType>(missileCount);
+            for (var id = 1; id <= missileCount; id++)
+                missiles[id] = ReadThing(br, id, isOutfit: false, isExtended, hasFrameGroups: false, hasFrameDurations);
+
+            if (ms.Position != datBytes.Length)
+                return false;
+
+            result = new ParsedDatResult(datSig, itemCount, outfitCount, effectCount, missileCount, isExtended, items, outfits, effects, missiles);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static OtspThingType ReadThing(
+        BinaryReader br,
+        int id,
+        bool isOutfit,
+        bool isExtended,
+        bool hasFrameGroups,
+        bool hasFrameDurations)
+    {
+        if (isExtended)
+        {
+            while (true)
             {
-                case 0x00: // Ground speed
-                case 0x08: // Writable
-                case 0x09: // WritableOnce
-                case 0x1A: // Elevation
-                case 0x1D: // MinimapColor
-                case 0x1E: // LensHelp
-                case 0x21: // Cloth
-                case 0x23: // DefaultAction
-                    _ = br.ReadUInt16();
+                var attr = br.ReadByte();
+                if (attr == 0xFF)
                     break;
 
-                case 0x16: // Light (Protocol 10.41)
-                case 0x19: // Displacement
-                    _ = br.ReadUInt16();
-                    _ = br.ReadUInt16();
+                switch (attr)
+                {
+                    case 0x00: // Ground speed
+                    case 0x08: // Writable
+                    case 0x09: // WritableOnce
+                    case 0x1A: // Elevation
+                    case 0x1D: // MinimapColor
+                    case 0x1E: // LensHelp
+                    case 0x21: // Cloth
+                    case 0x23: // DefaultAction
+                        _ = br.ReadUInt16();
+                        break;
+
+                    case 0x16: // Light (10.x)
+                    case 0x19: // Displacement (10.x)
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        break;
+
+                    case 0x22: // Market (10.x)
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        var nameLen = br.ReadUInt16();
+                        if (nameLen > 0)
+                            _ = br.ReadBytes(nameLen);
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        break;
+                }
+            }
+        }
+        else
+        {
+            // Protocolo 8.60 clássico
+            while (true)
+            {
+                var attr = br.ReadByte();
+                if (attr == 0xFF)
                     break;
 
-                case 0x22: // Market
-                    _ = br.ReadUInt16(); // category
-                    _ = br.ReadUInt16(); // tradeAs
-                    _ = br.ReadUInt16(); // showAs
-                    var nameLen = br.ReadUInt16();
-                    if (nameLen > 0)
-                        _ = br.ReadBytes(nameLen);
-                    _ = br.ReadUInt16(); // restrictVocation
-                    _ = br.ReadUInt16(); // requiredLevel
-                    break;
+                switch (attr)
+                {
+                    case 0x00: // Ground speed
+                    case 0x08: // Writable
+                    case 0x09: // WritableOnce
+                    case 0x19: // Elevation (8.60)
+                    case 0x1C: // MinimapColor (8.60)
+                    case 0x1D: // LensHelp (8.60)
+                    case 0x20: // Cloth (8.60)
+                        _ = br.ReadUInt16();
+                        break;
 
-                default:
-                    // Flags sem payload (0 bytes)
-                    break;
+                    case 0x15: // Light (8.60)
+                    case 0x18: // Displacement (8.60)
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        break;
+
+                    case 0x21: // Market (se presente)
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        var nameLen = br.ReadUInt16();
+                        if (nameLen > 0)
+                            _ = br.ReadBytes(nameLen);
+                        _ = br.ReadUInt16();
+                        _ = br.ReadUInt16();
+                        break;
+                }
             }
         }
 
+        if (isOutfit && hasFrameGroups)
+        {
+            var groupCount = br.ReadByte();
+            OtspThingType? idleGroup = null;
+            OtspThingType? walkGroup = null;
+
+            for (var g = 0; g < groupCount; g++)
+            {
+                var groupType = br.ReadByte(); // 0 = Idle, 1 = Moving
+                var grp = ReadSingleGroup(br, id, isExtended, hasFrameDurations);
+                if (groupType == 0 || idleGroup is null)
+                    idleGroup ??= grp;
+                if (groupType == 1)
+                    walkGroup = grp;
+            }
+
+            var primary = idleGroup ?? walkGroup ?? new OtspThingType
+            {
+                Id = id, Width = 1, Height = 1, Layers = 1, PatternX = 1, PatternY = 1, PatternZ = 1, Phases = 1, Sprites = []
+            };
+
+            if (walkGroup is not null && !ReferenceEquals(primary, walkGroup))
+            {
+                return new OtspThingType
+                {
+                    Id = primary.Id,
+                    Width = primary.Width,
+                    Height = primary.Height,
+                    Layers = primary.Layers,
+                    PatternX = primary.PatternX,
+                    PatternY = primary.PatternY,
+                    PatternZ = primary.PatternZ,
+                    Phases = primary.Phases,
+                    Sprites = primary.Sprites,
+                    WalkGroup = walkGroup
+                };
+            }
+
+            return primary;
+        }
+
+        return ReadSingleGroup(br, id, isExtended, hasFrameDurations);
+    }
+
+    private static OtspThingType ReadSingleGroup(BinaryReader br, int id, bool isExtended, bool hasFrameDurations)
+    {
         var w = br.ReadByte();
         var h = br.ReadByte();
         if (w > 1 || h > 1)
@@ -242,10 +506,33 @@ public sealed class OtspSpritePack
         var pz = br.ReadByte();
         var phases = br.ReadByte();
 
+        if (hasFrameDurations && phases > 1)
+        {
+            _ = br.ReadByte();  // async
+            _ = br.ReadInt32(); // loopCount
+            _ = br.ReadSByte(); // startPhase
+            for (var k = 0; k < phases; k++)
+            {
+                _ = br.ReadUInt32(); // minDuration
+                _ = br.ReadUInt32(); // maxDuration
+            }
+        }
+
         var total = w * h * layers * px * py * pz * phases;
+        if (total < 0 || total > 16384)
+            throw new InvalidDataException("Contagem de sprites invalida.");
+
         var sprites = new uint[total];
-        for (var i = 0; i < total; i++)
-            sprites[i] = br.ReadUInt32();
+        if (isExtended)
+        {
+            for (var i = 0; i < total; i++)
+                sprites[i] = br.ReadUInt32();
+        }
+        else
+        {
+            for (var i = 0; i < total; i++)
+                sprites[i] = br.ReadUInt16();
+        }
 
         return new OtspThingType
         {
@@ -267,7 +554,7 @@ public sealed class OtspSpritePack
     public bool TryGetMissile(int missileId, out OtspThingType thing) => _missiles.TryGetValue(missileId, out thing!);
 
     /// <summary>
-    /// Decodifica um tile 32×32 do <c>otsp.spr</c> em RGBA 32-bit (4096 bytes) com cache thread-safe.
+    /// Decodifica um tile 32×32 do <c>.spr</c> em RGBA 32-bit (4096 bytes) com cache thread-safe.
     /// Retorna null se a sprite estiver vazia/transparente.
     /// </summary>
     public byte[]? DecodeSprite32(uint spriteId)
@@ -280,36 +567,78 @@ public sealed class OtspSpritePack
 
     private byte[]? DecodeSprite32Uncached(uint spriteId)
     {
-        var tableOffset = 8 + (int)((spriteId - 1) * 4);
-        if (tableOffset + 4 > _sprBytes.Length)
+        var headerBytes = IsExtended ? 8L : 6L;
+        var tableOffset = headerBytes + ((long)(spriteId - 1) * 4L);
+        if (tableOffset + 4 > _sprLength)
             return null;
 
-        var offset = (int)BitConverter.ToUInt32(_sprBytes, tableOffset);
-        if (offset == 0 || offset + 5 > _sprBytes.Length)
+        uint offsetU32;
+        if (_sprBytes is not null)
+        {
+            offsetU32 = BitConverter.ToUInt32(_sprBytes, (int)tableOffset);
+        }
+        else if (_sprHandle is not null)
+        {
+            Span<byte> offBuf = stackalloc byte[4];
+            if (RandomAccess.Read(_sprHandle, offBuf, tableOffset) < 4)
+                return null;
+            offsetU32 = BitConverter.ToUInt32(offBuf);
+        }
+        else
+        {
+            return null;
+        }
+
+        var offset = (long)offsetU32;
+        if (offset == 0 || offset + 5 > _sprLength)
             return null;
 
-        var dataSize = BitConverter.ToUInt16(_sprBytes, offset + 3);
-        var pos = offset + 5;
-        var end = Math.Min(_sprBytes.Length, pos + dataSize);
+        if (_sprBytes is not null)
+        {
+            var dataSize = BitConverter.ToUInt16(_sprBytes, (int)offset + 3);
+            var pos = (int)offset + 5;
+            var end = Math.Min(_sprBytes.Length, pos + dataSize);
+            return DecodeRlePixels(_sprBytes.AsSpan(pos, Math.Max(0, end - pos)));
+        }
+        else
+        {
+            Span<byte> head5 = stackalloc byte[5];
+            if (RandomAccess.Read(_sprHandle!, head5, offset) < 5)
+                return null;
+            var dataSize = BitConverter.ToUInt16(head5.Slice(3, 2));
+            if (dataSize == 0)
+                return null;
+            var maxRead = (int)Math.Min(dataSize, _sprLength - (offset + 5));
+            if (maxRead <= 0)
+                return null;
+            Span<byte> rle = maxRead <= 4096 ? stackalloc byte[maxRead] : new byte[maxRead];
+            var read = RandomAccess.Read(_sprHandle!, rle, offset + 5);
+            return DecodeRlePixels(rle[..read]);
+        }
+    }
 
+    private static byte[]? DecodeRlePixels(ReadOnlySpan<byte> rle)
+    {
         var rgba = new byte[SpriteTileSize * SpriteTileSize * 4];
+        var pos = 0;
+        var end = rle.Length;
         var pix = 0;
         var hasOpaque = false;
 
         while (pos + 4 <= end && pix < 1024)
         {
-            var transparent = BitConverter.ToUInt16(_sprBytes, pos);
+            var transparent = BitConverter.ToUInt16(rle.Slice(pos, 2));
             pos += 2;
-            var colored = BitConverter.ToUInt16(_sprBytes, pos);
+            var colored = BitConverter.ToUInt16(rle.Slice(pos, 2));
             pos += 2;
 
             pix += transparent;
             for (var i = 0; i < colored && pix < 1024 && pos + 3 <= end; i++)
             {
                 var bi = pix * 4;
-                rgba[bi] = _sprBytes[pos];
-                rgba[bi + 1] = _sprBytes[pos + 1];
-                rgba[bi + 2] = _sprBytes[pos + 2];
+                rgba[bi] = rle[pos];
+                rgba[bi + 1] = rle[pos + 1];
+                rgba[bi + 2] = rle[pos + 2];
                 rgba[bi + 3] = 255;
                 pos += 3;
                 pix++;
@@ -360,10 +689,9 @@ public sealed class OtspSpritePack
     }
 
     /// <summary>
-    /// Compõe um Outfit 4-direcional do OTSP:
+    /// Compõe um Outfit 4-direcional (com suporte automático a FrameGroup 1 de caminhada em Tibia 10.98!):
     /// <paramref name="tibiaDirection"/> segue o padrão OpenTibia: 0 = Norte, 1 = Leste, 2 = Sul, 3 = Oeste.
-    /// Quando o Outfit possui 2 layers (<c>Layers &gt;= 2</c>), aplica a máscara de cor Tibia nos 4 canais
-    /// (Head=Amarelo, Primary=Vermelho, Secondary=Verde, Detail=Azul) e compõe addons quando <paramref name="addonMask"/> &gt; 0.
+    /// <paramref name="phase"/> 0 = parado (IdleGroup), 1..3 = ciclo real de passos (WalkGroup)!
     /// </summary>
     public bool TryComposeOutfit(
         int outfitId,
@@ -378,12 +706,69 @@ public sealed class OtspSpritePack
         (byte R, byte G, byte B)? secondaryColor = null,
         (byte R, byte G, byte B)? detailColor = null)
     {
-        if (!_outfits.TryGetValue(outfitId, out var thing))
+        if (!_outfits.TryGetValue(outfitId, out var baseThing))
         {
             width = 0;
             height = 0;
             rgba = [];
             return false;
+        }
+
+        // Seleciona o grupo e o quadro exato de caminhada em 4 direções:
+        // - Quando há WalkGroup separado (Tibia 10.57+ / tibia1000):
+        //   phase 0 -> IdleGroup[0] (parado/neutro)
+        //   phase 1 -> WalkGroup[0] ou WalkGroup[1] (passo perna direita)
+        //   phase 2 -> WalkGroup[meio] (ou IdleGroup[0] em criaturas de 2 fases de passo)
+        //   phase 3 -> WalkGroup[3/4] (ou WalkGroup[1] em criaturas de 2 fases de passo)
+        var thing = baseThing;
+        var effectivePhase = phase;
+        if (baseThing.WalkGroup is { Phases: > 0 } wg)
+        {
+            var step = ((phase % 4) + 4) % 4;
+            if (step == 0)
+            {
+                thing = baseThing;
+                effectivePhase = 0;
+            }
+            else if (wg.Phases >= 4)
+            {
+                thing = wg;
+                effectivePhase = step switch
+                {
+                    1 => 1,
+                    2 => wg.Phases / 2,
+                    _ => (wg.Phases * 3) / 4
+                };
+            }
+            else if (wg.Phases >= 2)
+            {
+                if (step == 2)
+                {
+                    thing = baseThing;
+                    effectivePhase = 0;
+                }
+                else
+                {
+                    thing = wg;
+                    effectivePhase = step == 1 ? 0 : 1;
+                }
+            }
+            else
+            {
+                thing = wg;
+                effectivePhase = 0;
+            }
+        }
+        else if (baseThing.Phases == 3)
+        {
+            // Outfits clássicos 8.60 / OTSP (3 fases: 0 = parado, 1 = passo A, 2 = passo B)
+            var step = ((phase % 4) + 4) % 4;
+            effectivePhase = step switch { 1 => 1, 3 => 2, _ => 0 };
+        }
+        else if (baseThing.Phases == 2)
+        {
+            var step = ((phase % 4) + 4) % 4;
+            effectivePhase = (step & 1);
         }
 
         width = thing.Width * SpriteTileSize;
@@ -404,7 +789,7 @@ public sealed class OtspSpritePack
             {
                 for (var w = 0; w < thing.Width; w++)
                 {
-                    var baseSid = thing.GetSpriteId(w, h, layer: 0, tibiaDirection, ySlot, z: 0, phase);
+                    var baseSid = thing.GetSpriteId(w, h, layer: 0, tibiaDirection, ySlot, z: 0, effectivePhase);
                     var baseTile = DecodeSprite32(baseSid);
                     if (baseTile is null)
                         continue;
@@ -412,7 +797,7 @@ public sealed class OtspSpritePack
                     byte[]? maskTile = null;
                     if (thing.Layers >= 2 && (headColor.HasValue || primaryColor.HasValue || secondaryColor.HasValue || detailColor.HasValue))
                     {
-                        var maskSid = thing.GetSpriteId(w, h, layer: 1, tibiaDirection, ySlot, z: 0, phase);
+                        var maskSid = thing.GetSpriteId(w, h, layer: 1, tibiaDirection, ySlot, z: 0, effectivePhase);
                         maskTile = DecodeSprite32(maskSid);
                     }
 
@@ -521,10 +906,6 @@ public sealed class OtspSpritePack
         return any;
     }
 
-    /// <summary>
-    /// Retorna a caixa delimitadora opaca (minX, minY, width, height) de um buffer RGBA.
-    /// Útil para centralizar e escalar criaturas/props perfeitamente na célula de destino.
-    /// </summary>
     public static (int X, int Y, int W, int H) ComputeOpaqueBounds(byte[] rgba, int width, int height)
     {
         var minX = width;
@@ -551,5 +932,10 @@ public sealed class OtspSpritePack
             return (0, 0, 0, 0);
 
         return (minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    public void Dispose()
+    {
+        _sprHandle?.Dispose();
     }
 }

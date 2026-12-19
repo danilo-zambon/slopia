@@ -676,16 +676,38 @@ public sealed class ConstellationTreeRenderer
         return c;
     }
 
+    // 16 ícones temáticos no cliente Tibia completo (pixelart/ Tibia.dat)
+    private static readonly int[] IconFullTibiaIds =
+    [
+        3271, // 0: Espada (Spike Sword)
+        3266, // 1: Machado (Battle Axe)
+        3341, // 2: Cajado (Arcane Staff)
+        8072, // 3: Grimório (Spellbook of Enlightenment)
+        3414, // 4: Escudo (Mastermind Shield)
+        239,  // 5: Poção/Cura (Great Health Potion)
+        3071, // 6: Chama (Wand of Inferno)
+        942,  // 7: Cristal (Flawless Ice Crystal)
+        9384, // 8: Foice (Scythe of the Reaper)
+        3076, // 9: Relógio/Orbe (Crystal Ball)
+        3350, // 10: Arco (Bow)
+        3007, // 11: Anel (Crystal Ring)
+        281,  // 12: Pérola/Diamante (Giant Shimmering Pearl)
+        3079, // 13: Botas (Boots of Haste)
+        3011, // 14: Coroa (Crown)
+        3014  // 15: Estrela (Star Amulet)
+    ];
+
     private static TibiaPixelCanvas BuildNodeIconsAtlas()
     {
         var atlas = new TibiaPixelCanvas(4 * 24, 4 * 24);
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return atlas;
 
-        for (var i = 0; i < IconOtspIds.Length; i++)
+        var ids = pack.IsFullTibiaClientPack ? IconFullTibiaIds : IconOtspIds;
+        for (var i = 0; i < ids.Length; i++)
         {
-            if (!pack.TryComposeItem(IconOtspIds[i], out var w, out var h, out var rgba))
+            if (!pack.TryComposeItem(ids[i], out var w, out var h, out var rgba))
                 continue;
             var cell = new TibiaPixelCanvas(24, 24);
             cell.BlitRgbaFitted(rgba, w, h, 2, 2, 20, 20, alignBottom: false, maxScale: 1.0f);

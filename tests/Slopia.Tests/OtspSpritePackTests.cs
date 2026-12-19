@@ -99,4 +99,44 @@ public sealed class OtspSpritePackTests
         Assert.Equal(64, bh);
         Assert.True(OtspSpritePack.ComputeOpaqueBounds(brgba, bw, bh).W > 16);
     }
+
+    [Fact]
+    public void OtspSpritePack_PixelArtFullTibiaPack_DecodesGroundsTreesItemsAnd4DirectionalWalkingOutfitsWhenPresent()
+    {
+        // Se a pasta local pixelart/ (gitignored) não estiver presente (ex.: GitHub Actions CI), valida apenas que Preferred resolve para Default!
+        var preferred = OtspSpritePack.Preferred;
+        Assert.NotNull(preferred);
+
+        var fullPack = OtspSpritePack.PixelArtPack;
+        if (fullPack is null)
+            return;
+
+        Assert.True(fullPack.IsFullTibiaClientPack);
+        Assert.True(fullPack.ItemCount >= 11000);
+        Assert.True(fullPack.OutfitCount >= 360);
+
+        // Valida terrenos, árvores, mobília, portais e equipamentos reais de Tibia.dat / Tibia.spr
+        int[] verifiedItems = [106, 231, 351, 104, 356, 410, 622, 629, 727, 799, 1949, 1998, 2472, 3614, 3615, 3687, 3271, 3414, 3366, 3079, 266, 268];
+        foreach (var id in verifiedItems)
+        {
+            Assert.True(fullPack.TryComposeItem(id, out var w, out var h, out var rgba), $"Item Tibia #{id} deveria decodificar.");
+            Assert.True(OtspSpritePack.ComputeOpaqueBounds(rgba, w, h).W > 0, $"Item Tibia #{id} deveria possuir pixels opacos.");
+        }
+
+        // Valida caminhada 4-direcional (fases 0..3 distintas!) em Heróis (Knight #131, Mage #130) e Monstros (Lobo #27, Aranha #38, Dragão #34, Hidra #121, Carniphila #120)
+        int[] verifiedOutfits = [131, 130, 129, 152, 27, 52, 38, 19, 34, 35, 121, 120, 67, 110];
+        foreach (var oid in verifiedOutfits)
+        {
+            for (var dir = 0; dir < 4; dir++)
+            {
+                Assert.True(fullPack.TryComposeOutfit(oid, dir, phase: 0, out var w0, out var h0, out var f0), $"Outfit Tibia #{oid} dir={dir} parado falhou.");
+                Assert.True(fullPack.TryComposeOutfit(oid, dir, phase: 1, out var w1, out var h1, out var f1), $"Outfit Tibia #{oid} dir={dir} passo 1 falhou.");
+                Assert.Equal(w0, w1);
+                Assert.Equal(h0, h1);
+                Assert.True(OtspSpritePack.ComputeOpaqueBounds(f0, w0, h0).W > 8);
+                Assert.True(OtspSpritePack.ComputeOpaqueBounds(f1, w1, h1).W > 8);
+                Assert.False(f0.AsSpan().SequenceEqual(f1), $"Outfit Tibia #{oid} dir={dir} deve animar entre parado (phase=0) e andando (phase=1)!");
+            }
+        }
+    }
 }

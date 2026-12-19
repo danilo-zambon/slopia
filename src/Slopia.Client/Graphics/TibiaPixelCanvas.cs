@@ -1298,9 +1298,8 @@ public sealed class TibiaPixelCanvas
     /// 1) Scale2x / EPX consciente de bordas (suaviza diagonais sem borrar, respeitando os limites de cada célula do atlas para ZERO sangramento!);
     /// 2) Relevo direcional 2.5D HD (luz quente NW + sombra fria SE + micro-chanfro especular de silhueta).
     /// <summary>
-    /// Eleva o canvas para grade inteira 2× 100% crocante estilo Tibia clássico (ZERO borramento Scale2x!)
-    /// aplicando a paleta mestre unificada do Tibia (pisos terrosos/dessaturados para entidades saltarem
-    /// da tela, e contraste nítido em objetos, muros e criaturas).
+    /// Eleva o canvas para resolução 2.5D HD 2× detalhada (refinamento de curvas xBR/EPX com preservação
+    /// estrita de contornos escuros 1px + micro-sombreamento direcional 2.5D NW→SE + wrapEdges seamless em terrenos!).
     /// Pré-calculado uma única vez no carregamento (0 ms por quadro em 60 FPS!).
     /// </summary>
     public TibiaPixelCanvas UpscaleToHd25D(int cellW = 0, int cellH = 0, float reliefStrength = 0.26f, bool wrapEdges = false)
@@ -1309,38 +1308,67 @@ public sealed class TibiaPixelCanvas
         var ch = cellH > 0 ? cellH : Height;
         var dst = new TibiaPixelCanvas(Width * 2, Height * 2);
 
-        // Upscale inteiro 2× pixel-perfect (cada pixel 32×32 vira um bloco exato 2×2 nítido,
-        // preservando 100% os contornos escuros de 1px e o dithering granular clássico do Tibia!)
+        static bool IsDarkOutline(Color col) => col.A >= 180 && col.R < 34 && col.G < 34 && col.B < 40;
+
+        static bool ColorNear(Color a, Color b)
+        {
+            if (a.A < 24 && b.A < 24) return true;
+            if (a.A < 24 || b.A < 24) return false;
+            return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= 34;
+        }
+
+        static Color SculptCorner(Color center, Color side1, Color side2)
+        {
+            var avg = new Color(
+                (byte)((side1.R + side2.R) >> 1),
+                (byte)((side1.G + side2.G) >> 1),
+                (byte)((side1.B + side2.B) >> 1),
+                (byte)((side1.A + side2.A) >> 1));
+            // Mantém nitidez alta (82% diagonal esculpida + 18% núcleo) sem borrar contornos!
+            return LerpColor(center, avg, 0.82f);
+        }
+
         for (var y = 0; y < Height; y++)
         {
-            var dy = y * 2;
-            var srcRow = y * Width;
-            var dstRow0 = dy * dst.Width;
-            var dstRow1 = (dy + 1) * dst.Width;
+            var cy0 = (y / ch) * ch;
+            var cy1 = Math.Min(Height - 1, cy0 + ch - 1);
+            var yUp = y > cy0 ? y - 1 : (wrapEdges ? cy1 : cy0);
+            var yDn = y < cy1 ? y + 1 : (wrapEdges ? cy0 : cy1);
+
             for (var x = 0; x < Width; x++)
             {
-                var p = Pixels[srcRow + x];
+                var cx0 = (x / cw) * cw;
+                var cx1 = Math.Min(Width - 1, cx0 + cw - 1);
+                var xLt = x > cx0 ? x - 1 : (wrapEdges ? cx1 : cx0);
+                var xRt = x < cx1 ? x + 1 : (wrapEdges ? cx0 : cx1);
+
+                var p = Pixels[y * Width + x];
+                var a = Pixels[yUp * Width + x];  // Norte
+                var b = Pixels[y * Width + xRt];  // Leste
+                var c = Pixels[y * Width + xLt];  // Oeste
+                var d = Pixels[yDn * Width + x];  // Sul
+
+                Color e0 = p, e1 = p, e2 = p, e3 = p;
+                // Preserva contornos pretos 1px intactos enquanto esculpe curvas internas e diagonais em 2.5D HD!
+                if (!IsDarkOutline(p) && !ColorNear(c, b) && !ColorNear(a, d))
+                {
+                    if (ColorNear(a, c) && !IsDarkOutline(a)) e0 = SculptCorner(p, a, c);
+                    if (ColorNear(a, b) && !IsDarkOutline(a)) e1 = SculptCorner(p, a, b);
+                    if (ColorNear(d, c) && !IsDarkOutline(d)) e2 = SculptCorner(p, d, c);
+                    if (ColorNear(d, b) && !IsDarkOutline(d)) e3 = SculptCorner(p, d, b);
+                }
+
                 var dx = x * 2;
-                dst.Pixels[dstRow0 + dx] = p;
-                dst.Pixels[dstRow0 + dx + 1] = p;
-                dst.Pixels[dstRow1 + dx] = p;
-                dst.Pixels[dstRow1 + dx + 1] = p;
+                var dy = y * 2;
+                dst.Pixels[dy * dst.Width + dx] = e0;
+                dst.Pixels[dy * dst.Width + dx + 1] = e1;
+                dst.Pixels[(dy + 1) * dst.Width + dx] = e2;
+                dst.Pixels[(dy + 1) * dst.Width + dx + 1] = e3;
             }
         }
 
-        // Paleta mestre unificada estilo Tibia clássico:
-        // - Pisos (wrapEdges = true): mais terrosos/dessaturados com leve contraste de rejunte para
-        //   personagens, monstros, itens e magias saltarem visualmente do chão!
-        // - Props/Muros/Criaturas: contraste nítido sem aspecto plástico.
-        if (wrapEdges)
-        {
-            dst.ApplyTibiaMasterPaletteGrade(isGround: true);
-        }
-        else if (reliefStrength > 0.01f)
-        {
-            dst.ApplyTibiaMasterPaletteGrade(isGround: false);
-            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength * 0.28f, wrapEdges: false);
-        }
+        if (reliefStrength > 0.01f)
+            dst.Apply25DMicroRelief(cw * 2, ch * 2, reliefStrength, wrapEdges);
 
         return dst;
     }

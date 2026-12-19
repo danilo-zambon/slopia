@@ -492,31 +492,53 @@ public sealed class TibiaSkillSpriteSynthesizer : IDisposable
     private static bool TrySynthesizeOtspSkillSheet(SkillVisualBlueprint bp, out TibiaPixelCanvas sheet)
     {
         sheet = null!;
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
-        // Mapeia cada arquétipo de skill para o efeito mágico animado mais coerente do OTSP (E#01..E#15)
-        var (primaryEffectId, secondaryEffectId, drawSigil) = bp.Archetype switch
-        {
-            SkillVisualArchetype.SlashArc => (15, 1, false),
-            SkillVisualArchetype.BladeBarrage => (15, 13, false),
-            SkillVisualArchetype.EnergyOrb => (2, 8, false),
-            SkillVisualArchetype.ElementalBeam => (11, 4, false),
-            SkillVisualArchetype.MeteorDrop => (14, 12, false),
-            SkillVisualArchetype.ShockwaveNova => (12, 2, true),
-            SkillVisualArchetype.RunicCircle => (5, 2, true),
-            SkillVisualArchetype.LightningStrike => (4, 13, false),
-            SkillVisualArchetype.ShadowVortex => (3, 10, true),
-            SkillVisualArchetype.ShieldDome => (2, 5, true),
-            SkillVisualArchetype.HealingBloom => (5, 7, true),
-            SkillVisualArchetype.SummonPortal => (3, 5, true),
-            SkillVisualArchetype.ChainArc => (4, 1, false),
-            SkillVisualArchetype.FangBite => (1, 9, false),
-            SkillVisualArchetype.ChronoClock => (5, 8, true),
-            SkillVisualArchetype.DomainExpansion => (13, 12, true),
-            _ => (2, 5, false)
-        };
+        var full = pack.IsFullTibiaClientPack;
+        // Mapeia cada arquétipo de skill para os efeitos mágicos animados reais do Tibia (pixelart/ E#1..E#50 ou OTSP E#01..E#15)
+        var (primaryEffectId, secondaryEffectId, drawSigil) = full
+            ? bp.Archetype switch
+            {
+                SkillVisualArchetype.SlashArc => (42, 4, false),          // Whirlwind / Sparks
+                SkillVisualArchetype.BladeBarrage => (42, 18, false),     // Whirlwind / Sudden Death
+                SkillVisualArchetype.EnergyOrb => (12, 13, false),        // Energy Area / Magic Blue
+                SkillVisualArchetype.ElementalBeam => (11, 7, false),     // Energy Damage / Fire Area
+                SkillVisualArchetype.MeteorDrop => (37, 6, false),        // Giant Explosion / Explosion
+                SkillVisualArchetype.ShockwaveNova => (5, 12, true),      // Explosion Area / Energy
+                SkillVisualArchetype.RunicCircle => (48, 13, true),       // Holy Area / Magic Blue
+                SkillVisualArchetype.LightningStrike => (40, 11, false),  // Thunder / Energy
+                SkillVisualArchetype.ShadowVortex => (18, 14, true),      // Mort Area / Red Shimmer
+                SkillVisualArchetype.ShieldDome => (13, 48, true),        // Magic Blue / Holy Shield
+                SkillVisualArchetype.HealingBloom => (15, 13, true),      // Green Shimmer / Magic Blue
+                SkillVisualArchetype.SummonPortal => (11, 13, true),      // Teleport / Shimmer
+                SkillVisualArchetype.ChainArc => (40, 4, false),          // Thunder / Sparks
+                SkillVisualArchetype.FangBite => (1, 16, false),          // Draw Blood / Fire Hit
+                SkillVisualArchetype.ChronoClock => (43, 13, true),       // Ice Tornado / Magic Blue
+                SkillVisualArchetype.DomainExpansion => (37, 48, true),   // Giant Explosion / Holy Domain
+                _ => (13, 12, false)
+            }
+            : bp.Archetype switch
+            {
+                SkillVisualArchetype.SlashArc => (15, 1, false),
+                SkillVisualArchetype.BladeBarrage => (15, 13, false),
+                SkillVisualArchetype.EnergyOrb => (2, 8, false),
+                SkillVisualArchetype.ElementalBeam => (11, 4, false),
+                SkillVisualArchetype.MeteorDrop => (14, 12, false),
+                SkillVisualArchetype.ShockwaveNova => (12, 2, true),
+                SkillVisualArchetype.RunicCircle => (5, 2, true),
+                SkillVisualArchetype.LightningStrike => (4, 13, false),
+                SkillVisualArchetype.ShadowVortex => (3, 10, true),
+                SkillVisualArchetype.ShieldDome => (2, 5, true),
+                SkillVisualArchetype.HealingBloom => (5, 7, true),
+                SkillVisualArchetype.SummonPortal => (3, 5, true),
+                SkillVisualArchetype.ChainArc => (4, 1, false),
+                SkillVisualArchetype.FangBite => (1, 9, false),
+                SkillVisualArchetype.ChronoClock => (5, 8, true),
+                SkillVisualArchetype.DomainExpansion => (13, 12, true),
+                _ => (2, 5, false)
+            };
 
         if (!pack.TryGetEffect(primaryEffectId, out var primaryThing))
             return false;

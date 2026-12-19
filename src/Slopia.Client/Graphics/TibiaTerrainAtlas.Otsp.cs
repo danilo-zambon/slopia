@@ -13,9 +13,11 @@ public sealed partial class TibiaTerrainAtlas
 {
     private static bool TryPaintOtspGroundTile(TibiaPixelCanvas c, TileType tile, int f)
     {
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
+
+        var full = pack.IsFullTibiaClientPack;
 
         switch (tile)
         {
@@ -23,13 +25,17 @@ public sealed partial class TibiaTerrainAtlas
                 return BlitOtspGroundPattern(c, pack, 106, f);
 
             case TileType.SavannaGrass:
-                return BlitOtspGroundPattern(c, pack, 101, f);
+                return full
+                    ? BlitOtspGroundPattern(c, pack, 108, f, new Color(214, 186, 96), 0.22f)
+                    : BlitOtspGroundPattern(c, pack, 101, f);
 
             case TileType.JungleFloor:
-                return BlitOtspGroundPattern(c, pack, 113, f, new Color(184, 224, 168), 0.16f);
+                return full
+                    ? BlitOtspGroundPattern(c, pack, 106, f, new Color(34, 108, 44), 0.24f)
+                    : BlitOtspGroundPattern(c, pack, 113, f, new Color(184, 224, 168), 0.16f);
 
             case TileType.CherryGround:
-                if (!BlitOtspGroundPattern(c, pack, 120, f, new Color(240, 210, 232), 0.24f))
+                if (!BlitOtspGroundPattern(c, pack, full ? 106 : 120, f, new Color(232, 184, 214), full ? 0.30f : 0.24f))
                     return false;
                 if (f >= 1)
                 {
@@ -45,15 +51,16 @@ public sealed partial class TibiaTerrainAtlas
                 return true;
 
             case TileType.Sand:
-                return BlitOtspGroundPattern(c, pack, 126, f);
+                return BlitOtspGroundPattern(c, pack, full ? 231 : 126, f);
 
             case TileType.Swamp:
-                return BlitOtspGroundPattern(c, pack, 137, f, new Color(168, 196, 132), 0.22f);
+                return full
+                    ? BlitOtspGroundPattern(c, pack, 4680, f, new Color(76, 104, 52), 0.38f)
+                    : BlitOtspGroundPattern(c, pack, 137, f, new Color(168, 196, 132), 0.22f);
 
             case TileType.Snow:
-                if (!BlitOtspGroundPattern(c, pack, 145, f))
+                if (!BlitOtspGroundPattern(c, pack, full ? 799 : 145, f))
                     return false;
-                // Brilho sutil de neve sem trocar para tiles cinzas (#200-#202) que criavam divisórias visíveis!
                 if (f >= 1)
                 {
                     var seed = 620 + f * 53;
@@ -67,45 +74,55 @@ public sealed partial class TibiaTerrainAtlas
                 return true;
 
             case TileType.MushroomFloor:
-                return BlitOtspGroundPattern(c, pack, 139, f, new Color(188, 150, 228), 0.34f);
+                return BlitOtspGroundPattern(c, pack, full ? 103 : 139, f, new Color(172, 132, 218), 0.36f);
 
             case TileType.GraveyardSoil:
-                return BlitOtspGroundPattern(c, pack, 139, f, new Color(152, 158, 174), 0.32f);
+                return BlitOtspGroundPattern(c, pack, full ? 103 : 139, f, new Color(118, 124, 138), 0.40f);
 
             case TileType.AshGround:
-                return BlitOtspGroundPattern(c, pack, 143, f, new Color(182, 148, 136), 0.25f);
+                return BlitOtspGroundPattern(c, pack, full ? 103 : 143, f, new Color(128, 112, 106), 0.42f);
 
             case TileType.AbyssGround:
-                return BlitOtspGroundPattern(c, pack, 144, f, new Color(148, 102, 214), 0.36f);
+                return BlitOtspGroundPattern(c, pack, full ? 410 : 144, f, new Color(128, 76, 196), 0.38f);
 
             case TileType.PvpGround:
-                return BlitOtspGroundPattern(c, pack, 2298, f, new Color(214, 132, 118), 0.20f);
+                return BlitOtspGroundPattern(c, pack, full ? 351 : 2298, f, new Color(196, 104, 88), 0.26f);
 
             case TileType.CaveFloor:
-                return BlitOtspGroundPattern(c, pack, 146, f, new Color(158, 166, 178), 0.30f);
+                return BlitOtspGroundPattern(c, pack, full ? 103 : 146, f, new Color(138, 128, 118), 0.22f);
 
             case TileType.Road:
-                return BlitOtspGroundPattern(c, pack, 152, f);
+                return BlitOtspGroundPattern(c, pack, full ? 351 : 152, f);
 
             case TileType.TownFloor:
-                return BlitOtspGroundPattern(c, pack, 159, f);
+                return BlitOtspGroundPattern(c, pack, full ? 104 : 159, f);
 
             case TileType.HouseFloor:
-                return BlitOtspGroundPattern(c, pack, 171, f);
+                return BlitOtspGroundPattern(c, pack, full ? 356 : 171, f);
 
             case TileType.DungeonFloor:
-                return BlitOtspGroundPattern(c, pack, 165, f);
+                return BlitOtspGroundPattern(c, pack, full ? 410 : 165, f);
 
             case TileType.RuinsFloor:
-                return BlitOtspGroundPattern(c, pack, 170, f, new Color(216, 210, 194), 0.16f);
+                return BlitOtspGroundPattern(c, pack, full ? 416 : 170, f, new Color(206, 198, 182), 0.14f);
 
             case TileType.Water:
-                return BlitAnimatedOtspLiquid(c, pack, itemId: 2260, f, tint: new Color(146, 214, 255), tintStrength: 0.18f);
+                return full
+                    ? BlitAnimatedOtspLiquid(c, pack, itemId: 622, f, tint: null, tintStrength: 0f)
+                    : BlitAnimatedOtspLiquid(c, pack, itemId: 2260, f, tint: new Color(146, 214, 255), tintStrength: 0.18f);
 
             case TileType.DeepWater:
-                return BlitAnimatedOtspLiquid(c, pack, itemId: 2261, f, tint: new Color(68, 118, 196), tintStrength: 0.46f);
+                return full
+                    ? BlitAnimatedOtspLiquid(c, pack, itemId: 629, f, tint: null, tintStrength: 0f)
+                    : BlitAnimatedOtspLiquid(c, pack, itemId: 2261, f, tint: new Color(68, 118, 196), tintStrength: 0.46f);
 
             case TileType.Lava:
+                if (full && pack.TryComposeItem(727, out var tlw, out var tlh, out var tlRgba, phase: f % 3, patternX: f & 3, patternY: (f >> 1) & 1))
+                {
+                    c.BlitRgba(tlRgba, tlw, tlh, 0, 0, TileSize, TileSize);
+                    HarmonizeSeamlessTileEdges(c);
+                    return true;
+                }
                 if (!pack.TryComposeItem(2260, out var lw, out var lh, out var lRgba, phase: f % 3))
                     return false;
                 var shifted = ShiftTileSeamless(lRgba, lw, lh, (f * 4) % 32, (f * 2) % 32);
@@ -114,18 +131,18 @@ public sealed partial class TibiaTerrainAtlas
                 return true;
 
             case TileType.Bridge or TileType.Dock:
-                return BlitOtspGroundPattern(c, pack, 172, f);
+                return BlitOtspGroundPattern(c, pack, full ? 356 : 172, f, full ? new Color(168, 124, 78) : null, full ? 0.20f : 0f);
 
             case TileType.MineRail:
-                if (!BlitOtspGroundPattern(c, pack, 146, f, new Color(156, 160, 170), 0.25f))
+                if (!BlitOtspGroundPattern(c, pack, full ? 103 : 146, f, new Color(156, 160, 170), 0.25f))
                     return false;
-                if (pack.TryComposeItem(1213, out var rw, out var rh, out var rRgba))
+                if (!full && pack.TryComposeItem(1213, out var rw, out var rh, out var rRgba))
                     c.BlitRgbaFitted(rRgba, rw, rh, 0, 0, TileSize, TileSize, alignBottom: false, maxScale: 1.0f);
                 return true;
 
             case TileType.FlowerBed:
             {
-                int[] flowerIds = [1315, 1342, 1401, 1423];
+                int[] flowerIds = full ? [2981, 2984, 3737, 3738] : [1315, 1342, 1401, 1423];
                 if (!pack.TryComposeItem(flowerIds[f % flowerIds.Length], out var fw, out var fh, out var fRgba))
                     return false;
                 c.BlitRgbaFitted(fRgba, fw, fh, 4, 4, 24, 24, alignBottom: false, maxScale: 1.25f);
@@ -133,7 +150,7 @@ public sealed partial class TibiaTerrainAtlas
             }
 
             case TileType.TrapTile:
-                if (pack.TryComposeItem(999, out var tw, out var th, out var tRgba))
+                if (!full && pack.TryComposeItem(999, out var tw, out var th, out var tRgba))
                 {
                     c.BlitRgbaFitted(tRgba, tw, th, 2, 2, 28, 28, alignBottom: false, tint: new Color(220, 130, 110), tintStrength: 0.35f, maxScale: 1.0f);
                     return true;
@@ -141,12 +158,11 @@ public sealed partial class TibiaTerrainAtlas
                 return false;
 
             case TileType.StairsUp:
-                // Escada 3/4 estilo Tibia limpa e legível dentro de 32×32 (substituindo a rampa 2×2 cortada #1001!)
                 PaintCleanTibiaStairsUp(c);
                 return true;
 
             case TileType.StairsDown:
-                if (pack.TryComposeItem(995, out var dw, out var dh, out var dRgba))
+                if (!full && pack.TryComposeItem(995, out var dw, out var dh, out var dRgba))
                 {
                     c.BlitRgbaFitted(dRgba, dw, dh, 1, 1, TileSize - 2, TileSize - 2, alignBottom: false, maxScale: 1.0f);
                     return true;
@@ -154,7 +170,7 @@ public sealed partial class TibiaTerrainAtlas
                 return false;
 
             case TileType.VoidAir:
-                return BlitOtspGroundPattern(c, pack, 143, f, new Color(40, 56, 94), 0.55f);
+                return BlitOtspGroundPattern(c, pack, full ? 410 : 143, f, new Color(28, 38, 68), 0.65f);
 
             default:
                 return false;
@@ -228,11 +244,15 @@ public sealed partial class TibiaTerrainAtlas
         Color? tint,
         float tintStrength)
     {
-        var ph = frame switch { 1 => 1, 2 => 2, 3 => 1, _ => 0 };
+        if (!pack.TryGetItem(itemId, out var thing))
+            return false;
+        var ph = thing.Phases > 1 ? ((frame * Math.Max(1, thing.Phases / 4)) % thing.Phases) : 0;
         if (!pack.TryComposeItem(itemId, out var w, out var h, out var rgba, phase: ph))
             return false;
-        var shifted = ShiftTileSeamless(rgba, w, h, (frame * 4) % w, (frame * 2) % h);
+        var shifted = thing.Phases >= 6 ? rgba : ShiftTileSeamless(rgba, w, h, (frame * 4) % w, (frame * 2) % h);
         c.BlitRgba(shifted, w, h, 0, 0, TileSize, TileSize, tint: tint, tintStrength: tintStrength);
+        if (thing.Phases >= 6)
+            HarmonizeSeamlessTileEdges(c);
         return true;
     }
 
@@ -261,10 +281,11 @@ public sealed partial class TibiaTerrainAtlas
     // =========================================================================
     private static bool TryPaintOtspProp(TibiaPixelCanvas c, PropKind kind, int f)
     {
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
+        var full = pack.IsFullTibiaClientPack;
         var pulseAlpha = f switch { 1 => 52, 2 => 84, 3 => 52, _ => 24 };
 
         switch (kind)
@@ -280,7 +301,7 @@ public sealed partial class TibiaTerrainAtlas
             case PropKind.Palisade:
                 return TryPaintOtspConnectedWall(c, ConnectedWallKind.Palisade, 0);
             case PropKind.Mountain:
-                return BlitOtspPropItem(c, pack, 940, 0, 2, 32, 45);
+                return BlitOtspPropItem(c, pack, full ? 3608 : 940, 0, 2, 32, 45);
 
             // PORTAS 100% ALINHADAS COM AS PAREDES + 4 ESTÁGIOS DE ANIMAÇÃO (0=Fechada -> 1=Entreaberta -> 2=Quase Aberta -> 3=Aberta!)
             case PropKind.Door:
@@ -292,104 +313,117 @@ public sealed partial class TibiaTerrainAtlas
             case PropKind.DoorVerticalWood:
                 return PaintAlignedAnimatedDoor(c, pack, isWoodWall: true, isVertical: true, openStage: f);
 
-            // Árvores animadas ao vento (4 quadros: tronco firme na base + copa balançando suavemente + detalhes de bioma!)
+            // Árvores reais do Tibia (pixelart/) animadas em corpo inteiro ao vento (4 quadros)!
             case PropKind.TreeOak:
-                return PaintAnimatedTreeProp(c, pack, 1506, f, biomeFx: 0);
+                return PaintAnimatedTreeProp(c, pack, full ? 3614 : 1506, f, biomeFx: 0);
             case PropKind.TreePine:
-                return PaintAnimatedTreeProp(c, pack, 1508, f, biomeFx: 2);
+                return PaintAnimatedTreeProp(c, pack, full ? 3615 : 1508, f, biomeFx: 2);
             case PropKind.TreeCherry:
-                return PaintAnimatedTreeProp(c, pack, 1530, f, biomeFx: 1);
+                return PaintAnimatedTreeProp(c, pack, full ? 3618 : 1530, f, biomeFx: 1);
             case PropKind.TreePalm:
-                return PaintAnimatedTreeProp(c, pack, 2584, f, biomeFx: 0, maxSwayX: 2);
+                return PaintAnimatedTreeProp(c, pack, full ? 3687 : 2584, f, biomeFx: 0, maxSwayX: 2);
             case PropKind.TreeDead:
-                return PaintAnimatedTreeProp(c, pack, 1501, f, biomeFx: 0, maxSwayX: 1, yOff: 2, targetH: 45);
+                return PaintAnimatedTreeProp(c, pack, full ? 3619 : 1501, f, biomeFx: 0, maxSwayX: 1, yOff: 2, targetH: 45);
             case PropKind.TreeMushroom:
+                if (full && pack.TryComposeOutfit(488, tibiaDirection: 2, phase: 0, out var mw, out var mh, out var mRgba))
+                {
+                    c.BlitRgbaFitted(mRgba, mw, mh, 1, 4, 30, 43, alignBottom: true, maxScale: 1.15f);
+                    ApplyPixelWindSway(c, f, lockedBottomRows: 8, maxShiftX: 1, clothRipple: false, wholeFoliageBreathe: true);
+                    var glowA = f switch { 1 => 56, 2 => 88, 3 => 56, _ => 28 };
+                    c.FillCircle(16, 24, 10f, new Color(148, 250, 236, glowA));
+                    return true;
+                }
                 return PaintAnimatedTreeProp(c, pack, 1586, f, biomeFx: 3, maxSwayX: 1, yOff: 4, targetH: 43);
             case PropKind.TreeSwamp:
-                return PaintAnimatedTreeProp(c, pack, 1533, f, biomeFx: 0);
+                return PaintAnimatedTreeProp(c, pack, full ? 3617 : 1533, f, biomeFx: 0);
 
-            // Fogueira 1121 + chama viva animada em 4 quadros!
+            // Fogueira real do Tibia (#1998 com 5 fases nativas!)
             case PropKind.Campfire:
             {
+                if (full)
+                {
+                    return BlitOtspPropItem(c, pack, 1998, 2, 16, 28, 30, phase: f);
+                }
                 if (!BlitOtspPropItem(c, pack, 1121, 3, 18, 26, 28)) return false;
                 var flameY = 27 - (f & 1);
                 c.FillCircle(16, flameY, 6.5f, new Color(255, 148, 36, pulseAlpha));
                 c.FillEllipse(16 + (f == 1 ? -1 : (f == 3 ? 1 : 0)), flameY - 1, 3.2f, 4.5f, new Color(255, 198, 64, 150));
-                c.BlendPixel(15 + (f % 3), 21 - f, new Color(255, 240, 140, 225));
-                c.BlendPixel(17 - (f % 2), 19 - ((f + 1) % 3), new Color(255, 178, 56, 195));
                 return true;
             }
 
-            // FORJA MEDIEVAL COMPLETA (braseiro de pedra #1154 + chamas #1121 + chaminé/bigorna alinhadas no chão!)
             case PropKind.Forge:
             {
-                // Corpo da fornalha de pedra com chaminé e arco de brasa
                 c.FillRect(5, 16, 22, 29, new Color(82, 84, 96));
                 c.FillRect(6, 16, 20, 4, new Color(132, 134, 146));
                 c.FillRect(11, 5, 10, 12, new Color(74, 76, 88));
                 c.FillRect(10, 4, 12, 3, new Color(118, 120, 132));
-                // Boca arqueada com brasas ardentes animadas
                 c.FillRect(9, 28, 14, 13, new Color(34, 16, 14));
                 c.FillEllipse(16, 36, 5.5f, 3.8f, new Color(255, 104, 24));
                 c.FillEllipse(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 34, 4.0f, 3.2f, new Color(255, 206, 68));
                 c.FillCircle(16, 33, 6.5f, new Color(255, 136, 32, pulseAlpha));
-                // Bigorna de ferro na frente da fornalha
                 c.FillRect(19, 39, 9, 4, new Color(148, 156, 174));
                 c.FillRect(20, 39, 7, 2, new Color(198, 208, 226));
                 c.FillRect(21, 43, 5, 3, new Color(72, 76, 92));
-                // Contorno limpo e fumaça saindo da chaminé
                 c.AddOutlineInRect(4, 3, 24, 44, new Color(20, 16, 22));
                 c.BlendPixel(14 + (f % 3), 2 - (f & 1), new Color(210, 206, 220, 145));
                 c.BlendPixel(17 - (f % 2), 1, new Color(186, 182, 198, 105));
                 return true;
             }
 
-            // Fonte Monumental estilo Tibia com ampla bacia de água no nível mais baixo + jatos e ondas animadas em 4 quadros!
             case PropKind.Fountain:
                 PaintMonumentalCityFountain(c, f);
                 return true;
 
+            // Waystone = Teleporte azul icônico do Tibia (#1949, 12 fases nativas!) sobre pedestal de pedra
             case PropKind.Waystone:
                 c.FillCircle(16, 24, 12f, new Color(96, 224, 255, pulseAlpha));
+                if (full)
+                {
+                    BlitOtspPropItem(c, pack, 2031, 2, 12, 28, 34);
+                    return BlitOtspPropItem(c, pack, 1949, 2, 16, 28, 28, phase: f * 3);
+                }
                 return BlitOtspPropItem(c, pack, 1299, 0, 2, 32, 45);
 
-            // BAÚ DE TESOURO COM ANIMAÇÃO DE ABERTURA (0=Fechado, 1=Entreaberto, 2=Aberto, 3=Aberto cintilando!)
             case PropKind.TreasureChest:
                 return PaintAnimatedTreasureChest(c, pack, openStage: f);
 
             case PropKind.Crystal:
                 c.FillCircle(16, 29, 10f, new Color(118, 214, 255, pulseAlpha));
-                if (!BlitOtspPropItem(c, pack, 1650, 2, 16, 28, 30)) return false;
-                // Cintilação cristalina pixel-art em 4 quadros
+                if (!BlitOtspPropItem(c, pack, full ? 942 : 1650, 2, 16, 28, 30)) return false;
                 c.BlendPixel(13 + ((f * 2) % 7), 22 + (f & 1) * 3, new Color(240, 252, 255, 235));
                 c.BlendPixel(19 - (f % 4), 29 - (f % 3), new Color(172, 240, 255, 215));
                 return true;
 
             case PropKind.Monument:
-                if (!BlitOtspPropItem(c, pack, 1157, 0, 2, 32, 45)) return false;
+                if (!BlitOtspPropItem(c, pack, full ? 2031 : 1157, 0, 2, 32, 45)) return false;
                 if (f is 1 or 2)
                     c.BlendPixel(15 + (f & 1) * 2, 12 + (f & 1) * 2, new Color(255, 244, 192, 210));
                 return true;
 
             case PropKind.Altar:
                 c.FillCircle(16, 24, 9.5f, new Color(255, 206, 98, pulseAlpha));
+                if (full)
+                {
+                    return BlitOtspPropItem(c, pack, 2118, 0, 6, 32, 41, phase: f);
+                }
                 if (!BlitOtspPropItem(c, pack, 1181, 0, 10, 32, 37)) return false;
-                // Chama/runas sagradas pulsando sobre o altar
                 c.FillEllipse(16 + (f == 1 ? -1 : f == 3 ? 1 : 0), 17 - (f & 1), 2.2f, 3.0f, new Color(255, 218, 96, 175));
                 c.BlendPixel(16, 15 - (f & 1), new Color(255, 250, 200, 240));
                 return true;
 
             case PropKind.EnemyBanner:
             {
-                if (!BlitOtspPropItem(c, pack, 1179, 0, 4, 32, 43, tint: new Color(240, 86, 86), tintStrength: 0.50f))
+                if (!BlitOtspPropItem(c, pack, full ? 2034 : 1179, 0, 4, 32, 43, tint: new Color(240, 86, 86), tintStrength: full ? 0.32f : 0.50f))
                     return false;
-                // Bandeira tremulando ao vento (mastro firme na base + tecido ondulando no topo/meio!)
                 ApplyPixelWindSway(c, f, lockedBottomRows: 12, maxShiftX: 2, clothRipple: true);
                 return true;
             }
 
+            // Portal de Masmorra = Magic Forcefield espiral roxo/azul real do Tibia (#1959 / #1949)!
             case PropKind.DungeonPortal:
                 c.FillCircle(16, 30, 13f, new Color(176, 88, 255, pulseAlpha + 24));
+                if (full && BlitOtspPropItem(c, pack, 1959, 1, 14, 30, 30, phase: f))
+                    return true;
                 if (!pack.TryComposeItem(1122, out var pw, out var ph, out var pRgba))
                     return false;
                 c.BlitRgbaPaletteMapped(pRgba, pw, ph, 2, 16, 28, 28,
@@ -397,14 +431,14 @@ public sealed partial class TibiaTerrainAtlas
                 return true;
 
             case PropKind.CorpseRibcage:
-                return BlitOtspPropItem(c, pack, 2233, 3, 18, 26, 28);
+                return BlitOtspPropItem(c, pack, full ? 3116 : 2233, 3, 18, 26, 28);
 
             case PropKind.BattleSwords:
-                return BlitOtspPropItem(c, pack, 2264, 2, 12 - (f & 1), 28, 32);
+                return BlitOtspPropItem(c, pack, full ? 3271 : 2264, 2, 12 - (f & 1), 28, 32);
 
             case PropKind.EventBeacon:
                 c.FillCircle(16, 24, 12f, new Color(255, 206, 86, pulseAlpha));
-                return BlitOtspPropItem(c, pack, 1281, 0, 2, 32, 45, tint: new Color(255, 214, 92), tintStrength: 0.35f);
+                return BlitOtspPropItem(c, pack, full ? 2033 : 1281, 0, 2, 32, 45, tint: new Color(255, 214, 92), tintStrength: 0.35f);
 
             default:
                 return false;
@@ -417,11 +451,13 @@ public sealed partial class TibiaTerrainAtlas
     /// </summary>
     private static bool PaintAlignedAnimatedDoor(TibiaPixelCanvas c, OtspSpritePack pack, bool isWoodWall, bool isVertical, int openStage)
     {
-        var topId = isWoodWall ? 178 : 160;
-        var frontId = isWoodWall ? 171 : 170;
+        var full = pack.IsFullTibiaClientPack;
+        var topId = full ? (isWoodWall ? 356 : 104) : (isWoodWall ? 178 : 160);
+        var frontId = full ? (isWoodWall ? 356 : 416) : (isWoodWall ? 171 : 170);
+        var doorPlankId = full ? 356 : 172;
         if (!pack.TryComposeItem(topId, out var tw, out var th, out var topRgba) ||
             !pack.TryComposeItem(frontId, out var fw, out var fh, out var frontRgba) ||
-            !pack.TryComposeItem(172, out var dw, out var dh, out var doorWoodRgba))
+            !pack.TryComposeItem(doorPlankId, out var dw, out var dh, out var doorWoodRgba))
         {
             return false;
         }
@@ -507,7 +543,8 @@ public sealed partial class TibiaTerrainAtlas
     /// </summary>
     private static bool PaintAnimatedTreasureChest(TibiaPixelCanvas c, OtspSpritePack pack, int openStage)
     {
-        if (!pack.TryComposeItem(1111, out var w, out var h, out var rgba))
+        var chestId = pack.IsFullTibiaClientPack ? 2472 : 1111;
+        if (!pack.TryComposeItem(chestId, out var w, out var h, out var rgba))
             return false;
 
         var stage = Math.Clamp(openStage, 0, 3);
@@ -578,10 +615,11 @@ public sealed partial class TibiaTerrainAtlas
     // =========================================================================
     private static bool TryPaintOtspConnectedWall(TibiaPixelCanvas c, ConnectedWallKind kind, int mask)
     {
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
+        var full = pack.IsFullTibiaClientPack;
         var hasN = (mask & MaskN) != 0;
         var hasE = (mask & MaskE) != 0;
         var hasS = (mask & MaskS) != 0;
@@ -589,12 +627,12 @@ public sealed partial class TibiaTerrainAtlas
 
         var (topId, frontId, tintTop, tintFront, topStr, frontStr, rimLight, baseShade) = kind switch
         {
-            ConnectedWallKind.StoneWall => (160, 170, new Color(236, 232, 222), new Color(104, 110, 128), 0.24f, 0.44f, new Color(255, 250, 238, 175), new Color(20, 22, 32, 180)),
-            ConnectedWallKind.WoodWall => (178, 171, new Color(228, 184, 132), new Color(118, 76, 44), 0.24f, 0.46f, new Color(255, 228, 182, 165), new Color(36, 20, 12, 185)),
-            ConnectedWallKind.Palisade => (182, 172, new Color(214, 174, 118), new Color(96, 62, 36), 0.26f, 0.48f, new Color(246, 212, 152, 160), new Color(28, 16, 10, 190)),
-            ConnectedWallKind.CaveWall => (146, 147, new Color(76, 80, 96), new Color(42, 44, 58), 0.56f, 0.66f, new Color(188, 196, 216, 165), new Color(12, 12, 18, 210)),
-            ConnectedWallKind.Cliff => (148, 149, new Color(196, 162, 122), new Color(94, 66, 50), 0.36f, 0.54f, new Color(242, 216, 176, 160), new Color(28, 18, 14, 195)),
-            _ => (160, 170, new Color(230, 230, 230), new Color(110, 110, 124), 0.20f, 0.42f, new Color(255, 250, 240, 160), new Color(18, 18, 24, 180))
+            ConnectedWallKind.StoneWall => (full ? 104 : 160, full ? 416 : 170, new Color(242, 238, 228), new Color(96, 102, 122), 0.28f, 0.48f, new Color(255, 252, 240, 190), new Color(18, 20, 30, 195)),
+            ConnectedWallKind.WoodWall => (full ? 405 : 178, full ? 356 : 171, new Color(232, 188, 134), new Color(112, 70, 40), 0.26f, 0.48f, new Color(255, 232, 186, 180), new Color(34, 18, 10, 195)),
+            ConnectedWallKind.Palisade => (full ? 405 : 182, full ? 356 : 172, new Color(216, 174, 116), new Color(92, 58, 34), 0.28f, 0.50f, new Color(248, 214, 154, 175), new Color(26, 14, 10, 200)),
+            ConnectedWallKind.CaveWall => (full ? 103 : 146, full ? 410 : 147, new Color(116, 112, 128), new Color(46, 46, 62), 0.48f, 0.64f, new Color(204, 210, 228, 180), new Color(10, 10, 18, 220)),
+            ConnectedWallKind.Cliff => (full ? 104 : 148, full ? 351 : 149, new Color(206, 172, 130), new Color(92, 64, 46), 0.36f, 0.54f, new Color(246, 220, 182, 175), new Color(26, 16, 12, 205)),
+            _ => (full ? 104 : 160, full ? 416 : 170, new Color(236, 236, 236), new Color(104, 106, 122), 0.24f, 0.46f, new Color(255, 250, 240, 175), new Color(18, 18, 24, 190))
         };
 
         if (!pack.TryComposeItem(topId, out var tw, out var th, out var topRgba) ||
@@ -699,10 +737,11 @@ public sealed partial class TibiaTerrainAtlas
     // =========================================================================
     private static bool TryPaintOtspConnectedGround(TibiaPixelCanvas c, ConnectedGroundKind kind, int mask)
     {
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
+        var full = pack.IsFullTibiaClientPack;
         var hasN = (mask & MaskN) != 0;
         var hasE = (mask & MaskE) != 0;
         var hasS = (mask & MaskS) != 0;
@@ -712,7 +751,7 @@ public sealed partial class TibiaTerrainAtlas
         {
             case ConnectedGroundKind.Road:
             {
-                if (!pack.TryComposeItem(152, out var w, out var h, out var rgba))
+                if (!pack.TryComposeItem(full ? 351 : 152, out var w, out var h, out var rgba))
                     return false;
 
                 // Borda orgânica pixelada (100% consistente com todas as transições de terreno!) + pedrinhas soltas na beirada
@@ -761,7 +800,7 @@ public sealed partial class TibiaTerrainAtlas
             case ConnectedGroundKind.Bridge:
             {
                 var horiz = (hasW || hasE) && !(hasN || hasS);
-                var plankId = horiz ? 172 : 171;
+                var plankId = full ? 356 : (horiz ? 172 : 171);
                 if (!pack.TryComposeItem(plankId, out var w, out var h, out var rgba))
                     return false;
                 // Ponte de tábuas com extremidades levemente chanfradas/pixeladas para conexão natural com margens e água
@@ -808,19 +847,30 @@ public sealed partial class TibiaTerrainAtlas
     // =========================================================================
     private static bool TryPaintOtspGiantProp(TibiaPixelCanvas c, GiantPropKind kind, int f)
     {
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
+        var full = pack.IsFullTibiaClientPack;
+        if (full && kind == GiantPropKind.GiantTreeMushroom &&
+            pack.TryComposeOutfit(488, tibiaDirection: 2, phase: 0, out var omw, out var omh, out var omRgba))
+        {
+            c.BlitRgbaFitted(omRgba, omw, omh, 0, 12, GiantPropWidth, GiantPropHeight - 14, alignBottom: true, maxScale: 1.45f);
+            ApplyPixelWindSway(c, f, lockedBottomRows: 16, maxShiftX: 2, clothRipple: false, wholeFoliageBreathe: true);
+            var glowA = f switch { 1 => 68, 2 => 104, 3 => 68, _ => 36 };
+            c.FillCircle(32, 46, 18f, new Color(142, 248, 232, glowA));
+            return true;
+        }
+
         var (itemId, tint, tintStr) = kind switch
         {
-            GiantPropKind.GiantTreeOak => (1506, (Color?)null, 0f),
-            GiantPropKind.GiantTreeCherry => (1530, (Color?)null, 0f),
-            GiantPropKind.GiantTreePine => (1508, (Color?)null, 0f),
-            GiantPropKind.GiantTreeSwamp => (1533, (Color?)null, 0f),
+            GiantPropKind.GiantTreeOak => (full ? 3614 : 1506, (Color?)null, 0f),
+            GiantPropKind.GiantTreeCherry => (full ? 3620 : 1530, full ? new Color(255, 168, 212) : (Color?)null, full ? 0.34f : 0f),
+            GiantPropKind.GiantTreePine => (full ? 3622 : 1508, (Color?)null, 0f),
+            GiantPropKind.GiantTreeSwamp => (full ? 3626 : 1533, (Color?)null, 0f),
             GiantPropKind.GiantTreeMushroom => (1586, (Color?)null, 0f),
-            GiantPropKind.GiantMountain => (940, (Color?)null, 0f),
-            GiantPropKind.GiantVolcanicMountain => (974, new Color(224, 96, 62), 0.34f),
+            GiantPropKind.GiantMountain => (full ? 3608 : 940, (Color?)null, 0f),
+            GiantPropKind.GiantVolcanicMountain => (full ? 3608 : 974, new Color(224, 96, 62), 0.34f),
             _ => (0, (Color?)null, 0f)
         };
 

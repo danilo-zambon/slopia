@@ -62,7 +62,7 @@ public sealed class TibiaPaperdollAtlas : IDisposable
     {
         if (TrySynthesizeOtspSheet(sig, out var otspCanvas))
         {
-            otspCanvas.ApplyTibiaMasterPaletteGrade(isGround: false);
+            otspCanvas.Apply25DMicroRelief(CellSize, CellSize, strength: 0.22f);
             return otspCanvas.ToTexture2D(_device);
         }
 
@@ -147,22 +147,40 @@ public sealed class TibiaPaperdollAtlas : IDisposable
     private static bool TrySynthesizeOtspSheet(HeroVisualSignatureDto sig, out TibiaPixelCanvas sheet)
     {
         sheet = null!;
-        var pack = OtspSpritePack.Default;
+        var pack = OtspSpritePack.Preferred;
         if (pack is null)
             return false;
 
+        var full = pack.IsFullTibiaClientPack;
         var outfitKind = TibiaCreatureAtlas.PickHeroOutfit(sig.ClassId);
         var hasWeapon = sig.MainHandArchetype != "none";
-        var (outfitId, addonMask) = outfitKind switch
-        {
-            TibiaCreatureAtlas.HeroOutfitKind.Samurai or TibiaCreatureAtlas.HeroOutfitKind.Necromancer => (20, hasWeapon ? 3 : 1),
-            TibiaCreatureAtlas.HeroOutfitKind.Mage or TibiaCreatureAtlas.HeroOutfitKind.Druid => (21, hasWeapon ? 3 : 1),
-            TibiaCreatureAtlas.HeroOutfitKind.Bard => (18, 0),
-            TibiaCreatureAtlas.HeroOutfitKind.Rogue => (16, 0),
-            TibiaCreatureAtlas.HeroOutfitKind.Ranger => (44, hasWeapon ? 3 : 1),
-            TibiaCreatureAtlas.HeroOutfitKind.Knight or TibiaCreatureAtlas.HeroOutfitKind.Paladin or TibiaCreatureAtlas.HeroOutfitKind.Monk => (45, hasWeapon ? 3 : 1),
-            _ => (17, 0)
-        };
+        var hasOffhand = sig.OffHandArchetype != "none";
+        var fullAddon = (hasWeapon ? 1 : 0) | (hasOffhand ? 2 : 1);
+        var (outfitId, addonMask) = full
+            ? outfitKind switch
+            {
+                TibiaCreatureAtlas.HeroOutfitKind.Knight => (131, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Paladin => (134, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Mage => (130, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Ranger => (129, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Rogue => (152, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Samurai => (335, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Necromancer => (145, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Bard => (132, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Druid => (144, fullAddon),
+                TibiaCreatureAtlas.HeroOutfitKind.Monk => (146, fullAddon),
+                _ => (128, fullAddon)
+            }
+            : outfitKind switch
+            {
+                TibiaCreatureAtlas.HeroOutfitKind.Samurai or TibiaCreatureAtlas.HeroOutfitKind.Necromancer => (20, hasWeapon ? 3 : 1),
+                TibiaCreatureAtlas.HeroOutfitKind.Mage or TibiaCreatureAtlas.HeroOutfitKind.Druid => (21, hasWeapon ? 3 : 1),
+                TibiaCreatureAtlas.HeroOutfitKind.Bard => (18, 0),
+                TibiaCreatureAtlas.HeroOutfitKind.Rogue => (16, 0),
+                TibiaCreatureAtlas.HeroOutfitKind.Ranger => (44, hasWeapon ? 3 : 1),
+                TibiaCreatureAtlas.HeroOutfitKind.Knight or TibiaCreatureAtlas.HeroOutfitKind.Paladin or TibiaCreatureAtlas.HeroOutfitKind.Monk => (45, hasWeapon ? 3 : 1),
+                _ => (17, 0)
+            };
 
         if (!pack.TryGetOutfit(outfitId, out _))
             return false;
