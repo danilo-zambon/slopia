@@ -161,6 +161,47 @@ public enum ChaseMode : byte
 }
 
 /// <summary>
+/// Slots de equipamento estilo Tibia (9 slots de equipamento + consumível).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum EquipmentSlotKind : byte
+{
+    MainHand = 0,
+    OffHand = 1,
+    Helmet = 2,
+    Armor = 3,
+    Pants = 4,
+    Boots = 5,
+    Ring1 = 6,
+    Ring2 = 7,
+    Amulet = 8,
+    Consumable = 9
+}
+
+/// <summary>
+/// Forma de mira ao utilizar itens consumíveis, poções e runas.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ItemUsageTargetKind : byte
+{
+    None = 0,
+    Self = 1,
+    TargetActor = 2,
+    TargetTile = 3
+}
+
+/// <summary>
+/// Operações em tempo real de gerenciamento de Grupo (Party) com XP compartilhada.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PartyActionKind : byte
+{
+    Invite = 0,
+    Accept = 1,
+    Leave = 2
+}
+
+/// <summary>
 /// Especificação determinística e compacta do VFX procedural de uma habilidade.
 /// </summary>
 public sealed record SkillVisualSpec(

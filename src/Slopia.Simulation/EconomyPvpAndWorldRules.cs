@@ -17,7 +17,10 @@ public sealed record WorldCorpseContainer(
     int DroppedGold,
     IReadOnlyList<OwnedItemStack> DroppedItems,
     ulong PriorityLootUntilTick,
-    ulong ExpiresAtTick);
+    ulong ExpiresAtTick,
+    ushort SpriteItemId = 2886,
+    string OwnerNameOrKey = "",
+    string? KillerPartyId = null);
 
 public sealed record PvpDeathDropResult(
     bool AmuletConsumedAndProtectedAll,
@@ -66,7 +69,17 @@ public static class EconomyPvpAndWorldRules
         IReadOnlyList<OwnedItemStack> currentItems,
         int currentGold,
         IReadOnlyDictionary<string, ItemTemplateDefinition> itemCatalog,
-        DeterministicRng rng)
+        DeterministicRng rng) =>
+        ComputeTibiaStyleDeathDrops(currentItems, currentGold, itemCatalog, rng, backpackDropChance: 0.50, equippedDropChance: 0.10, goldLossRatio: 0.25);
+
+    public static PvpDeathDropResult ComputeTibiaStyleDeathDrops(
+        IReadOnlyList<OwnedItemStack> currentItems,
+        int currentGold,
+        IReadOnlyDictionary<string, ItemTemplateDefinition> itemCatalog,
+        DeterministicRng rng,
+        double backpackDropChance,
+        double equippedDropChance,
+        double goldLossRatio)
     {
         // 1. Verifica Amuleto de Proteção equipado no slot Amulet (estilo Amulet of Loss)
         var protectionAmulet = currentItems.FirstOrDefault(i =>
@@ -85,14 +98,14 @@ public static class EconomyPvpAndWorldRules
                 SurvivingItems: surviving);
         }
 
-        // 2. Sem Amuleto: 25% do ouro carregado + 50% dos itens na mochila + 10% de chance por slot equipado
-        var droppedGold = currentGold > 0 ? (int)Math.Floor(currentGold * 0.25) : 0;
+        // 2. Sem Amuleto: perde fração do ouro carregado + chance configurável na mochila e nos slots equipados
+        var droppedGold = currentGold > 0 ? (int)Math.Floor(currentGold * Math.Clamp(goldLossRatio, 0.0, 1.0)) : 0;
         var dropped = new List<OwnedItemStack>();
         var kept = new List<OwnedItemStack>();
 
         foreach (var item in currentItems)
         {
-            var dropChance = item.EquippedSlot.HasValue ? 0.10 : 0.50;
+            var dropChance = item.EquippedSlot.HasValue ? equippedDropChance : backpackDropChance;
             if (rng.NextDouble01() < dropChance)
                 dropped.Add(item with { EquippedSlot = null });
             else
@@ -105,6 +118,81 @@ public static class EconomyPvpAndWorldRules
             DroppedGold: droppedGold,
             DroppedItems: dropped,
             SurvivingItems: kept);
+    }
+
+    public static int CalculateMaxCapacityOz(int level, int might, CombatRulesDefinition rules) =>
+        Math.Max(50, rules.BaseCapacityOz + (Math.Max(0, level - 1) * rules.CapacityPerLevelOz) + (Math.Max(0, might) * rules.CapacityPerMightOz));
+
+    public static int CalculateCarriedWeightOz(
+        IReadOnlyList<OwnedItemStack> items,
+        IReadOnlyDictionary<string, ItemTemplateDefinition> itemCatalog)
+    {
+        var total = 0;
+        foreach (var stack in items)
+        {
+            var unitOz = itemCatalog.TryGetValue(stack.TemplateId, out var tmpl) ? Math.Max(1, tmpl.WeightOz) : 10;
+            total += unitOz * Math.Max(1, stack.Quantity);
+        }
+        return total;
+    }
+
+    public static (int GoldDropped, List<OwnedItemStack> ItemsDropped) RollMonsterLoot(
+        MonsterTemplateDefinition monster,
+        DeterministicRng rng,
+        Func<string> allocateInstanceId)
+    {
+        var gold = monster.MaxGoldDrop > 0
+            ? rng.NextInt(Math.Max(0, monster.MinGoldDrop), monster.MaxGoldDrop + 1)
+            : 0;
+
+        var items = new List<OwnedItemStack>();
+        if (monster.LootTable is not null)
+        {
+            foreach (var entry in monster.LootTable)
+            {
+                if (rng.NextDouble01() <= entry.DropChance)
+                {
+                    var qty = entry.MaxQuantity > entry.MinQuantity
+                        ? rng.NextInt(entry.MinQuantity, entry.MaxQuantity + 1)
+                        : Math.Max(1, entry.MinQuantity);
+                    items.Add(new OwnedItemStack(allocateInstanceId(), entry.ItemTemplateId, qty, null));
+                }
+            }
+        }
+
+        return (gold, items);
+    }
+
+    public static (int NewLevel, long NewXp, long XpLost) ApplyDeathExperiencePenalty(
+        int currentLevel,
+        long currentXp,
+        double lossPercent,
+        bool hadProtectionAmulet,
+        Func<int, long> xpForNextLevel)
+    {
+        var safeLevel = Math.Max(1, currentLevel);
+        var safeXp = Math.Max(0L, currentXp);
+
+        // Soma XP acumulada total desde o Nível 1
+        long cumulativeXp = safeXp;
+        for (var lvl = 1; lvl < safeLevel; lvl++)
+            cumulativeXp += xpForNextLevel(lvl);
+
+        if (cumulativeXp <= 0 || lossPercent <= 0)
+            return (safeLevel, safeXp, 0L);
+
+        var effectiveLossPct = hadProtectionAmulet ? lossPercent * 0.50 : lossPercent;
+        var lost = Math.Max(1L, (long)Math.Round(cumulativeXp * Math.Clamp(effectiveLossPct, 0.0, 0.50)));
+        var remaining = Math.Max(0L, cumulativeXp - lost);
+
+        var rebuiltLevel = 1;
+        while (rebuiltLevel < 100 && remaining >= xpForNextLevel(rebuiltLevel))
+        {
+            remaining -= xpForNextLevel(rebuiltLevel);
+            rebuiltLevel++;
+        }
+
+        return (rebuiltLevel, remaining, cumulativeXp - ( cumulativeXp - lost ));
     }
 
     /// <summary>

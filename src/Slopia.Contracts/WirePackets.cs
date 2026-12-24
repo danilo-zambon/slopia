@@ -12,6 +12,10 @@ public enum PacketOpcode : byte
     SayChatIntent = 0x07,
     CreateCharacterIntent = 0x08,
     SetCombatModesIntent = 0x09,
+    UseItemIntent = 0x0A,
+    EquipItemIntent = 0x0B,
+    LootCorpseIntent = 0x0C,
+    PartyActionIntent = 0x0D,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -28,7 +32,11 @@ public enum PacketOpcode : byte
     CombatHitEvent = 0x8B,
     ProjectileSpawn = 0x8C,
     ActorDied = 0x8D,
-    ProgressDelta = 0x8E
+    ProgressDelta = 0x8E,
+    InventorySync = 0x8F,
+    CorpseSpawn = 0x90,
+    CorpseDespawn = 0x91,
+    SystemLogMessage = 0x92
 }
 
 public interface IWirePacket
@@ -92,6 +100,32 @@ public sealed record SayChatIntentPacket(byte Channel, string Text, string? Whis
 public sealed record SetCombatModesIntentPacket(FightStance Stance, ChaseMode Chase) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SetCombatModesIntent;
+}
+
+public sealed record UseItemIntentPacket(
+    string InstanceOrTemplateId,
+    ulong TargetEntityId,
+    TileCoord? TargetTile) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.UseItemIntent;
+}
+
+public sealed record EquipItemIntentPacket(
+    string InstanceId,
+    bool Equip,
+    EquipmentSlotKind? TargetSlot = null) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.EquipItemIntent;
+}
+
+public sealed record LootCorpseIntentPacket(string CorpseId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.LootCorpseIntent;
+}
+
+public sealed record PartyActionIntentPacket(PartyActionKind Action, string TargetCharacterName) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.PartyActionIntent;
 }
 
 // --- Server -> Client Authoritative Events / Deltas ---
@@ -245,4 +279,43 @@ public sealed record SpeechBubblePacket(
     string Text) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SpeechBubble;
+}
+
+public sealed record InventoryItemWireEntry(
+    string InstanceId,
+    string TemplateId,
+    int Quantity,
+    byte? EquippedSlotCode);
+
+public sealed record InventorySyncPacket(
+    int Gold,
+    int CurrentWeightOz,
+    int MaxCapacityOz,
+    FightStance Stance,
+    ChaseMode Chase,
+    string? PartyId,
+    IReadOnlyList<InventoryItemWireEntry> Items) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.InventorySync;
+}
+
+public sealed record CorpseSpawnPacket(
+    string CorpseId,
+    TileCoord Position,
+    ushort SpriteItemId,
+    string OwnerNameOrKey,
+    int GoldAmount,
+    int ItemCount) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CorpseSpawn;
+}
+
+public sealed record CorpseDespawnPacket(string CorpseId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CorpseDespawn;
+}
+
+public sealed record SystemLogMessagePacket(byte Category, string Message) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SystemLogMessage;
 }

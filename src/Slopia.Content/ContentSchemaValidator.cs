@@ -149,6 +149,10 @@ public static partial class ContentSchemaValidator
                 errors.Add(new("monsters", mon.Id, "Parâmetros vitais/cadência inválidos."));
             if (mon.FootprintW is < 1 or > 3 || mon.FootprintH is < 1 or > 3)
                 errors.Add(new("monsters", mon.Id, "Footprint do monstro deve ser entre 1x1 e 3x3."));
+            if (mon.FleeBelowHpPercent is < 0.0 or > 0.90 || mon.TargetSwitchChance is < 0.0 or > 1.0 || mon.MaxSummons is < 0 or > 6)
+                errors.Add(new("monsters", mon.Id, "Parâmetros de IA (FleeBelowHpPercent, TargetSwitchChance ou MaxSummons) inválidos."));
+            if (mon.MinGoldDrop < 0 || mon.MaxGoldDrop < mon.MinGoldDrop)
+                errors.Add(new("monsters", mon.Id, "Faixa MinGoldDrop..MaxGoldDrop inválida."));
             foreach (var mSkill in mon.SkillIds)
             {
                 if (!skillIds.Contains(mSkill))
@@ -216,10 +220,10 @@ public static partial class ContentSchemaValidator
             }
         }
 
-        // 11. Validar Itens (9 slots + consumíveis)
+        // 11. Validar Itens (9 slots + consumíveis + peso + runas) e Tabelas de Loot de Monstros
+        var itemIds = new HashSet<string>(StringComparer.Ordinal);
         if (items is not null)
         {
-            var itemIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in items)
             {
                 RequireSlug(item.Id, "items", errors);
@@ -227,10 +231,25 @@ public static partial class ContentSchemaValidator
                     errors.Add(new("items", item.Id, "ItemId duplicado."));
                 RequireI18n(glossary, item.NameKey, "items", item.Id, errors);
                 RequireI18n(glossary, item.DescriptionKey, "items", item.Id, errors);
-                if (item.BaseGoldValue <= 0 || item.RequiredLevel is < 1 or > 100)
-                    errors.Add(new("items", item.Id, "BaseGoldValue ou RequiredLevel inválido."));
+                if (item.BaseGoldValue <= 0 || item.RequiredLevel is < 1 or > 100 || item.WeightOz <= 0)
+                    errors.Add(new("items", item.Id, "BaseGoldValue, RequiredLevel ou WeightOz inválido."));
                 if (item.GrantedSkillId is not null && !skillIds.Contains(item.GrantedSkillId))
                     errors.Add(new("items", item.Id, $"GrantedSkillId '{item.GrantedSkillId}' inexistente."));
+                if (item.RuneRangeSqm is < 0 or > 12)
+                    errors.Add(new("items", item.Id, "RuneRangeSqm deve estar entre 0 e 12 sqm."));
+            }
+
+            foreach (var mon in monsters)
+            {
+                if (mon.LootTable is null)
+                    continue;
+                foreach (var entry in mon.LootTable)
+                {
+                    if (!itemIds.Contains(entry.ItemTemplateId))
+                        errors.Add(new("monsters", mon.Id, $"LootTable referencia ItemTemplateId '{entry.ItemTemplateId}' inexistente."));
+                    if (entry.DropChance is <= 0.0 or > 1.0 || entry.MinQuantity < 1 || entry.MaxQuantity < entry.MinQuantity)
+                        errors.Add(new("monsters", mon.Id, $"LootTable possui chance ou quantidade inválida em '{entry.ItemTemplateId}'."));
+                }
             }
         }
 

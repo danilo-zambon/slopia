@@ -122,6 +122,31 @@ public static class PacketCodec
                 WriteByte(w, (byte)p.Chase);
                 break;
 
+            case UseItemIntentPacket p:
+                WriteString(w, p.InstanceOrTemplateId);
+                WriteUInt64(w, p.TargetEntityId);
+                WriteBool(w, p.TargetTile.HasValue);
+                if (p.TargetTile.HasValue)
+                    WriteCoord(w, p.TargetTile.Value);
+                break;
+
+            case EquipItemIntentPacket p:
+                WriteString(w, p.InstanceId);
+                WriteBool(w, p.Equip);
+                WriteBool(w, p.TargetSlot.HasValue);
+                if (p.TargetSlot.HasValue)
+                    WriteByte(w, (byte)p.TargetSlot.Value);
+                break;
+
+            case LootCorpseIntentPacket p:
+                WriteString(w, p.CorpseId);
+                break;
+
+            case PartyActionIntentPacket p:
+                WriteByte(w, (byte)p.Action);
+                WriteString(w, p.TargetCharacterName);
+                break;
+
             case AuthResultPacket p:
                 WriteBool(w, p.Success);
                 WriteString(w, p.ErrorCodeI18nKey);
@@ -247,6 +272,43 @@ public static class PacketCodec
                 WriteString(w, p.Text);
                 break;
 
+            case InventorySyncPacket p:
+                WriteInt32(w, p.Gold);
+                WriteInt32(w, p.CurrentWeightOz);
+                WriteInt32(w, p.MaxCapacityOz);
+                WriteByte(w, (byte)p.Stance);
+                WriteByte(w, (byte)p.Chase);
+                WriteString(w, p.PartyId ?? string.Empty);
+                WriteInt32(w, p.Items.Count);
+                foreach (var it in p.Items)
+                {
+                    WriteString(w, it.InstanceId);
+                    WriteString(w, it.TemplateId);
+                    WriteInt32(w, it.Quantity);
+                    WriteBool(w, it.EquippedSlotCode.HasValue);
+                    if (it.EquippedSlotCode.HasValue)
+                        WriteByte(w, it.EquippedSlotCode.Value);
+                }
+                break;
+
+            case CorpseSpawnPacket p:
+                WriteString(w, p.CorpseId);
+                WriteCoord(w, p.Position);
+                WriteUInt16(w, p.SpriteItemId);
+                WriteString(w, p.OwnerNameOrKey);
+                WriteInt32(w, p.GoldAmount);
+                WriteInt32(w, p.ItemCount);
+                break;
+
+            case CorpseDespawnPacket p:
+                WriteString(w, p.CorpseId);
+                break;
+
+            case SystemLogMessagePacket p:
+                WriteByte(w, p.Category);
+                WriteString(w, p.Message);
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -297,6 +359,28 @@ public static class PacketCodec
 
             case PacketOpcode.SetCombatModesIntent:
                 return new SetCombatModesIntentPacket((FightStance)r.ReadByte(), (ChaseMode)r.ReadByte());
+
+            case PacketOpcode.UseItemIntent:
+            {
+                var idOrTmpl = r.ReadString();
+                var targetId = r.ReadUInt64();
+                TileCoord? tile = r.ReadBool() ? r.ReadCoord() : null;
+                return new UseItemIntentPacket(idOrTmpl, targetId, tile);
+            }
+
+            case PacketOpcode.EquipItemIntent:
+            {
+                var instId = r.ReadString();
+                var equip = r.ReadBool();
+                EquipmentSlotKind? slot = r.ReadBool() ? (EquipmentSlotKind)r.ReadByte() : null;
+                return new EquipItemIntentPacket(instId, equip, slot);
+            }
+
+            case PacketOpcode.LootCorpseIntent:
+                return new LootCorpseIntentPacket(r.ReadString());
+
+            case PacketOpcode.PartyActionIntent:
+                return new PartyActionIntentPacket((PartyActionKind)r.ReadByte(), r.ReadString());
 
             case PacketOpcode.AuthResult:
             {
@@ -444,6 +528,44 @@ public static class PacketCodec
                     r.ReadCoord(),
                     r.ReadByte(),
                     r.ReadString());
+
+            case PacketOpcode.InventorySync:
+            {
+                var gold = r.ReadInt32();
+                var weight = r.ReadInt32();
+                var maxCap = r.ReadInt32();
+                var stance = (FightStance)r.ReadByte();
+                var chase = (ChaseMode)r.ReadByte();
+                var party = r.ReadString();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 512)
+                    throw new InvalidDataException($"Quantidade inválida de itens no InventorySync: {count}");
+                var list = new List<InventoryItemWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var inst = r.ReadString();
+                    var tmpl = r.ReadString();
+                    var qty = r.ReadInt32();
+                    byte? slot = r.ReadBool() ? r.ReadByte() : null;
+                    list.Add(new InventoryItemWireEntry(inst, tmpl, qty, slot));
+                }
+                return new InventorySyncPacket(gold, weight, maxCap, stance, chase, string.IsNullOrEmpty(party) ? null : party, list);
+            }
+
+            case PacketOpcode.CorpseSpawn:
+                return new CorpseSpawnPacket(
+                    r.ReadString(),
+                    r.ReadCoord(),
+                    r.ReadUInt16(),
+                    r.ReadString(),
+                    r.ReadInt32(),
+                    r.ReadInt32());
+
+            case PacketOpcode.CorpseDespawn:
+                return new CorpseDespawnPacket(r.ReadString());
+
+            case PacketOpcode.SystemLogMessage:
+                return new SystemLogMessagePacket(r.ReadByte(), r.ReadString());
 
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");

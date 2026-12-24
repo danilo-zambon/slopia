@@ -21,9 +21,9 @@ public static class Program
         // Popula áreas de caça iniciais fora do Templo PZ
         worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(9, -1, 0));
         worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(11, 3, 0));
-        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(-9, 2, 0));
+        worldLoop.SpawnMonsterFromTemplate("cinder_acolyte", new TileCoord(-9, 2, 0));
         worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(19, 0, 0));
-        worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(25, 3, -1));
+        worldLoop.SpawnMonsterFromTemplate("umbral_broodmother", new TileCoord(25, 3, -1));
 
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {

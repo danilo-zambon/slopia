@@ -11,10 +11,21 @@
     "spriteOutfitId": 12,
     "footprintW": 3,
     "footprintH": 3,
-    "skillIds": ["crimson_wave_slash"],
+    "skillIds": ["sentinel_echo_summon", "crimson_wave_slash"],
     "isBoss": true,
     "leashRadiusSqm": 16,
     "telegraphLeadMs": 1200,
-    "telegraphSkillId": "lunar_crescent_beam"
+    "telegraphSkillId": "lunar_crescent_beam",
+    "fleeBelowHpPercent": 0.0,
+    "targetSwitchChance": 0.25,
+    "maxSummons": 2,
+    "corpseSpriteItemId": 2886,
+    "minGoldDrop": 250,
+    "maxGoldDrop": 600,
+    "lootTable": [
+      { "itemTemplateId": "colossal_greatsword_2h", "dropChance": 0.35, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "astral_warden_coat", "dropChance": 0.45, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "sanctuary_covenant_amulet", "dropChance": 0.25, "minQuantity": 1, "maxQuantity": 1 }
+    ]
   }
 ]

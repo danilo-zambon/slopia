@@ -15,7 +15,7 @@
     "center": { "x": -10, "y": 0, "z": 1 },
     "radiusSqm": 4,
     "pvpRule": "OpenPve",
-    "monsterTemplateIds": ["ruin_sentinel"],
+    "monsterTemplateIds": ["cinder_acolyte", "ruin_sentinel"],
     "targetPopulation": 2,
     "leashRadiusSqm": 10
   },
@@ -25,7 +25,7 @@
     "center": { "x": 24, "y": 2, "z": -1 },
     "radiusSqm": 6,
     "pvpRule": "OpenPve",
-    "monsterTemplateIds": ["feral_stalker", "ruin_sentinel"],
+    "monsterTemplateIds": ["feral_stalker", "ruin_sentinel", "umbral_broodmother"],
     "targetPopulation": 3,
     "leashRadiusSqm": 14
   },

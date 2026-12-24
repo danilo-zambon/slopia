@@ -150,7 +150,15 @@ public sealed record CombatRulesDefinition(
     double BalancedAttackMultiplier = 1.00,
     double BalancedDefenseMultiplier = 1.00,
     double DefensiveAttackMultiplier = 0.75,
-    double DefensiveDefenseMultiplier = 1.30);
+    double DefensiveDefenseMultiplier = 1.30,
+    int BaseCapacityOz = 400,
+    int CapacityPerLevelOz = 25,
+    int CapacityPerMightOz = 15,
+    double PveDeathXpLossPercent = 0.08,
+    double PvpDeathXpLossPercent = 0.10,
+    double PveBackpackDropChance = 0.25,
+    double PveEquipmentDropChance = 0.05,
+    int ItemUseCooldownMs = 1000);
 
 /// <summary>
 /// Habilidade em tempo real 100% orientada a dados (zero turnos/BTA, todas as janelas em milissegundos e sqm).
@@ -177,6 +185,15 @@ public sealed record SpatialSkillDefinition(
     int ImpactDelayMs = 0);
 
 /// <summary>
+/// Entrada declarativa de tabela de loot de monstros em dados.
+/// </summary>
+public sealed record MonsterLootEntryDefinition(
+    string ItemTemplateId,
+    double DropChance,
+    int MinQuantity = 1,
+    int MaxQuantity = 1);
+
+/// <summary>
 /// Template declarativo de criatura/inimigo para combate em tempo real no grid.
 /// </summary>
 public sealed record MonsterTemplateDefinition(
@@ -195,4 +212,11 @@ public sealed record MonsterTemplateDefinition(
     bool IsBoss = false,
     int LeashRadiusSqm = 14,
     int TelegraphLeadMs = 0,
-    string? TelegraphSkillId = null);
+    string? TelegraphSkillId = null,
+    double FleeBelowHpPercent = 0.0,
+    double TargetSwitchChance = 0.0,
+    int MaxSummons = 0,
+    ushort CorpseSpriteItemId = 2886,
+    int MinGoldDrop = 5,
+    int MaxGoldDrop = 25,
+    IReadOnlyList<MonsterLootEntryDefinition>? LootTable = null);

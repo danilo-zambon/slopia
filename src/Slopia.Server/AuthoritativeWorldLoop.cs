@@ -39,7 +39,15 @@ public sealed class LiveActorState
     public int MaxPrimaryResource { get; set; } = 100;
     public int BaseAttackPower { get; set; } = 22;
     public int BaseDefense { get; set; } = 6;
+    public int Might { get; set; }
     public int Agility { get; set; }
+    public int EquippedBonusAttack { get; set; }
+    public int EquippedBonusDefense { get; set; }
+    public int EquippedBonusMaxHp { get; set; }
+    public int EquippedBonusAgility { get; set; }
+    public ulong NextItemUseAllowedTick { get; set; }
+    public HashSet<string> PendingPartyInvites { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> KnownAoiCorpses { get; } = new(StringComparer.Ordinal);
     public FightStance Stance { get; set; } = FightStance.Balanced;
     public ChaseMode Chase { get; set; } = ChaseMode.Stand;
     public ulong ManualMoveOverrideUntilTick { get; set; }
@@ -114,6 +122,7 @@ public sealed class AuthoritativeWorldLoop
     private readonly List<PendingDelayedSkillImpact> _delayedSkillImpacts = [];
     private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
     private ulong _nextEntityId = 1000;
+    private ulong _nextObjectSeq;
 
     public ulong CurrentTick { get; private set; }
     public WorldGrid3D Grid => _grid;
@@ -144,6 +153,7 @@ public sealed class AuthoritativeWorldLoop
     }
 
     public ulong AllocateEntityId() => Interlocked.Increment(ref _nextEntityId);
+    private ulong AllocateObjectSequence() => Interlocked.Increment(ref _nextObjectSeq);
 
     public LiveActorState? GetActor(ulong entityId) => _actors.GetValueOrDefault(entityId);
 
@@ -165,12 +175,16 @@ public sealed class AuthoritativeWorldLoop
         _actors[actor.EntityId] = actor;
         _aoi.Upsert(actor.EntityId, freePos);
 
+        if (IsHumanPlayer(actor))
+            RecalculateEquipmentBonuses(actor, _contentStore.Current);
+
         if (outbox is not null)
         {
             if (IsHumanPlayer(actor))
             {
                 SendViewportIfMovedFar(actor, freePos, force: true, outbox);
                 SyncObserverAoi(actor, outbox);
+                SendInventorySync(actor, outbox);
             }
             BroadcastSpawnToNearbyPlayers(actor, freePos, outbox);
         }
@@ -284,6 +298,22 @@ public sealed class AuthoritativeWorldLoop
 
                 case UseSkillIntentPacket cast:
                     HandleUseSkillIntent(actor, cast, content, outbox);
+                    break;
+
+                case UseItemIntentPacket useItem:
+                    HandleUseItemIntent(actor, useItem, content, outbox);
+                    break;
+
+                case EquipItemIntentPacket equipItem:
+                    HandleEquipItemIntent(actor, equipItem, content, outbox);
+                    break;
+
+                case LootCorpseIntentPacket lootCorpse:
+                    _ = TryLootWorldCorpse(lootCorpse.CorpseId, actor, out _, out _, outbox);
+                    break;
+
+                case PartyActionIntentPacket partyAct:
+                    HandlePartyActionIntent(actor, partyAct, content, outbox);
                     break;
 
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
@@ -471,6 +501,382 @@ public sealed class AuthoritativeWorldLoop
         }
 
         return false;
+    }
+
+    private bool TryStepAwayFrom(LiveActorState actor, TileCoord threatPos, List<OutboundEnvelope> outbox)
+    {
+        var body = _grid.GetEntity(actor.EntityId);
+        if (body is null)
+            return false;
+
+        var awayX = body.Position.X + Math.Sign(body.Position.X - threatPos.X);
+        var awayY = body.Position.Y + Math.Sign(body.Position.Y - threatPos.Y);
+        if (awayX == body.Position.X && awayY == body.Position.Y)
+            awayX += 1;
+
+        if (TryStepToward(actor, new TileCoord(awayX, awayY, body.Position.Z), outbox))
+            return true;
+
+        // Se encurralado contra parede, tenta passo perpendicular para escapar da quina
+        foreach (var escapeDir in new[] { GridDirection.North, GridDirection.East, GridDirection.South, GridDirection.West })
+        {
+            var (dx, dy) = escapeDir.ToDelta();
+            var cand = new TileCoord(body.Position.X + dx, body.Position.Y + dy, body.Position.Z);
+            if (cand.ChebyshevDistance2D(threatPos) >= body.Position.ChebyshevDistance2D(threatPos) &&
+                HandleMoveIntent(actor, escapeDir, outbox))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public void RecalculateEquipmentBonuses(LiveActorState actor, ImmutableWorldContent content)
+    {
+        var newAtk = 0;
+        var newDef = 0;
+        var newHp = 0;
+        var newAgi = 0;
+
+        foreach (var stack in actor.CarriedItems)
+        {
+            if (!stack.EquippedSlot.HasValue || !content.Items.TryGetValue(stack.TemplateId, out var tmpl))
+                continue;
+
+            newAtk += tmpl.BonusAttack;
+            newDef += tmpl.BonusDefense;
+            newHp += tmpl.BonusMaxHp;
+            newAgi += tmpl.BonusAgility;
+        }
+
+        actor.BaseAttackPower = Math.Max(1, actor.BaseAttackPower + (newAtk - actor.EquippedBonusAttack));
+        actor.BaseDefense = Math.Max(0, actor.BaseDefense + (newDef - actor.EquippedBonusDefense));
+        actor.MaxHp = Math.Max(50, actor.MaxHp + (newHp - actor.EquippedBonusMaxHp));
+        actor.Hp = Math.Min(actor.Hp, actor.MaxHp);
+        actor.Agility = Math.Max(0, actor.Agility + (newAgi - actor.EquippedBonusAgility));
+
+        actor.EquippedBonusAttack = newAtk;
+        actor.EquippedBonusDefense = newDef;
+        actor.EquippedBonusMaxHp = newHp;
+        actor.EquippedBonusAgility = newAgi;
+    }
+
+    public void SendInventorySync(LiveActorState actor, List<OutboundEnvelope> outbox)
+    {
+        if (!IsHumanPlayer(actor))
+            return;
+
+        var content = _contentStore.Current;
+        var curWeight = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(actor.CarriedItems, content.Items);
+        var maxCap = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(actor.Level, actor.Might, content.CombatRules);
+        var entries = actor.CarriedItems
+            .Select(i => new InventoryItemWireEntry(i.InstanceId, i.TemplateId, i.Quantity, i.EquippedSlot.HasValue ? (byte)i.EquippedSlot.Value : null))
+            .ToList();
+
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new InventorySyncPacket(actor.Gold, curWeight, maxCap, actor.Stance, actor.Chase, actor.PartyId, entries)));
+    }
+
+    private void HandleEquipItemIntent(
+        LiveActorState actor,
+        EquipItemIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        var idx = actor.CarriedItems.FindIndex(i => i.InstanceId == req.InstanceId);
+        if (idx < 0)
+            return;
+
+        var stack = actor.CarriedItems[idx];
+        if (!content.Items.TryGetValue(stack.TemplateId, out var tmpl))
+            return;
+
+        if (!req.Equip)
+        {
+            actor.CarriedItems[idx] = stack with { EquippedSlot = null };
+        }
+        else
+        {
+            if (tmpl.Slot == EquipmentSlotKind.Consumable || actor.Level < tmpl.RequiredLevel)
+                return;
+
+            var targetSlot = tmpl.Slot;
+            if (tmpl.Slot is EquipmentSlotKind.Ring1 or EquipmentSlotKind.Ring2 &&
+                req.TargetSlot is EquipmentSlotKind.Ring1 or EquipmentSlotKind.Ring2)
+            {
+                targetSlot = req.TargetSlot.Value;
+            }
+
+            for (var i = 0; i < actor.CarriedItems.Count; i++)
+            {
+                if (i == idx || !actor.CarriedItems[i].EquippedSlot.HasValue)
+                    continue;
+
+                var otherSlot = actor.CarriedItems[i].EquippedSlot!.Value;
+                var conflict = otherSlot == targetSlot
+                    || (tmpl.IsTwoHanded && otherSlot == EquipmentSlotKind.OffHand)
+                    || (targetSlot == EquipmentSlotKind.OffHand && otherSlot == EquipmentSlotKind.MainHand &&
+                        content.Items.TryGetValue(actor.CarriedItems[i].TemplateId, out var mh) && mh.IsTwoHanded);
+
+                if (conflict)
+                    actor.CarriedItems[i] = actor.CarriedItems[i] with { EquippedSlot = null };
+            }
+
+            actor.CarriedItems[idx] = stack with { EquippedSlot = targetSlot };
+        }
+
+        RecalculateEquipmentBonuses(actor, content);
+        SendInventorySync(actor, outbox);
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+    }
+
+    private void HandleUseItemIntent(
+        LiveActorState actor,
+        UseItemIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (CurrentTick < actor.MovementLockedUntilTick || CurrentTick < actor.NextItemUseAllowedTick)
+            return;
+
+        var idx = actor.CarriedItems.FindIndex(i => i.InstanceId == req.InstanceOrTemplateId);
+        if (idx < 0)
+            idx = actor.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == req.InstanceOrTemplateId);
+        if (idx < 0)
+            return;
+
+        var stack = actor.CarriedItems[idx];
+        if (!content.Items.TryGetValue(stack.TemplateId, out var tmpl))
+            return;
+
+        if (actor.Level < tmpl.RequiredLevel)
+            return;
+
+        var hasPotionEffect = tmpl.RestoreHpAmount > 0 || tmpl.RestoreResourceAmount > 0;
+        var hasRuneSkill = !string.IsNullOrWhiteSpace(tmpl.GrantedSkillId) && content.Skills.ContainsKey(tmpl.GrantedSkillId);
+        if (!hasPotionEffect && !hasRuneSkill)
+            return;
+
+        var casterBody = _grid.GetEntity(actor.EntityId);
+        if (casterBody is null)
+            return;
+
+        var targetId = req.TargetEntityId != 0 ? req.TargetEntityId : actor.LockedTargetEntityId;
+        LiveActorState? resolvedActorTarget = actor;
+
+        if (tmpl.UsageTarget == ItemUsageTargetKind.TargetActor)
+        {
+            resolvedActorTarget = targetId != 0 ? _actors.GetValueOrDefault(targetId) : (hasPotionEffect ? actor : null);
+            if (resolvedActorTarget is null || resolvedActorTarget.Hp <= 0)
+                return;
+            var tb = _grid.GetEntity(resolvedActorTarget.EntityId);
+            var maxRange = Math.Max(1, tmpl.RuneRangeSqm);
+            if (tb is null || !casterBody.Position.IsSameFloor(tb.Position) || casterBody.Position.ChebyshevDistance2D(tb.Position) > maxRange)
+                return;
+            if (!HasEffectiveLineOfSight(actor.EntityId, casterBody.Position, tb.Position))
+                return;
+        }
+        else if (tmpl.UsageTarget == ItemUsageTargetKind.TargetTile)
+        {
+            var aimTile = req.TargetTile ?? (_grid.GetEntity(targetId)?.Position ?? casterBody.Position);
+            var maxRange = Math.Max(1, tmpl.RuneRangeSqm);
+            if (!casterBody.Position.IsSameFloor(aimTile) || casterBody.Position.ChebyshevDistance2D(aimTile) > maxRange)
+                return;
+            if (!HasEffectiveLineOfSight(actor.EntityId, casterBody.Position, aimTile))
+                return;
+        }
+
+        if (hasRuneSkill)
+        {
+            var runeSkill = content.Skills[tmpl.GrantedSkillId!];
+            var aimTile = req.TargetTile ?? (resolvedActorTarget is not null ? _grid.GetEntity(resolvedActorTarget.EntityId)?.Position : null) ?? casterBody.Position;
+            var aimFacing = GridDirectionExtensions.FromVector(aimTile.X - casterBody.Position.X, aimTile.Y - casterBody.Position.Y, casterBody.Facing);
+            var aimActorId = resolvedActorTarget?.EntityId ?? targetId;
+
+            if (!TryExecuteRuneSpatialSkill(actor, casterBody, runeSkill, aimFacing, aimActorId, aimTile, Math.Max(1, tmpl.RuneRangeSqm), content, outbox))
+                return;
+        }
+
+        if (hasPotionEffect)
+        {
+            var recipient = resolvedActorTarget ?? actor;
+            var rPos = _grid.GetEntity(recipient.EntityId)?.Position ?? casterBody.Position;
+
+            if (tmpl.RestoreHpAmount > 0 && !(recipient.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow))
+            {
+                recipient.Hp = Math.Min(recipient.MaxHp, recipient.Hp + tmpl.RestoreHpAmount);
+                BroadcastToAoiPlayers(
+                    rPos,
+                    new CombatHitEventPacket(actor.EntityId, recipient.EntityId, rPos, tmpl.RestoreHpAmount, IsHeal: true, IsCritical: false, (byte)DamageElement.Radiant, recipient.Hp, recipient.MaxHp),
+                    outbox);
+            }
+
+            if (tmpl.RestoreResourceAmount > 0)
+            {
+                recipient.PrimaryResource = Math.Min(recipient.MaxPrimaryResource, recipient.PrimaryResource + tmpl.RestoreResourceAmount);
+            }
+
+            var potionVfx = new SkillVisualSpec(
+                ProceduralVfxArchetype.AuraPulse,
+                tmpl.RestoreResourceAmount > 0 ? "#40C4FF" : "#69F0AE",
+                "#004D40",
+                "#FFFFFF",
+                28741,
+                5,
+                0.95f);
+            BroadcastToAoiPlayers(rPos, new TileEffectVfxPacket(tmpl.Id, potionVfx, 8, [rPos]), outbox);
+
+            if (IsHumanPlayer(recipient))
+            {
+                outbox.Add(new OutboundEnvelope(
+                    recipient.EntityId,
+                    new VitalsAndCooldownDeltaPacket(recipient.EntityId, recipient.Hp, recipient.MaxHp, recipient.PrimaryResource, recipient.MaxPrimaryResource, "healing", SimClock.MsToTicks(content.CombatRules.ItemUseCooldownMs), null, 0)));
+            }
+        }
+
+        // Consome 1 carga/unidade do item
+        if (stack.Quantity > 1)
+            actor.CarriedItems[idx] = stack with { Quantity = stack.Quantity - 1 };
+        else
+            actor.CarriedItems.RemoveAt(idx);
+
+        actor.NextItemUseAllowedTick = CurrentTick + SimClock.MsToTicks(content.CombatRules.ItemUseCooldownMs);
+        SendInventorySync(actor, outbox);
+    }
+
+    private bool TryExecuteRuneSpatialSkill(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        SpatialSkillDefinition skill,
+        GridDirection facing,
+        ulong targetEntityId,
+        TileCoord aimTile,
+        int maxRangeSqm,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        var isOffensive = skill.Effects.Any(e => e.Op is
+            RealtimeEffectOpKind.DirectDamage or
+            RealtimeEffectOpKind.PeriodicDamage or
+            RealtimeEffectOpKind.ConsumeMark or
+            RealtimeEffectOpKind.MovementControl or
+            RealtimeEffectOpKind.ExpandSpatialDomain ||
+            (e.Op == RealtimeEffectOpKind.SpeedModifier && e.PotencyMultiplier < 1.0));
+
+        if (isOffensive && (_grid.IsProtectionZone(body.Position) || _grid.IsProtectionZone(aimTile)))
+            return false;
+
+        body.Facing = facing.ToCardinalFacing(body.Facing);
+        List<TileCoord> affectedTiles = [];
+        List<LiveActorState> hitTargets = [];
+
+        if (skill.TileMaskId is not null && content.TileMasks.TryGetValue(skill.TileMaskId, out var mask))
+        {
+            var origin = skill.Targeting is SpatialTargetingMode.DirectionalMask or SpatialTargetingMode.CenteredMask
+                ? body.Position
+                : aimTile;
+            affectedTiles.AddRange(TileMaskGeometry.ProjectMask(mask, origin, body.Facing, _grid, skill.RequiresLineOfSight));
+            CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
+        }
+        else if (targetEntityId != 0 && _actors.TryGetValue(targetEntityId, out var tActor) && tActor.Hp > 0 &&
+                 _grid.GetEntity(tActor.EntityId) is { } tb && tb.Position.IsSameFloor(body.Position) &&
+                 body.Position.ChebyshevDistance2D(tb.Position) <= maxRangeSqm)
+        {
+            if (isOffensive && _grid.IsProtectionZone(tb.Position))
+                return false;
+            affectedTiles.Add(tb.Position);
+            hitTargets.Add(tActor);
+            if (body.Position.ChebyshevDistance2D(tb.Position) > 1)
+                BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tb.Position, 4, skill.Visual), outbox);
+        }
+        else
+        {
+            affectedTiles.Add(aimTile);
+            CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
+            if (body.Position.ChebyshevDistance2D(aimTile) > 1)
+                BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, aimTile, 4, skill.Visual), outbox);
+        }
+
+        if (skill.ImpactDelayMs > 0)
+        {
+            var delayTicks = SimClock.MsToTicks(skill.ImpactDelayMs);
+            var warnVisual = new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, skill.Visual.PrimaryColorHex, skill.Visual.SecondaryColorHex, "#FFD54F", skill.Visual.Seed ^ 0x55AA, 6, 1.05f);
+            BroadcastToAoiPlayers(body.Position, new TileEffectVfxPacket($"{skill.Id}:warning", warnVisual, delayTicks, affectedTiles), outbox);
+            _delayedSkillImpacts.Add(new PendingDelayedSkillImpact(actor.EntityId, skill, isOffensive, affectedTiles, CurrentTick + delayTicks));
+            return true;
+        }
+
+        BroadcastToAoiPlayers(body.Position, new TileEffectVfxPacket(skill.Id, skill.Visual, 10, affectedTiles), outbox);
+        ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
+        return true;
+    }
+
+    private void HandlePartyActionIntent(
+        LiveActorState actor,
+        PartyActionIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        switch (req.Action)
+        {
+            case PartyActionKind.Invite:
+            {
+                var invitee = _actors.Values.FirstOrDefault(a =>
+                    IsHumanPlayer(a) &&
+                    a.EntityId != actor.EntityId &&
+                    string.Equals(a.Name, req.TargetCharacterName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (invitee is null)
+                    return;
+
+                actor.PartyId ??= $"party_{AllocateEntityId()}";
+                invitee.PendingPartyInvites.Add(actor.PartyId);
+                SendInventorySync(actor, outbox);
+                outbox.Add(new OutboundEnvelope(invitee.EntityId, new SystemLogMessagePacket(2, $"Convite de Party recebido de {actor.Name}.")));
+                break;
+            }
+
+            case PartyActionKind.Accept:
+            {
+                string? chosenParty = null;
+                if (!string.IsNullOrWhiteSpace(req.TargetCharacterName))
+                {
+                    var inviter = _actors.Values.FirstOrDefault(a =>
+                        IsHumanPlayer(a) &&
+                        !string.IsNullOrEmpty(a.PartyId) &&
+                        string.Equals(a.Name, req.TargetCharacterName.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (inviter?.PartyId is not null && actor.PendingPartyInvites.Contains(inviter.PartyId))
+                        chosenParty = inviter.PartyId;
+                }
+                chosenParty ??= actor.PendingPartyInvites.FirstOrDefault();
+                if (chosenParty is null)
+                    return;
+
+                actor.PartyId = chosenParty;
+                actor.PendingPartyInvites.Remove(chosenParty);
+                foreach (var member in _actors.Values.Where(a => IsHumanPlayer(a) && a.PartyId == chosenParty))
+                {
+                    SendInventorySync(member, outbox);
+                    outbox.Add(new OutboundEnvelope(member.EntityId, new SystemLogMessagePacket(2, $"{actor.Name} entrou na Party (XP compartilhada ativa).")));
+                }
+                break;
+            }
+
+            case PartyActionKind.Leave:
+            {
+                var oldParty = actor.PartyId;
+                if (string.IsNullOrEmpty(oldParty))
+                    return;
+                actor.PartyId = null;
+                SendInventorySync(actor, outbox);
+                foreach (var member in _actors.Values.Where(a => IsHumanPlayer(a) && a.PartyId == oldParty))
+                    outbox.Add(new OutboundEnvelope(member.EntityId, new SystemLogMessagePacket(2, $"{actor.Name} saiu da Party.")));
+                break;
+            }
+        }
     }
 
     private void CheckGroundTrapsTriggeredOnStep(LiveActorState stepper, TileCoord steppedCoord, List<OutboundEnvelope> outbox)
@@ -1031,8 +1437,12 @@ public sealed class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.SummonEntity:
                 {
+                    var maxAllowedSummons = actor.IsMonster && actor.MonsterTemplateId is not null &&
+                        content.Monsters.TryGetValue(actor.MonsterTemplateId, out var mTmpl) && mTmpl.MaxSummons > 0
+                            ? mTmpl.MaxSummons
+                            : 2;
                     var activeSummons = _actors.Values.Count(a => a.IsSummon && a.OwnerEntityId == actor.EntityId);
-                    if (activeSummons >= 2)
+                    if (activeSummons >= maxAllowedSummons)
                         break;
 
                     var summonId = AllocateEntityId();
@@ -1355,7 +1765,12 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
-    public bool TryLootWorldCorpse(string corpseId, LiveActorState looter, out int goldLooted, out int itemsLooted)
+    public bool TryLootWorldCorpse(
+        string corpseId,
+        LiveActorState looter,
+        out int goldLooted,
+        out int itemsLooted,
+        List<OutboundEnvelope>? outbox = null)
     {
         goldLooted = 0;
         itemsLooted = 0;
@@ -1365,28 +1780,121 @@ public sealed class AuthoritativeWorldLoop
 
         if (CurrentTick >= corpse.ExpiresAtTick)
         {
-            _worldCorpses.Remove(corpseId);
+            RemoveWorldCorpse(corpseId, corpse.Position, outbox);
             return false;
         }
 
-        // Respeita janela de prioridade do vencedor (KillerLootPriorityTicks)
-        if (CurrentTick < corpse.PriorityLootUntilTick &&
-            !string.IsNullOrEmpty(corpse.KillerCharacterId) &&
-            !string.Equals(looter.CharacterId, corpse.KillerCharacterId, StringComparison.Ordinal))
-        {
+        // Respeita janela de prioridade do vencedor ou de membros de sua Party (KillerLootPriorityTicks)
+        var hasPriority = string.IsNullOrEmpty(corpse.KillerCharacterId)
+            || string.Equals(looter.CharacterId, corpse.KillerCharacterId, StringComparison.Ordinal)
+            || (!string.IsNullOrEmpty(corpse.KillerPartyId) && corpse.KillerPartyId == looter.PartyId);
+
+        if (CurrentTick < corpse.PriorityLootUntilTick && !hasPriority)
             return false;
-        }
 
         var lBody = _grid.GetEntity(looter.EntityId);
         if (lBody is null || !lBody.Position.IsSameFloor(corpse.Position) || lBody.Position.ChebyshevDistance2D(corpse.Position) > 1)
             return false;
 
-        looter.Gold += corpse.DroppedGold;
-        looter.CarriedItems.AddRange(corpse.DroppedItems);
-        goldLooted = corpse.DroppedGold;
-        itemsLooted = corpse.DroppedItems.Count;
-        _worldCorpses.Remove(corpseId);
+        var content = _contentStore.Current;
+        var maxCapOz = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(looter.Level, looter.Might, content.CombatRules);
+        var curWeightOz = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(looter.CarriedItems, content.Items);
+        var freeCapOz = Math.Max(0, maxCapOz - curWeightOz);
+
+        if (corpse.DroppedGold > 0)
+        {
+            looter.Gold += corpse.DroppedGold;
+            goldLooted = corpse.DroppedGold;
+        }
+
+        var unlootedDueToWeight = new List<OwnedItemStack>();
+        foreach (var stack in corpse.DroppedItems)
+        {
+            var unitOz = content.Items.TryGetValue(stack.TemplateId, out var tmpl) ? Math.Max(1, tmpl.WeightOz) : 10;
+            var maxAffordableQty = freeCapOz / unitOz;
+
+            if (maxAffordableQty <= 0)
+            {
+                unlootedDueToWeight.Add(stack);
+                continue;
+            }
+
+            var takeQty = Math.Min(stack.Quantity, maxAffordableQty);
+            freeCapOz -= takeQty * unitOz;
+            itemsLooted++;
+
+            // Empilha consumíveis iguais na mochila; equipamentos mantêm instância própria
+            var isStackable = tmpl is not null && tmpl.Slot == EquipmentSlotKind.Consumable;
+            var existingIdx = isStackable
+                ? looter.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == stack.TemplateId)
+                : -1;
+
+            if (existingIdx >= 0)
+            {
+                var ex = looter.CarriedItems[existingIdx];
+                looter.CarriedItems[existingIdx] = ex with { Quantity = ex.Quantity + takeQty };
+            }
+            else
+            {
+                looter.CarriedItems.Add(stack with { Quantity = takeQty, EquippedSlot = null });
+            }
+
+            if (takeQty < stack.Quantity)
+                unlootedDueToWeight.Add(stack with { Quantity = stack.Quantity - takeQty });
+        }
+
+        if (goldLooted == 0 && itemsLooted == 0)
+        {
+            if (unlootedDueToWeight.Count > 0 && outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) insuficiente para carregar o saque.")));
+            return false;
+        }
+
+        if (unlootedDueToWeight.Count == 0)
+        {
+            RemoveWorldCorpse(corpseId, corpse.Position, outbox);
+        }
+        else
+        {
+            _worldCorpses[corpseId] = corpse with { DroppedGold = 0, DroppedItems = unlootedDueToWeight };
+            if (outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Parte do saque permaneceu no corpo por limite de peso (Cap).")));
+        }
+
+        if (outbox is not null && IsHumanPlayer(looter))
+            SendInventorySync(looter, outbox);
+
         return true;
+    }
+
+    private void SpawnWorldCorpse(WorldCorpseContainer corpse, List<OutboundEnvelope> outbox)
+    {
+        _worldCorpses[corpse.CorpseId] = corpse;
+        var pkt = new CorpseSpawnPacket(
+            corpse.CorpseId,
+            corpse.Position,
+            corpse.SpriteItemId,
+            corpse.OwnerNameOrKey,
+            corpse.DroppedGold,
+            corpse.DroppedItems.Count);
+
+        foreach (var observerId in _aoi.QueryViewport(corpse.Position, halfWidthSqm: 12, halfHeightSqm: 10))
+        {
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiCorpses.Add(corpse.CorpseId))
+                outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
+        }
+    }
+
+    private void RemoveWorldCorpse(string corpseId, TileCoord pos, List<OutboundEnvelope>? outbox)
+    {
+        if (!_worldCorpses.Remove(corpseId))
+            return;
+
+        foreach (var obs in _actors.Values.Where(IsHumanPlayer))
+        {
+            if (obs.KnownAoiCorpses.Remove(corpseId))
+                outbox?.Add(new OutboundEnvelope(obs.EntityId, new CorpseDespawnPacket(corpseId)));
+        }
     }
 
     private void StepPeriodicDotsAndShields(List<OutboundEnvelope> outbox)
@@ -1571,17 +2079,17 @@ public sealed class AuthoritativeWorldLoop
 
         if (victim.IsMonster)
         {
+            var mDeathPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
             var xpOwner = killer.IsSummon ? _actors.GetValueOrDefault(killer.OwnerEntityId) : killer;
             var xpGain = 25 + (victim.Level * 20);
             if (xpOwner is not null && IsHumanPlayer(xpOwner))
             {
                 if (!string.IsNullOrEmpty(xpOwner.PartyId))
                 {
-                    var vPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
                     var partyMembersInAoi = _actors.Values
                         .Where(a => IsHumanPlayer(a) && a.PartyId == xpOwner.PartyId && a.Hp > 0 &&
-                                    _grid.GetEntity(a.EntityId) is { } mb && mb.Position.IsSameFloor(vPos) &&
-                                    mb.Position.ChebyshevDistance2D(vPos) <= 14)
+                                    _grid.GetEntity(a.EntityId) is { } mb && mb.Position.IsSameFloor(mDeathPos) &&
+                                    mb.Position.ChebyshevDistance2D(mDeathPos) <= 14)
                         .ToList();
 
                     if (partyMembersInAoi.Count > 1)
@@ -1601,40 +2109,104 @@ public sealed class AuthoritativeWorldLoop
                 }
             }
 
-            if (victim.MonsterTemplateId is not null)
+            if (victim.MonsterTemplateId is not null &&
+                _contentStore.Current.Monsters.TryGetValue(victim.MonsterTemplateId, out var mTmpl))
+            {
+                var (goldDrop, itemsDrop) = EconomyPvpAndWorldRules.RollMonsterLoot(
+                    mTmpl,
+                    _rng,
+                    () => $"loot_{AllocateObjectSequence()}");
+
+                if (goldDrop > 0 || itemsDrop.Count > 0)
+                {
+                    var mCorpseId = $"corpse_{AllocateObjectSequence()}";
+                    var mCorpse = new WorldCorpseContainer(
+                        mCorpseId,
+                        victim.CharacterId,
+                        xpOwner?.CharacterId,
+                        mDeathPos,
+                        goldDrop,
+                        itemsDrop,
+                        CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks,
+                        CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks,
+                        mTmpl.CorpseSpriteItemId,
+                        mTmpl.NameKey,
+                        xpOwner?.PartyId);
+                    SpawnWorldCorpse(mCorpse, outbox);
+
+                    if (xpOwner is not null && IsHumanPlayer(xpOwner))
+                    {
+                        outbox.Add(new OutboundEnvelope(
+                            xpOwner.EntityId,
+                            new SystemLogMessagePacket(1, $"Saque em corpo: {goldDrop} ouro, {itemsDrop.Count} item(ns).")));
+                    }
+                }
+
                 _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + 200, victim.MonsterTemplateId, victim.HomeSpawn));
+            }
 
             DespawnActor(victim.EntityId, outbox);
             return;
         }
 
-        // Morte em PvP Aberto (killer humano != vítima): avalia Amuleto de Proteção ou cria Corpse Container no tile!
+        // Penalidade de Morte Estilo Tibia (PvP e PvE): avalia Amuleto de Proteção, perda de XP e Corpse Container no tile!
+        var contentOnDeath = _contentStore.Current;
+        var rulesOnDeath = contentOnDeath.CombatRules;
         var deathCoord = _grid.GetEntity(victim.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
-        if (IsHumanPlayer(killer) && killer.EntityId != victim.EntityId)
-        {
-            var dropResult = EconomyPvpAndWorldRules.ComputeTibiaStylePvpDrops(
+        var isPvpDeath = IsHumanPlayer(killer) && killer.EntityId != victim.EntityId;
+
+        var dropResult = isPvpDeath
+            ? EconomyPvpAndWorldRules.ComputeTibiaStylePvpDrops(victim.CarriedItems, victim.Gold, contentOnDeath.Items, _rng)
+            : EconomyPvpAndWorldRules.ComputeTibiaStyleDeathDrops(
                 victim.CarriedItems,
                 victim.Gold,
-                _contentStore.Current.Items,
-                _rng);
+                contentOnDeath.Items,
+                _rng,
+                rulesOnDeath.PveBackpackDropChance,
+                rulesOnDeath.PveEquipmentDropChance,
+                goldLossRatio: 0.15);
 
-            victim.CarriedItems.Clear();
-            victim.CarriedItems.AddRange(dropResult.SurvivingItems);
-            victim.Gold = Math.Max(0, victim.Gold - dropResult.DroppedGold);
+        victim.CarriedItems.Clear();
+        victim.CarriedItems.AddRange(dropResult.SurvivingItems);
+        victim.Gold = Math.Max(0, victim.Gold - dropResult.DroppedGold);
 
-            if (!dropResult.AmuletConsumedAndProtectedAll && (dropResult.DroppedGold > 0 || dropResult.DroppedItems.Count > 0))
-            {
-                var corpseId = $"corpse_{AllocateEntityId()}";
-                _worldCorpses[corpseId] = new WorldCorpseContainer(
-                    corpseId,
-                    victim.CharacterId,
-                    killer.CharacterId,
-                    deathCoord,
-                    dropResult.DroppedGold,
-                    dropResult.DroppedItems,
-                    CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks,
-                    CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks);
-            }
+        var xpLossPct = isPvpDeath ? rulesOnDeath.PvpDeathXpLossPercent : rulesOnDeath.PveDeathXpLossPercent;
+        var oldLevel = victim.Level;
+        var (newLevel, newXp, _) = EconomyPvpAndWorldRules.ApplyDeathExperiencePenalty(
+            victim.Level,
+            victim.Xp,
+            xpLossPct,
+            dropResult.AmuletConsumedAndProtectedAll,
+            XpForNextLevel);
+
+        if (newLevel < oldLevel)
+        {
+            var lostLevels = oldLevel - newLevel;
+            victim.MaxHp = Math.Max(100, victim.MaxHp - (18 * lostLevels));
+            victim.MaxPrimaryResource = Math.Max(50, victim.MaxPrimaryResource - (8 * lostLevels));
+            victim.BaseAttackPower = Math.Max(10, victim.BaseAttackPower - (3 * lostLevels));
+            victim.BaseDefense = Math.Max(1, victim.BaseDefense - lostLevels);
+        }
+        victim.Level = newLevel;
+        victim.Xp = newXp;
+        RecalculateEquipmentBonuses(victim, contentOnDeath);
+
+        if (!dropResult.AmuletConsumedAndProtectedAll && (dropResult.DroppedGold > 0 || dropResult.DroppedItems.Count > 0))
+        {
+            var corpseId = $"corpse_{AllocateObjectSequence()}";
+            var pCorpse = new WorldCorpseContainer(
+                corpseId,
+                victim.CharacterId,
+                isPvpDeath ? killer.CharacterId : null,
+                deathCoord,
+                dropResult.DroppedGold,
+                dropResult.DroppedItems,
+                isPvpDeath ? CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks : CurrentTick,
+                CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks,
+                SpriteItemId: 3058,
+                OwnerNameOrKey: victim.Name,
+                KillerPartyId: isPvpDeath ? killer.PartyId : null);
+            SpawnWorldCorpse(pCorpse, outbox);
         }
 
         victim.CombatLockUntilTick = 0;
@@ -1656,7 +2228,11 @@ public sealed class AuthoritativeWorldLoop
         outbox.Add(new OutboundEnvelope(victim.EntityId, new ActorDiedPacket(victim.EntityId, killer.Name, respawnPos)));
         outbox.Add(new OutboundEnvelope(
             victim.EntityId,
+            new ProgressDeltaPacket(victim.EntityId, victim.Level, victim.Xp, XpForNextLevel(victim.Level))));
+        outbox.Add(new OutboundEnvelope(
+            victim.EntityId,
             new VitalsAndCooldownDeltaPacket(victim.EntityId, victim.Hp, victim.MaxHp, victim.PrimaryResource, victim.MaxPrimaryResource, null, 0, null, 0)));
+        SendInventorySync(victim, outbox);
 
         BroadcastToAoiPlayers(oldPos, new EntityDespawnPacket(victim.EntityId), outbox, excludeEntityId: victim.EntityId);
         SendViewportIfMovedFar(victim, respawnPos, force: true, outbox);
@@ -1688,20 +2264,33 @@ public sealed class AuthoritativeWorldLoop
 
     private void StepNaturalRegen(List<OutboundEnvelope> outbox)
     {
-        foreach (var player in _actors.Values.Where(a => IsHumanPlayer(a) && a.Hp > 0))
+        foreach (var expiredId in _worldCorpses.Where(kv => CurrentTick >= kv.Value.ExpiresAtTick).Select(kv => (kv.Key, kv.Value.Position)).ToList())
+            RemoveWorldCorpse(expiredId.Key, expiredId.Position, outbox);
+
+        foreach (var actor in _actors.Values.Where(a => a.Hp > 0))
         {
-            var pos = _grid.GetEntity(player.EntityId)?.Position ?? default;
+            if (actor.IsMonster)
+            {
+                if (actor.PrimaryResource < actor.MaxPrimaryResource)
+                    actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + 10);
+                continue;
+            }
+
+            if (!IsHumanPlayer(actor))
+                continue;
+
+            var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
             var hpRegen = inPz ? 8 : 2;
             var resRegen = inPz ? 10 : 5;
 
-            if (player.Hp < player.MaxHp || player.PrimaryResource < player.MaxPrimaryResource)
+            if (actor.Hp < actor.MaxHp || actor.PrimaryResource < actor.MaxPrimaryResource)
             {
-                player.Hp = Math.Min(player.MaxHp, player.Hp + hpRegen);
-                player.PrimaryResource = Math.Min(player.MaxPrimaryResource, player.PrimaryResource + resRegen);
+                actor.Hp = Math.Min(actor.MaxHp, actor.Hp + hpRegen);
+                actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + resRegen);
                 outbox.Add(new OutboundEnvelope(
-                    player.EntityId,
-                    new VitalsAndCooldownDeltaPacket(player.EntityId, player.Hp, player.MaxHp, player.PrimaryResource, player.MaxPrimaryResource, null, 0, null, 0)));
+                    actor.EntityId,
+                    new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
             }
         }
     }
@@ -1722,6 +2311,10 @@ public sealed class AuthoritativeWorldLoop
                 StepSummonAi(aiActor, mBody, outbox);
                 continue;
             }
+
+            MonsterTemplateDefinition? tmpl = null;
+            if (aiActor.MonsterTemplateId is not null)
+                content.Monsters.TryGetValue(aiActor.MonsterTemplateId, out tmpl);
 
             // Regra de Leash: se arrastado além de LeashRadiusSqm do HomeSpawn, reseta alvo e retorna ao posto!
             if (mBody.Position.IsSameFloor(aiActor.HomeSpawn) &&
@@ -1747,12 +2340,20 @@ public sealed class AuthoritativeWorldLoop
                 }
             }
 
-            if (target is null)
+            // Troca dinâmica de alvo (TargetSwitchChance) periódica quando há múltiplos adversários no raio de aggro
+            var shouldAttemptRetarget = target is not null && tmpl is { TargetSwitchChance: > 0 } && (CurrentTick % 20 == 0) &&
+                _rng.NextDouble01() < tmpl.TargetSwitchChance;
+
+            if (target is null || shouldAttemptRetarget)
             {
-                aiActor.LockedTargetEntityId = 0;
+                var previousTargetId = target?.EntityId ?? 0UL;
+                LiveActorState? bestCandidate = null;
                 var bestDist = int.MaxValue;
+
                 foreach (var candidateId in _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm, aiActor.AggroRadiusSqm))
                 {
+                    if (shouldAttemptRetarget && candidateId == previousTargetId)
+                        continue;
                     if (!_actors.TryGetValue(candidateId, out var p) || (p.IsMonster && !p.IsSummon) || p.Hp <= 0)
                         continue;
                     var pb = _grid.GetEntity(p.EntityId);
@@ -1762,12 +2363,19 @@ public sealed class AuthoritativeWorldLoop
                     if (d <= aiActor.AggroRadiusSqm && d < bestDist)
                     {
                         bestDist = d;
-                        target = p;
+                        bestCandidate = p;
                     }
                 }
 
-                if (target is not null)
+                if (bestCandidate is not null)
+                {
+                    target = bestCandidate;
                     aiActor.LockedTargetEntityId = target.EntityId;
+                }
+                else if (target is null)
+                {
+                    aiActor.LockedTargetEntityId = 0;
+                }
             }
 
             if (target is null)
@@ -1775,13 +2383,42 @@ public sealed class AuthoritativeWorldLoop
 
             var targetBody = _grid.GetEntity(target.EntityId)!;
             var dist = mBody.Position.ChebyshevDistance2D(targetBody.Position);
+            var isFleeingLowHp = tmpl is { FleeBelowHpPercent: > 0 } &&
+                aiActor.Hp <= Math.Max(1, (int)Math.Round(aiActor.MaxHp * tmpl.FleeBelowHpPercent));
 
             if (CurrentTick >= mBody.NextStepAllowedTick)
             {
-                if (dist > aiActor.PreferredAiRangeSqm)
-                    HandleMoveIntent(aiActor, ChooseStepDirectionToward(mBody.Position, targetBody.Position), outbox);
-                else if (aiActor.PreferredAiRangeSqm >= 3 && dist == 1)
-                    HandleMoveIntent(aiActor, ChooseStepDirectionToward(targetBody.Position, mBody.Position), outbox);
+                if (isFleeingLowHp)
+                {
+                    // Foge com pouca vida ("creature runs in low health")
+                    TryStepAwayFrom(aiActor, targetBody.Position, outbox);
+                }
+                else if (dist > aiActor.PreferredAiRangeSqm)
+                {
+                    var stepped = TryStepToward(aiActor, targetBody.Position, outbox);
+                    // Se bloqueado por body-block e possui TargetSwitchChance, troca para adversário adjacente acessível!
+                    if (!stepped && tmpl is { TargetSwitchChance: > 0 })
+                    {
+                        var adjacentAlt = _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm, aiActor.AggroRadiusSqm)
+                            .Where(id => id != target.EntityId && _actors.TryGetValue(id, out var a) && (!a.IsMonster || a.IsSummon) && a.Hp > 0)
+                            .Select(id => _actors[id])
+                            .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(mBody.Position) ?? 99)
+                            .FirstOrDefault();
+
+                        if (adjacentAlt is not null)
+                        {
+                            target = adjacentAlt;
+                            aiActor.LockedTargetEntityId = target.EntityId;
+                            targetBody = _grid.GetEntity(target.EntityId)!;
+                            dist = mBody.Position.ChebyshevDistance2D(targetBody.Position);
+                        }
+                    }
+                }
+                else if (aiActor.PreferredAiRangeSqm >= 2 && dist < aiActor.PreferredAiRangeSqm)
+                {
+                    // Mantém distância ideal (kiting contínuo para criaturas à distância)
+                    TryStepAwayFrom(aiActor, targetBody.Position, outbox);
+                }
             }
 
             // Boss com Telegraph Espacial: trava os tiles no chão com antecedência permitindo esquiva posicional!
@@ -1813,15 +2450,36 @@ public sealed class AuthoritativeWorldLoop
                 continue;
             }
 
-            if (aiActor.MonsterTemplateId is not null &&
-                content.Monsters.TryGetValue(aiActor.MonsterTemplateId, out var tmpl) &&
-                tmpl.SkillIds.Count > 0)
+            // Rotação inteligente de skills em tempo real (invocações, áreas, projéteis e controle)
+            if (tmpl is not null && tmpl.SkillIds.Count > 0 && CurrentTick >= aiActor.GlobalCooldownUntilTick)
             {
-                var skId = tmpl.SkillIds[0];
-                if (content.Skills.TryGetValue(skId, out var sk) && dist <= Math.Max(1, sk.RangeSqm))
+                var facing = GridDirectionExtensions.FromVector(targetBody.Position.X - mBody.Position.X, targetBody.Position.Y - mBody.Position.Y, mBody.Facing);
+                foreach (var skId in tmpl.SkillIds)
                 {
-                    var facing = GridDirectionExtensions.FromVector(targetBody.Position.X - mBody.Position.X, targetBody.Position.Y - mBody.Position.Y, mBody.Facing);
+                    if (!content.Skills.TryGetValue(skId, out var sk))
+                        continue;
+                    if (aiActor.SkillCooldownUntilTick.TryGetValue(skId, out var skCd) && CurrentTick < skCd)
+                        continue;
+                    if (aiActor.ExhaustUntilTick.TryGetValue(sk.ExhaustGroupId, out var exCd) && CurrentTick < exCd)
+                        continue;
+
+                    var isSummonSkill = sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.SummonEntity);
+                    if (isSummonSkill)
+                    {
+                        var maxSum = tmpl.MaxSummons > 0 ? tmpl.MaxSummons : 1;
+                        var curSum = _actors.Values.Count(a => a.IsSummon && a.OwnerEntityId == aiActor.EntityId);
+                        if (curSum >= maxSum)
+                            continue;
+                    }
+
+                    var inSkillRange = sk.Targeting == SpatialTargetingMode.Self || dist <= Math.Max(1, sk.RangeSqm);
+                    if (!inSkillRange)
+                        continue;
+
+                    var prevGlobal = aiActor.GlobalCooldownUntilTick;
                     HandleUseSkillIntent(aiActor, new UseSkillIntentPacket(skId, facing, target.EntityId, targetBody.Position), content, outbox);
+                    if (aiActor.GlobalCooldownUntilTick > prevGlobal)
+                        break;
                 }
             }
         }
@@ -1928,6 +2586,28 @@ public sealed class AuthoritativeWorldLoop
 
             if (_actors.TryGetValue(visibleId, out var ent) && _grid.GetEntity(visibleId) is { } entBody)
                 outbox.Add(new OutboundEnvelope(observer.EntityId, BuildSpawnPacket(ent, entBody)));
+        }
+
+        // Sincroniza corpos físicos com loot visíveis no andar Z atual
+        var nearbyCorpseIds = _worldCorpses.Values
+            .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= 12)
+            .Select(c => c.CorpseId)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var goneCorpse in observer.KnownAoiCorpses.Where(id => !nearbyCorpseIds.Contains(id)).ToList())
+        {
+            observer.KnownAoiCorpses.Remove(goneCorpse);
+            outbox.Add(new OutboundEnvelope(observer.EntityId, new CorpseDespawnPacket(goneCorpse)));
+        }
+
+        foreach (var cid in nearbyCorpseIds)
+        {
+            if (!observer.KnownAoiCorpses.Add(cid))
+                continue;
+            var c = _worldCorpses[cid];
+            outbox.Add(new OutboundEnvelope(
+                observer.EntityId,
+                new CorpseSpawnPacket(c.CorpseId, c.Position, c.SpriteItemId, c.OwnerNameOrKey, c.DroppedGold, c.DroppedItems.Count)));
         }
     }
 

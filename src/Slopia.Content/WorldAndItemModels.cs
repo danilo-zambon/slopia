@@ -4,21 +4,6 @@ using Slopia.Contracts;
 namespace Slopia.Content;
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum EquipmentSlotKind : byte
-{
-    MainHand = 0,
-    OffHand = 1,
-    Helmet = 2,
-    Armor = 3,
-    Pants = 4,
-    Boots = 5,
-    Ring1 = 6,
-    Ring2 = 7,
-    Amulet = 8,
-    Consumable = 9
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ZonePvpRule : byte
 {
     SafeTown = 0,
@@ -44,7 +29,12 @@ public sealed record ItemTemplateDefinition(
     int BonusDefense,
     int BonusMaxHp,
     int RestoreHpAmount,
-    string? GrantedSkillId);
+    string? GrantedSkillId,
+    int WeightOz = 20,
+    int RestoreResourceAmount = 0,
+    int BonusAgility = 0,
+    ItemUsageTargetKind UsageTarget = ItemUsageTargetKind.None,
+    int RuneRangeSqm = 0);
 
 /// <summary>
 /// Zona declarativa de Hunt / Fronteira PvP em qualquer andar vertical Z = -3..+2.

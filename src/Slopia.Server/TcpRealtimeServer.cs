@@ -217,7 +217,20 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             ? req.SecondarySourceId
             : content.PowerSources.Keys.First(k => k != src1);
 
-        _ = await _accountStore.CreateCharacterAsync(accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn, ct: ct);
+        var created = await _accountStore.CreateCharacterAsync(accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn, ct: ct);
+
+        // Concede kit inicial estilo Tibia (arma básica, poções e runas) caso presentes no catálogo declarativo
+        if (content.Items.ContainsKey("crimson_katana_1h"))
+            await _accountStore.GrantItemAsync(created.CharacterId, "crimson_katana_1h", 1, "equipped", EquipmentSlotKind.MainHand, ct);
+        if (content.Items.ContainsKey("vital_elixir_flask"))
+            await _accountStore.GrantItemAsync(created.CharacterId, "vital_elixir_flask", 5, "inventory", null, ct);
+        if (content.Items.ContainsKey("ether_draught_flask"))
+            await _accountStore.GrantItemAsync(created.CharacterId, "ether_draught_flask", 5, "inventory", null, ct);
+        if (content.Items.ContainsKey("frostfire_field_rune"))
+            await _accountStore.GrantItemAsync(created.CharacterId, "frostfire_field_rune", 4, "inventory", null, ct);
+        if (content.Items.ContainsKey("umbral_bolt_rune"))
+            await _accountStore.GrantItemAsync(created.CharacterId, "umbral_bolt_rune", 4, "inventory", null, ct);
+
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
         var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accountId, entries), ct);
@@ -246,12 +259,20 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             Name = chosen.Name,
             Level = chosen.Level,
             Xp = chosen.Xp,
+            Gold = chosen.Gold,
             Hp = Math.Max(1, chosen.Hp),
             MaxHp = Math.Max(100, chosen.MaxHp),
             PrimaryResource = 100,
             MaxPrimaryResource = 100,
             OutfitId = 128
         };
+
+        if (_accountStore is not null)
+        {
+            var storedItems = await _accountStore.ListCharacterItemsAsync(chosen.CharacterId, ct);
+            foreach (var si in storedItems.Where(i => i.StorageLocation is "inventory" or "equipped"))
+                actor.CarriedItems.Add(new Simulation.OwnedItemStack(si.InstanceId, si.TemplateId, si.Quantity, si.EquippedSlot));
+        }
 
         _activeActorSessions[entityId] = session;
 

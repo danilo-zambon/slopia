@@ -11,7 +11,17 @@
     "spriteOutfitId": 27,
     "footprintW": 1,
     "footprintH": 1,
-    "skillIds": ["crimson_wave_slash"]
+    "skillIds": ["crimson_wave_slash"],
+    "fleeBelowHpPercent": 0.0,
+    "targetSwitchChance": 0.0,
+    "maxSummons": 0,
+    "corpseSpriteItemId": 2886,
+    "minGoldDrop": 8,
+    "maxGoldDrop": 24,
+    "lootTable": [
+      { "itemTemplateId": "vital_elixir_flask", "dropChance": 0.65, "minQuantity": 1, "maxQuantity": 2 },
+      { "itemTemplateId": "iron_vanguard_helm", "dropChance": 0.15, "minQuantity": 1, "maxQuantity": 1 }
+    ]
   },
   {
     "id": "ruin_sentinel",
@@ -25,6 +35,66 @@
     "spriteOutfitId": 67,
     "footprintW": 2,
     "footprintH": 2,
-    "skillIds": ["umbral_lance_bolt"]
+    "skillIds": ["umbral_lance_bolt", "bipolar_frostfire_wall"],
+    "fleeBelowHpPercent": 0.0,
+    "targetSwitchChance": 0.20,
+    "maxSummons": 0,
+    "corpseSpriteItemId": 2886,
+    "minGoldDrop": 35,
+    "maxGoldDrop": 85,
+    "lootTable": [
+      { "itemTemplateId": "ether_draught_flask", "dropChance": 0.70, "minQuantity": 1, "maxQuantity": 3 },
+      { "itemTemplateId": "umbral_bolt_rune", "dropChance": 0.45, "minQuantity": 1, "maxQuantity": 2 },
+      { "itemTemplateId": "obsidian_tower_shield", "dropChance": 0.12, "minQuantity": 1, "maxQuantity": 1 }
+    ]
+  },
+  {
+    "id": "cinder_acolyte",
+    "nameKey": "monster.cinder_acolyte.name",
+    "level": 10,
+    "maxHp": 260,
+    "stepDurationMs": 300,
+    "attackIntervalMs": 1500,
+    "preferredRangeSqm": 3,
+    "aggroRadiusSqm": 7,
+    "spriteOutfitId": 130,
+    "footprintW": 1,
+    "footprintH": 1,
+    "skillIds": ["quickdraw_glyph_pierce", "crimson_wave_slash"],
+    "fleeBelowHpPercent": 0.35,
+    "targetSwitchChance": 0.15,
+    "maxSummons": 0,
+    "corpseSpriteItemId": 2886,
+    "minGoldDrop": 18,
+    "maxGoldDrop": 42,
+    "lootTable": [
+      { "itemTemplateId": "ether_draught_flask", "dropChance": 0.60, "minQuantity": 1, "maxQuantity": 2 },
+      { "itemTemplateId": "frostfire_field_rune", "dropChance": 0.40, "minQuantity": 1, "maxQuantity": 2 }
+    ]
+  },
+  {
+    "id": "umbral_broodmother",
+    "nameKey": "monster.umbral_broodmother.name",
+    "level": 24,
+    "maxHp": 880,
+    "stepDurationMs": 400,
+    "attackIntervalMs": 1700,
+    "preferredRangeSqm": 2,
+    "aggroRadiusSqm": 8,
+    "spriteOutfitId": 38,
+    "footprintW": 2,
+    "footprintH": 2,
+    "skillIds": ["sentinel_echo_summon", "lunar_crescent_beam"],
+    "fleeBelowHpPercent": 0.20,
+    "targetSwitchChance": 0.50,
+    "maxSummons": 2,
+    "corpseSpriteItemId": 2886,
+    "minGoldDrop": 50,
+    "maxGoldDrop": 120,
+    "lootTable": [
+      { "itemTemplateId": "vital_elixir_flask", "dropChance": 0.80, "minQuantity": 2, "maxQuantity": 4 },
+      { "itemTemplateId": "mending_sigil_rune", "dropChance": 0.50, "minQuantity": 1, "maxQuantity": 3 },
+      { "itemTemplateId": "swift_strider_boots", "dropChance": 0.18, "minQuantity": 1, "maxQuantity": 1 }
+    ]
   }
 ]
