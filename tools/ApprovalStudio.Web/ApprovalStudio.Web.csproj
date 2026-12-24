@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Slopia.Contracts\Slopia.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Slopia.Content\Slopia.Content.csproj" />
+    <ProjectReference Include="..\..\src\Slopia.Simulation\Slopia.Simulation.csproj" />
+    <ProjectReference Include="..\..\src\Slopia.Server\Slopia.Server.csproj" />
+    <ProjectReference Include="..\ApprovalStudio\ApprovalStudio.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+</Project>

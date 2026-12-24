@@ -10,6 +10,7 @@
     <ProjectReference Include="..\..\src\Slopia.Server\Slopia.Server.csproj" />
     <ProjectReference Include="..\..\src\Slopia.Client\Slopia.Client.csproj" />
     <ProjectReference Include="..\..\tools\ApprovalStudio\ApprovalStudio.csproj" />
+    <ProjectReference Include="..\..\tools\ApprovalStudio.Web\ApprovalStudio.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
