@@ -64,5 +64,27 @@
     "primaryStat": "Agility",
     "secondaryStat": "Might",
     "preferredElements": ["Thermal", "Voltaic", "Physical"]
+  },
+  {
+    "id": "astral_lexicon",
+    "nameKey": "source.astral_lexicon.name",
+    "summaryKey": "source.astral_lexicon.summary",
+    "resourceNameKey": "source.astral_lexicon.resource",
+    "baseMaxResource": 130,
+    "regenPerSecond": 5,
+    "primaryStat": "Focus",
+    "secondaryStat": "Precision",
+    "preferredElements": ["Astral", "Cryo", "Voltaic"]
+  },
+  {
+    "id": "crimson_covenant",
+    "nameKey": "source.crimson_covenant.name",
+    "summaryKey": "source.crimson_covenant.summary",
+    "resourceNameKey": "source.crimson_covenant.resource",
+    "baseMaxResource": 115,
+    "regenPerSecond": 5,
+    "primaryStat": "Fortitude",
+    "secondaryStat": "Willpower",
+    "preferredElements": ["Umbral", "Corrosive", "Physical"]
   }
 ]

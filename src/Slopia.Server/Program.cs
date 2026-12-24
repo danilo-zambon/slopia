@@ -9,8 +9,12 @@ public static class Program
     public static async Task<int> Main(string[] args)
     {
         var dataDir = ResolveDataDirectory();
-        var initialContent = ContentBundleCompiler.LoadFromDirectory(dataDir);
+        var defaultPakPath = Path.Combine(dataDir, "bundles", "world_v1.pak");
+        var initialContent = args.Contains("--from-pak", StringComparer.OrdinalIgnoreCase) && File.Exists(defaultPakPath)
+            ? ContentBundleCompiler.LoadFromBundleBytes(await File.ReadAllBytesAsync(defaultPakPath))
+            : ContentBundleCompiler.LoadFromDirectory(dataDir);
         var contentStore = new HotReloadContentStore(initialContent);
+        using var liveWatcher = new LiveBundleReloadWatcher(contentStore, Path.Combine(dataDir, "bundles"));
         var worldLoop = new AuthoritativeWorldLoop(contentStore);
         StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
 

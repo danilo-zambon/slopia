@@ -19,7 +19,7 @@ public sealed class Phase3ApprovalStudioAndPriorityPackTests
 
         Assert.Empty(report.SchemaErrors);
         Assert.Empty(report.IpLeaks);
-        Assert.Equal(24, payload.Skills.Count);
+        Assert.True(payload.Skills.Count >= 24, $"Esperadas ao menos 24 skills curadas, encontradas {payload.Skills.Count}.");
         Assert.All(report.PowerEvaluations, e => Assert.True(e.IsApproved, $"{e.SkillId} [{e.Grade}] PowerIndex={e.EffectivePowerIndex:F2}: {string.Join(" | ", e.Violations)}"));
         Assert.All(report.SimulationResults, s => Assert.True(s.Passed, $"{s.SkillId}: {s.FailureReason}"));
         Assert.True(report.IsApproved);

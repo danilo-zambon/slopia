@@ -73,7 +73,7 @@ public sealed record PendingBossTelegraph(
     ulong BossEntityId,
     string SkillId,
     ulong DetonateAtTick,
-    IReadOnlyList<TileCoord>LockedWarningTiles,
+    IReadOnlyList<TileCoord> LockedWarningTiles,
     SkillVisualSpec Visual);
 
 /// <summary>
