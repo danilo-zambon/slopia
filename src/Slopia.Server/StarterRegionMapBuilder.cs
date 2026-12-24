@@ -26,11 +26,14 @@ public static class StarterRegionMapBuilder
             }
         }
 
-        // 2. Estradas cardinais saindo dos 4 portões
+        // 2. Estradas cardinais saindo dos 4 portões (preservando TownStone PZ nos portões X=±5 e Y=±4)
         for (var d = 5; d <= 26; d++)
         {
-            grid.SetTerrain(new TileCoord(d, 0, 0), TerrainTileKind.Road);
-            grid.SetTerrain(new TileCoord(-d, 0, 0), TerrainTileKind.Road);
+            if (d >= 6)
+            {
+                grid.SetTerrain(new TileCoord(d, 0, 0), TerrainTileKind.Road);
+                grid.SetTerrain(new TileCoord(-d, 0, 0), TerrainTileKind.Road);
+            }
             grid.SetTerrain(new TileCoord(0, d, 0), TerrainTileKind.Road);
             grid.SetTerrain(new TileCoord(0, -d, 0), TerrainTileKind.Road);
         }

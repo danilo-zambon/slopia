@@ -16,6 +16,8 @@ public static class Program
         var contentStore = new HotReloadContentStore(initialContent);
         using var liveWatcher = new LiveBundleReloadWatcher(contentStore, Path.Combine(dataDir, "bundles"));
         var worldLoop = new AuthoritativeWorldLoop(contentStore);
+        if (bool.TryParse(Environment.GetEnvironmentVariable("SLOPIA_ENABLE_PVP"), out var envPvp))
+            worldLoop.PvpFeatureFlagOverride = envPvp;
         StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
 
         // Popula áreas de caça iniciais fora do Templo PZ

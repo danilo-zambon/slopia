@@ -36,7 +36,8 @@ public static class ApprovalPipeline
             payload.Items,
             payload.HuntZones,
             payload.TerrainMovementRules,
-            payload.CombatRules);
+            payload.CombatRules,
+            payload.PvpRules);
 
         var ipLeaks = IpLeakScanner.ScanPayload(payload);
 

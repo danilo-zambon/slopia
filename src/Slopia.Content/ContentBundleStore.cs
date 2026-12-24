@@ -28,6 +28,7 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, HuntZoneDefinition> HuntZones { get; }
     public IReadOnlyDictionary<TerrainTileKind, TerrainMovementRuleDefinition> TerrainMovementRules { get; }
     public CombatRulesDefinition CombatRules { get; }
+    public PvpRulesDefinition PvpRules { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -45,7 +46,8 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<ItemTemplateDefinition>? items = null,
         IReadOnlyList<HuntZoneDefinition>? huntZones = null,
         IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
-        CombatRulesDefinition? combatRules = null)
+        CombatRulesDefinition? combatRules = null,
+        PvpRulesDefinition? pvpRules = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -63,6 +65,7 @@ public sealed class ImmutableWorldContent
         HuntZones = (huntZones ?? []).ToDictionary(h => h.Id, StringComparer.Ordinal);
         TerrainMovementRules = (terrainMovementRules ?? []).ToDictionary(t => t.Terrain);
         CombatRules = combatRules ?? new CombatRulesDefinition();
+        PvpRules = pvpRules ?? new PvpRulesDefinition();
     }
 }
 
@@ -81,7 +84,8 @@ public sealed record PackedBundlePayload(
     List<ItemTemplateDefinition>? Items = null,
     List<HuntZoneDefinition>? HuntZones = null,
     List<TerrainMovementRuleDefinition>? TerrainMovementRules = null,
-    CombatRulesDefinition? CombatRules = null);
+    CombatRulesDefinition? CombatRules = null,
+    PvpRulesDefinition? PvpRules = null);
 
 public static class ContentBundleCompiler
 {
@@ -122,6 +126,10 @@ public static class ContentBundleCompiler
         var combatRules = File.Exists(combatRulesPath)
             ? ReadJsonRequired<CombatRulesDefinition>(combatRulesPath)
             : new CombatRulesDefinition();
+        var pvpRulesPath = Path.Combine(dataRootDir, "balance", "pvp_rules.json");
+        var pvpRules = File.Exists(pvpRulesPath)
+            ? ReadJsonRequired<PvpRulesDefinition>(pvpRulesPath)
+            : new PvpRulesDefinition();
 
         return new PackedBundlePayload(
             locale,
@@ -138,7 +146,8 @@ public static class ContentBundleCompiler
             items,
             hunts,
             terrainRules,
-            combatRules);
+            combatRules,
+            pvpRules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -158,7 +167,8 @@ public static class ContentBundleCompiler
             payload.Items,
             payload.HuntZones,
             payload.TerrainMovementRules,
-            payload.CombatRules);
+            payload.CombatRules,
+            payload.PvpRules);
 
         if (errors.Count > 0)
         {
@@ -233,7 +243,8 @@ public static class ContentBundleCompiler
             payload.Items,
             payload.HuntZones,
             payload.TerrainMovementRules,
-            payload.CombatRules);
+            payload.CombatRules,
+            payload.PvpRules);
 
         if (errors.Count > 0)
         {
@@ -257,7 +268,8 @@ public static class ContentBundleCompiler
             payload.Items,
             payload.HuntZones,
             payload.TerrainMovementRules,
-            payload.CombatRules);
+            payload.CombatRules,
+            payload.PvpRules);
     }
 
     private static T ReadJsonRequired<T>(string path)

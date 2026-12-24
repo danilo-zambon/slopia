@@ -36,7 +36,8 @@ public enum PacketOpcode : byte
     InventorySync = 0x8F,
     CorpseSpawn = 0x90,
     CorpseDespawn = 0x91,
-    SystemLogMessage = 0x92
+    SystemLogMessage = 0x92,
+    PvpMarkChanged = 0x93
 }
 
 public interface IWirePacket
@@ -180,7 +181,8 @@ public sealed record EntitySpawnPacket(
     byte FootprintW,
     byte FootprintH,
     int Hp,
-    int MaxHp) : IWirePacket
+    int MaxHp,
+    PvpAggressorMark AggressorMark = PvpAggressorMark.None) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.EntitySpawn;
 }
@@ -318,4 +320,9 @@ public sealed record CorpseDespawnPacket(string CorpseId) : IWirePacket
 public sealed record SystemLogMessagePacket(byte Category, string Message) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SystemLogMessage;
+}
+
+public sealed record PvpMarkChangedPacket(ulong EntityId, PvpAggressorMark AggressorMark) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.PvpMarkChanged;
 }

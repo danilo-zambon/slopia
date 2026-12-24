@@ -20,6 +20,7 @@ public sealed class ClientEntityView
     public byte FootprintH { get; set; } = 1;
     public int Hp { get; set; } = 100;
     public int MaxHp { get; set; } = 100;
+    public PvpAggressorMark AggressorMark { get; set; } = PvpAggressorMark.None;
 }
 
 public sealed record ClientCorpseView(
@@ -227,7 +228,8 @@ public sealed class TibiaClientHudState
                     FootprintW = sp.FootprintW,
                     FootprintH = sp.FootprintH,
                     Hp = sp.Hp,
-                    MaxHp = sp.MaxHp
+                    MaxHp = sp.MaxHp,
+                    AggressorMark = sp.AggressorMark
                 };
                 break;
 
@@ -351,6 +353,11 @@ public sealed class TibiaClientHudState
             case SystemLogMessagePacket sys:
                 var sysTab = sys.Category == 2 ? (byte)1 : (byte)2;
                 PushLog(sysTab, sys.Message, sys.Category == 2 ? new Color(130, 225, 255) : new Color(165, 240, 175));
+                break;
+
+            case PvpMarkChangedPacket pmk:
+                if (Entities.TryGetValue(pmk.EntityId, out var markedEnt))
+                    markedEnt.AggressorMark = pmk.AggressorMark;
                 break;
         }
     }

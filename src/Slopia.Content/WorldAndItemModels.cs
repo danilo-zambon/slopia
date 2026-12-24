@@ -37,6 +37,16 @@ public sealed record ItemTemplateDefinition(
     int RuneRangeSqm = 0);
 
 /// <summary>
+/// Configuração declarativa de PvP e Marcação de Agressor (atrás de feature flag).
+/// </summary>
+public sealed record PvpRulesDefinition(
+    bool Enabled = true,
+    int AggressorMarkDurationMs = 60000,
+    int SerialAggressorKillThreshold = 3,
+    int SerialAggressorDurationMs = 300000,
+    bool BlockProtectionZoneWhileMarked = true);
+
+/// <summary>
 /// Zona declarativa de Hunt / Fronteira PvP em qualquer andar vertical Z = -3..+2.
 /// </summary>
 public sealed record HuntZoneDefinition(

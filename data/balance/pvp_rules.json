@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "aggressorMarkDurationMs": 60000,
+  "serialAggressorKillThreshold": 3,
+  "serialAggressorDurationMs": 300000,
+  "blockProtectionZoneWhileMarked": true
+}

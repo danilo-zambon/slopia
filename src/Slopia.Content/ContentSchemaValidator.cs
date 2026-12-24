@@ -30,7 +30,8 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<ItemTemplateDefinition>? items = null,
         IReadOnlyList<HuntZoneDefinition>? huntZones = null,
         IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
-        CombatRulesDefinition? combatRules = null)
+        CombatRulesDefinition? combatRules = null,
+        PvpRulesDefinition? pvpRules = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -294,6 +295,16 @@ public static partial class ContentSchemaValidator
                 combatRules.DefensiveDefenseMultiplier <= combatRules.BalancedDefenseMultiplier)
             {
                 errors.Add(new("combat_rules", "stances", "Multiplicadores de postura Offensive/Balanced/Defensive incoerentes."));
+            }
+        }
+
+        if (pvpRules is not null)
+        {
+            if (pvpRules.AggressorMarkDurationMs < 1000 ||
+                pvpRules.SerialAggressorKillThreshold < 2 ||
+                pvpRules.SerialAggressorDurationMs < pvpRules.AggressorMarkDurationMs)
+            {
+                errors.Add(new("pvp_rules", "marks", "Parâmetros de duração ou limiar de Marcação de Agressor inválidos."));
             }
         }
 

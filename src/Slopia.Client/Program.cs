@@ -598,9 +598,20 @@ public sealed class SlopiaRealtimeGame : Game
             sb.Draw(sprites.WhitePixel, new Rectangle(barX - 1, barY - 1, barW + 2, 6), Color.Black);
             sb.Draw(sprites.WhitePixel, new Rectangle(barX, barY, (int)(barW * hpPct), 4), hpColor);
 
-            var displayName = _hud.ResolveDisplayName(ent.RawNameOrKey);
+            var markPrefix = ent.AggressorMark switch
+            {
+                PvpAggressorMark.Aggressor => "[!] ",
+                PvpAggressorMark.SerialAggressor => "[!!] ",
+                _ => string.Empty
+            };
+            var displayName = markPrefix + _hud.ResolveDisplayName(ent.RawNameOrKey);
+            var nameColor = ent.AggressorMark == PvpAggressorMark.SerialAggressor
+                ? new Color(255, 65, 65)
+                : ent.AggressorMark == PvpAggressorMark.Aggressor
+                    ? Color.White
+                    : hpColor;
             var nameW = font.MeasureWidth(displayName, 1);
-            font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, hpColor, scale: 1);
+            font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, nameColor, scale: 1);
         }
 
         // 5. Projéteis Procedurais
@@ -824,7 +835,8 @@ public sealed class SlopiaRealtimeGame : Game
             var ey = 352 + (i * 24);
             var isLocked = ent.EntityId == _hud.LockedTargetId;
             DrawPanel(sb, sprites, sideX + 12, ey, SidebarWidth - 24, 21, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(75, 80, 95));
-            var label = $"{_hud.ResolveDisplayName(ent.RawNameOrKey)} ({ent.Hp}/{ent.MaxHp})";
+            var markTag = ent.AggressorMark == PvpAggressorMark.SerialAggressor ? "[!!] " : (ent.AggressorMark == PvpAggressorMark.Aggressor ? "[!] " : string.Empty);
+            var label = $"{markTag}{_hud.ResolveDisplayName(ent.RawNameOrKey)} ({ent.Hp}/{ent.MaxHp})";
             if (label.Length > 34) label = label[..34];
             font.DrawOutlined(sb, label, sideX + 18, ey + 5, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
         }

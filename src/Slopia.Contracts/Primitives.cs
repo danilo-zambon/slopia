@@ -8,7 +8,7 @@ namespace Slopia.Contracts;
 public readonly record struct TileCoord(int X, int Y, sbyte Z)
 {
     public int ChebyshevDistance2D(TileCoord other) =>
-        Math.Max(Math.Abs(X - other.X), Math.Abs(Y - other.Y));
+        (int)Math.Min(int.MaxValue, Math.Max(Math.Abs((long)X - other.X), Math.Abs((long)Y - other.Y)));
 
     public bool IsSameFloor(TileCoord other) => Z == other.Z;
 }
@@ -199,6 +199,17 @@ public enum PartyActionKind : byte
     Invite = 0,
     Accept = 1,
     Leave = 2
+}
+
+/// <summary>
+/// Marcação autoritativa de agressor em PvP estilo Tibia (atrás de feature flag).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PvpAggressorMark : byte
+{
+    None = 0,
+    Aggressor = 1,
+    SerialAggressor = 2
 }
 
 /// <summary>

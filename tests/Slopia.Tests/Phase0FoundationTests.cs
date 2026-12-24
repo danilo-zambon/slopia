@@ -37,6 +37,7 @@ public sealed class Phase0FoundationTests
             new CorpseSpawnPacket("corpse_1001", new TileCoord(12, 10, 0), 2886, "monster.feral_stalker.name", 18, 2),
             new CorpseDespawnPacket("corpse_1001"),
             new SystemLogMessagePacket(1, "Saque coletado."),
+            new PvpMarkChangedPacket(501UL, PvpAggressorMark.Aggressor),
             new AuthResultPacket(true, string.Empty, "acc_01", [new AccountCharacterEntry("chr_01", "Auron", 12, "umbral_vessel", "spirit_blade")]),
             new EnterWorldPacket(501UL, 1020UL, 20, new TileCoord(100, 200, 0), "deadbeef"),
             new EntitySpawnPacket(502UL, "monster.feral_stalker.name", true, new TileCoord(102, 200, 0), GridDirection.West, 27, 1, 1, 140, 140),

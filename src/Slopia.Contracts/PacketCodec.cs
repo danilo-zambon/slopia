@@ -191,6 +191,7 @@ public static class PacketCodec
                 WriteByte(w, p.FootprintH);
                 WriteInt32(w, p.Hp);
                 WriteInt32(w, p.MaxHp);
+                WriteByte(w, (byte)p.AggressorMark);
                 break;
 
             case EntityDespawnPacket p:
@@ -307,6 +308,11 @@ public static class PacketCodec
             case SystemLogMessagePacket p:
                 WriteByte(w, p.Category);
                 WriteString(w, p.Message);
+                break;
+
+            case PvpMarkChangedPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteByte(w, (byte)p.AggressorMark);
                 break;
 
             default:
@@ -434,7 +440,8 @@ public static class PacketCodec
                     r.ReadByte(),
                     r.ReadByte(),
                     r.ReadInt32(),
-                    r.ReadInt32());
+                    r.ReadInt32(),
+                    (PvpAggressorMark)r.ReadByte());
 
             case PacketOpcode.EntityDespawn:
                 return new EntityDespawnPacket(r.ReadUInt64());
@@ -566,6 +573,9 @@ public static class PacketCodec
 
             case PacketOpcode.SystemLogMessage:
                 return new SystemLogMessagePacket(r.ReadByte(), r.ReadString());
+
+            case PacketOpcode.PvpMarkChanged:
+                return new PvpMarkChangedPacket(r.ReadUInt64(), (PvpAggressorMark)r.ReadByte());
 
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");

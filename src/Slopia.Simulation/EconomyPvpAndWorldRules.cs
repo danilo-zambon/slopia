@@ -72,6 +72,23 @@ public static class EconomyPvpAndWorldRules
         DeterministicRng rng) =>
         ComputeTibiaStyleDeathDrops(currentItems, currentGold, itemCatalog, rng, backpackDropChance: 0.50, equippedDropChance: 0.10, goldLossRatio: 0.25);
 
+    /// <summary>
+    /// Penalidade agravada para Assassino Recorrente (SerialAggressor / Caveira Vermelha):
+    /// perde 100% do ouro, mochila e equipamentos equipados, ignorando Amuleto de Proteção!
+    /// </summary>
+    public static PvpDeathDropResult ComputeSerialAggressorFullDrops(
+        IReadOnlyList<OwnedItemStack> currentItems,
+        int currentGold)
+    {
+        var allDropped = currentItems.Select(i => i with { EquippedSlot = null }).ToList();
+        return new PvpDeathDropResult(
+            AmuletConsumedAndProtectedAll: false,
+            ConsumedAmuletInstanceId: null,
+            DroppedGold: Math.Max(0, currentGold),
+            DroppedItems: allDropped,
+            SurvivingItems: []);
+    }
+
     public static PvpDeathDropResult ComputeTibiaStyleDeathDrops(
         IReadOnlyList<OwnedItemStack> currentItems,
         int currentGold,

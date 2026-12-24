@@ -31,6 +31,10 @@ public sealed class LiveActorState
     public List<OwnedItemStack> CarriedItems { get; } = [];
     public string? PartyId { get; set; }
     public ulong CombatLockUntilTick { get; set; }
+    public PvpAggressorMark AggressorMark { get; set; } = PvpAggressorMark.None;
+    public ulong AggressorMarkUntilTick { get; set; }
+    public int UnjustifiedPvpKills { get; set; }
+    public HashSet<ulong> JustifiedSelfDefenseTargets { get; } = [];
     public int Hp { get; set; } = 150;
     public int MaxHp { get; set; } = 150;
     public int ShieldHp { get; set; }
@@ -134,9 +138,12 @@ public sealed class AuthoritativeWorldLoop
     public IReadOnlyList<PendingBossTelegraph> BossTelegraphs => _bossTelegraphs;
     public IReadOnlyList<PendingDelayedSkillImpact> DelayedSkillImpacts => _delayedSkillImpacts;
     public IReadOnlyDictionary<string, WorldCorpseContainer> WorldCorpses => _worldCorpses;
+    public bool? PvpFeatureFlagOverride { get; set; }
+    public bool IsPvpEnabled => PvpFeatureFlagOverride ?? _contentStore.Current.PvpRules.Enabled;
 
     public bool CanLogoutSafely(ulong actorEntityId) =>
-        !_actors.TryGetValue(actorEntityId, out var a) || CurrentTick >= a.CombatLockUntilTick;
+        !_actors.TryGetValue(actorEntityId, out var a) ||
+        (CurrentTick >= a.CombatLockUntilTick && a.AggressorMark == PvpAggressorMark.None);
 
     public AuthoritativeWorldLoop(HotReloadContentStore contentStore, WorldGrid3D? grid = null, ulong rngSeed = 0x510B1AUL)
     {
@@ -355,6 +362,17 @@ public sealed class AuthoritativeWorldLoop
 
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
+
+        // Agressores marcados (White/Red Aggressor Mark) têm entrada bloqueada em Protection Zone (PZ Lock estilo Tibia),
+        // enquanto vítimas inocentes podem correr para dentro do Templo PZ!
+        if (IsHumanPlayer(actor) &&
+            actor.AggressorMark != PvpAggressorMark.None &&
+            _contentStore.Current.PvpRules.BlockProtectionZoneWhileMarked &&
+            !_grid.IsProtectionZone(bodyBefore.Position) &&
+            _grid.IsProtectionZone(intended))
+        {
+            return false;
+        }
 
         // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé
         if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains))
@@ -786,12 +804,21 @@ public sealed class AuthoritativeWorldLoop
                  _grid.GetEntity(tActor.EntityId) is { } tb && tb.Position.IsSameFloor(body.Position) &&
                  body.Position.ChebyshevDistance2D(tb.Position) <= maxRangeSqm)
         {
-            if (isOffensive && _grid.IsProtectionZone(tb.Position))
+            if (isOffensive && (_grid.IsProtectionZone(tb.Position) || !CanActorOffensivelyTarget(actor, tActor)))
                 return false;
             affectedTiles.Add(tb.Position);
             hitTargets.Add(tActor);
             if (body.Position.ChebyshevDistance2D(tb.Position) > 1)
                 BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tb.Position, 4, skill.Visual), outbox);
+        }
+
+        if (isOffensive)
+        {
+            foreach (var hVictim in hitTargets.Where(v => v.EntityId != actor.EntityId).ToList())
+            {
+                if (!RegisterPvpHostileAction(actor, hVictim, outbox))
+                    hitTargets.Remove(hVictim);
+            }
         }
         else
         {
@@ -799,6 +826,15 @@ public sealed class AuthoritativeWorldLoop
             CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
             if (body.Position.ChebyshevDistance2D(aimTile) > 1)
                 BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, aimTile, 4, skill.Visual), outbox);
+        }
+
+        if (isOffensive)
+        {
+            foreach (var hVictim in hitTargets.Where(v => v.EntityId != actor.EntityId).ToList())
+            {
+                if (!RegisterPvpHostileAction(actor, hVictim, outbox))
+                    hitTargets.Remove(hVictim);
+            }
         }
 
         if (skill.ImpactDelayMs > 0)
@@ -895,6 +931,12 @@ public sealed class AuthoritativeWorldLoop
                 continue;
             if (stepper.IsSummon && stepper.OwnerEntityId == trap.OwnerEntityId)
                 continue;
+            if (!trap.OwnerIsMonster && IsHumanPlayer(stepper))
+            {
+                var trapOwner = _actors.GetValueOrDefault(trap.OwnerEntityId);
+                if (!IsPvpEnabled || (trapOwner is not null && !CanExecutePvpHostility(trapOwner, stepper)))
+                    continue;
+            }
 
             _groundTraps.RemoveAt(i);
             BroadcastToAoiPlayers(steppedCoord, new TileEffectVfxPacket("ground_trap", trap.Visual, 8, [steppedCoord]), outbox);
@@ -987,6 +1029,8 @@ public sealed class AuthoritativeWorldLoop
             {
                 if (primaryTarget is null || primaryTarget.Hp <= 0)
                     return;
+                if (isOffensive && !CanActorOffensivelyTarget(actor, primaryTarget))
+                    return;
                 var tBody = _grid.GetEntity(primaryTarget.EntityId);
                 if (tBody is null || !body.Position.IsSameFloor(tBody.Position) || body.Position.ChebyshevDistance2D(tBody.Position) > skill.RangeSqm)
                     return;
@@ -1013,7 +1057,7 @@ public sealed class AuthoritativeWorldLoop
                 {
                     body.Facing = GridDirectionExtensions.FromVector(tb.Position.X - body.Position.X, tb.Position.Y - body.Position.Y, body.Facing);
                     affectedTiles.Add(tb.Position);
-                    if (!isOffensive || !_grid.IsProtectionZone(tb.Position))
+                    if ((!isOffensive || !_grid.IsProtectionZone(tb.Position)) && (!isOffensive || CanActorOffensivelyTarget(actor, primaryTarget)))
                         hitTargets.Add(primaryTarget);
                     BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tb.Position, 4, skill.Visual), outbox);
                 }
@@ -1028,7 +1072,7 @@ public sealed class AuthoritativeWorldLoop
                         endTile = probe;
                         if (_grid.GetOccupyingEntityId(probe) is { } occId && occId != actor.EntityId && _actors.TryGetValue(occId, out var hitActor))
                         {
-                            if (!isOffensive || !_grid.IsProtectionZone(probe))
+                            if ((!isOffensive || !_grid.IsProtectionZone(probe)) && (!isOffensive || CanActorOffensivelyTarget(actor, hitActor)))
                                 hitTargets.Add(hitActor);
                             break;
                         }
@@ -1112,6 +1156,15 @@ public sealed class AuthoritativeWorldLoop
                     skill.Id,
                     cooldownTicks,
                     gcdTicks)));
+        }
+
+        if (isOffensive)
+        {
+            foreach (var hVictim in hitTargets.Where(v => v.EntityId != actor.EntityId).ToList())
+            {
+                if (!RegisterPvpHostileAction(actor, hVictim, outbox))
+                    hitTargets.Remove(hVictim);
+            }
         }
 
         if (skill.ImpactDelayMs > 0)
@@ -1907,6 +1960,13 @@ public sealed class AuthoritativeWorldLoop
             if (actor.ShieldHp > 0 && CurrentTick >= actor.ShieldUntilTick)
                 actor.ShieldHp = 0;
 
+            if (actor.AggressorMark != PvpAggressorMark.None && CurrentTick >= actor.AggressorMarkUntilTick)
+            {
+                if (actor.AggressorMark == PvpAggressorMark.SerialAggressor)
+                    actor.UnjustifiedPvpKills = 0;
+                SetActorAggressorMark(actor, PvpAggressorMark.None, 0, outbox);
+            }
+
             for (var i = actor.ActiveDots.Count - 1; i >= 0; i--)
             {
                 var dot = actor.ActiveDots[i];
@@ -1942,8 +2002,8 @@ public sealed class AuthoritativeWorldLoop
                     continue;
                 if (target.IsSummon && target.OwnerEntityId == caster.EntityId)
                     continue;
-                // Proteção contra fogo amigo entre membros do mesmo Grupo (Party)!
-                if (isOffensive && !string.IsNullOrEmpty(caster.PartyId) && caster.PartyId == target.PartyId)
+                // Proteção contra fogo amigo entre membros do mesmo Grupo (Party) e feature flag de PvP!
+                if (isOffensive && !CanActorOffensivelyTarget(caster, target))
                     continue;
                 results.Add(target);
             }
@@ -1966,6 +2026,9 @@ public sealed class AuthoritativeWorldLoop
             var aBody = _grid.GetEntity(attacker.EntityId);
             var tBody = _grid.GetEntity(target.EntityId);
             if (aBody is null || tBody is null || !aBody.Position.IsSameFloor(tBody.Position))
+                continue;
+
+            if (!CanActorOffensivelyTarget(attacker, target))
                 continue;
 
             if (_grid.IsProtectionZone(aBody.Position) || _grid.IsProtectionZone(tBody.Position))
@@ -2003,14 +2066,12 @@ public sealed class AuthoritativeWorldLoop
         if (target.Hp <= 0)
             return;
 
-        // Agressão PvP entre jogadores humanos ativa Combat Lock estilo Tibia (30s = 600 ticks)!
-        if (IsHumanPlayer(attacker) && IsHumanPlayer(target) && attacker.EntityId != target.EntityId)
+        // Agressão PvP entre jogadores humanos (atrás de Feature Flag + Marcação de Agressor + Legítima Defesa)!
+        var effectiveAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var sumOwner) ? sumOwner : attacker;
+        if (IsHumanPlayer(effectiveAttacker) && IsHumanPlayer(target) && effectiveAttacker.EntityId != target.EntityId)
         {
-            if (!string.IsNullOrEmpty(attacker.PartyId) && attacker.PartyId == target.PartyId)
+            if (!RegisterPvpHostileAction(effectiveAttacker, target, outbox))
                 return;
-
-            attacker.CombatLockUntilTick = Math.Max(attacker.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
-            target.CombatLockUntilTick = Math.Max(target.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
         }
 
         var rules = _contentStore.Current.CombatRules;
@@ -2153,18 +2214,49 @@ public sealed class AuthoritativeWorldLoop
         var contentOnDeath = _contentStore.Current;
         var rulesOnDeath = contentOnDeath.CombatRules;
         var deathCoord = _grid.GetEntity(victim.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
-        var isPvpDeath = IsHumanPlayer(killer) && killer.EntityId != victim.EntityId;
+        var effectiveKiller = killer.IsSummon && _actors.TryGetValue(killer.OwnerEntityId, out var kOwner) ? kOwner : killer;
+        var isPvpDeath = IsHumanPlayer(effectiveKiller) && effectiveKiller.EntityId != victim.EntityId;
 
-        var dropResult = isPvpDeath
-            ? EconomyPvpAndWorldRules.ComputeTibiaStylePvpDrops(victim.CarriedItems, victim.Gold, contentOnDeath.Items, _rng)
-            : EconomyPvpAndWorldRules.ComputeTibiaStyleDeathDrops(
-                victim.CarriedItems,
-                victim.Gold,
-                contentOnDeath.Items,
-                _rng,
-                rulesOnDeath.PveBackpackDropChance,
-                rulesOnDeath.PveEquipmentDropChance,
-                goldLossRatio: 0.15);
+        if (isPvpDeath)
+        {
+            var wasJustifiedKill = victim.AggressorMark != PvpAggressorMark.None ||
+                effectiveKiller.JustifiedSelfDefenseTargets.Contains(victim.EntityId);
+
+            if (!wasJustifiedKill)
+            {
+                effectiveKiller.UnjustifiedPvpKills++;
+                var pvpRules = contentOnDeath.PvpRules;
+                if (effectiveKiller.UnjustifiedPvpKills >= pvpRules.SerialAggressorKillThreshold)
+                {
+                    SetActorAggressorMark(
+                        effectiveKiller,
+                        PvpAggressorMark.SerialAggressor,
+                        CurrentTick + SimClock.MsToTicks(pvpRules.SerialAggressorDurationMs),
+                        outbox);
+                }
+                else
+                {
+                    SetActorAggressorMark(
+                        effectiveKiller,
+                        PvpAggressorMark.Aggressor,
+                        CurrentTick + SimClock.MsToTicks(pvpRules.AggressorMarkDurationMs),
+                        outbox);
+                }
+            }
+        }
+
+        var dropResult = victim.AggressorMark == PvpAggressorMark.SerialAggressor
+            ? EconomyPvpAndWorldRules.ComputeSerialAggressorFullDrops(victim.CarriedItems, victim.Gold)
+            : isPvpDeath
+                ? EconomyPvpAndWorldRules.ComputeTibiaStylePvpDrops(victim.CarriedItems, victim.Gold, contentOnDeath.Items, _rng)
+                : EconomyPvpAndWorldRules.ComputeTibiaStyleDeathDrops(
+                    victim.CarriedItems,
+                    victim.Gold,
+                    contentOnDeath.Items,
+                    _rng,
+                    rulesOnDeath.PveBackpackDropChance,
+                    rulesOnDeath.PveEquipmentDropChance,
+                    goldLossRatio: 0.15);
 
         victim.CarriedItems.Clear();
         victim.CarriedItems.AddRange(dropResult.SurvivingItems);
@@ -2210,6 +2302,9 @@ public sealed class AuthoritativeWorldLoop
         }
 
         victim.CombatLockUntilTick = 0;
+        victim.JustifiedSelfDefenseTargets.Clear();
+        if (victim.AggressorMark == PvpAggressorMark.Aggressor)
+            SetActorAggressorMark(victim, PvpAggressorMark.None, 0, outbox);
 
         victim.LockedTargetEntityId = 0;
         victim.ActiveDots.Clear();
@@ -2648,6 +2743,69 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
+    private bool CanActorOffensivelyTarget(LiveActorState attacker, LiveActorState target)
+    {
+        var effAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var owner) ? owner : attacker;
+        var effTarget = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var tOwner) ? tOwner : target;
+
+        if (IsHumanPlayer(effAttacker) && IsHumanPlayer(effTarget) && effAttacker.EntityId != effTarget.EntityId)
+            return CanExecutePvpHostility(effAttacker, effTarget);
+
+        return true;
+    }
+
+    private bool CanExecutePvpHostility(LiveActorState humanAttacker, LiveActorState humanTarget)
+    {
+        if (!IsPvpEnabled)
+            return false;
+        if (!string.IsNullOrEmpty(humanAttacker.PartyId) && humanAttacker.PartyId == humanTarget.PartyId)
+            return false;
+        return true;
+    }
+
+    private bool RegisterPvpHostileAction(LiveActorState attacker, LiveActorState target, List<OutboundEnvelope> outbox)
+    {
+        var effAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var owner) ? owner : attacker;
+        if (!IsHumanPlayer(effAttacker) || !IsHumanPlayer(target) || effAttacker.EntityId == target.EntityId)
+            return true;
+
+        if (!CanExecutePvpHostility(effAttacker, target))
+            return false;
+
+        effAttacker.CombatLockUntilTick = Math.Max(effAttacker.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
+        target.CombatLockUntilTick = Math.Max(target.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
+
+        var isJustifiedDefense = target.AggressorMark != PvpAggressorMark.None ||
+            effAttacker.JustifiedSelfDefenseTargets.Contains(target.EntityId);
+
+        if (!isJustifiedDefense)
+        {
+            target.JustifiedSelfDefenseTargets.Add(effAttacker.EntityId);
+            var pvpRules = _contentStore.Current.PvpRules;
+            var markTicks = SimClock.MsToTicks(pvpRules.AggressorMarkDurationMs);
+            var nextMark = effAttacker.AggressorMark == PvpAggressorMark.SerialAggressor
+                ? PvpAggressorMark.SerialAggressor
+                : PvpAggressorMark.Aggressor;
+
+            SetActorAggressorMark(effAttacker, nextMark, Math.Max(effAttacker.AggressorMarkUntilTick, CurrentTick + markTicks), outbox);
+        }
+
+        return true;
+    }
+
+    private void SetActorAggressorMark(LiveActorState actor, PvpAggressorMark nextMark, ulong untilTick, List<OutboundEnvelope> outbox)
+    {
+        var changed = actor.AggressorMark != nextMark;
+        actor.AggressorMark = nextMark;
+        actor.AggressorMarkUntilTick = nextMark == PvpAggressorMark.None ? 0 : untilTick;
+
+        if (changed)
+        {
+            var pos = _grid.GetEntity(actor.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
+            BroadcastToAoiPlayers(pos, new PvpMarkChangedPacket(actor.EntityId, nextMark), outbox);
+        }
+    }
+
     private static EntitySpawnPacket BuildSpawnPacket(LiveActorState actor, SpatialEntityBody body) =>
         new(
             actor.EntityId,
@@ -2659,5 +2817,6 @@ public sealed class AuthoritativeWorldLoop
             actor.FootprintW,
             actor.FootprintH,
             actor.Hp,
-            actor.MaxHp);
+            actor.MaxHp,
+            actor.AggressorMark);
 }
