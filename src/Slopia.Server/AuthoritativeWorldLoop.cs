@@ -1092,6 +1092,8 @@ public sealed partial class AuthoritativeWorldLoop
         List<TileCoord> affectedTiles = [];
         List<LiveActorState> hitTargets = [];
 
+        var effectiveRangeSqm = skill.RangeSqm + actor.DynamicReachBonusSqm + actor.NextCastRangeBonusSqm;
+
         switch (skill.Targeting)
         {
             case SpatialTargetingMode.Self:
@@ -1106,7 +1108,7 @@ public sealed partial class AuthoritativeWorldLoop
                 if (isOffensive && !CanActorOffensivelyTarget(actor, primaryTarget))
                     return;
                 var tBody = _grid.GetEntity(primaryTarget.EntityId);
-                if (tBody is null || !body.Position.IsSameFloor(tBody.Position) || body.Position.ChebyshevDistance2D(tBody.Position) > skill.RangeSqm)
+                if (tBody is null || !body.Position.IsSameFloor(tBody.Position) || body.Position.ChebyshevDistance2D(tBody.Position) > effectiveRangeSqm)
                     return;
                 if (isOffensive && _grid.IsProtectionZone(tBody.Position))
                     return;
@@ -1278,6 +1280,15 @@ public sealed partial class AuthoritativeWorldLoop
         ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
         ExecuteComposablePiecesForCast(actor, body, skill, cast, primaryTarget, affectedTiles, hitTargets, content, outbox);
 
+        actor.LastCastSkillId = skill.Id;
+        actor.NextCastPotencyAmplifier = 1.0;
+        actor.NextCastRangeBonusSqm = 0;
+        if (isOffensive)
+        {
+            foreach (var survivor in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                survivor.LastSurvivedEnemySkillId = skill.Id;
+        }
+
         var isHealCast = skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectHeal);
         NotifyTargetActionPerformed(actor, isHealCast ? WatchedTargetActionKind.CastHeal : WatchedTargetActionKind.UseSkill, content, outbox);
 
@@ -1379,6 +1390,7 @@ public sealed partial class AuthoritativeWorldLoop
         IReadOnlyList<LiveActorState> hitTargets,
         List<OutboundEnvelope> outbox)
     {
+        var ampMult = Math.Max(1.0, actor.NextCastPotencyAmplifier);
         foreach (var op in skill.Effects)
         {
             switch (op.Op)
@@ -1387,8 +1399,14 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
-                        var rawDmg = (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * (0.92 + (_rng.NextDouble01() * 0.16)));
-                        ApplyDamage(actor, victim, rawDmg, op.Element, outbox);
+                        var rawDmg = (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * (0.92 + (_rng.NextDouble01() * 0.16)));
+                        ApplyDamage(
+                            actor,
+                            victim,
+                            rawDmg,
+                            op.Element,
+                            outbox,
+                            attackLayer: actor.AdaptationUnlockedPenetration ? DamageLayerKind.AstralSoul : DamageLayerKind.Physical);
                     }
                     break;
                 }
@@ -1397,7 +1415,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
                     var intTicks = SimClock.MsToTicks(Math.Max(250, op.TickIntervalMs > 0 ? op.TickIntervalMs : 500));
-                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * 0.45));
+                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * 0.45));
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
                         victim.ActiveDots.Add(new PeriodicDotInstance(
@@ -1416,11 +1434,17 @@ public sealed partial class AuthoritativeWorldLoop
                     var targets = hitTargets.Count > 0 ? hitTargets : [actor];
                     foreach (var ally in targets.Where(a => a.Hp > 0))
                     {
+                        var heal = Math.Max(8, (int)Math.Round((20 + (actor.Level * 4)) * op.PotencyMultiplier * ampMult));
+                        if (CurrentTick < ally.InvertHealToDamageUntilTick)
+                        {
+                            ApplyDamage(actor, ally, heal, DamageElement.Umbral, outbox, allowParry: false, attackLayer: DamageLayerKind.AstralSoul);
+                            continue;
+                        }
+
                         // Voto Vinculativo que proíbe autocura direta!
                         if (ally.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow)
                             continue;
 
-                        var heal = Math.Max(8, (int)Math.Round((20 + (actor.Level * 4)) * op.PotencyMultiplier));
                         ally.Hp = Math.Min(ally.MaxHp, ally.Hp + heal);
                         var pos = _grid.GetEntity(ally.EntityId)?.Position ?? casterBody.Position;
                         BroadcastToAoiPlayers(
@@ -1568,10 +1592,11 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.SummonEntity:
                 {
+                    // Jogadores NÃO possuem limite fixo artificial de entidades ativas; apenas templates de monstros PvE usam MaxSummons do seu JSON!
                     var maxAllowedSummons = actor.IsMonster && actor.MonsterTemplateId is not null &&
                         content.Monsters.TryGetValue(actor.MonsterTemplateId, out var mTmpl) && mTmpl.MaxSummons > 0
                             ? mTmpl.MaxSummons
-                            : 2;
+                            : int.MaxValue;
                     var activeSummons = _actors.Values.Count(a => a.IsSummon && a.OwnerEntityId == actor.EntityId);
                     if (activeSummons >= maxAllowedSummons)
                         break;
@@ -1763,9 +1788,13 @@ public sealed partial class AuthoritativeWorldLoop
         // 2. Armadilhas expiradas
         _groundTraps.RemoveAll(t => CurrentTick >= t.ExpiresAtTick);
 
-        // 3. Invocações expiradas
+        // 3. Invocações expiradas (devolvendo recursos/reconhecimento de clones antes do despawn)
         foreach (var expiredSummon in _actors.Values.Where(a => a.IsSummon && CurrentTick >= a.SummonExpiresAtTick).ToList())
+        {
+            if (_actors.TryGetValue(expiredSummon.OwnerEntityId, out var expOwner))
+                OnAutonomousEntityDespawning(expiredSummon, expOwner, wasKilledInCombat: false, outbox);
             DespawnActor(expiredSummon.EntityId, outbox);
+        }
 
         // 4. Pulsos e expiração de Domínios Espaciais
         var removedDomain = false;
@@ -2174,6 +2203,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         // Agressão PvP entre jogadores humanos (atrás de Feature Flag + Marcação de Agressor + Legítima Defesa)!
         var effectiveAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var sumOwner) ? sumOwner : attacker;
+        if (target.IsRitualTrialEntity && effectiveAttacker.EntityId != target.RitualChallengerEntityId)
+            target.RitualInvalidatedByInterference = true;
         if (IsHumanPlayer(effectiveAttacker) && IsHumanPlayer(target) && effectiveAttacker.EntityId != target.EntityId)
         {
             if (!RegisterPvpHostileAction(effectiveAttacker, target, outbox))
@@ -2285,8 +2316,33 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void HandleActorDeath(LiveActorState killer, LiveActorState victim, List<OutboundEnvelope> outbox)
     {
+        if (killer.IsSummon && killer.ActiveAutonomousArchetype == AutonomousEntityArchetype.CorpseExtractedArmy &&
+            _actors.TryGetValue(killer.OwnerEntityId, out var monarchOwner) && killer.SummonArchetypeTag is not null)
+        {
+            var vIdx = monarchOwner.ExtractedArmyVault.FindIndex(s => s.SoldierId == killer.SummonArchetypeTag);
+            if (vIdx >= 0)
+            {
+                var curS = monarchOwner.ExtractedArmyVault[vIdx];
+                monarchOwner.ExtractedArmyVault[vIdx] = curS with { BattlesWon = curS.BattlesWon + 1 };
+            }
+        }
+
         if (victim.IsSummon)
         {
+            if (_actors.TryGetValue(victim.OwnerEntityId, out var sOwner))
+                OnAutonomousEntityDespawning(victim, sOwner, wasKilledInCombat: true, outbox);
+            DespawnActor(victim.EntityId, outbox);
+            return;
+        }
+
+        if (victim.IsRitualTrialEntity)
+        {
+            if (!victim.RitualInvalidatedByInterference &&
+                !string.IsNullOrEmpty(victim.SummonArchetypeTag) &&
+                _actors.TryGetValue(victim.RitualChallengerEntityId, out var challenger))
+            {
+                challenger.UnlockedTamedSummonTags.Add(victim.SummonArchetypeTag);
+            }
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -2766,15 +2822,43 @@ public sealed partial class AuthoritativeWorldLoop
         if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner))
             return;
 
-        summon.LockedTargetEntityId = owner.LockedTargetEntityId;
+        if (summon.CurrentSummonCommand == SummonCommandKind.HoldTile && summon.SummonHoldAnchorTile.HasValue)
+        {
+            var anchor = summon.SummonHoldAnchorTile.Value;
+            if (sBody.Position.IsSameFloor(anchor) && sBody.Position != anchor && CurrentTick >= sBody.NextStepAllowedTick)
+                TryStepToward(summon, anchor, outbox);
+            return;
+        }
+
+        if (summon.CurrentSummonCommand is SummonCommandKind.DefendOwner or SummonCommandKind.Intercept &&
+            _grid.GetEntity(owner.EntityId) is { } ownerBody)
+        {
+            var threat = _aoi.QueryViewport(ownerBody.Position, 6, 6)
+                .Where(id => id != owner.EntityId && id != summon.EntityId && _actors.TryGetValue(id, out var a) && a.Hp > 0 && CanActorOffensivelyTarget(owner, a))
+                .Select(id => _actors[id])
+                .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(ownerBody.Position) ?? 99)
+                .FirstOrDefault();
+
+            if (threat is not null && _grid.GetEntity(threat.EntityId) is { } thBody)
+            {
+                summon.LockedTargetEntityId = threat.EntityId;
+                if (sBody.Position.ChebyshevDistance2D(thBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
+                    TryStepToward(summon, thBody.Position, outbox);
+                return;
+            }
+        }
+
+        if (summon.CurrentSummonCommand != SummonCommandKind.AttackTarget || summon.LockedTargetEntityId == 0)
+            summon.LockedTargetEntityId = owner.LockedTargetEntityId;
+
         if (summon.LockedTargetEntityId != 0 && _actors.TryGetValue(summon.LockedTargetEntityId, out var target) && _grid.GetEntity(target.EntityId) is { } tBody)
         {
             if (sBody.Position.ChebyshevDistance2D(tBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
-                HandleMoveIntent(summon, ChooseStepDirectionToward(sBody.Position, tBody.Position), outbox);
+                TryStepToward(summon, tBody.Position, outbox);
         }
         else if (_grid.GetEntity(owner.EntityId) is { } oBody && sBody.Position.ChebyshevDistance2D(oBody.Position) > 2 && CurrentTick >= sBody.NextStepAllowedTick)
         {
-            HandleMoveIntent(summon, ChooseStepDirectionToward(sBody.Position, oBody.Position), outbox);
+            TryStepToward(summon, oBody.Position, outbox);
         }
     }
 

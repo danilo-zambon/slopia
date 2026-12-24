@@ -258,7 +258,10 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool IsSkillCastBlockedByNullificationOrLoadout(LiveActorState actor, TileCoord actorPos, SpatialSkillDefinition skill)
     {
-        if (CurrentTick < actor.PowerNullifiedUntilTick)
+        if (CurrentTick < actor.PowerNullifiedUntilTick || CurrentTick < actor.SealedUntilTick)
+            return true;
+
+        if (actor.SuppressedIndividualSkillsUntilTick.TryGetValue(skill.Id, out var supUntil) && CurrentTick < supUntil)
             return true;
 
         foreach (var field in _symmetricNullifyFields)
