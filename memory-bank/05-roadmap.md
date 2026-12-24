@@ -15,3 +15,4 @@
 - **Fase 10 — PvP com Marcação de Agressor, Legítima Defesa e PZ Lock atrás de Feature Flag** *(Concluída)*
 - **Fase 11 — Replay Determinístico Bit-a-Bit, Combate Multi-Cliente sob `150 ms` RTT & Meta de Carga do Plano 0** *(Concluída)*
 - **Ondas 1 a 5 — Motor Componível Universal (12 Peças `P01`–`P12` + 4 Subsistemas `S01`–`S04`), Prioridades em Dados, VFX/SFX Únicos & 55 Skills Difíceis Validadas** *(Concluída)*
+- **Approval Studio Web Privado (`tools/ApprovalStudio.Web`) — Login, Renderizador VFX Compartilhado, Revisão 1-a-1/Lote, Reformulação c/ Diff, Editor Manual/VFX, Arena 20 Hz & Publicação/Reversão Atômica `.pak`** *(Concluída)*

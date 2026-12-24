@@ -4,8 +4,9 @@
 
 ## 1. Isolamento Total entre IA e Servidor de Jogo
 - **`Slopia.Server` NÃO possui cliente de IA.**
-- Toda geração assistida por LLM local (`Ollama` / `llama.cpp`) ocorre exclusivamente em `tools/ApprovalStudio` (offline/privado).
+- Toda geração assistida por LLM local (`Ollama` / `llama.cpp`) ocorre exclusivamente em `tools/ApprovalStudio` e `tools/ApprovalStudio.Web` (offline/privado).
 - A IA **jamais produz código executável**; ela emite exclusivamente documentos JSON validados contra os schemas de `Slopia.Content`.
+- O **`ApprovalStudio.Web`** adiciona login privado (PBKDF2 + cookie `HttpOnly` + CSRF), renderizador VFX idêntico ao cliente (`Slopia.Simulation.Vfx.ProceduralSkillVfxSynthesizer`), aprovação 1-a-1 vs lote para passivas, reformulação versionada com diff antes/depois, editor manual/VFX, arena 20 Hz (`AuthoritativeWorldLoop`) e publicação/reversão atômica `.pak` com gate de integridade por árvore.
 
 ## 2. Proteção de Propriedade Intelectual e Glossário (`i18n`)
 - As referências às **18 obras** (personagens, técnicas originais e notas de fidelidade) residem unicamente em `tools/ApprovalStudio/private-references/` (ignorado pelo `.gitignore`).

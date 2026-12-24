@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Slopia — Approval Studio Privado</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Login Privado -->
+  <div id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <h1>Slopia Approval Studio</h1>
+      <p>Aplicativo privado de curadoria, simulação 20 Hz e publicação atômica.</p>
+      <label for="loginUser">Usuário</label>
+      <input id="loginUser" autocomplete="username" value="curator" required />
+      <label for="loginPass">Senha</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required />
+      <button type="submit" class="primary">Entrar</button>
+      <div id="loginError" style="color:var(--danger);margin-top:10px;min-height:18px;"></div>
+    </form>
+  </div>
+
+  <!-- App Principal -->
+  <div id="appView" class="hidden">
+    <header class="topbar">
+      <div class="brand">SLOPIA APPROVAL STUDIO <span class="badge private">PRIVADO</span></div>
+      <nav class="tabs" id="navTabs">
+        <button data-tab="review" class="active">Revisão de Skills</button>
+        <button data-tab="editor">Criar / Editar &amp; VFX</button>
+        <button data-tab="arena">Arena 20 Hz</button>
+        <button data-tab="trees">Árvores &amp; Lote (Passivas)</button>
+        <button data-tab="publish">Publicação &amp; Reversão</button>
+      </nav>
+      <div class="userbar">
+        <button id="btnShortcuts" title="Atalhos (?)">? Atalhos</button>
+        <span id="userLabel"></span>
+        <button id="btnLogout">Sair</button>
+      </div>
+    </header>
+
+    <!-- ABA 1: REVISÃO -->
+    <section id="tab-review" class="workspace">
+      <aside class="sidebar">
+        <div class="filters">
+          <input id="fSearch" class="full" placeholder="Buscar skill, personagem ou técnica (/)" />
+          <select id="fAnime"><option value="">Anime (todos)</option></select>
+          <select id="fTree"><option value="">Árvore (todas)</option></select>
+          <select id="fRarity"><option value="">Raridade (todas)</option></select>
+          <select id="fStatus"><option value="">Situação (todas)</option></select>
+          <select id="fIndividuality"><option value="">Individualidade</option></select>
+          <input id="fCharacter" placeholder="Personagem..." />
+        </div>
+        <div style="padding:6px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);">
+          <span id="skillCountLabel">0 skills</span>
+          <button id="btnNewSkill" style="padding:3px 8px;font-size:11px;">+ Nova Skill</button>
+        </div>
+        <div id="skillList" class="skill-list"></div>
+      </aside>
+      <main id="skillDetailPane" class="main-pane">
+        <div class="card"><p style="color:var(--muted)">Selecione uma skill na lista à esquerda.</p></div>
+      </main>
+    </section>
+
+    <!-- ABA 2: EDITOR MANUAL & VFX -->
+    <section id="tab-editor" class="main-pane hidden" style="height:calc(100vh - 53px);overflow-y:auto;">
+      <div id="editorContainer"></div>
+    </section>
+
+    <!-- ABA 3: ARENA 20 HZ -->
+    <section id="tab-arena" class="main-pane hidden" style="height:calc(100vh - 53px);overflow-y:auto;">
+      <div id="arenaContainer"></div>
+    </section>
+
+    <!-- ABA 4: ÁRVORES & APROVAÇÃO EM LOTE -->
+    <section id="tab-trees" class="main-pane hidden" style="height:calc(100vh - 53px);overflow-y:auto;">
+      <div id="treesContainer"></div>
+    </section>
+
+    <!-- ABA 5: PUBLICAÇÃO & REVERSÃO -->
+    <section id="tab-publish" class="main-pane hidden" style="height:calc(100vh - 53px);overflow-y:auto;">
+      <div id="publishContainer"></div>
+    </section>
+  </div>
+
+  <!-- Modal Atalhos -->
+  <div id="shortcutsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Atalhos de Teclado</h3>
+      <table>
+        <tr><td><code>J</code> / <code>↓</code></td><td>Próxima skill</td></tr>
+        <tr><td><code>K</code> / <code>↑</code></td><td>Skill anterior</td></tr>
+        <tr><td><code>A</code></td><td>Aprovar skill atual (1-a-1)</td></tr>
+        <tr><td><code>R</code></td><td>Rejeitar skill atual</td></tr>
+        <tr><td><code>D</code></td><td>Deixar para depois</td></tr>
+        <tr><td><code>F</code></td><td>Focar campo de sugestão de melhoria</td></tr>
+        <tr><td><code>E</code></td><td>Abrir no Editor Manual</td></tr>
+        <tr><td><code>V</code></td><td>Abrir Editor Visual (VFX)</td></tr>
+        <tr><td><code>T</code></td><td>Testar na Arena 20 Hz</td></tr>
+        <tr><td><code>/</code></td><td>Focar busca</td></tr>
+        <tr><td><code>?</code></td><td>Abrir/fechar este guia</td></tr>
+      </table>
+      <div style="margin-top:12px;text-align:right;"><button id="closeShortcuts">Fechar</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
