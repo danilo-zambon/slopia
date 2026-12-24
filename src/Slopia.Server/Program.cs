@@ -1,5 +1,6 @@
 using System.Net;
 using Slopia.Content;
+using Slopia.Contracts;
 
 namespace Slopia.Server;
 
@@ -11,6 +12,14 @@ public static class Program
         var initialContent = ContentBundleCompiler.LoadFromDirectory(dataDir);
         var contentStore = new HotReloadContentStore(initialContent);
         var worldLoop = new AuthoritativeWorldLoop(contentStore);
+        StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
+
+        // Popula áreas de caça iniciais fora do Templo PZ
+        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(9, -1, 0));
+        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(11, 3, 0));
+        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(-9, 2, 0));
+        worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(19, 0, 0));
+        worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(25, 3, -1));
 
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {
@@ -18,15 +27,20 @@ public static class Program
             return 0;
         }
 
+        var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH") ?? Path.Combine("worlds", "realtime", "slopia.db");
+        await using var accountStore = new RelationalAccountStore(dbPath);
+
         var port = int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_PORT"), out var envPort) ? envPort : 7171;
-        await using var tcp = new TcpRealtimeServer(IPAddress.Loopback, port, worldLoop);
-        tcp.Start();
-        Console.WriteLine($"[Slopia.Server] Rodando a 20 Hz em 127.0.0.1:{tcp.Port} (Zero IA em runtime | Bundle {initialContent.ContentHash[..12]})");
+        await using var tcp = new TcpRealtimeServer(IPAddress.Any, port, worldLoop, accountStore);
+        tcp.StartAcceptLoop();
+        Console.WriteLine($"[Slopia.Server] Rodando a 20 Hz em 0.0.0.0:{tcp.Port} (Zero IA em runtime | Bundle {initialContent.ContentHash[..12]})");
 
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
         while (await timer.WaitForNextTickAsync())
         {
-            _ = worldLoop.StepSingleTick();
+            var outbox = worldLoop.StepSingleTick();
+            if (outbox.Count > 0)
+                await tcp.DispatchTickOutboxAsync(outbox);
         }
 
         return 0;

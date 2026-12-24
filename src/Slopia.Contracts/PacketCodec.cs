@@ -10,13 +10,12 @@ namespace Slopia.Contracts;
 /// </summary>
 public static class PacketCodec
 {
-    public const int HeaderSize = 5; // 4 bytes length + 1 byte opcode
+    public const int HeaderSize = 5;
     public const int MaxPayloadBytes = 256 * 1024;
 
     public static byte[] Encode(IWirePacket packet)
     {
         var buffer = new ArrayBufferWriter<byte>(128);
-        // Reserva cabeçalho de 5 bytes
         var headerSpan = buffer.GetSpan(HeaderSize);
         headerSpan.Clear();
         buffer.Advance(HeaderSize);
@@ -81,6 +80,13 @@ public static class PacketCodec
                 WriteString(w, p.Login);
                 WriteString(w, p.Password);
                 WriteString(w, p.ClientContentHash);
+                WriteBool(w, p.RegisterIfMissing);
+                break;
+
+            case CreateCharacterIntentPacket p:
+                WriteString(w, p.Name);
+                WriteString(w, p.PrimarySourceId);
+                WriteString(w, p.SecondarySourceId);
                 break;
 
             case SelectCharacterPacket p:
@@ -134,6 +140,16 @@ public static class PacketCodec
                 WriteString(w, p.ContentBundleHash);
                 break;
 
+            case ViewportTilesPacket p:
+                WriteCoord(w, p.TopLeft);
+                WriteByte(w, p.Width);
+                WriteByte(w, p.Height);
+                WriteInt32(w, p.Tiles.Length);
+                var span = w.GetSpan(p.Tiles.Length);
+                p.Tiles.CopyTo(span);
+                w.Advance(p.Tiles.Length);
+                break;
+
             case EntitySpawnPacket p:
                 WriteUInt64(w, p.EntityId);
                 WriteString(w, p.NameOrI18nKey);
@@ -171,15 +187,41 @@ public static class PacketCodec
                 WriteUInt16(w, p.SkillCooldownTicks);
                 break;
 
+            case CombatHitEventPacket p:
+                WriteUInt64(w, p.AttackerEntityId);
+                WriteUInt64(w, p.TargetEntityId);
+                WriteCoord(w, p.TargetPos);
+                WriteInt32(w, p.Amount);
+                WriteBool(w, p.IsHeal);
+                WriteBool(w, p.IsCritical);
+                WriteByte(w, p.ElementCode);
+                WriteInt32(w, p.TargetHpAfter);
+                WriteInt32(w, p.TargetMaxHp);
+                break;
+
+            case ProjectileSpawnPacket p:
+                WriteCoord(w, p.From);
+                WriteCoord(w, p.To);
+                WriteUInt16(w, p.TravelTicks);
+                WriteVisualSpec(w, p.Visual);
+                break;
+
+            case ActorDiedPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteString(w, p.KillerNameOrKey);
+                WriteCoord(w, p.RespawnPosition);
+                break;
+
+            case ProgressDeltaPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteInt32(w, p.Level);
+                WriteUInt64(w, unchecked((ulong)p.Xp));
+                WriteUInt64(w, unchecked((ulong)p.NextLevelXp));
+                break;
+
             case TileEffectVfxPacket p:
                 WriteString(w, p.SkillId);
-                WriteByte(w, (byte)p.Visual.Archetype);
-                WriteString(w, p.Visual.PrimaryColorHex);
-                WriteString(w, p.Visual.SecondaryColorHex);
-                WriteString(w, p.Visual.AccentColorHex);
-                WriteInt32(w, p.Visual.Seed);
-                WriteByte(w, p.Visual.FrameCount);
-                WriteInt32(w, BitConverter.SingleToInt32Bits(p.Visual.Scale));
+                WriteVisualSpec(w, p.Visual);
                 WriteUInt16(w, p.DurationTicks);
                 WriteInt32(w, p.AffectedTiles.Count);
                 foreach (var tile in p.AffectedTiles)
@@ -215,7 +257,10 @@ public static class PacketCodec
                 return new PongPacket(r.ReadUInt64(), r.ReadUInt64());
 
             case PacketOpcode.AuthenticateAccount:
-                return new AuthenticateAccountPacket(r.ReadString(), r.ReadString(), r.ReadString());
+                return new AuthenticateAccountPacket(r.ReadString(), r.ReadString(), r.ReadString(), r.ReadBool());
+
+            case PacketOpcode.CreateCharacterIntent:
+                return new CreateCharacterIntentPacket(r.ReadString(), r.ReadString(), r.ReadString());
 
             case PacketOpcode.SelectCharacter:
                 return new SelectCharacterPacket(r.ReadString());
@@ -273,6 +318,18 @@ public static class PacketCodec
                     r.ReadCoord(),
                     r.ReadString());
 
+            case PacketOpcode.ViewportTiles:
+            {
+                var topLeft = r.ReadCoord();
+                var width = r.ReadByte();
+                var height = r.ReadByte();
+                var len = r.ReadInt32();
+                if (len < 0 || len > 4096)
+                    throw new InvalidDataException($"Comprimento de ViewportTiles inválido: {len}");
+                var bytes = r.ReadBytes(len);
+                return new ViewportTilesPacket(topLeft, width, height, bytes);
+            }
+
             case PacketOpcode.EntitySpawn:
                 return new EntitySpawnPacket(
                     r.ReadUInt64(),
@@ -320,16 +377,42 @@ public static class PacketCodec
                     skTicks);
             }
 
+            case PacketOpcode.CombatHitEvent:
+                return new CombatHitEventPacket(
+                    r.ReadUInt64(),
+                    r.ReadUInt64(),
+                    r.ReadCoord(),
+                    r.ReadInt32(),
+                    r.ReadBool(),
+                    r.ReadBool(),
+                    r.ReadByte(),
+                    r.ReadInt32(),
+                    r.ReadInt32());
+
+            case PacketOpcode.ProjectileSpawn:
+                return new ProjectileSpawnPacket(
+                    r.ReadCoord(),
+                    r.ReadCoord(),
+                    r.ReadUInt16(),
+                    ReadVisualSpec(ref r));
+
+            case PacketOpcode.ActorDied:
+                return new ActorDiedPacket(
+                    r.ReadUInt64(),
+                    r.ReadString(),
+                    r.ReadCoord());
+
+            case PacketOpcode.ProgressDelta:
+                return new ProgressDeltaPacket(
+                    r.ReadUInt64(),
+                    r.ReadInt32(),
+                    unchecked((long)r.ReadUInt64()),
+                    unchecked((long)r.ReadUInt64()));
+
             case PacketOpcode.TileEffectVfx:
             {
                 var skillId = r.ReadString();
-                var arch = (ProceduralVfxArchetype)r.ReadByte();
-                var c1 = r.ReadString();
-                var c2 = r.ReadString();
-                var c3 = r.ReadString();
-                var seed = r.ReadInt32();
-                var frames = r.ReadByte();
-                var scale = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                var visual = ReadVisualSpec(ref r);
                 var dur = r.ReadUInt16();
                 var tileCount = r.ReadInt32();
                 if (tileCount < 0 || tileCount > 1024)
@@ -337,11 +420,7 @@ public static class PacketCodec
                 var tiles = new List<TileCoord>(tileCount);
                 for (var i = 0; i < tileCount; i++)
                     tiles.Add(r.ReadCoord());
-                return new TileEffectVfxPacket(
-                    skillId,
-                    new SkillVisualSpec(arch, c1, c2, c3, seed, frames, scale),
-                    dur,
-                    tiles);
+                return new TileEffectVfxPacket(skillId, visual, dur, tiles);
             }
 
             case PacketOpcode.ContentVersionChanged:
@@ -358,6 +437,29 @@ public static class PacketCodec
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
+    }
+
+    private static void WriteVisualSpec(IBufferWriter<byte> w, SkillVisualSpec v)
+    {
+        WriteByte(w, (byte)v.Archetype);
+        WriteString(w, v.PrimaryColorHex);
+        WriteString(w, v.SecondaryColorHex);
+        WriteString(w, v.AccentColorHex);
+        WriteInt32(w, v.Seed);
+        WriteByte(w, v.FrameCount);
+        WriteInt32(w, BitConverter.SingleToInt32Bits(v.Scale));
+    }
+
+    private static SkillVisualSpec ReadVisualSpec(ref SpanReader r)
+    {
+        var arch = (ProceduralVfxArchetype)r.ReadByte();
+        var c1 = r.ReadString();
+        var c2 = r.ReadString();
+        var c3 = r.ReadString();
+        var seed = r.ReadInt32();
+        var frames = r.ReadByte();
+        var scale = BitConverter.Int32BitsToSingle(r.ReadInt32());
+        return new SkillVisualSpec(arch, c1, c2, c3, seed, frames, scale);
     }
 
     private static void WriteByte(IBufferWriter<byte> w, byte v)
@@ -433,6 +535,14 @@ public static class PacketCodec
         {
             Ensure(1);
             return _span[_pos++];
+        }
+
+        public byte[] ReadBytes(int count)
+        {
+            Ensure(count);
+            var arr = _span.Slice(_pos, count).ToArray();
+            _pos += count;
+            return arr;
         }
 
         public bool ReadBool() => ReadByte() != 0;

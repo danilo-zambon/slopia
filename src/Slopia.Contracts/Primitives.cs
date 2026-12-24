@@ -14,6 +14,25 @@ public readonly record struct TileCoord(int X, int Y, sbyte Z)
 }
 
 /// <summary>
+/// Tipos de terreno base enviados na viewport do mapa (renderizados no cliente a partir de PixelArt/ e otsp).
+/// </summary>
+public enum TerrainTileKind : byte
+{
+    Grass = 0,
+    TownStone = 1,
+    Road = 2,
+    Sand = 3,
+    Water = 4,
+    StoneWall = 5,
+    WoodFloor = 6,
+    DungeonFloor = 7,
+    StairsDown = 8,
+    StairsUp = 9,
+    Lava = 10,
+    TreeBlocked = 11
+}
+
+/// <summary>
 /// 8 direções discretas de movimento e mira no grid 2D.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -54,6 +73,17 @@ public static class GridDirectionExtensions
         GridDirection.NorthWest or GridDirection.SouthWest => GridDirection.West,
         _ => fallback
     };
+
+    public static GridDirection FromVector(int dx, int dy, GridDirection fallback = GridDirection.South)
+    {
+        if (dx == 0 && dy == 0)
+            return fallback;
+
+        if (Math.Abs(dx) >= Math.Abs(dy))
+            return dx > 0 ? GridDirection.East : GridDirection.West;
+
+        return dy > 0 ? GridDirection.South : GridDirection.North;
+    }
 }
 
 /// <summary>

@@ -10,6 +10,7 @@ public enum PacketOpcode : byte
     SetTargetIntent = 0x05,
     UseSkillIntent = 0x06,
     SayChatIntent = 0x07,
+    CreateCharacterIntent = 0x08,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -21,7 +22,12 @@ public enum PacketOpcode : byte
     VitalsAndCooldownDelta = 0x86,
     TileEffectVfx = 0x87,
     ContentVersionChanged = 0x88,
-    SpeechBubble = 0x89
+    SpeechBubble = 0x89,
+    ViewportTiles = 0x8A,
+    CombatHitEvent = 0x8B,
+    ProjectileSpawn = 0x8C,
+    ActorDied = 0x8D,
+    ProgressDelta = 0x8E
 }
 
 public interface IWirePacket
@@ -29,7 +35,7 @@ public interface IWirePacket
     PacketOpcode Opcode { get; }
 }
 
-// --- Client -> Server Intents (Cliente nunca envia dano, acerto ou posição final arbitrária) ---
+// --- Client -> Server Intents ---
 
 public sealed record PingPacket(ulong ClientTimestampMs) : IWirePacket
 {
@@ -39,9 +45,18 @@ public sealed record PingPacket(ulong ClientTimestampMs) : IWirePacket
 public sealed record AuthenticateAccountPacket(
     string Login,
     string Password,
-    string ClientContentHash) : IWirePacket
+    string ClientContentHash,
+    bool RegisterIfMissing = false) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.AuthenticateAccount;
+}
+
+public sealed record CreateCharacterIntentPacket(
+    string Name,
+    string PrimarySourceId,
+    string SecondarySourceId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CreateCharacterIntent;
 }
 
 public sealed record SelectCharacterPacket(string CharacterId) : IWirePacket
@@ -106,6 +121,15 @@ public sealed record EnterWorldPacket(
     public PacketOpcode Opcode => PacketOpcode.EnterWorld;
 }
 
+public sealed record ViewportTilesPacket(
+    TileCoord TopLeft,
+    byte Width,
+    byte Height,
+    byte[] Tiles) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ViewportTiles;
+}
+
 public sealed record EntitySpawnPacket(
     ulong EntityId,
     string NameOrI18nKey,
@@ -150,10 +174,46 @@ public sealed record VitalsAndCooldownDeltaPacket(
     public PacketOpcode Opcode => PacketOpcode.VitalsAndCooldownDelta;
 }
 
-/// <summary>
-/// Evento visual autoritativo de habilidade no mapa: carrega exclusivamente especificações do
-/// sintetizador procedural próprio (zero IDs de efeitos mágicos de PixelArt/otsp).
-/// </summary>
+public sealed record CombatHitEventPacket(
+    ulong AttackerEntityId,
+    ulong TargetEntityId,
+    TileCoord TargetPos,
+    int Amount,
+    bool IsHeal,
+    bool IsCritical,
+    byte ElementCode,
+    int TargetHpAfter,
+    int TargetMaxHp) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CombatHitEvent;
+}
+
+public sealed record ProjectileSpawnPacket(
+    TileCoord From,
+    TileCoord To,
+    ushort TravelTicks,
+    SkillVisualSpec Visual) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ProjectileSpawn;
+}
+
+public sealed record ActorDiedPacket(
+    ulong EntityId,
+    string KillerNameOrKey,
+    TileCoord RespawnPosition) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActorDied;
+}
+
+public sealed record ProgressDeltaPacket(
+    ulong EntityId,
+    int Level,
+    long Xp,
+    long NextLevelXp) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ProgressDelta;
+}
+
 public sealed record TileEffectVfxPacket(
     string SkillId,
     SkillVisualSpec Visual,

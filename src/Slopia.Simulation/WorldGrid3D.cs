@@ -37,17 +37,81 @@ public sealed class WorldGrid3D
     public const sbyte MaxZ = 2;
 
     private readonly Dictionary<TileCoord, TileCollisionFlags> _tiles = [];
+    private readonly Dictionary<TileCoord, TerrainTileKind> _terrains = [];
     private readonly Dictionary<ulong, SpatialEntityBody> _entities = [];
     private readonly Dictionary<TileCoord, ulong> _occupiedTiles = [];
 
     public TileCollisionFlags DefaultFlags { get; }
+    public TerrainTileKind DefaultTerrain { get; }
 
-    public WorldGrid3D(TileCollisionFlags defaultFlags = TileCollisionFlags.Walkable)
+    public WorldGrid3D(
+        TileCollisionFlags defaultFlags = TileCollisionFlags.Walkable,
+        TerrainTileKind defaultTerrain = TerrainTileKind.Grass)
     {
         DefaultFlags = defaultFlags;
+        DefaultTerrain = defaultTerrain;
     }
 
     public int EntityCount => _entities.Count;
+
+    public void SetTerrain(TileCoord coord, TerrainTileKind terrain)
+    {
+        ValidateFloor(coord.Z);
+        _terrains[coord] = terrain;
+        _tiles[coord] = FlagsForTerrain(terrain);
+    }
+
+    public TerrainTileKind GetTerrain(TileCoord coord) =>
+        _terrains.TryGetValue(coord, out var t) ? t : DefaultTerrain;
+
+    public static TileCollisionFlags FlagsForTerrain(TerrainTileKind terrain) => terrain switch
+    {
+        TerrainTileKind.TownStone => TileCollisionFlags.Walkable | TileCollisionFlags.ProtectionZone,
+        TerrainTileKind.Grass or TerrainTileKind.Road or TerrainTileKind.Sand or TerrainTileKind.WoodFloor
+            or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsDown or TerrainTileKind.StairsUp => TileCollisionFlags.Walkable,
+        TerrainTileKind.Water or TerrainTileKind.Lava => TileCollisionFlags.None,
+        TerrainTileKind.TreeBlocked => TileCollisionFlags.None,
+        TerrainTileKind.StoneWall => TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles,
+        _ => TileCollisionFlags.Walkable
+    };
+
+    public bool IsProtectionZone(TileCoord coord) =>
+        (GetTileFlags(coord) & TileCollisionFlags.ProtectionZone) != 0;
+
+    public bool BlocksProjectiles(TileCoord coord) =>
+        (GetTileFlags(coord) & TileCollisionFlags.BlocksProjectiles) != 0;
+
+    public bool TryTeleportEntity(ulong entityId, TileCoord destination)
+    {
+        if (!_entities.TryGetValue(entityId, out var body))
+            return false;
+
+        if (!CanOccupyFootprint(entityId, destination, body.FootprintW, body.FootprintH, body.BlocksMovement))
+            return false;
+
+        if (body.BlocksMovement)
+        {
+            ClearOccupancy(body.EntityId, body.Position, body.FootprintW, body.FootprintH);
+            StampOccupancy(body.EntityId, destination, body.FootprintW, body.FootprintH);
+        }
+
+        body.Position = destination;
+        return true;
+    }
+
+    public byte[] ExtractViewportTerrainBytes(TileCoord topLeft, byte width, byte height)
+    {
+        var bytes = new byte[width * height];
+        var idx = 0;
+        for (var dy = 0; dy < height; dy++)
+        {
+            for (var dx = 0; dx < width; dx++)
+            {
+                bytes[idx++] = (byte)GetTerrain(new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z));
+            }
+        }
+        return bytes;
+    }
 
     public void SetTileFlags(TileCoord coord, TileCollisionFlags flags)
     {

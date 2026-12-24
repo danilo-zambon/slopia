@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Fase 0 Concluída — Pronto para Aprovação/Início da Fase 1 (Vertical Slice Tempo Real Estilo Tibia)**  
+> **Fase Atual:** **Fase 1 Concluída — Iniciando Fase 2 (Effect DSL Espacial Completa, Domínios & Simulador Headless)**  
 > **Última atualização:** 2026-12-23
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário
