@@ -1,8 +1,0 @@
-{
-  "combatLockSeconds": 30,
-  "inventoryDropFraction": 0.50,
-  "goldDropFraction": 0.30,
-  "equippedSlotDropChance": 0.10,
-  "corpseLifetimeSeconds": 180,
-  "killerLootPrioritySeconds": 15
-}

@@ -3,6 +3,7 @@ bin/
 obj/
 out/
 publish/
+.nuget-cache/
 *.user
 *.suo
 *.userosscache
@@ -27,10 +28,18 @@ TestResults/
 Thumbs.db
 desktop.ini
 
-# Local reference art folders (never commit!)
-pixelart/
+# Local backup of legacy turn-based v6.5
+backup-v6-turnos/
 
-# Slopia Runtime Data (SQLite worlds, logs, local secrets/overrides)
+# Local PixelArt packs (never commit!)
+pixelart/
+PixelArt/
+
+# Private anime reference dossiers for Approval Studio (never public!)
+tools/ApprovalStudio/private-references/
+*.signing.key
+
+# Runtime Data (SQLite/logs/local overrides)
 worlds/
 *.db
 *.db-shm

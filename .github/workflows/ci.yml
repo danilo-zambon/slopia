@@ -1,72 +1,28 @@
-name: CI — Build & Test
+name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
   pull_request:
-    branches:
-      - main
-  workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-
-env:
-  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-  DOTNET_NOLOGO: 'true'
+    branches: [ main ]
 
 jobs:
   build-and-test:
-    name: Build & Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Restore dependencies
+      - name: Restore
         run: dotnet restore Slopia.sln
-
-      - name: Build solution (Release)
-        run: dotnet build Slopia.sln --configuration Release --no-restore
-
-      - name: Run unit & integration tests
-        run: >
-          dotnet test tests/Slopia.Tests/Slopia.Tests.csproj
-          --configuration Release
-          --no-build
-          --verbosity normal
-          --logger "trx;LogFileName=test-results-${{ matrix.os }}.trx"
-          --results-directory TestResults
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ matrix.os }}
-          path: TestResults/*.trx
-          retention-days: 14
+      - name: Build Release (0 warnings)
+        run: dotnet build Slopia.sln -c Release --no-restore
+      - name: Test xUnit
+        run: dotnet test Slopia.sln -c Release --no-build --verbosity normal
+      - name: Audit Data via ApprovalStudio
+        run: dotnet run --project tools/ApprovalStudio -c Release --no-build -- validate data

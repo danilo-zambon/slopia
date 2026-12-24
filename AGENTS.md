@@ -1,19 +1,26 @@
-# AGENTS.md — Projeto Slopia
+# AGENTS.md — Projeto Slopia (Núcleo Tempo Real v7+)
 
-Este repositório utiliza um **Memory Bank** estruturado em [`memory-bank/`](./memory-bank/) como fonte única de verdade para arquitetura, game design, regras de IA local, roadmap e contexto ativo.
+Este repositório utiliza um **Memory Bank** estruturado em [`memory-bank/`](./memory-bank/) e documentação técnica enxuta em [`docs/`](./docs/) como fonte única de verdade para arquitetura tempo real estilo Tibia, conteúdo data-driven, fidelidade/assimetria de poder e pipeline privado de aprovação.
+
+> O projeto legado em turnos (v6.5) está arquivado localmente em `backup-v6-turnos/` apenas para consulta histórica.
 
 ## Protocolo Obrigatório para Sessões de Desenvolvimento
 
 1. **Antes de planejar ou alterar código**, leia pelo menos:
-   - [`memory-bank/07-active-context.md`](./memory-bank/07-active-context.md) — estado atual, decisões pendentes e próximos passos.
+   - [`memory-bank/07-active-context.md`](./memory-bank/07-active-context.md) — estado atual, decisões travadas e próximos passos.
    - [`memory-bank/06-dos-and-donts.md`](./memory-bank/06-dos-and-donts.md) — regras invioláveis e antipadrões proibidos.
 2. **Consulte o documento do domínio correspondente** antes de implementar qualquer sistema:
    - Visão e escopo: [`memory-bank/00-project-brief.md`](./memory-bank/00-project-brief.md)
-   - Arquitetura cliente-servidor e rede: [`memory-bank/01-architecture.md`](./memory-bank/01-architecture.md)
-   - Stack tecnológica e dependências: [`memory-bank/02-tech-stack.md`](./memory-bank/02-tech-stack.md)
-   - Regras de RPG, BTA, classes, economia e raids: [`memory-bank/03-game-design.md`](./memory-bank/03-game-design.md)
-   - IA local, prompts, Effect DSL e guardrails: [`memory-bank/04-ai-architecture.md`](./memory-bank/04-ai-architecture.md)
+   - Arquitetura cliente-servidor TCP e simulação 20 Hz: [`memory-bank/01-architecture.md`](./memory-bank/01-architecture.md)
+   - Stack tecnológica e arte (`PixelArt/` + VFX procedurais): [`memory-bank/02-tech-stack.md`](./memory-bank/02-tech-stack.md)
+   - Combate tempo real estilo Tibia, Fontes de Poder, Individualidades e Índice de Poder: [`memory-bank/03-game-design.md`](./memory-bank/03-game-design.md)
+   - Software Privado de Aprovação, IA offline, Effect DSL espacial e anti-IP: [`memory-bank/04-ai-architecture.md`](./memory-bank/04-ai-architecture.md)
    - Fases e marcos do projeto: [`memory-bank/05-roadmap.md`](./memory-bank/05-roadmap.md)
-3. **Ao concluir um marco ou tomar uma decisão arquitetural**, atualize imediatamente `07-active-context.md` e o documento específico afetado.
-4. **Regra de Ouro:** Nunca implemente features que violem [`06-dos-and-donts.md`](./memory-bank/06-dos-and-donts.md) (ex: bloquear o tick loop do servidor aguardando resposta de LLM, confiar em cálculos do cliente ou deixar a IA alterar preços/dano sem validação determinística).
-5. **Versionamento Contínuo:** Ao concluir cada entrega, marco ou correção validada (build `Release` com 0 erros/avisos e suíte `xUnit` aprovada), faça **`git commit` e `git push` automaticamente** com mensagens semânticas (Conventional Commits) em entregas menores e mais frequentes.
+3. **Ao concluir um marco ou tomar uma decisão arquitetural**, atualize imediatamente `07-active-context.md`, o documento afetado e `docs/`.
+4. **Regras Invioláveis:**
+   - Servidor 100% autoritativo e determinístico (cliente nunca decide dano, loot, acerto ou movimento válido).
+   - Conteúdo é dado, não código (`data/` versionado + *Content Bundles* com hot-reload entre ticks sem novo deploy).
+   - Zero IA em runtime no servidor e nunca executar código gerado por IA (IA só produz JSON validado por schema dentro de `tools/ApprovalStudio`).
+   - Termos do universo ficam em glossário/`i18n`. Nomes de obras, personagens ou técnicas originais jamais aparecem no jogo.
+   - Usar sprites existentes em `PixelArt/` e `data/sprites/` para mundo, itens, heróis, NPCs e monstros, **exceto** efeitos visuais de skills (100% procedurais/próprios).
+5. **Versionamento Contínuo:** Ao concluir cada entrega validada (`dotnet build -c Release` com 0 erros/avisos e suíte `xUnit` aprovada), faça **`git commit` e `git push` automaticamente** com mensagens semânticas (Conventional Commits) em entregas pequenas.
