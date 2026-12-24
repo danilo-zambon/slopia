@@ -1,0 +1,68 @@
+[
+  {
+    "id": "umbral_vessel",
+    "nameKey": "source.umbral_vessel.name",
+    "summaryKey": "source.umbral_vessel.summary",
+    "resourceNameKey": "source.umbral_vessel.resource",
+    "baseMaxResource": 120,
+    "regenPerSecond": 4,
+    "primaryStat": "Focus",
+    "secondaryStat": "Willpower",
+    "preferredElements": ["Umbral", "Astral", "Physical"]
+  },
+  {
+    "id": "vow_weaver",
+    "nameKey": "source.vow_weaver.name",
+    "summaryKey": "source.vow_weaver.summary",
+    "resourceNameKey": "source.vow_weaver.resource",
+    "baseMaxResource": 100,
+    "regenPerSecond": 5,
+    "primaryStat": "Willpower",
+    "secondaryStat": "Precision",
+    "preferredElements": ["Astral", "Radiant", "Voltaic"]
+  },
+  {
+    "id": "spirit_blade",
+    "nameKey": "source.spirit_blade.name",
+    "summaryKey": "source.spirit_blade.summary",
+    "resourceNameKey": "source.spirit_blade.resource",
+    "baseMaxResource": 110,
+    "regenPerSecond": 5,
+    "primaryStat": "Agility",
+    "secondaryStat": "Focus",
+    "preferredElements": ["Astral", "Physical", "Cryo"]
+  },
+  {
+    "id": "null_grimoire",
+    "nameKey": "source.null_grimoire.name",
+    "summaryKey": "source.null_grimoire.summary",
+    "resourceNameKey": "source.null_grimoire.resource",
+    "baseMaxResource": 100,
+    "regenPerSecond": 6,
+    "primaryStat": "Might",
+    "secondaryStat": "Willpower",
+    "preferredElements": ["Umbral", "Physical", "Thermal"]
+  },
+  {
+    "id": "iron_physique",
+    "nameKey": "source.iron_physique.name",
+    "summaryKey": "source.iron_physique.summary",
+    "resourceNameKey": "source.iron_physique.resource",
+    "baseMaxResource": 100,
+    "regenPerSecond": 8,
+    "primaryStat": "Might",
+    "secondaryStat": "Fortitude",
+    "preferredElements": ["Physical"]
+  },
+  {
+    "id": "breath_cadence",
+    "nameKey": "source.breath_cadence.name",
+    "summaryKey": "source.breath_cadence.summary",
+    "resourceNameKey": "source.breath_cadence.resource",
+    "baseMaxResource": 100,
+    "regenPerSecond": 6,
+    "primaryStat": "Agility",
+    "secondaryStat": "Might",
+    "preferredElements": ["Thermal", "Voltaic", "Physical"]
+  }
+]

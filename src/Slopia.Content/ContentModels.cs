@@ -1,0 +1,170 @@
+using System.Text.Json.Serialization;
+using Slopia.Contracts;
+
+namespace Slopia.Content;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StatAttribute : byte
+{
+    Might = 0,
+    Fortitude = 1,
+    Focus = 2,
+    Willpower = 3,
+    Agility = 4,
+    Precision = 5
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DamageElement : byte
+{
+    Physical = 0,
+    Thermal = 1,
+    Cryo = 2,
+    Voltaic = 3,
+    Astral = 4,
+    Radiant = 5,
+    Umbral = 6,
+    Corrosive = 7
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RealtimeEffectOpKind : byte
+{
+    DirectDamage = 0,
+    PeriodicDamage = 1,
+    DirectHeal = 2,
+    ShieldBarrier = 3,
+    ResourceDelta = 4,
+    MovementControl = 5,
+    Displacement = 6,
+    ParryWindow = 7,
+    ApplyMark = 8,
+    ConsumeMark = 9,
+    SpawnTemporaryWall = 10,
+    SpawnGroundTrap = 11,
+    SummonEntity = 12,
+    ExpandSpatialDomain = 13
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ActivationConditionKind : byte
+{
+    None = 0,
+    SelfHpBelowPercent = 1,
+    TargetHpBelowPercent = 2,
+    RequiresActiveMark = 3,
+    RequiresResourceAbovePercent = 4,
+    RequiresStationaryCharge = 5,
+    RequiresActiveBindingVow = 6,
+    RequiresParrySuccess = 7,
+    InsideOwnDomain = 8
+}
+
+/// <summary>
+/// Fonte/Escola de Poder do universo (Decisão 1.A — todo personagem combina 2 Fontes + 1 Individualidade Única).
+/// 100% declarativa em dados versionados.
+/// </summary>
+public sealed record PowerSourceDefinition(
+    string Id,
+    string NameKey,
+    string SummaryKey,
+    string ResourceNameKey,
+    int BaseMaxResource,
+    int RegenPerSecond,
+    StatAttribute PrimaryStat,
+    StatAttribute SecondaryStat,
+    IReadOnlyList<DamageElement> PreferredElements);
+
+/// <summary>
+/// Grupo de exaustão estilo Tibia (ex.: attack 2000ms, healing 1000ms, support 1000ms, domain 4000ms).
+/// </summary>
+public sealed record ExhaustGroupDefinition(
+    string Id,
+    string NameKey,
+    int DefaultCooldownMs);
+
+/// <summary>
+/// Matriz declarativa 2D em sqm (ex.: ondas, feixes, cruzes e explosões rotacionáveis para N/E/S/W).
+/// 'C' marca a origem (conjurador ou tile alvo), '1' marca tile atingido, '0' ou '.' ignora.
+/// Orientação base da matriz no arquivo: Norte (para cima, Y decrescente).
+/// </summary>
+public sealed record TileMaskDefinition(
+    string Id,
+    IReadOnlyList<string> Rows);
+
+/// <summary>
+/// Faixa controlada de Índice de Poder por Grau (substitui o antigo nivelamento de -25% a +30%).
+/// </summary>
+public sealed record GradePowerBandDefinition(
+    PowerGrade Grade,
+    string NameKey,
+    double MinPowerIndex,
+    double MaxPowerIndex,
+    double DropOrAwakenWeight,
+    int MinRequiredConstraints,
+    double MaxCrowdControlDutyCycle);
+
+public sealed record ActivationConditionSpec(
+    ActivationConditionKind Kind,
+    double ThresholdValue = 0.0,
+    string? RequiredTag = null);
+
+public sealed record BindingVowConstraintSpec(
+    string Id,
+    string DescriptionKey,
+    double SelfPenaltySeverity,
+    bool ForbidsSelfHeal = false,
+    bool ExposesPositionOrAura = false,
+    double IncomingDamageMultiplier = 1.0);
+
+public sealed record RealtimeEffectOperation(
+    RealtimeEffectOpKind Op,
+    StatAttribute ScalingStat = StatAttribute.Might,
+    double PotencyMultiplier = 1.0,
+    DamageElement Element = DamageElement.Physical,
+    int DurationMs = 0,
+    int TickIntervalMs = 0,
+    int RadiusSqm = 0,
+    int DisplacementSqm = 0,
+    bool SureHitInsideDomain = false,
+    string? StatusOrMarkTag = null);
+
+/// <summary>
+/// Habilidade em tempo real 100% orientada a dados (zero turnos/BTA, todas as janelas em milissegundos e sqm).
+/// </summary>
+public sealed record SpatialSkillDefinition(
+    string Id,
+    string NameKey,
+    string DescriptionKey,
+    string PowerSourceId,
+    PowerGrade Grade,
+    SpatialTargetingMode Targeting,
+    string ExhaustGroupId,
+    string? TileMaskId,
+    int RangeSqm,
+    bool RequiresLineOfSight,
+    int CooldownMs,
+    int CastTimeMs,
+    int ResourceCost,
+    double HpPercentCost,
+    IReadOnlyList<ActivationConditionSpec> Conditions,
+    BindingVowConstraintSpec? BindingVow,
+    IReadOnlyList<RealtimeEffectOperation> Effects,
+    SkillVisualSpec Visual);
+
+/// <summary>
+/// Template declarativo de criatura/inimigo para combate em tempo real no grid.
+/// </summary>
+public sealed record MonsterTemplateDefinition(
+    string Id,
+    string NameKey,
+    int Level,
+    int MaxHp,
+    int StepDurationMs,
+    int AttackIntervalMs,
+    int PreferredRangeSqm,
+    int AggroRadiusSqm,
+    ushort SpriteOutfitId,
+    byte FootprintW,
+    byte FootprintH,
+    IReadOnlyList<string> SkillIds);

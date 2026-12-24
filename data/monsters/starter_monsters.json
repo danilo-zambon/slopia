@@ -1,0 +1,30 @@
+[
+  {
+    "id": "feral_stalker",
+    "nameKey": "monster.feral_stalker.name",
+    "level": 3,
+    "maxHp": 140,
+    "stepDurationMs": 350,
+    "attackIntervalMs": 1600,
+    "preferredRangeSqm": 1,
+    "aggroRadiusSqm": 6,
+    "spriteOutfitId": 27,
+    "footprintW": 1,
+    "footprintH": 1,
+    "skillIds": ["crimson_wave_slash"]
+  },
+  {
+    "id": "ruin_sentinel",
+    "nameKey": "monster.ruin_sentinel.name",
+    "level": 18,
+    "maxHp": 620,
+    "stepDurationMs": 450,
+    "attackIntervalMs": 1800,
+    "preferredRangeSqm": 4,
+    "aggroRadiusSqm": 7,
+    "spriteOutfitId": 67,
+    "footprintW": 2,
+    "footprintH": 2,
+    "skillIds": ["umbral_lance_bolt"]
+  }
+]

@@ -1,0 +1,216 @@
+using System.Text.RegularExpressions;
+using Slopia.Contracts;
+
+namespace Slopia.Content;
+
+public sealed record ContentValidationError(string Category, string ItemId, string Message);
+
+/// <summary>
+/// Validador determinístico de integridade estrutural, referencial e de i18n para todos os dados do jogo.
+/// </summary>
+public static partial class ContentSchemaValidator
+{
+    [GeneratedRegex(@"^[a-z][a-z0-9_]{1,63}$", RegexOptions.Compiled)]
+    private static partial Regex SlugRegex();
+
+    [GeneratedRegex(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled)]
+    private static partial Regex HexColorRegex();
+
+    public static IReadOnlyList<ContentValidationError> ValidateAll(
+        GlossaryCatalog glossary,
+        IReadOnlyList<GradePowerBandDefinition> gradeBands,
+        IReadOnlyList<ExhaustGroupDefinition> exhaustGroups,
+        IReadOnlyList<TileMaskDefinition> tileMasks,
+        IReadOnlyList<PowerSourceDefinition> powerSources,
+        IReadOnlyList<SpatialSkillDefinition> skills,
+        IReadOnlyList<MonsterTemplateDefinition> monsters)
+    {
+        var errors = new List<ContentValidationError>();
+
+        // 1. Validar tokens internos do glossário
+        foreach (var (key, _) in glossary.Entries)
+        {
+            var resolved = glossary.Resolve(key);
+            if (resolved.Contains("[[missing:", StringComparison.Ordinal))
+                errors.Add(new("i18n", key, $"Token de glossário não resolvido em '{key}': {resolved}"));
+        }
+
+        // 2. Validar Faixas de Grau (GradePowerBandDefinition)
+        var gradeSet = new HashSet<PowerGrade>();
+        foreach (var band in gradeBands)
+        {
+            if (!gradeSet.Add(band.Grade))
+                errors.Add(new("grade_bands", band.Grade.ToString(), "Grau duplicado em grade_bands."));
+            RequireI18n(glossary, band.NameKey, "grade_bands", band.Grade.ToString(), errors);
+            if (band.MinPowerIndex <= 0 || band.MaxPowerIndex < band.MinPowerIndex)
+                errors.Add(new("grade_bands", band.Grade.ToString(), "Faixa MinPowerIndex..MaxPowerIndex inválida."));
+            if (band.MaxCrowdControlDutyCycle is <= 0 or > 0.85)
+                errors.Add(new("grade_bands", band.Grade.ToString(), "MaxCrowdControlDutyCycle deve estar em (0, 0.85] para impedir stun-lock infinito."));
+        }
+
+        // 3. Validar Grupos de Exaustão
+        var exhaustIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var ex in exhaustGroups)
+        {
+            RequireSlug(ex.Id, "exhaust_groups", errors);
+            if (!exhaustIds.Add(ex.Id))
+                errors.Add(new("exhaust_groups", ex.Id, "ExhaustGroupId duplicado."));
+            RequireI18n(glossary, ex.NameKey, "exhaust_groups", ex.Id, errors);
+            if (ex.DefaultCooldownMs < 100)
+                errors.Add(new("exhaust_groups", ex.Id, "DefaultCooldownMs deve ser >= 100ms (2 ticks a 20 Hz)."));
+        }
+
+        // 4. Validar Matrizes Espaciais (TileMasks)
+        var maskIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var mask in tileMasks)
+        {
+            RequireSlug(mask.Id, "tile_masks", errors);
+            if (!maskIds.Add(mask.Id))
+                errors.Add(new("tile_masks", mask.Id, "TileMaskId duplicado."));
+            ValidateTileMask(mask, errors);
+        }
+
+        // 5. Validar Fontes de Poder
+        var sourceIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var src in powerSources)
+        {
+            RequireSlug(src.Id, "power_sources", errors);
+            if (!sourceIds.Add(src.Id))
+                errors.Add(new("power_sources", src.Id, "PowerSourceId duplicado."));
+            RequireI18n(glossary, src.NameKey, "power_sources", src.Id, errors);
+            RequireI18n(glossary, src.SummaryKey, "power_sources", src.Id, errors);
+            RequireI18n(glossary, src.ResourceNameKey, "power_sources", src.Id, errors);
+            if (src.BaseMaxResource <= 0)
+                errors.Add(new("power_sources", src.Id, "BaseMaxResource deve ser > 0."));
+            if (src.PreferredElements.Count == 0)
+                errors.Add(new("power_sources", src.Id, "PreferredElements não pode ser vazio."));
+        }
+
+        // 6. Validar Skills em Tempo Real
+        var skillIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sk in skills)
+        {
+            RequireSlug(sk.Id, "skills", errors);
+            if (!skillIds.Add(sk.Id))
+                errors.Add(new("skills", sk.Id, "SkillId duplicado."));
+            RequireI18n(glossary, sk.NameKey, "skills", sk.Id, errors);
+            RequireI18n(glossary, sk.DescriptionKey, "skills", sk.Id, errors);
+
+            if (!sourceIds.Contains(sk.PowerSourceId))
+                errors.Add(new("skills", sk.Id, $"PowerSourceId inexistente: '{sk.PowerSourceId}'."));
+            if (!exhaustIds.Contains(sk.ExhaustGroupId))
+                errors.Add(new("skills", sk.Id, $"ExhaustGroupId inexistente: '{sk.ExhaustGroupId}'."));
+            if (!gradeSet.Contains(sk.Grade))
+                errors.Add(new("skills", sk.Id, $"Grau '{sk.Grade}' não configurado em grade_bands."));
+
+            var needsMask = sk.Targeting is SpatialTargetingMode.DirectionalMask
+                or SpatialTargetingMode.CenteredMask
+                or SpatialTargetingMode.CrosshairTileMask;
+
+            if (needsMask && (string.IsNullOrWhiteSpace(sk.TileMaskId) || !maskIds.Contains(sk.TileMaskId)))
+                errors.Add(new("skills", sk.Id, $"Modo {sk.Targeting} exige TileMaskId válido."));
+
+            if (sk.CooldownMs < 100)
+                errors.Add(new("skills", sk.Id, "CooldownMs deve ser >= 100ms."));
+            if (sk.CastTimeMs < 0 || sk.ResourceCost < 0 || sk.HpPercentCost is < 0 or >= 1.0)
+                errors.Add(new("skills", sk.Id, "Custos ou CastTimeMs fora dos limites físicos."));
+            if (sk.RangeSqm is < 0 or > 18)
+                errors.Add(new("skills", sk.Id, "RangeSqm deve estar entre 0 e 18 sqm."));
+            if (sk.Effects.Count == 0)
+                errors.Add(new("skills", sk.Id, "Skill deve possuir ao menos 1 RealtimeEffectOperation."));
+
+            if (sk.BindingVow is not null)
+                RequireI18n(glossary, sk.BindingVow.DescriptionKey, "skills", sk.Id, errors);
+
+            if (!HexColorRegex().IsMatch(sk.Visual.PrimaryColorHex) ||
+                !HexColorRegex().IsMatch(sk.Visual.SecondaryColorHex) ||
+                !HexColorRegex().IsMatch(sk.Visual.AccentColorHex))
+            {
+                errors.Add(new("skills", sk.Id, "Cores de SkillVisualSpec devem estar no formato #RRGGBB."));
+            }
+        }
+
+        // 7. Validar Monstros
+        var monsterIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var mon in monsters)
+        {
+            RequireSlug(mon.Id, "monsters", errors);
+            if (!monsterIds.Add(mon.Id))
+                errors.Add(new("monsters", mon.Id, "MonsterId duplicado."));
+            RequireI18n(glossary, mon.NameKey, "monsters", mon.Id, errors);
+            if (mon.MaxHp <= 0 || mon.StepDurationMs < 50 || mon.AttackIntervalMs < 200)
+                errors.Add(new("monsters", mon.Id, "Parâmetros vitais/cadência inválidos."));
+            if (mon.FootprintW is < 1 or > 3 || mon.FootprintH is < 1 or > 3)
+                errors.Add(new("monsters", mon.Id, "Footprint do monstro deve ser entre 1x1 e 3x3."));
+            foreach (var mSkill in mon.SkillIds)
+            {
+                if (!skillIds.Contains(mSkill))
+                    errors.Add(new("monsters", mon.Id, $"SkillId '{mSkill}' referenciada pelo monstro não existe."));
+            }
+        }
+
+        return errors;
+    }
+
+    private static void RequireSlug(string id, string category, List<ContentValidationError> errors)
+    {
+        if (string.IsNullOrWhiteSpace(id) || !SlugRegex().IsMatch(id))
+            errors.Add(new(category, id ?? "<null>", $"Identificador '{id}' inválido (use snake_case [a-z0-9_])."));
+    }
+
+    private static void RequireI18n(GlossaryCatalog glossary, string key, string category, string itemId, List<ContentValidationError> errors)
+    {
+        if (!glossary.ContainsKey(key))
+            errors.Add(new(category, itemId, $"Chave i18n ausente no glossário: '{key}'."));
+    }
+
+    private static void ValidateTileMask(TileMaskDefinition mask, List<ContentValidationError> errors)
+    {
+        if (mask.Rows.Count == 0 || mask.Rows.Count > 15)
+        {
+            errors.Add(new("tile_masks", mask.Id, "TileMask deve ter entre 1 e 15 linhas."));
+            return;
+        }
+
+        var width = mask.Rows[0].Length;
+        if (width == 0 || width > 15)
+        {
+            errors.Add(new("tile_masks", mask.Id, "Largura da TileMask deve estar entre 1 e 15 colunas."));
+            return;
+        }
+
+        var centerCount = 0;
+        var activeCount = 0;
+        foreach (var row in mask.Rows)
+        {
+            if (row.Length != width)
+            {
+                errors.Add(new("tile_masks", mask.Id, "Todas as linhas da TileMask devem ter o mesmo comprimento."));
+                return;
+            }
+
+            foreach (var ch in row)
+            {
+                if (ch == 'C')
+                {
+                    centerCount++;
+                }
+                else if (ch == '1' || ch == 'X')
+                {
+                    activeCount++;
+                }
+                else if (ch is not ('0' or '.'))
+                {
+                    errors.Add(new("tile_masks", mask.Id, $"Caractere inválido '{ch}' na TileMask (use C, X, 1, 0 ou .)."));
+                    return;
+                }
+            }
+        }
+
+        if (centerCount + (mask.Rows.SelectMany(r => r).Count(c => c == 'X')) != 1)
+            errors.Add(new("tile_masks", mask.Id, "TileMask deve conter exatamente 1 âncora 'C' (origem sem acerto) ou 'X' (origem também atingida)."));
+
+        if (activeCount == 0 && !mask.Rows.Any(r => r.Contains('X')))
+            errors.Add(new("tile_masks", mask.Id, "TileMask não possui nenhum tile ativo ('1' ou 'X')."));
+    }
+}

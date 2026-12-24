@@ -1,0 +1,7 @@
+[
+  { "id": "attack", "nameKey": "exhaust.attack.name", "defaultCooldownMs": 1500 },
+  { "id": "healing", "nameKey": "exhaust.healing.name", "defaultCooldownMs": 1000 },
+  { "id": "support", "nameKey": "exhaust.support.name", "defaultCooldownMs": 1000 },
+  { "id": "movement", "nameKey": "exhaust.movement.name", "defaultCooldownMs": 2000 },
+  { "id": "domain", "nameKey": "exhaust.domain.name", "defaultCooldownMs": 4000 }
+]

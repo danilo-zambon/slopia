@@ -1,0 +1,65 @@
+[
+  {
+    "grade": "Grade4",
+    "nameKey": "grade.4.name",
+    "minPowerIndex": 10.0,
+    "maxPowerIndex": 45.0,
+    "dropOrAwakenWeight": 1.00,
+    "minRequiredConstraints": 0,
+    "maxCrowdControlDutyCycle": 0.25
+  },
+  {
+    "grade": "Grade3",
+    "nameKey": "grade.3.name",
+    "minPowerIndex": 38.0,
+    "maxPowerIndex": 85.0,
+    "dropOrAwakenWeight": 0.65,
+    "minRequiredConstraints": 0,
+    "maxCrowdControlDutyCycle": 0.30
+  },
+  {
+    "grade": "Grade2",
+    "nameKey": "grade.2.name",
+    "minPowerIndex": 75.0,
+    "maxPowerIndex": 155.0,
+    "dropOrAwakenWeight": 0.35,
+    "minRequiredConstraints": 1,
+    "maxCrowdControlDutyCycle": 0.38
+  },
+  {
+    "grade": "Grade1",
+    "nameKey": "grade.1.name",
+    "minPowerIndex": 140.0,
+    "maxPowerIndex": 280.0,
+    "dropOrAwakenWeight": 0.14,
+    "minRequiredConstraints": 1,
+    "maxCrowdControlDutyCycle": 0.45
+  },
+  {
+    "grade": "SemiSpecial",
+    "nameKey": "grade.semi_special.name",
+    "minPowerIndex": 250.0,
+    "maxPowerIndex": 480.0,
+    "dropOrAwakenWeight": 0.045,
+    "minRequiredConstraints": 2,
+    "maxCrowdControlDutyCycle": 0.52
+  },
+  {
+    "grade": "SpecialGrade",
+    "nameKey": "grade.special.name",
+    "minPowerIndex": 420.0,
+    "maxPowerIndex": 920.0,
+    "dropOrAwakenWeight": 0.012,
+    "minRequiredConstraints": 2,
+    "maxCrowdControlDutyCycle": 0.60
+  },
+  {
+    "grade": "Anomaly",
+    "nameKey": "grade.anomaly.name",
+    "minPowerIndex": 800.0,
+    "maxPowerIndex": 1850.0,
+    "dropOrAwakenWeight": 0.002,
+    "minRequiredConstraints": 3,
+    "maxCrowdControlDutyCycle": 0.65
+  }
+]

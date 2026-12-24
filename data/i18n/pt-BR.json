@@ -1,0 +1,59 @@
+{
+  "term.vital_flux": "Fluxo Vital",
+  "term.umbral_ether": "Éter Umbral",
+  "term.spirit_resonance": "Ressonância Espiritual",
+  "term.astral_grimoire": "Códice Astral",
+  "term.vow_aura": "Aura de Pacto",
+  "term.kinetic_surge": "Ímpeto Cinético",
+  "term.domain_horizon": "Horizonte Soberano",
+  "term.binding_pact": "Pacto Vinculativo",
+
+  "grade.4.name": "Grau IV — Iniciado",
+  "grade.3.name": "Grau III — Operante",
+  "grade.2.name": "Grau II — Veterano",
+  "grade.1.name": "Grau I — Mestre",
+  "grade.semi_special.name": "Grau Semi-Soberano",
+  "grade.special.name": "Grau Soberano",
+  "grade.anomaly.name": "Anomalia Singular",
+
+  "exhaust.attack.name": "Exaustão Ofensiva",
+  "exhaust.healing.name": "Exaustão Restauradora",
+  "exhaust.support.name": "Exaustão Tática",
+  "exhaust.movement.name": "Exaustão de Deslocamento",
+  "exhaust.domain.name": "Exaustão de Horizonte",
+
+  "source.umbral_vessel.name": "Receptáculo Umbral",
+  "source.umbral_vessel.summary": "Canaliza {{term.umbral_ether}} sob tensão emocional, convertendo risco e {{term.binding_pact}} em rupturas espaciais e {{term.domain_horizon}}.",
+  "source.umbral_vessel.resource": "{{term.umbral_ether}}",
+
+  "source.vow_weaver.name": "Tecelão de Votos",
+  "source.vow_weaver.summary": "Modula {{term.vow_aura}} com disciplina estrita: quanto mais severa a condição autoimposta, maior a potência liberada.",
+  "source.vow_weaver.resource": "{{term.vow_aura}}",
+
+  "source.spirit_blade.name": "Lâmina da Alma",
+  "source.spirit_blade.summary": "Materializa {{term.spirit_resonance}} em fios cortantes, passos instantâneos e despertares progressivos de guarda.",
+  "source.spirit_blade.resource": "{{term.spirit_resonance}}",
+
+  "source.null_grimoire.name": "Códice da Anulação",
+  "source.null_grimoire.summary": "Opera páginas de {{term.astral_grimoire}} e contra-fluxos capazes de fatiar feitiços, barreiras e zonas inimigas.",
+  "source.null_grimoire.resource": "{{term.astral_grimoire}}",
+
+  "source.iron_physique.name": "Corpo Indomável",
+  "source.iron_physique.summary": "Leva a musculatura e o {{term.kinetic_surge}} ao extremo físico puro, esmagando barreiras místicas na força bruta.",
+  "source.iron_physique.resource": "{{term.kinetic_surge}}",
+
+  "source.breath_cadence.name": "Cadência Solar",
+  "source.breath_cadence.summary": "Sincroniza pulmões e batimento em {{term.vital_flux}}, encadeando posturas de corte e contra-golpes em janelas curtas.",
+  "source.breath_cadence.resource": "{{term.vital_flux}}",
+
+  "skill.crimson_wave_slash.name": "Onda do Gume Carmesim",
+  "skill.crimson_wave_slash.desc": "Desfere uma onda frontal de {{term.vital_flux}} em cone curto que incendeia os alvos atingidos.",
+  "skill.umbral_lance_bolt.name": "Projétil de Fratura Umbral",
+  "skill.umbral_lance_bolt.desc": "Dispara um núcleo condensado de {{term.umbral_ether}} em linha reta com perfuração de guarda.",
+  "skill.sovereign_abyss_horizon.name": "Horizonte da Singularidade Silenciosa",
+  "skill.sovereign_abyss_horizon.desc": "Expande um {{term.domain_horizon}} de 5 sqm ao redor do conjurador com barreira física e acerto garantido sob {{term.binding_pact}}.",
+  "vow.expose_vital_core.desc": "Exige estar abaixo de 45% de Vida, consome 18% da Vida máxima e revela a aura a todos na região.",
+
+  "monster.feral_stalker.name": "Rastreador das Cinzas",
+  "monster.ruin_sentinel.name": "Sentinela do Obelisco"
+}

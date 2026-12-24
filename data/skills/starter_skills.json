@@ -1,0 +1,140 @@
+[
+  {
+    "id": "crimson_wave_slash",
+    "nameKey": "skill.crimson_wave_slash.name",
+    "descriptionKey": "skill.crimson_wave_slash.desc",
+    "powerSourceId": "breath_cadence",
+    "grade": "Grade4",
+    "targeting": "DirectionalMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "front_wave_3x3",
+    "rangeSqm": 2,
+    "requiresLineOfSight": true,
+    "cooldownMs": 2000,
+    "castTimeMs": 0,
+    "resourceCost": 18,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Agility",
+        "potencyMultiplier": 1.15,
+        "element": "Thermal"
+      }
+    ],
+    "visual": {
+      "archetype": "SlashArc",
+      "primaryColorHex": "#FF5722",
+      "secondaryColorHex": "#FFC107",
+      "accentColorHex": "#FFF8E1",
+      "seed": 10421,
+      "frameCount": 6,
+      "scale": 1.0
+    }
+  },
+  {
+    "id": "umbral_lance_bolt",
+    "nameKey": "skill.umbral_lance_bolt.name",
+    "descriptionKey": "skill.umbral_lance_bolt.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade3",
+    "targeting": "LinearProjectile",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 2200,
+    "castTimeMs": 150,
+    "resourceCost": 24,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 1.65,
+        "element": "Umbral"
+      },
+      {
+        "op": "ApplyMark",
+        "durationMs": 6000,
+        "statusOrMarkTag": "fracture_seal"
+      }
+    ],
+    "visual": {
+      "archetype": "PiercingLance",
+      "primaryColorHex": "#7C4DFF",
+      "secondaryColorHex": "#311B92",
+      "accentColorHex": "#EA80FC",
+      "seed": 20987,
+      "frameCount": 6,
+      "scale": 1.1
+    }
+  },
+  {
+    "id": "sovereign_abyss_horizon",
+    "nameKey": "skill.sovereign_abyss_horizon.name",
+    "descriptionKey": "skill.sovereign_abyss_horizon.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "SpecialGrade",
+    "targeting": "SpatialDomain",
+    "exhaustGroupId": "domain",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": false,
+    "cooldownMs": 45000,
+    "castTimeMs": 900,
+    "resourceCost": 95,
+    "hpPercentCost": 0.18,
+    "conditions": [
+      {
+        "kind": "SelfHpBelowPercent",
+        "thresholdValue": 0.45
+      },
+      {
+        "kind": "RequiresActiveBindingVow",
+        "thresholdValue": 1.0,
+        "requiredTag": "expose_vital_core"
+      }
+    ],
+    "bindingVow": {
+      "id": "expose_vital_core",
+      "descriptionKey": "vow.expose_vital_core.desc",
+      "selfPenaltySeverity": 0.75,
+      "forbidsSelfHeal": true,
+      "exposesPositionOrAura": true,
+      "incomingDamageMultiplier": 1.25
+    },
+    "effects": [
+      {
+        "op": "ExpandSpatialDomain",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 4.80,
+        "element": "Astral",
+        "durationMs": 12000,
+        "tickIntervalMs": 1000,
+        "radiusSqm": 5,
+        "sureHitInsideDomain": true
+      },
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 5.40,
+        "element": "Umbral",
+        "sureHitInsideDomain": true
+      }
+    ],
+    "visual": {
+      "archetype": "DomainBarrier",
+      "primaryColorHex": "#651FFF",
+      "secondaryColorHex": "#12002B",
+      "accentColorHex": "#00E5FF",
+      "seed": 99401,
+      "frameCount": 8,
+      "scale": 1.65
+    }
+  }
+]
