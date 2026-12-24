@@ -1,0 +1,217 @@
+[
+  {
+    "id": "mirror_parry_stance",
+    "nameKey": "skill.mirror_parry_stance.name",
+    "descriptionKey": "skill.mirror_parry_stance.desc",
+    "powerSourceId": "breath_cadence",
+    "grade": "Grade4",
+    "targeting": "Self",
+    "exhaustGroupId": "support",
+    "tileMaskId": null,
+    "rangeSqm": 0,
+    "requiresLineOfSight": false,
+    "cooldownMs": 4000,
+    "castTimeMs": 0,
+    "resourceCost": 16,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "ParryWindow",
+        "scalingStat": "Agility",
+        "potencyMultiplier": 1.35,
+        "durationMs": 600
+      }
+    ],
+    "visual": {
+      "archetype": "AuraPulse",
+      "primaryColorHex": "#FFD54F",
+      "secondaryColorHex": "#FF6F00",
+      "accentColorHex": "#FFFFFF",
+      "seed": 31001,
+      "frameCount": 6,
+      "scale": 1.0
+    }
+  },
+  {
+    "id": "gravity_pull_hook",
+    "nameKey": "skill.gravity_pull_hook.name",
+    "descriptionKey": "skill.gravity_pull_hook.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade3",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 4,
+    "requiresLineOfSight": true,
+    "cooldownMs": 4500,
+    "castTimeMs": 100,
+    "resourceCost": 26,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 1.40,
+        "element": "Astral"
+      },
+      {
+        "op": "Displacement",
+        "displacementSqm": -2
+      }
+    ],
+    "visual": {
+      "archetype": "GravityVortex",
+      "primaryColorHex": "#536DFE",
+      "secondaryColorHex": "#1A237E",
+      "accentColorHex": "#80D8FF",
+      "seed": 31002,
+      "frameCount": 6,
+      "scale": 1.1
+    }
+  },
+  {
+    "id": "fracture_seal_detonate",
+    "nameKey": "skill.fracture_seal_detonate.name",
+    "descriptionKey": "skill.fracture_seal_detonate.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade3",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 4,
+    "requiresLineOfSight": true,
+    "cooldownMs": 3200,
+    "castTimeMs": 0,
+    "resourceCost": 22,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "ConsumeMark",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 1.85,
+        "element": "Umbral",
+        "statusOrMarkTag": "fracture_seal"
+      }
+    ],
+    "visual": {
+      "archetype": "ShadowTendrils",
+      "primaryColorHex": "#AA00FF",
+      "secondaryColorHex": "#311B92",
+      "accentColorHex": "#FF80AB",
+      "seed": 31003,
+      "frameCount": 6,
+      "scale": 1.15
+    }
+  },
+  {
+    "id": "astral_prism_wall",
+    "nameKey": "skill.astral_prism_wall.name",
+    "descriptionKey": "skill.astral_prism_wall.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade4",
+    "targeting": "GroundTrap",
+    "exhaustGroupId": "support",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 5000,
+    "castTimeMs": 0,
+    "resourceCost": 24,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "SpawnTemporaryWall",
+        "durationMs": 4000
+      }
+    ],
+    "visual": {
+      "archetype": "CrystalShards",
+      "primaryColorHex": "#18FFFF",
+      "secondaryColorHex": "#006064",
+      "accentColorHex": "#FFFFFF",
+      "seed": 31004,
+      "frameCount": 6,
+      "scale": 1.0
+    }
+  },
+  {
+    "id": "vow_snare_sigil",
+    "nameKey": "skill.vow_snare_sigil.name",
+    "descriptionKey": "skill.vow_snare_sigil.desc",
+    "powerSourceId": "vow_weaver",
+    "grade": "Grade4",
+    "targeting": "GroundTrap",
+    "exhaustGroupId": "support",
+    "tileMaskId": null,
+    "rangeSqm": 3,
+    "requiresLineOfSight": true,
+    "cooldownMs": 4500,
+    "castTimeMs": 0,
+    "resourceCost": 20,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "SpawnGroundTrap",
+        "scalingStat": "Willpower",
+        "potencyMultiplier": 1.45,
+        "element": "Voltaic",
+        "durationMs": 10000
+      }
+    ],
+    "visual": {
+      "archetype": "RunicSeal",
+      "primaryColorHex": "#FFEE58",
+      "secondaryColorHex": "#F9A825",
+      "accentColorHex": "#FFFFFF",
+      "seed": 31005,
+      "frameCount": 6,
+      "scale": 1.0
+    }
+  },
+  {
+    "id": "sentinel_echo_summon",
+    "nameKey": "skill.sentinel_echo_summon.name",
+    "descriptionKey": "skill.sentinel_echo_summon.desc",
+    "powerSourceId": "spirit_blade",
+    "grade": "Grade3",
+    "targeting": "Self",
+    "exhaustGroupId": "support",
+    "tileMaskId": null,
+    "rangeSqm": 0,
+    "requiresLineOfSight": false,
+    "cooldownMs": 12000,
+    "castTimeMs": 300,
+    "resourceCost": 45,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "SummonEntity",
+        "scalingStat": "Agility",
+        "potencyMultiplier": 2.40,
+        "durationMs": 10000,
+        "statusOrMarkTag": "skill.sentinel_echo_summon.name"
+      }
+    ],
+    "visual": {
+      "archetype": "AuraPulse",
+      "primaryColorHex": "#40C4FF",
+      "secondaryColorHex": "#01579B",
+      "accentColorHex": "#E1F5FE",
+      "seed": 31006,
+      "frameCount": 6,
+      "scale": 1.2
+    }
+  }
+]

@@ -13,6 +13,9 @@ public sealed class LiveActorState
     public required string CharacterId { get; init; }
     public required string Name { get; init; }
     public bool IsMonster { get; init; }
+    public bool IsSummon { get; init; }
+    public ulong OwnerEntityId { get; init; }
+    public ulong SummonExpiresAtTick { get; init; }
     public string? MonsterTemplateId { get; init; }
     public TileCoord HomeSpawn { get; init; }
     public ushort OutfitId { get; set; } = 128;
@@ -22,16 +25,28 @@ public sealed class LiveActorState
     public long Xp { get; set; }
     public int Hp { get; set; } = 150;
     public int MaxHp { get; set; } = 150;
+    public int ShieldHp { get; set; }
+    public ulong ShieldUntilTick { get; set; }
     public int PrimaryResource { get; set; } = 100;
     public int MaxPrimaryResource { get; set; } = 100;
     public int BaseAttackPower { get; set; } = 22;
     public int BaseDefense { get; set; } = 6;
     public int AutoAttackRangeSqm { get; set; } = 1;
-    public ushort AutoAttackIntervalTicks { get; set; } = 32; // 1.6s a 20 Hz
+    public ushort AutoAttackIntervalTicks { get; set; } = 32;
     public int PreferredAiRangeSqm { get; set; } = 1;
     public int AggroRadiusSqm { get; set; } = 6;
     public ulong LockedTargetEntityId { get; set; }
     public ulong NextAutoAttackTick { get; set; }
+    public ulong LastMovedAtTick { get; set; }
+    public ulong MovementLockedUntilTick { get; set; }
+    public ulong CcDiminishingImmunityUntilTick { get; set; }
+    public ulong ParryUntilTick { get; set; }
+    public double ParryCounterMultiplier { get; set; } = 1.0;
+    public ulong ParryRiposteReadyUntilTick { get; set; }
+    public HashSet<string> ActiveBindingVows { get; } = new(StringComparer.Ordinal);
+    public bool ForbidSelfHealFromVow { get; set; }
+    public double IncomingDamageVowMultiplier { get; set; } = 1.0;
+    public List<PeriodicDotInstance> ActiveDots { get; } = [];
     public Dictionary<string, ulong> ExhaustUntilTick { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ulong> SkillCooldownUntilTick { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ulong> ActiveMarksUntilTick { get; } = new(StringComparer.Ordinal);
@@ -42,12 +57,9 @@ public sealed class LiveActorState
 public sealed record ScheduledRespawn(ulong RespawnAtTick, string MonsterTemplateId, TileCoord SpawnOrigin);
 
 /// <summary>
-/// Loop autoritativo determinístico de 20 Hz do mundo em tempo real estilo Tibia:
-/// - Hot-swap de Content Bundles na fronteira entre ticks;
-/// - Movimento em grid 8-direcional (body-block, diagonal 2×, escadas multi-andar Z);
-/// - Target Lock + Auto-Attack cadenciado com Line of Sight (Bresenham);
-/// - Skills espaciais (ondas/feixes/explosões/crosshair/projéteis) com grupos de exaustão e VFX procedurais;
-/// - IA em tempo real de monstros (aggro, perseguição/kiting, ataques e respawn).
+/// Loop autoritativo determinístico de 20 Hz do mundo em tempo real com suporte completo às 14 operações
+/// da Effect DSL espacial (DoT, Escudos, Parry/Counter em ticks, Marcas/Detonação, Empurrão/Puxão/Dash,
+/// Paredes Temporárias, Armadilhas de Piso, Invocações Físicas e Expansão de Domínio com Domain Clash).
 /// </summary>
 public sealed class AuthoritativeWorldLoop
 {
@@ -61,12 +73,18 @@ public sealed class AuthoritativeWorldLoop
     private readonly ConcurrentQueue<(ulong ActorEntityId, IWirePacket Intent)> _inbound = new();
     private readonly Dictionary<ulong, LiveActorState> _actors = [];
     private readonly List<ScheduledRespawn> _pendingRespawns = [];
+    private readonly List<TemporaryWallInstance> _temporaryWalls = [];
+    private readonly List<GroundTrapInstance> _groundTraps = [];
+    private readonly List<ActiveSpatialDomain> _activeDomains = [];
     private ulong _nextEntityId = 1000;
 
     public ulong CurrentTick { get; private set; }
     public WorldGrid3D Grid => _grid;
     public DeterministicRng Rng => _rng;
     public ImmutableWorldContent CurrentContent => _contentStore.Current;
+    public IReadOnlyList<ActiveSpatialDomain> ActiveDomains => _activeDomains;
+    public IReadOnlyList<GroundTrapInstance> GroundTraps => _groundTraps;
+    public IReadOnlyList<TemporaryWallInstance> TemporaryWalls => _temporaryWalls;
 
     public AuthoritativeWorldLoop(HotReloadContentStore contentStore, WorldGrid3D? grid = null, ulong rngSeed = 0x510B1AUL)
     {
@@ -99,7 +117,7 @@ public sealed class AuthoritativeWorldLoop
 
         if (outbox is not null)
         {
-            if (!actor.IsMonster)
+            if (IsHumanPlayer(actor))
             {
                 SendViewportIfMovedFar(actor, freePos, force: true, outbox);
                 SyncObserverAoi(actor, outbox);
@@ -112,20 +130,22 @@ public sealed class AuthoritativeWorldLoop
 
     public void DespawnActor(ulong entityId, List<OutboundEnvelope>? outbox = null)
     {
-        if (!_actors.Remove(entityId, out var removed))
+        if (!_actors.Remove(entityId, out _))
             return;
 
-        var body = _grid.GetEntity(entityId);
-        var pos = body?.Position ?? removed.HomeSpawn;
         _grid.RemoveEntity(entityId);
         _aoi.Remove(entityId);
+
+        // Se o ator dono de um Domínio sair/morrer, seu Domínio colapsa e atualiza eventuais disputas
+        if (_activeDomains.RemoveAll(d => d.OwnerEntityId == entityId) > 0)
+            SpatialDomainRules.RefreshClashFlags(_activeDomains);
 
         foreach (var other in _actors.Values)
         {
             if (other.LockedTargetEntityId == entityId)
                 other.LockedTargetEntityId = 0;
 
-            if (!other.IsMonster && other.KnownAoiEntities.Remove(entityId))
+            if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(entityId))
                 outbox?.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(entityId)));
         }
     }
@@ -171,21 +191,19 @@ public sealed class AuthoritativeWorldLoop
     {
         var outbox = new List<OutboundEnvelope>();
 
-        // 1. Hot-reload atômico na fronteira do tick
         if (_contentStore.TryCommitStagedAtTickBoundary(out var updatedContent) && updatedContent is not null)
         {
             var notify = new ContentVersionChangedPacket(updatedContent.ContentHash, updatedContent.Revision);
-            foreach (var actor in _actors.Values.Where(a => !a.IsMonster))
+            foreach (var actor in _actors.Values.Where(IsHumanPlayer))
                 outbox.Add(new OutboundEnvelope(actor.EntityId, notify));
         }
 
         CurrentTick++;
         var content = _contentStore.Current;
 
-        // 2. Drena intenções dos clientes
         while (_inbound.TryDequeue(out var cmd))
         {
-            if (!_actors.TryGetValue(cmd.ActorEntityId, out var actor) || actor.IsMonster || actor.Hp <= 0)
+            if (!_actors.TryGetValue(cmd.ActorEntityId, out var actor) || !IsHumanPlayer(actor) || actor.Hp <= 0)
                 continue;
 
             switch (cmd.Intent)
@@ -215,17 +233,14 @@ public sealed class AuthoritativeWorldLoop
             }
         }
 
-        // 3. Regeneração natural em Protection Zone e recursos (a cada 1s = 20 ticks)
+        StepTemporaryConstructsAndDomains(outbox);
+        StepPeriodicDotsAndShields(outbox);
+
         if (CurrentTick % SimClock.TickRateHz == 0)
-            StepNaturalRegen(content, outbox);
+            StepNaturalRegen(outbox);
 
-        // 4. IA em tempo real dos monstros no grid
-        StepMonstersRealtimeAi(content, outbox);
-
-        // 5. Auto-attack cadenciado estilo Tibia para todos os atores com Target Lock
+        StepMonstersAndSummonsRealtimeAi(content, outbox);
         StepAutoAttacks(outbox);
-
-        // 6. Respawns agendados
         StepScheduledRespawns(outbox);
 
         return outbox;
@@ -233,10 +248,25 @@ public sealed class AuthoritativeWorldLoop
 
     private void HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
     {
+        if (CurrentTick < actor.MovementLockedUntilTick)
+            return;
+
+        var bodyBefore = _grid.GetEntity(actor.EntityId);
+        if (bodyBefore is null)
+            return;
+
+        var (dx, dy) = dir.ToDelta();
+        var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
+
+        // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé
+        if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains))
+            return;
+
         if (!_grid.TryStepEntity(actor.EntityId, dir, CurrentTick, out var from, out var to, out var stepTicks))
             return;
 
-        // Verifica escada multi-andar estilo Tibia (StairsDown / StairsUp)
+        actor.LastMovedAtTick = CurrentTick;
+
         var steppedTerrain = _grid.GetTerrain(to);
         if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
         {
@@ -260,19 +290,52 @@ public sealed class AuthoritativeWorldLoop
         }
         else
         {
-            // Mudança de andar Z: despawna para observadores do andar antigo e sincroniza novo andar
             BroadcastToAoiPlayers(from, new EntityDespawnPacket(actor.EntityId), outbox, excludeEntityId: actor.EntityId);
             BroadcastSpawnToNearbyPlayers(actor, to, outbox);
         }
 
-        if (!actor.IsMonster)
+        if (IsHumanPlayer(actor))
         {
             SendViewportIfMovedFar(actor, to, force: from.Z != to.Z, outbox);
             SyncObserverAoi(actor, outbox);
         }
         else
         {
-            SyncMonsterVisibilityForNearbyPlayers(actor, to, outbox);
+            SyncEntityVisibilityForNearbyPlayers(actor, to, outbox);
+        }
+
+        // Verifica acionamento de Armadilhas de Piso (SpawnGroundTrap) no tile pisado
+        CheckGroundTrapsTriggeredOnStep(actor, to, outbox);
+    }
+
+    private void CheckGroundTrapsTriggeredOnStep(LiveActorState stepper, TileCoord steppedCoord, List<OutboundEnvelope> outbox)
+    {
+        if (_groundTraps.Count == 0 || _grid.IsProtectionZone(steppedCoord))
+            return;
+
+        for (var i = _groundTraps.Count - 1; i >= 0; i--)
+        {
+            var trap = _groundTraps[i];
+            if (trap.Coord != steppedCoord || trap.OwnerEntityId == stepper.EntityId)
+                continue;
+
+            // Fogo amigo bloqueado entre monstros ou dono/invocação
+            if (trap.OwnerIsMonster && stepper.IsMonster)
+                continue;
+            if (stepper.IsSummon && stepper.OwnerEntityId == trap.OwnerEntityId)
+                continue;
+
+            _groundTraps.RemoveAt(i);
+            BroadcastToAoiPlayers(steppedCoord, new TileEffectVfxPacket("ground_trap", trap.Visual, 8, [steppedCoord]), outbox);
+
+            if (trap.RootTicks > 0 && CurrentTick >= stepper.CcDiminishingImmunityUntilTick)
+            {
+                stepper.MovementLockedUntilTick = Math.Max(stepper.MovementLockedUntilTick, CurrentTick + trap.RootTicks);
+                stepper.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(trap.RootTicks * 2);
+            }
+
+            var owner = _actors.GetValueOrDefault(trap.OwnerEntityId) ?? stepper;
+            ApplyDamage(owner, stepper, trap.Damage, trap.Element, outbox, allowParry: false);
         }
     }
 
@@ -282,6 +345,9 @@ public sealed class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
+        if (CurrentTick < actor.MovementLockedUntilTick)
+            return;
+
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
             return;
 
@@ -289,7 +355,13 @@ public sealed class AuthoritativeWorldLoop
         if (body is null)
             return;
 
-        var isOffensive = skill.Effects.Any(e => e.Op is RealtimeEffectOpKind.DirectDamage or RealtimeEffectOpKind.PeriodicDamage or RealtimeEffectOpKind.ExpandSpatialDomain);
+        var isOffensive = skill.Effects.Any(e => e.Op is
+            RealtimeEffectOpKind.DirectDamage or
+            RealtimeEffectOpKind.PeriodicDamage or
+            RealtimeEffectOpKind.ConsumeMark or
+            RealtimeEffectOpKind.MovementControl or
+            RealtimeEffectOpKind.ExpandSpatialDomain);
+
         if (isOffensive && _grid.IsProtectionZone(body.Position))
             return;
 
@@ -306,9 +378,24 @@ public sealed class AuthoritativeWorldLoop
         if (actor.SkillCooldownUntilTick.TryGetValue(skill.Id, out var skUntil) && CurrentTick < skUntil)
             return;
 
+        var targetEntityId = cast.TargetEntityId != 0 ? cast.TargetEntityId : actor.LockedTargetEntityId;
+        var primaryTarget = targetEntityId != 0 ? _actors.GetValueOrDefault(targetEntityId) : null;
+
+        // Se a skill carrega um Voto Vinculativo embutido, ativa o pacto no conjurador antes de avaliar condições
+        if (skill.BindingVow is not null)
+        {
+            actor.ActiveBindingVows.Add(skill.BindingVow.Id);
+            if (skill.BindingVow.ForbidsSelfHeal)
+                actor.ForbidSelfHealFromVow = true;
+            if (skill.BindingVow.IncomingDamageMultiplier > actor.IncomingDamageVowMultiplier)
+                actor.IncomingDamageVowMultiplier = skill.BindingVow.IncomingDamageMultiplier;
+        }
+
+        if (!EvaluateActivationConditions(actor, body.Position, primaryTarget, skill.Conditions))
+            return;
+
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
 
-        var targetEntityId = cast.TargetEntityId != 0 ? cast.TargetEntityId : actor.LockedTargetEntityId;
         List<TileCoord> affectedTiles = [];
         List<LiveActorState> hitTargets = [];
 
@@ -321,38 +408,36 @@ public sealed class AuthoritativeWorldLoop
 
             case SpatialTargetingMode.TargetLock:
             {
-                if (!_actors.TryGetValue(targetEntityId, out var locked) || locked.Hp <= 0)
+                if (primaryTarget is null || primaryTarget.Hp <= 0)
                     return;
-                var tBody = _grid.GetEntity(locked.EntityId);
+                var tBody = _grid.GetEntity(primaryTarget.EntityId);
                 if (tBody is null || !body.Position.IsSameFloor(tBody.Position) || body.Position.ChebyshevDistance2D(tBody.Position) > skill.RangeSqm)
                     return;
                 if (isOffensive && _grid.IsProtectionZone(tBody.Position))
                     return;
-                if (skill.RequiresLineOfSight && !_grid.HasLineOfSight(body.Position, tBody.Position))
+                if (skill.RequiresLineOfSight && !HasEffectiveLineOfSight(actor.EntityId, body.Position, tBody.Position))
                     return;
 
                 body.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - body.Position.X, tBody.Position.Y - body.Position.Y, body.Facing);
                 affectedTiles.Add(tBody.Position);
-                hitTargets.Add(locked);
+                hitTargets.Add(primaryTarget);
 
                 if (body.Position.ChebyshevDistance2D(tBody.Position) > 1)
-                {
                     BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tBody.Position, 4, skill.Visual), outbox);
-                }
                 break;
             }
 
             case SpatialTargetingMode.LinearProjectile:
             {
                 var (dx, dy) = body.Facing.ToDelta();
-                if (targetEntityId != 0 && _actors.TryGetValue(targetEntityId, out var locked) && _grid.GetEntity(locked.EntityId) is { } tb &&
+                if (primaryTarget is not null && _grid.GetEntity(primaryTarget.EntityId) is { } tb &&
                     tb.Position.IsSameFloor(body.Position) && body.Position.ChebyshevDistance2D(tb.Position) <= skill.RangeSqm &&
-                    (!skill.RequiresLineOfSight || _grid.HasLineOfSight(body.Position, tb.Position)))
+                    (!skill.RequiresLineOfSight || HasEffectiveLineOfSight(actor.EntityId, body.Position, tb.Position)))
                 {
                     body.Facing = GridDirectionExtensions.FromVector(tb.Position.X - body.Position.X, tb.Position.Y - body.Position.Y, body.Facing);
                     affectedTiles.Add(tb.Position);
                     if (!isOffensive || !_grid.IsProtectionZone(tb.Position))
-                        hitTargets.Add(locked);
+                        hitTargets.Add(primaryTarget);
                     BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tb.Position, 4, skill.Visual), outbox);
                 }
                 else
@@ -388,16 +473,19 @@ public sealed class AuthoritativeWorldLoop
             }
 
             case SpatialTargetingMode.CrosshairTileMask:
+            case SpatialTargetingMode.GroundTrap:
             {
-                if (!cast.CrosshairTile.HasValue || skill.TileMaskId is null || !content.TileMasks.TryGetValue(skill.TileMaskId, out var mask))
+                var aim = cast.CrosshairTile ?? (_grid.GetEntity(targetEntityId)?.Position ?? body.Position);
+                if (!body.Position.IsSameFloor(aim) || body.Position.ChebyshevDistance2D(aim) > Math.Max(1, skill.RangeSqm))
                     return;
-                var aim = cast.CrosshairTile.Value;
-                if (!body.Position.IsSameFloor(aim) || body.Position.ChebyshevDistance2D(aim) > skill.RangeSqm)
+                if (skill.RequiresLineOfSight && !HasEffectiveLineOfSight(actor.EntityId, body.Position, aim))
                     return;
-                if (skill.RequiresLineOfSight && !_grid.HasLineOfSight(body.Position, aim))
-                    return;
-                BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, aim, 4, skill.Visual), outbox);
-                affectedTiles.AddRange(TileMaskGeometry.ProjectMask(mask, aim, body.Facing, _grid, skill.RequiresLineOfSight));
+
+                if (skill.TileMaskId is not null && content.TileMasks.TryGetValue(skill.TileMaskId, out var mask))
+                    affectedTiles.AddRange(TileMaskGeometry.ProjectMask(mask, aim, body.Facing, _grid, skill.RequiresLineOfSight));
+                else
+                    affectedTiles.Add(aim);
+
                 CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
                 break;
             }
@@ -410,7 +498,7 @@ public sealed class AuthoritativeWorldLoop
                 {
                     for (var dx = -r; dx <= r; dx++)
                     {
-                        if ((dx * dx) + (dy * dy) <= (r * r) + 1)
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) <= r)
                             affectedTiles.Add(new TileCoord(body.Position.X + dx, body.Position.Y + dy, body.Position.Z));
                     }
                 }
@@ -430,7 +518,7 @@ public sealed class AuthoritativeWorldLoop
         actor.ExhaustUntilTick[skill.ExhaustGroupId] = CurrentTick + exhaustTicks;
         actor.SkillCooldownUntilTick[skill.Id] = CurrentTick + cooldownTicks;
 
-        if (!actor.IsMonster)
+        if (IsHumanPlayer(actor))
         {
             outbox.Add(new OutboundEnvelope(
                 actor.EntityId,
@@ -451,13 +539,23 @@ public sealed class AuthoritativeWorldLoop
             new TileEffectVfxPacket(skill.Id, skill.Visual, DurationTicks: 10, AffectedTiles: affectedTiles),
             outbox);
 
-        // Aplica operações de efeito da skill
+        ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
+    }
+
+    private void ExecuteSkillOperations(
+        LiveActorState actor,
+        SpatialEntityBody casterBody,
+        SpatialSkillDefinition skill,
+        ImmutableWorldContent content,
+        IReadOnlyList<TileCoord> affectedTiles,
+        IReadOnlyList<LiveActorState> hitTargets,
+        List<OutboundEnvelope> outbox)
+    {
         foreach (var op in skill.Effects)
         {
             switch (op.Op)
             {
                 case RealtimeEffectOpKind.DirectDamage:
-                case RealtimeEffectOpKind.ExpandSpatialDomain:
                 {
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
@@ -467,19 +565,104 @@ public sealed class AuthoritativeWorldLoop
                     break;
                 }
 
+                case RealtimeEffectOpKind.PeriodicDamage:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
+                    var intTicks = SimClock.MsToTicks(Math.Max(250, op.TickIntervalMs > 0 ? op.TickIntervalMs : 500));
+                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * 0.45));
+                    foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                    {
+                        victim.ActiveDots.Add(new PeriodicDotInstance(
+                            actor.EntityId,
+                            tickDmg,
+                            op.Element,
+                            intTicks,
+                            CurrentTick + intTicks,
+                            CurrentTick + durTicks));
+                    }
+                    break;
+                }
+
                 case RealtimeEffectOpKind.DirectHeal:
                 {
                     var targets = hitTargets.Count > 0 ? hitTargets : [actor];
                     foreach (var ally in targets.Where(a => a.Hp > 0))
                     {
-                        var heal = Math.Max(8, (int)Math.Round((20 + actor.Level * 4) * op.PotencyMultiplier));
+                        // Voto Vinculativo que proíbe autocura direta!
+                        if (ally.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow)
+                            continue;
+
+                        var heal = Math.Max(8, (int)Math.Round((20 + (actor.Level * 4)) * op.PotencyMultiplier));
                         ally.Hp = Math.Min(ally.MaxHp, ally.Hp + heal);
-                        var pos = _grid.GetEntity(ally.EntityId)?.Position ?? body.Position;
+                        var pos = _grid.GetEntity(ally.EntityId)?.Position ?? casterBody.Position;
                         BroadcastToAoiPlayers(
                             pos,
                             new CombatHitEventPacket(actor.EntityId, ally.EntityId, pos, heal, IsHeal: true, IsCritical: false, (byte)op.Element, ally.Hp, ally.MaxHp),
                             outbox);
                     }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.ShieldBarrier:
+                {
+                    var shield = Math.Max(12, (int)Math.Round((25 + (actor.Level * 5)) * op.PotencyMultiplier));
+                    var durTicks = SimClock.MsToTicks(Math.Max(1000, op.DurationMs));
+                    actor.ShieldHp = Math.Max(actor.ShieldHp, shield);
+                    actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + durTicks);
+                    break;
+                }
+
+                case RealtimeEffectOpKind.ResourceDelta:
+                {
+                    var delta = (int)Math.Round(20 * op.PotencyMultiplier);
+                    actor.PrimaryResource = Math.Clamp(actor.PrimaryResource + delta, 0, actor.MaxPrimaryResource);
+                    break;
+                }
+
+                case RealtimeEffectOpKind.MovementControl:
+                {
+                    var ccTicks = SimClock.MsToTicks(Math.Max(200, op.DurationMs));
+                    foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                    {
+                        if (CurrentTick < victim.CcDiminishingImmunityUntilTick)
+                            continue;
+                        victim.MovementLockedUntilTick = Math.Max(victim.MovementLockedUntilTick, CurrentTick + ccTicks);
+                        victim.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(ccTicks * 2);
+                    }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.Displacement:
+                {
+                    if (skill.Targeting == SpatialTargetingMode.Self || hitTargets.All(t => t.EntityId == actor.EntityId))
+                    {
+                        // Dash / Blink do próprio conjurador na direção atual
+                        DisplaceEntityAlongVector(actor, casterBody.Facing.ToDelta(), Math.Max(1, Math.Abs(op.DisplacementSqm)), outbox);
+                    }
+                    else
+                    {
+                        foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                        {
+                            var vBody = _grid.GetEntity(victim.EntityId);
+                            if (vBody is null) continue;
+
+                            // Positivo = empurra (knockback); Negativo = puxa (pull/atração)!
+                            var vx = Math.Sign(vBody.Position.X - casterBody.Position.X);
+                            var vy = Math.Sign(vBody.Position.Y - casterBody.Position.Y);
+                            if (vx == 0 && vy == 0) (vx, vy) = casterBody.Facing.ToDelta();
+                            if (op.DisplacementSqm < 0) { vx = -vx; vy = -vy; }
+
+                            DisplaceEntityAlongVector(victim, (vx, vy), Math.Abs(op.DisplacementSqm), outbox);
+                        }
+                    }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.ParryWindow:
+                {
+                    var parryTicks = SimClock.MsToTicks(Math.Max(250, op.DurationMs));
+                    actor.ParryUntilTick = CurrentTick + parryTicks;
+                    actor.ParryCounterMultiplier = Math.Max(0.5, op.PotencyMultiplier);
                     break;
                 }
 
@@ -489,6 +672,329 @@ public sealed class AuthoritativeWorldLoop
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                         victim.ActiveMarksUntilTick[op.StatusOrMarkTag] = CurrentTick + durTicks;
                     break;
+                }
+
+                case RealtimeEffectOpKind.ConsumeMark:
+                {
+                    var tag = op.StatusOrMarkTag ?? string.Empty;
+                    foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                    {
+                        var hadMark = !string.IsNullOrEmpty(tag)
+                            ? (victim.ActiveMarksUntilTick.TryGetValue(tag, out var u) && CurrentTick < u && victim.ActiveMarksUntilTick.Remove(tag))
+                            : victim.ActiveMarksUntilTick.Any(kv => CurrentTick < kv.Value);
+
+                        if (hadMark && string.IsNullOrEmpty(tag))
+                            victim.ActiveMarksUntilTick.Clear();
+
+                        var mult = hadMark ? op.PotencyMultiplier * 1.75 : op.PotencyMultiplier;
+                        var rawDmg = (int)Math.Round(actor.BaseAttackPower * mult);
+                        if (hadMark)
+                            actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + 15);
+                        ApplyDamage(actor, victim, rawDmg, op.Element, outbox);
+                    }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.SpawnTemporaryWall:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(1000, op.DurationMs));
+                    foreach (var tile in affectedTiles)
+                    {
+                        if (_grid.IsProtectionZone(tile) || _grid.GetOccupyingEntityId(tile).HasValue)
+                            continue;
+                        if (_temporaryWalls.Any(w => w.Coord == tile))
+                            continue;
+
+                        var prev = _grid.GetTerrain(tile);
+                        if (prev == TerrainTileKind.StoneWall)
+                            continue;
+
+                        _grid.SetTerrain(tile, TerrainTileKind.StoneWall);
+                        _temporaryWalls.Add(new TemporaryWallInstance(tile, prev, CurrentTick + durTicks));
+                        RefreshViewportForNearbyPlayers(tile, outbox);
+                    }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.SpawnGroundTrap:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(2000, op.DurationMs));
+                    var dmg = Math.Max(10, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier));
+                    foreach (var tile in affectedTiles)
+                    {
+                        if (!_grid.IsWalkableTerrain(tile) || _grid.IsProtectionZone(tile))
+                            continue;
+                        _groundTraps.Add(new GroundTrapInstance(
+                            AllocateEntityId(),
+                            actor.EntityId,
+                            actor.IsMonster,
+                            tile,
+                            dmg,
+                            op.Element,
+                            RootTicks: 16,
+                            skill.Visual,
+                            CurrentTick + durTicks));
+                    }
+                    break;
+                }
+
+                case RealtimeEffectOpKind.SummonEntity:
+                {
+                    var activeSummons = _actors.Values.Count(a => a.IsSummon && a.OwnerEntityId == actor.EntityId);
+                    if (activeSummons >= 2)
+                        break;
+
+                    var summonId = AllocateEntityId();
+                    var durTicks = SimClock.MsToTicks(Math.Max(4000, op.DurationMs));
+                    var summon = new LiveActorState
+                    {
+                        EntityId = summonId,
+                        CharacterId = $"sum_{summonId}",
+                        Name = op.StatusOrMarkTag ?? skill.NameKey,
+                        IsMonster = actor.IsMonster,
+                        IsSummon = true,
+                        OwnerEntityId = actor.EntityId,
+                        SummonExpiresAtTick = CurrentTick + durTicks,
+                        OutfitId = 67,
+                        Hp = Math.Max(60, (int)(actor.MaxHp * 0.55)),
+                        MaxHp = Math.Max(60, (int)(actor.MaxHp * 0.55)),
+                        BaseAttackPower = Math.Max(12, (int)(actor.BaseAttackPower * op.PotencyMultiplier * 0.65)),
+                        AutoAttackIntervalTicks = 24
+                    };
+                    var desired = new TileCoord(casterBody.Position.X + 1, casterBody.Position.Y, casterBody.Position.Z);
+                    TrySpawnActor(summon, desired, baseStepTicks: 4, outbox);
+                    break;
+                }
+
+                case RealtimeEffectOpKind.ExpandSpatialDomain:
+                {
+                    var band = content.GradeBands[skill.Grade];
+                    var eval = PowerIndexCalculator.Evaluate(skill, band);
+                    var vowBonus = 1.0 + (actor.ActiveBindingVows.Count * 0.15);
+                    var refinement = eval.EffectivePowerIndex * vowBonus * (1.0 + (actor.Level * 0.02));
+                    var durTicks = SimClock.MsToTicks(Math.Max(2000, op.DurationMs));
+                    var pulseTicks = SimClock.MsToTicks(Math.Max(500, op.TickIntervalMs > 0 ? op.TickIntervalMs : 1000));
+                    var pulseDmg = Math.Max(10, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * 0.55));
+
+                    var domain = new ActiveSpatialDomain
+                    {
+                        DomainId = AllocateEntityId(),
+                        OwnerEntityId = actor.EntityId,
+                        OwnerIsMonster = actor.IsMonster,
+                        SkillId = skill.Id,
+                        Center = casterBody.Position,
+                        RadiusSqm = Math.Clamp(op.RadiusSqm > 0 ? op.RadiusSqm : skill.RangeSqm, 2, 7),
+                        RefinementScore = refinement,
+                        PulseDamage = pulseDmg,
+                        Element = op.Element,
+                        SureHit = op.SureHitInsideDomain,
+                        PulseIntervalTicks = pulseTicks,
+                        Visual = skill.Visual,
+                        NextPulseTick = CurrentTick + pulseTicks,
+                        ExpiresAtTick = CurrentTick + durTicks
+                    };
+
+                    var clashOutcome = SpatialDomainRules.ResolveOverlap(domain, _activeDomains);
+                    if (clashOutcome != DomainClashOutcome.ExistingDomainShatteredNew && !domain.IsClashing)
+                    {
+                        // Pulso inicial imediato ao expandir Domínio sem disputa
+                        foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                            ApplyDamage(actor, victim, pulseDmg, op.Element, outbox, allowParry: !domain.SureHit);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    private void DisplaceEntityAlongVector(LiveActorState entity, (int Dx, int Dy) dirVec, int maxSteps, List<OutboundEnvelope> outbox)
+    {
+        if (dirVec.Dx == 0 && dirVec.Dy == 0)
+            return;
+
+        var body = _grid.GetEntity(entity.EntityId);
+        if (body is null)
+            return;
+
+        var start = body.Position;
+        var current = start;
+
+        for (var s = 0; s < Math.Clamp(maxSteps, 1, 8); s++)
+        {
+            var next = new TileCoord(current.X + dirVec.Dx, current.Y + dirVec.Dy, current.Z);
+            if (_grid.IsProtectionZone(next) != _grid.IsProtectionZone(start))
+                break;
+            if (SpatialDomainRules.BlocksStepAcrossPerimeter(current, next, _activeDomains))
+                break;
+            if (!_grid.TryTeleportEntity(entity.EntityId, next))
+                break;
+            current = next;
+        }
+
+        if (current != start)
+        {
+            _aoi.Upsert(entity.EntityId, current);
+            BroadcastToAoiPlayers(current, new EntityStepPacket(entity.EntityId, start, current, body.Facing, StepDurationTicks: 2), outbox);
+            if (IsHumanPlayer(entity))
+            {
+                SendViewportIfMovedFar(entity, current, force: false, outbox);
+                SyncObserverAoi(entity, outbox);
+            }
+            CheckGroundTrapsTriggeredOnStep(entity, current, outbox);
+        }
+    }
+
+    private bool EvaluateActivationConditions(
+        LiveActorState actor,
+        TileCoord actorPos,
+        LiveActorState? target,
+        IReadOnlyList<ActivationConditionSpec> conditions)
+    {
+        foreach (var cond in conditions)
+        {
+            var ok = cond.Kind switch
+            {
+                ActivationConditionKind.None => true,
+                ActivationConditionKind.SelfHpBelowPercent =>
+                    actor.Hp <= Math.Max(1, (int)Math.Round(actor.MaxHp * cond.ThresholdValue)),
+                ActivationConditionKind.TargetHpBelowPercent =>
+                    target is not null && target.Hp <= Math.Max(1, (int)Math.Round(target.MaxHp * cond.ThresholdValue)),
+                ActivationConditionKind.RequiresActiveMark =>
+                    target is not null && (!string.IsNullOrWhiteSpace(cond.RequiredTag)
+                        ? (target.ActiveMarksUntilTick.TryGetValue(cond.RequiredTag, out var u) && CurrentTick < u)
+                        : target.ActiveMarksUntilTick.Values.Any(v => CurrentTick < v)),
+                ActivationConditionKind.RequiresResourceAbovePercent =>
+                    actor.PrimaryResource >= (int)Math.Round(actor.MaxPrimaryResource * cond.ThresholdValue),
+                ActivationConditionKind.RequiresStationaryCharge =>
+                    CurrentTick - actor.LastMovedAtTick >= SimClock.MsToTicks((int)Math.Max(200, cond.ThresholdValue)),
+                ActivationConditionKind.RequiresActiveBindingVow =>
+                    !string.IsNullOrWhiteSpace(cond.RequiredTag)
+                        ? actor.ActiveBindingVows.Contains(cond.RequiredTag)
+                        : actor.ActiveBindingVows.Count > 0,
+                ActivationConditionKind.RequiresParrySuccess =>
+                    CurrentTick <= actor.ParryRiposteReadyUntilTick,
+                ActivationConditionKind.InsideOwnDomain =>
+                    _activeDomains.Any(d => d.OwnerEntityId == actor.EntityId && !d.IsClashing && d.Contains(actorPos)),
+                _ => true
+            };
+
+            if (!ok)
+                return false;
+        }
+
+        return true;
+    }
+
+    private bool HasEffectiveLineOfSight(ulong casterEntityId, TileCoord from, TileCoord to)
+    {
+        // Dentro do próprio Domínio ativo (sem Domain Clash), o efeito de acerto garantido ignora obstáculos internos!
+        if (_activeDomains.Any(d => d.OwnerEntityId == casterEntityId && d.SureHit && !d.IsClashing && d.Contains(from) && d.Contains(to)))
+            return true;
+
+        return _grid.HasLineOfSight(from, to);
+    }
+
+    private void StepTemporaryConstructsAndDomains(List<OutboundEnvelope> outbox)
+    {
+        // 1. Paredes temporárias expiradas restauram o piso original
+        for (var i = _temporaryWalls.Count - 1; i >= 0; i--)
+        {
+            var wall = _temporaryWalls[i];
+            if (CurrentTick < wall.ExpiresAtTick)
+                continue;
+
+            _temporaryWalls.RemoveAt(i);
+            _grid.SetTerrain(wall.Coord, wall.OriginalTerrain);
+            RefreshViewportForNearbyPlayers(wall.Coord, outbox);
+        }
+
+        // 2. Armadilhas expiradas
+        _groundTraps.RemoveAll(t => CurrentTick >= t.ExpiresAtTick);
+
+        // 3. Invocações expiradas
+        foreach (var expiredSummon in _actors.Values.Where(a => a.IsSummon && CurrentTick >= a.SummonExpiresAtTick).ToList())
+            DespawnActor(expiredSummon.EntityId, outbox);
+
+        // 4. Pulsos e expiração de Domínios Espaciais
+        var removedDomain = false;
+        for (var i = _activeDomains.Count - 1; i >= 0; i--)
+        {
+            var dom = _activeDomains[i];
+            if (CurrentTick >= dom.ExpiresAtTick || !_actors.ContainsKey(dom.OwnerEntityId))
+            {
+                _activeDomains.RemoveAt(i);
+                removedDomain = true;
+                continue;
+            }
+
+            if (CurrentTick < dom.NextPulseTick)
+                continue;
+
+            dom.NextPulseTick = CurrentTick + Math.Max((ushort)5, dom.PulseIntervalTicks);
+
+            // Se estiver em Domain Clash equilibrado, os sure-hits se cancelam mutuamente!
+            if (dom.IsClashing)
+                continue;
+
+            var owner = _actors[dom.OwnerEntityId];
+            var perimeterTiles = new List<TileCoord>();
+            for (var dy = -dom.RadiusSqm; dy <= dom.RadiusSqm; dy++)
+            {
+                for (var dx = -dom.RadiusSqm; dx <= dom.RadiusSqm; dx++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) == dom.RadiusSqm)
+                        perimeterTiles.Add(new TileCoord(dom.Center.X + dx, dom.Center.Y + dy, dom.Center.Z));
+                }
+            }
+            BroadcastToAoiPlayers(dom.Center, new TileEffectVfxPacket(dom.SkillId, dom.Visual, 8, perimeterTiles), outbox);
+
+            foreach (var id in _aoi.QueryViewport(dom.Center, dom.RadiusSqm, dom.RadiusSqm))
+            {
+                if (id == dom.OwnerEntityId || !_actors.TryGetValue(id, out var target) || target.Hp <= 0)
+                    continue;
+                if (dom.OwnerIsMonster && target.IsMonster)
+                    continue;
+                if (target.IsSummon && target.OwnerEntityId == dom.OwnerEntityId)
+                    continue;
+
+                var tBody = _grid.GetEntity(id);
+                if (tBody is null || !dom.Contains(tBody.Position) || _grid.IsProtectionZone(tBody.Position))
+                    continue;
+
+                ApplyDamage(owner, target, dom.PulseDamage, dom.Element, outbox, allowParry: !dom.SureHit);
+            }
+        }
+
+        if (removedDomain)
+            SpatialDomainRules.RefreshClashFlags(_activeDomains);
+    }
+
+    private void StepPeriodicDotsAndShields(List<OutboundEnvelope> outbox)
+    {
+        foreach (var actor in _actors.Values.ToList())
+        {
+            if (actor.Hp <= 0)
+                continue;
+
+            if (actor.ShieldHp > 0 && CurrentTick >= actor.ShieldUntilTick)
+                actor.ShieldHp = 0;
+
+            for (var i = actor.ActiveDots.Count - 1; i >= 0; i--)
+            {
+                var dot = actor.ActiveDots[i];
+                if (CurrentTick > dot.EndTick)
+                {
+                    actor.ActiveDots.RemoveAt(i);
+                    continue;
+                }
+
+                if (CurrentTick >= dot.NextTick)
+                {
+                    actor.ActiveDots[i] = dot with { NextTick = CurrentTick + Math.Max((ushort)1, dot.IntervalTicks) };
+                    var source = _actors.GetValueOrDefault(dot.SourceEntityId) ?? actor;
+                    ApplyDamage(source, actor, dot.DamagePerTick, dot.Element, outbox, allowParry: false);
+                    if (actor.Hp <= 0)
+                        break;
                 }
             }
         }
@@ -504,8 +1010,9 @@ public sealed class AuthoritativeWorldLoop
 
             if (_grid.GetOccupyingEntityId(tile) is { } id && id != caster.EntityId && seen.Add(id) && _actors.TryGetValue(id, out var target) && target.Hp > 0)
             {
-                // Monstros não causam fogo amigo em outros monstros
-                if (caster.IsMonster && target.IsMonster)
+                if (caster.IsMonster && target.IsMonster && !caster.IsSummon && !target.IsSummon)
+                    continue;
+                if (target.IsSummon && target.OwnerEntityId == caster.EntityId)
                     continue;
                 results.Add(target);
             }
@@ -516,7 +1023,7 @@ public sealed class AuthoritativeWorldLoop
     {
         foreach (var attacker in _actors.Values.ToList())
         {
-            if (attacker.Hp <= 0 || attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
+            if (attacker.Hp <= 0 || CurrentTick < attacker.MovementLockedUntilTick || attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
                 continue;
 
             if (!_actors.TryGetValue(attacker.LockedTargetEntityId, out var target) || target.Hp <= 0)
@@ -537,7 +1044,7 @@ public sealed class AuthoritativeWorldLoop
             if (dist > attacker.AutoAttackRangeSqm)
                 continue;
 
-            if (!_grid.HasLineOfSight(aBody.Position, tBody.Position))
+            if (!HasEffectiveLineOfSight(attacker.EntityId, aBody.Position, tBody.Position))
                 continue;
 
             aBody.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - aBody.Position.X, tBody.Position.Y - aBody.Position.Y, aBody.Facing);
@@ -554,7 +1061,13 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
-    private void ApplyDamage(LiveActorState attacker, LiveActorState target, int rawDamage, DamageElement element, List<OutboundEnvelope> outbox)
+    private void ApplyDamage(
+        LiveActorState attacker,
+        LiveActorState target,
+        int rawDamage,
+        DamageElement element,
+        List<OutboundEnvelope> outbox,
+        bool allowParry = true)
     {
         if (target.Hp <= 0)
             return;
@@ -563,8 +1076,27 @@ public sealed class AuthoritativeWorldLoop
         var mult = isCrit ? 1.50 : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
+        mult *= target.IncomingDamageVowMultiplier;
+
+        // Janela real de Parry/Contra-golpe em ticks!
+        var parried = allowParry && CurrentTick <= target.ParryUntilTick;
+        if (parried)
+        {
+            mult *= 0.35;
+            target.ParryUntilTick = 0;
+            target.ParryRiposteReadyUntilTick = CurrentTick + 60; // 3s para ativar riposte condicional
+        }
 
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (target.BaseDefense * 0.45)));
+
+        // Escudo temporário absorve dano antes da Vida
+        if (target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
+        {
+            var absorbed = Math.Min(target.ShieldHp, finalDmg);
+            target.ShieldHp -= absorbed;
+            finalDmg -= absorbed;
+        }
+
         target.Hp = Math.Max(0, target.Hp - finalDmg);
 
         var tPos = _grid.GetEntity(target.EntityId)?.Position ?? target.HomeSpawn;
@@ -573,11 +1105,17 @@ public sealed class AuthoritativeWorldLoop
             new CombatHitEventPacket(attacker.EntityId, target.EntityId, tPos, finalDmg, IsHeal: false, isCrit, (byte)element, target.Hp, target.MaxHp),
             outbox);
 
-        if (!target.IsMonster)
+        if (IsHumanPlayer(target))
         {
             outbox.Add(new OutboundEnvelope(
                 target.EntityId,
                 new VitalsAndCooldownDeltaPacket(target.EntityId, target.Hp, target.MaxHp, target.PrimaryResource, target.MaxPrimaryResource, null, 0, null, 0)));
+        }
+
+        if (parried && target.Hp > 0 && attacker.EntityId != target.EntityId && attacker.Hp > 0)
+        {
+            var counterDmg = Math.Max(4, (int)Math.Round(target.BaseAttackPower * target.ParryCounterMultiplier));
+            ApplyDamage(target, attacker, counterDmg, DamageElement.Physical, outbox, allowParry: false);
         }
 
         if (target.Hp <= 0)
@@ -586,23 +1124,34 @@ public sealed class AuthoritativeWorldLoop
 
     private void HandleActorDeath(LiveActorState killer, LiveActorState victim, List<OutboundEnvelope> outbox)
     {
+        if (victim.IsSummon)
+        {
+            DespawnActor(victim.EntityId, outbox);
+            return;
+        }
+
         if (victim.IsMonster)
         {
+            var xpOwner = killer.IsSummon ? _actors.GetValueOrDefault(killer.OwnerEntityId) : killer;
             var xpGain = 25 + (victim.Level * 20);
-            if (!killer.IsMonster)
-                GrantPlayerXp(killer, xpGain, outbox);
+            if (xpOwner is not null && IsHumanPlayer(xpOwner))
+                GrantPlayerXp(xpOwner, xpGain, outbox);
 
             if (victim.MonsterTemplateId is not null)
-                _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + 200, victim.MonsterTemplateId, victim.HomeSpawn)); // 10s respawn
+                _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + 200, victim.MonsterTemplateId, victim.HomeSpawn));
 
             DespawnActor(victim.EntityId, outbox);
             return;
         }
 
-        // Morte de jogador: reviver imediatamente no Templo Seguro (PZ) com vida cheia
         victim.LockedTargetEntityId = 0;
+        victim.ActiveDots.Clear();
+        victim.MovementLockedUntilTick = 0;
         victim.Hp = victim.MaxHp;
         victim.PrimaryResource = victim.MaxPrimaryResource;
+
+        if (_activeDomains.RemoveAll(d => d.OwnerEntityId == victim.EntityId) > 0)
+            SpatialDomainRules.RefreshClashFlags(_activeDomains);
 
         var respawnPos = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, StarterRegionMapBuilder.TempleSpawn);
         var oldPos = _grid.GetEntity(victim.EntityId)?.Position ?? respawnPos;
@@ -642,9 +1191,9 @@ public sealed class AuthoritativeWorldLoop
 
     public static long XpForNextLevel(int level) => 50L + (level * level * 20L);
 
-    private void StepNaturalRegen(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    private void StepNaturalRegen(List<OutboundEnvelope> outbox)
     {
-        foreach (var player in _actors.Values.Where(a => !a.IsMonster && a.Hp > 0))
+        foreach (var player in _actors.Values.Where(a => IsHumanPlayer(a) && a.Hp > 0))
         {
             var pos = _grid.GetEntity(player.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
@@ -662,22 +1211,30 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
-    private void StepMonstersRealtimeAi(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    private void StepMonstersAndSummonsRealtimeAi(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
-        foreach (var mon in _actors.Values.Where(a => a.IsMonster && a.Hp > 0).ToList())
+        foreach (var aiActor in _actors.Values.Where(a => (a.IsMonster || a.IsSummon) && a.Hp > 0).ToList())
         {
-            var mBody = _grid.GetEntity(mon.EntityId);
+            if (CurrentTick < aiActor.MovementLockedUntilTick)
+                continue;
+
+            var mBody = _grid.GetEntity(aiActor.EntityId);
             if (mBody is null)
                 continue;
 
-            // Adquire ou valida alvo jogador fora de PZ
+            if (aiActor.IsSummon)
+            {
+                StepSummonAi(aiActor, mBody, outbox);
+                continue;
+            }
+
             LiveActorState? target = null;
-            if (mon.LockedTargetEntityId != 0 && _actors.TryGetValue(mon.LockedTargetEntityId, out var curTarget) && curTarget.Hp > 0)
+            if (aiActor.LockedTargetEntityId != 0 && _actors.TryGetValue(aiActor.LockedTargetEntityId, out var curTarget) && curTarget.Hp > 0)
             {
                 var tb = _grid.GetEntity(curTarget.EntityId);
                 if (tb is not null && tb.Position.IsSameFloor(mBody.Position) &&
                     !_grid.IsProtectionZone(tb.Position) &&
-                    mBody.Position.ChebyshevDistance2D(tb.Position) <= mon.AggroRadiusSqm + 3)
+                    mBody.Position.ChebyshevDistance2D(tb.Position) <= aiActor.AggroRadiusSqm + 3)
                 {
                     target = curTarget;
                 }
@@ -685,17 +1242,17 @@ public sealed class AuthoritativeWorldLoop
 
             if (target is null)
             {
-                mon.LockedTargetEntityId = 0;
+                aiActor.LockedTargetEntityId = 0;
                 var bestDist = int.MaxValue;
-                foreach (var candidateId in _aoi.QueryViewport(mBody.Position, mon.AggroRadiusSqm, mon.AggroRadiusSqm))
+                foreach (var candidateId in _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm, aiActor.AggroRadiusSqm))
                 {
-                    if (!_actors.TryGetValue(candidateId, out var p) || p.IsMonster || p.Hp <= 0)
+                    if (!_actors.TryGetValue(candidateId, out var p) || (p.IsMonster && !p.IsSummon) || p.Hp <= 0)
                         continue;
                     var pb = _grid.GetEntity(p.EntityId);
                     if (pb is null || _grid.IsProtectionZone(pb.Position))
                         continue;
                     var d = mBody.Position.ChebyshevDistance2D(pb.Position);
-                    if (d <= mon.AggroRadiusSqm && d < bestDist)
+                    if (d <= aiActor.AggroRadiusSqm && d < bestDist)
                     {
                         bestDist = d;
                         target = p;
@@ -703,7 +1260,7 @@ public sealed class AuthoritativeWorldLoop
                 }
 
                 if (target is not null)
-                    mon.LockedTargetEntityId = target.EntityId;
+                    aiActor.LockedTargetEntityId = target.EntityId;
             }
 
             if (target is null)
@@ -712,33 +1269,42 @@ public sealed class AuthoritativeWorldLoop
             var targetBody = _grid.GetEntity(target.EntityId)!;
             var dist = mBody.Position.ChebyshevDistance2D(targetBody.Position);
 
-            // Persegue se longe do alcance preferido; recua (kite) se for criatura à distância e o jogador colou em 1 sqm!
             if (CurrentTick >= mBody.NextStepAllowedTick)
             {
-                if (dist > mon.PreferredAiRangeSqm)
-                {
-                    var dir = ChooseStepDirectionToward(mBody.Position, targetBody.Position);
-                    HandleMoveIntent(mon, dir, outbox);
-                }
-                else if (mon.PreferredAiRangeSqm >= 3 && dist == 1)
-                {
-                    var retreatDir = ChooseStepDirectionToward(targetBody.Position, mBody.Position);
-                    HandleMoveIntent(mon, retreatDir, outbox);
-                }
+                if (dist > aiActor.PreferredAiRangeSqm)
+                    HandleMoveIntent(aiActor, ChooseStepDirectionToward(mBody.Position, targetBody.Position), outbox);
+                else if (aiActor.PreferredAiRangeSqm >= 3 && dist == 1)
+                    HandleMoveIntent(aiActor, ChooseStepDirectionToward(targetBody.Position, mBody.Position), outbox);
             }
 
-            // Tenta usar skill declarativa do template do monstro quando em alcance
-            if (mon.MonsterTemplateId is not null &&
-                content.Monsters.TryGetValue(mon.MonsterTemplateId, out var tmpl) &&
+            if (aiActor.MonsterTemplateId is not null &&
+                content.Monsters.TryGetValue(aiActor.MonsterTemplateId, out var tmpl) &&
                 tmpl.SkillIds.Count > 0)
             {
                 var skId = tmpl.SkillIds[0];
                 if (content.Skills.TryGetValue(skId, out var sk) && dist <= Math.Max(1, sk.RangeSqm))
                 {
                     var facing = GridDirectionExtensions.FromVector(targetBody.Position.X - mBody.Position.X, targetBody.Position.Y - mBody.Position.Y, mBody.Facing);
-                    HandleUseSkillIntent(mon, new UseSkillIntentPacket(skId, facing, target.EntityId, targetBody.Position), content, outbox);
+                    HandleUseSkillIntent(aiActor, new UseSkillIntentPacket(skId, facing, target.EntityId, targetBody.Position), content, outbox);
                 }
             }
+        }
+    }
+
+    private void StepSummonAi(LiveActorState summon, SpatialEntityBody sBody, List<OutboundEnvelope> outbox)
+    {
+        if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner))
+            return;
+
+        summon.LockedTargetEntityId = owner.LockedTargetEntityId;
+        if (summon.LockedTargetEntityId != 0 && _actors.TryGetValue(summon.LockedTargetEntityId, out var target) && _grid.GetEntity(target.EntityId) is { } tBody)
+        {
+            if (sBody.Position.ChebyshevDistance2D(tBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
+                HandleMoveIntent(summon, ChooseStepDirectionToward(sBody.Position, tBody.Position), outbox);
+        }
+        else if (_grid.GetEntity(owner.EntityId) is { } oBody && sBody.Position.ChebyshevDistance2D(oBody.Position) > 2 && CurrentTick >= sBody.NextStepAllowedTick)
+        {
+            HandleMoveIntent(summon, ChooseStepDirectionToward(sBody.Position, oBody.Position), outbox);
         }
     }
 
@@ -755,12 +1321,10 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
-    private static GridDirection ChooseStepDirectionToward(TileCoord from, TileCoord to)
-    {
-        var dx = Math.Sign(to.X - from.X);
-        var dy = Math.Sign(to.Y - from.Y);
+    private static bool IsHumanPlayer(LiveActorState actor) => !actor.IsMonster && !actor.IsSummon;
 
-        return (dx, dy) switch
+    private static GridDirection ChooseStepDirectionToward(TileCoord from, TileCoord to) =>
+        (Math.Sign(to.X - from.X), Math.Sign(to.Y - from.Y)) switch
         {
             (0, -1) => GridDirection.North,
             (1, 0) => GridDirection.East,
@@ -772,6 +1336,14 @@ public sealed class AuthoritativeWorldLoop
             (-1, -1) => GridDirection.NorthWest,
             _ => GridDirection.South
         };
+
+    private void RefreshViewportForNearbyPlayers(TileCoord changedCoord, List<OutboundEnvelope> outbox)
+    {
+        foreach (var observerId in _aoi.QueryViewport(changedCoord, halfWidthSqm: 12, halfHeightSqm: 10))
+        {
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && _grid.GetEntity(observerId) is { } ob)
+                SendViewportIfMovedFar(obs, ob.Position, force: true, outbox);
+        }
     }
 
     private void SendViewportIfMovedFar(LiveActorState player, TileCoord pos, bool force, List<OutboundEnvelope> outbox)
@@ -805,9 +1377,7 @@ public sealed class AuthoritativeWorldLoop
                 continue;
 
             if (_actors.TryGetValue(visibleId, out var ent) && _grid.GetEntity(visibleId) is { } entBody)
-            {
                 outbox.Add(new OutboundEnvelope(observer.EntityId, BuildSpawnPacket(ent, entBody)));
-            }
         }
     }
 
@@ -820,24 +1390,21 @@ public sealed class AuthoritativeWorldLoop
         var pkt = BuildSpawnPacket(spawned, body);
         foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
         {
-            if (!_actors.TryGetValue(observerId, out var obs) || obs.IsMonster)
-                continue;
-
-            if (obs.KnownAoiEntities.Add(spawned.EntityId))
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiEntities.Add(spawned.EntityId))
                 outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
         }
     }
 
-    private void SyncMonsterVisibilityForNearbyPlayers(LiveActorState monster, TileCoord pos, List<OutboundEnvelope> outbox)
+    private void SyncEntityVisibilityForNearbyPlayers(LiveActorState entity, TileCoord pos, List<OutboundEnvelope> outbox)
     {
-        var body = _grid.GetEntity(monster.EntityId);
+        var body = _grid.GetEntity(entity.EntityId);
         if (body is null)
             return;
 
-        var spawnPkt = BuildSpawnPacket(monster, body);
+        var spawnPkt = BuildSpawnPacket(entity, body);
         foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
         {
-            if (_actors.TryGetValue(observerId, out var obs) && !obs.IsMonster && obs.KnownAoiEntities.Add(monster.EntityId))
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiEntities.Add(entity.EntityId))
                 outbox.Add(new OutboundEnvelope(obs.EntityId, spawnPkt));
         }
     }
@@ -846,7 +1413,7 @@ public sealed class AuthoritativeWorldLoop
     {
         foreach (var observerId in _aoi.QueryViewport(origin, halfWidthSqm: 12, halfHeightSqm: 10))
         {
-            if (observerId != excludeEntityId && _actors.TryGetValue(observerId, out var obs) && !obs.IsMonster)
+            if (observerId != excludeEntityId && _actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs))
                 outbox.Add(new OutboundEnvelope(observerId, packet));
         }
     }
@@ -855,7 +1422,7 @@ public sealed class AuthoritativeWorldLoop
         new(
             actor.EntityId,
             actor.Name,
-            actor.IsMonster,
+            actor.IsMonster || actor.IsSummon,
             body.Position,
             body.Facing,
             actor.OutfitId,

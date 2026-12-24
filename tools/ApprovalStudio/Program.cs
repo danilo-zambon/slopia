@@ -12,10 +12,11 @@ public static class Program
             var payload = ContentBundleCompiler.ReadDirectoryPayload(dataDir);
             var report = ApprovalPipeline.AuditPayload(payload);
 
-            Console.WriteLine($"[ApprovalStudio] SchemaErrors={report.SchemaErrors.Count} | IpLeaks={report.IpLeaks.Count} | SkillsAudited={report.PowerEvaluations.Count} | Approved={report.IsApproved}");
+            Console.WriteLine($"[ApprovalStudio] SchemaErrors={report.SchemaErrors.Count} | IpLeaks={report.IpLeaks.Count} | SkillsAudited={report.PowerEvaluations.Count} | Simulated={report.SimulationResults.Count(s => s.Passed)}/{report.SimulationResults.Count} | Approved={report.IsApproved}");
             foreach (var eval in report.PowerEvaluations)
             {
-                Console.WriteLine($"  - {eval.SkillId} [{eval.Grade}]: Raw={eval.RawOutputScore:F1}, Divisor={eval.ConstraintDivisor:F2}, PowerIndex={eval.EffectivePowerIndex:F2}, Approved={eval.IsApproved}");
+                var sim = report.SimulationResults.FirstOrDefault(s => s.SkillId == eval.SkillId);
+                Console.WriteLine($"  - {eval.SkillId} [{eval.Grade}]: Raw={eval.RawOutputScore:F1}, Divisor={eval.ConstraintDivisor:F2}, PowerIndex={eval.EffectivePowerIndex:F2}, SimCasts={sim?.TotalCastsExecuted ?? 0}, Approved={eval.IsApproved && (sim?.Passed ?? false)}");
             }
 
             return report.IsApproved ? 0 : 1;

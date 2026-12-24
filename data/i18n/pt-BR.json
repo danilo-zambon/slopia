@@ -54,6 +54,19 @@
   "skill.sovereign_abyss_horizon.desc": "Expande um {{term.domain_horizon}} de 5 sqm ao redor do conjurador com barreira física e acerto garantido sob {{term.binding_pact}}.",
   "vow.expose_vital_core.desc": "Exige estar abaixo de 45% de Vida, consome 18% da Vida máxima e revela a aura a todos na região.",
 
+  "skill.mirror_parry_stance.name": "Guarda do Reflexo Solar",
+  "skill.mirror_parry_stance.desc": "Abre janela de aparar de 600ms em {{term.vital_flux}}, reduzindo o impacto em 65% e devolvendo contra-corte imediato.",
+  "skill.gravity_pull_hook.name": "Âncora de Tração Astral",
+  "skill.gravity_pull_hook.desc": "Dispara um vetor de {{term.astral_grimoire}} que causa dano e puxa o alvo em 2 sqm na direção do conjurador.",
+  "skill.fracture_seal_detonate.name": "Ruptura do Selo Marcado",
+  "skill.fracture_seal_detonate.desc": "Consome a marca ativa no alvo para detonar {{term.umbral_ether}} concentrado e recuperar recurso.",
+  "skill.astral_prism_wall.name": "Muralha de Prisma Efêmero",
+  "skill.astral_prism_wall.desc": "Ergue uma parede sólida de cristal de {{term.astral_grimoire}} no sqm mirado por 4 segundos, cortando passagem e visão.",
+  "skill.vow_snare_sigil.name": "Símbolo Oculto de Contenção",
+  "skill.vow_snare_sigil.desc": "Planta uma armadilha de {{term.vow_aura}} no piso que explode e enraíza o primeiro inimigo que pisar no tile.",
+  "skill.sentinel_echo_summon.name": "Manifestar Guardião de Ressonância",
+  "skill.sentinel_echo_summon.desc": "Materializa um guardião físico de {{term.spirit_resonance}} que ocupa tile real, bloqueia corredores e ataca o alvo travado.",
+
   "monster.feral_stalker.name": "Rastreador das Cinzas",
   "monster.ruin_sentinel.name": "Sentinela do Obelisco"
 }

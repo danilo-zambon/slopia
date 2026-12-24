@@ -4,7 +4,7 @@
 
 - **Fase 0 — Fundação Clean-Core, Backup v6, Schemas, Glossário `i18n` & Hot-Reload** *(Concluída)*
 - **Fase 1 — Vertical Slice Tempo Real Estilo Tibia (Grid + `PixelArt/` + Auto-Attack + Magias `sqm` c/ VFX Próprios)** *(Concluída)*
-- **Fase 2 — Effect DSL Espacial Completa, Índice de Poder Assimétrico & Simulador Headless 20 Hz**
+- **Fase 2 — Effect DSL Espacial Completa, Índice de Poder Assimétrico & Simulador Headless 20 Hz** *(Concluída)*
 - **Fase 3 — Approval Studio (`Ollama`) & 1º Pacote Curado das 18 Obras (Foco Top 5)**
 - **Fase 4 — Personalização Extrema (Fontes Duplas + Individualidade + Constelação em Dados + PvP `???` + Ressonância)**
 - **Fase 5 — Mundo Multi-Andar em Dados, IA Espacial de Monstros/Bosses, Contas `1:N` & Economia/PvP Tibia**
