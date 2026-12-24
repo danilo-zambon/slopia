@@ -28,6 +28,7 @@ public sealed class Phase0FoundationTests
             new SetTargetIntentPacket(9001UL),
             new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, 9001UL, new TileCoord(12, -4, -1)),
             new SayChatIntentPacket(1, "Pronto para a hunt!", null),
+            new SetCombatModesIntentPacket(FightStance.Offensive, ChaseMode.Chase),
             new AuthResultPacket(true, string.Empty, "acc_01", [new AccountCharacterEntry("chr_01", "Auron", 12, "umbral_vessel", "spirit_blade")]),
             new EnterWorldPacket(501UL, 1020UL, 20, new TileCoord(100, 200, 0), "deadbeef"),
             new EntitySpawnPacket(502UL, "monster.feral_stalker.name", true, new TileCoord(102, 200, 0), GridDirection.West, 27, 1, 1, 140, 140),

@@ -323,14 +323,14 @@
     "requiresLineOfSight": false,
     "cooldownMs": 5000,
     "castTimeMs": 0,
-    "resourceCost": 18,
+    "resourceCost": 22,
     "hpPercentCost": 0.0,
     "conditions": [],
     "bindingVow": null,
     "effects": [
       { "op": "Displacement", "displacementSqm": 2 },
-      { "op": "ShieldBarrier", "scalingStat": "Focus", "potencyMultiplier": 1.95, "durationMs": 4000 },
-      { "op": "ResourceDelta", "potencyMultiplier": 1.10 }
+      { "op": "ShieldBarrier", "scalingStat": "Focus", "potencyMultiplier": 1.65, "durationMs": 4000 },
+      { "op": "SpeedModifier", "scalingStat": "Agility", "potencyMultiplier": 1.35, "durationMs": 3000 }
     ],
     "visual": { "archetype": "LightningChain", "primaryColorHex": "#00E5FF", "secondaryColorHex": "#1A237E", "accentColorHex": "#FFFFFF", "seed": 41013, "frameCount": 6, "scale": 1.05 }
   },
@@ -342,7 +342,7 @@
     "grade": "Grade2",
     "targeting": "CrosshairTileMask",
     "exhaustGroupId": "support",
-    "tileMaskId": "adjacent_ring_3x3",
+    "tileMaskId": "freeform_sigil_5x5",
     "rangeSqm": 5,
     "requiresLineOfSight": true,
     "cooldownMs": 11000,
@@ -366,12 +366,13 @@
     "powerSourceId": "umbral_vessel",
     "grade": "SemiSpecial",
     "targeting": "CenteredMask",
-    "exhaustGroupId": "attack",
-    "tileMaskId": "cross_explosion_5x5",
+    "exhaustGroupId": "special",
+    "tileMaskId": "hollow_ring_5x5",
     "rangeSqm": 3,
     "requiresLineOfSight": true,
     "cooldownMs": 22000,
     "castTimeMs": 950,
+    "impactDelayMs": 1000,
     "resourceCost": 78,
     "hpPercentCost": 0.12,
     "conditions": [

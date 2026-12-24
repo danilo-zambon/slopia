@@ -39,6 +39,13 @@ public sealed class LiveActorState
     public int MaxPrimaryResource { get; set; } = 100;
     public int BaseAttackPower { get; set; } = 22;
     public int BaseDefense { get; set; } = 6;
+    public int Agility { get; set; }
+    public FightStance Stance { get; set; } = FightStance.Balanced;
+    public ChaseMode Chase { get; set; } = ChaseMode.Stand;
+    public ulong ManualMoveOverrideUntilTick { get; set; }
+    public ulong GlobalCooldownUntilTick { get; set; }
+    public double ActiveSpeedEffectMultiplier { get; set; } = 1.0;
+    public ulong ActiveSpeedEffectUntilTick { get; set; }
     public int AutoAttackRangeSqm { get; set; } = 1;
     public ushort AutoAttackIntervalTicks { get; set; } = 32;
     public int PreferredAiRangeSqm { get; set; } = 1;
@@ -76,6 +83,13 @@ public sealed record PendingBossTelegraph(
     IReadOnlyList<TileCoord> LockedWarningTiles,
     SkillVisualSpec Visual);
 
+public sealed record PendingDelayedSkillImpact(
+    ulong CasterEntityId,
+    SpatialSkillDefinition Skill,
+    bool IsOffensive,
+    IReadOnlyList<TileCoord> LockedTiles,
+    ulong DetonateAtTick);
+
 /// <summary>
 /// Loop autoritativo determinístico de 20 Hz do mundo em tempo real com suporte completo às 14 operações
 /// da Effect DSL espacial (DoT, Escudos, Parry/Counter em ticks, Marcas/Detonação, Empurrão/Puxão/Dash,
@@ -97,6 +111,7 @@ public sealed class AuthoritativeWorldLoop
     private readonly List<GroundTrapInstance> _groundTraps = [];
     private readonly List<ActiveSpatialDomain> _activeDomains = [];
     private readonly List<PendingBossTelegraph> _bossTelegraphs = [];
+    private readonly List<PendingDelayedSkillImpact> _delayedSkillImpacts = [];
     private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
     private ulong _nextEntityId = 1000;
 
@@ -108,6 +123,7 @@ public sealed class AuthoritativeWorldLoop
     public IReadOnlyList<GroundTrapInstance> GroundTraps => _groundTraps;
     public IReadOnlyList<TemporaryWallInstance> TemporaryWalls => _temporaryWalls;
     public IReadOnlyList<PendingBossTelegraph> BossTelegraphs => _bossTelegraphs;
+    public IReadOnlyList<PendingDelayedSkillImpact> DelayedSkillImpacts => _delayedSkillImpacts;
     public IReadOnlyDictionary<string, WorldCorpseContainer> WorldCorpses => _worldCorpses;
 
     public bool CanLogoutSafely(ulong actorEntityId) =>
@@ -118,6 +134,13 @@ public sealed class AuthoritativeWorldLoop
         _contentStore = contentStore;
         _grid = grid ?? new WorldGrid3D();
         _rng = new DeterministicRng(rngSeed);
+        ApplyTerrainMovementRules(_contentStore.Current);
+    }
+
+    private void ApplyTerrainMovementRules(ImmutableWorldContent content)
+    {
+        foreach (var rule in content.TerrainMovementRules.Values)
+            _grid.SetTerrainStepCostMultiplier(rule.Terrain, rule.StepCostMultiplier);
     }
 
     public ulong AllocateEntityId() => Interlocked.Increment(ref _nextEntityId);
@@ -224,6 +247,7 @@ public sealed class AuthoritativeWorldLoop
 
         if (_contentStore.TryCommitStagedAtTickBoundary(out var updatedContent) && updatedContent is not null)
         {
+            ApplyTerrainMovementRules(updatedContent);
             var notify = new ContentVersionChangedPacket(updatedContent.ContentHash, updatedContent.Revision);
             foreach (var actor in _actors.Values.Where(IsHumanPlayer))
                 outbox.Add(new OutboundEnvelope(actor.EntityId, notify));
@@ -240,6 +264,7 @@ public sealed class AuthoritativeWorldLoop
             switch (cmd.Intent)
             {
                 case MoveStepIntentPacket move:
+                    actor.ManualMoveOverrideUntilTick = CurrentTick + 8;
                     HandleMoveIntent(actor, move.Direction, outbox);
                     break;
 
@@ -248,6 +273,13 @@ public sealed class AuthoritativeWorldLoop
                         target.TargetEntityId != actor.EntityId && _actors.ContainsKey(target.TargetEntityId)
                             ? target.TargetEntityId
                             : 0UL;
+                    break;
+
+                case SetCombatModesIntentPacket modes:
+                    if (Enum.IsDefined(modes.Stance))
+                        actor.Stance = modes.Stance;
+                    if (Enum.IsDefined(modes.Chase))
+                        actor.Chase = modes.Chase;
                     break;
 
                 case UseSkillIntentPacket cast:
@@ -264,8 +296,10 @@ public sealed class AuthoritativeWorldLoop
             }
         }
 
+        StepPlayerChaseMovement(outbox);
         StepTemporaryConstructsAndDomains(outbox);
         StepPendingBossTelegraphs(content, outbox);
+        StepPendingDelayedSkills(content, outbox);
         StepPeriodicDotsAndShields(outbox);
 
         if (CurrentTick % SimClock.TickRateHz == 0)
@@ -278,24 +312,26 @@ public sealed class AuthoritativeWorldLoop
         return outbox;
     }
 
-    private void HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
+    private bool HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
     {
         if (CurrentTick < actor.MovementLockedUntilTick)
-            return;
+            return false;
 
         var bodyBefore = _grid.GetEntity(actor.EntityId);
         if (bodyBefore is null)
-            return;
+            return false;
+
+        RefreshEntityEffectiveSpeed(actor, bodyBefore, _contentStore.Current.CombatRules);
 
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
 
         // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé
         if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains))
-            return;
+            return false;
 
         if (!_grid.TryStepEntity(actor.EntityId, dir, CurrentTick, out var from, out var to, out var stepTicks))
-            return;
+            return false;
 
         actor.LastMovedAtTick = CurrentTick;
 
@@ -338,6 +374,103 @@ public sealed class AuthoritativeWorldLoop
 
         // Verifica acionamento de Armadilhas de Piso (SpawnGroundTrap) no tile pisado
         CheckGroundTrapsTriggeredOnStep(actor, to, outbox);
+        return true;
+    }
+
+    private void RefreshEntityEffectiveSpeed(LiveActorState actor, SpatialEntityBody body, CombatRulesDefinition rules)
+    {
+        if (actor.ActiveSpeedEffectMultiplier != 1.0 && CurrentTick >= actor.ActiveSpeedEffectUntilTick)
+            actor.ActiveSpeedEffectMultiplier = 1.0;
+
+        // Mantém SpeedMultiplier = 1.0 para personagens Nv.1 com Agility=0 sem efeito ativo (preservando invariantes base),
+        // e escala dinamicamente com Agility, Nível (quando Agility > 0) e efeitos Haste/Slow!
+        var statFactor = 1.0 + (actor.Agility * rules.AgilitySpeedBonusPerPoint)
+            + (actor.Agility > 0 ? Math.Max(0, actor.Level - 1) * rules.LevelSpeedBonusPerLevel : 0.0);
+
+        body.SpeedMultiplier = Math.Clamp(statFactor * actor.ActiveSpeedEffectMultiplier, 0.25, 4.0);
+    }
+
+    private void StepPlayerChaseMovement(List<OutboundEnvelope> outbox)
+    {
+        foreach (var player in _actors.Values.Where(a =>
+                     IsHumanPlayer(a) &&
+                     a.Hp > 0 &&
+                     a.Chase == ChaseMode.Chase &&
+                     a.LockedTargetEntityId != 0 &&
+                     CurrentTick >= a.ManualMoveOverrideUntilTick &&
+                     CurrentTick >= a.MovementLockedUntilTick).ToList())
+        {
+            if (!_actors.TryGetValue(player.LockedTargetEntityId, out var target) || target.Hp <= 0)
+            {
+                player.LockedTargetEntityId = 0;
+                continue;
+            }
+
+            var pBody = _grid.GetEntity(player.EntityId);
+            var tBody = _grid.GetEntity(target.EntityId);
+            if (pBody is null || tBody is null || !pBody.Position.IsSameFloor(tBody.Position))
+                continue;
+
+            if (_grid.IsProtectionZone(tBody.Position))
+                continue;
+
+            if (CurrentTick < pBody.NextStepAllowedTick)
+                continue;
+
+            var dist = pBody.Position.ChebyshevDistance2D(tBody.Position);
+            if (dist > Math.Max(1, player.AutoAttackRangeSqm))
+                TryStepToward(player, tBody.Position, outbox);
+        }
+    }
+
+    private bool TryStepToward(LiveActorState actor, TileCoord targetPos, List<OutboundEnvelope> outbox)
+    {
+        var body = _grid.GetEntity(actor.EntityId);
+        if (body is null)
+            return false;
+
+        var dx = targetPos.X - body.Position.X;
+        var dy = targetPos.Y - body.Position.Y;
+        if (dx == 0 && dy == 0)
+            return false;
+
+        var candidates = new List<GridDirection>(3);
+        var sx = Math.Sign(dx);
+        var sy = Math.Sign(dy);
+
+        // Quando um eixo domina, o passo ortogonal reduz a distância Chebyshev na metade do tempo de um diagonal!
+        if (Math.Abs(dx) > Math.Abs(dy))
+        {
+            candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
+            if (sy != 0)
+            {
+                candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
+                candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
+            }
+        }
+        else if (Math.Abs(dy) > Math.Abs(dx))
+        {
+            candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
+            if (sx != 0)
+            {
+                candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
+                candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
+            }
+        }
+        else
+        {
+            candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
+            candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
+            candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
+        }
+
+        foreach (var dir in candidates)
+        {
+            if (HandleMoveIntent(actor, dir, outbox))
+                return true;
+        }
+
+        return false;
     }
 
     private void CheckGroundTrapsTriggeredOnStep(LiveActorState stepper, TileCoord steppedCoord, List<OutboundEnvelope> outbox)
@@ -392,9 +525,13 @@ public sealed class AuthoritativeWorldLoop
             RealtimeEffectOpKind.PeriodicDamage or
             RealtimeEffectOpKind.ConsumeMark or
             RealtimeEffectOpKind.MovementControl or
-            RealtimeEffectOpKind.ExpandSpatialDomain);
+            RealtimeEffectOpKind.ExpandSpatialDomain ||
+            (e.Op == RealtimeEffectOpKind.SpeedModifier && e.PotencyMultiplier < 1.0));
 
         if (isOffensive && _grid.IsProtectionZone(body.Position))
+            return;
+
+        if (CurrentTick < actor.GlobalCooldownUntilTick)
             return;
 
         if (actor.PrimaryResource < skill.ResourceCost)
@@ -548,7 +685,9 @@ public sealed class AuthoritativeWorldLoop
         var exhaustDef = content.ExhaustGroups[skill.ExhaustGroupId];
         var exhaustTicks = SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
         var cooldownTicks = SimClock.MsToTicks(skill.CooldownMs);
+        var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
 
+        actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
         actor.ExhaustUntilTick[skill.ExhaustGroupId] = CurrentTick + exhaustTicks;
         actor.SkillCooldownUntilTick[skill.Id] = CurrentTick + cooldownTicks;
 
@@ -565,7 +704,37 @@ public sealed class AuthoritativeWorldLoop
                     skill.ExhaustGroupId,
                     exhaustTicks,
                     skill.Id,
-                    cooldownTicks)));
+                    cooldownTicks,
+                    gcdTicks)));
+        }
+
+        if (skill.ImpactDelayMs > 0)
+        {
+            var delayTicks = SimClock.MsToTicks(skill.ImpactDelayMs);
+            var warnVisual = new SkillVisualSpec(
+                ProceduralVfxArchetype.RunicSeal,
+                skill.Visual.PrimaryColorHex,
+                skill.Visual.SecondaryColorHex,
+                "#FFD54F",
+                skill.Visual.Seed ^ 0x55AA,
+                6,
+                1.05f);
+
+            BroadcastToAoiPlayers(
+                body.Position,
+                new TileEffectVfxPacket($"{skill.Id}:warning", warnVisual, delayTicks, affectedTiles),
+                outbox);
+
+            _delayedSkillImpacts.Add(new PendingDelayedSkillImpact(
+                actor.EntityId,
+                skill,
+                isOffensive,
+                affectedTiles,
+                CurrentTick + delayTicks));
+
+            if (actor.Innate is not null)
+                AdvancePvpInnateRevelation(actor, body.Position);
+            return;
         }
 
         BroadcastToAoiPlayers(
@@ -925,6 +1094,26 @@ public sealed class AuthoritativeWorldLoop
                     }
                     break;
                 }
+
+                case RealtimeEffectOpKind.SpeedModifier:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
+                    if (op.PotencyMultiplier >= 1.0)
+                    {
+                        actor.ActiveSpeedEffectMultiplier = Math.Clamp(op.PotencyMultiplier, 1.0, 2.5);
+                        actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
+                    }
+                    else
+                    {
+                        var slowMult = Math.Clamp(op.PotencyMultiplier, 0.30, 0.99);
+                        foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                        {
+                            victim.ActiveSpeedEffectMultiplier = slowMult;
+                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
+                        }
+                    }
+                    break;
+                }
             }
         }
     }
@@ -1125,6 +1314,47 @@ public sealed class AuthoritativeWorldLoop
         }
     }
 
+    private void StepPendingDelayedSkills(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        for (var i = _delayedSkillImpacts.Count - 1; i >= 0; i--)
+        {
+            var pending = _delayedSkillImpacts[i];
+            if (CurrentTick < pending.DetonateAtTick)
+                continue;
+
+            _delayedSkillImpacts.RemoveAt(i);
+            if (!_actors.TryGetValue(pending.CasterEntityId, out var caster) || caster.Hp <= 0)
+                continue;
+
+            var cBody = _grid.GetEntity(caster.EntityId);
+            if (cBody is null)
+                continue;
+
+            var originPos = pending.LockedTiles.Count > 0 ? pending.LockedTiles[0] : cBody.Position;
+            BroadcastToAoiPlayers(
+                originPos,
+                new TileEffectVfxPacket(pending.Skill.Id, pending.Skill.Visual, DurationTicks: 10, AffectedTiles: pending.LockedTiles),
+                outbox);
+
+            // Reavalia apenas quem permaneceu nos tiles marcados no instante exato do impacto (quem saiu escapa!)
+            var hitTargets = new List<LiveActorState>();
+            if (pending.Skill.Targeting == SpatialTargetingMode.Self)
+            {
+                if (pending.LockedTiles.Contains(cBody.Position))
+                    hitTargets.Add(caster);
+            }
+            else
+            {
+                CollectTargetsInTiles(caster, pending.LockedTiles, pending.IsOffensive, hitTargets);
+            }
+
+            ExecuteSkillOperations(caster, cBody, pending.Skill, content, pending.LockedTiles, hitTargets, outbox);
+
+            if (caster.Innate is not null && hitTargets.Count > 0)
+                TriggerCooperativePhenomenonResonance(caster, cBody.Position, hitTargets, content, outbox);
+        }
+    }
+
     public bool TryLootWorldCorpse(string corpseId, LiveActorState looter, out int goldLooted, out int itemsLooted)
     {
         goldLooted = 0;
@@ -1275,11 +1505,16 @@ public sealed class AuthoritativeWorldLoop
             target.CombatLockUntilTick = Math.Max(target.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
         }
 
+        var rules = _contentStore.Current.CombatRules;
+        var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules);
+        var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules);
+
         var isCrit = _rng.NextDouble01() < 0.10;
         var mult = isCrit ? 1.50 : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
         mult *= target.IncomingDamageVowMultiplier;
+        mult *= attackStanceMult / defenseStanceMult;
 
         // Janela real de Parry/Contra-golpe em ticks!
         var parried = allowParry && CurrentTick <= target.ParryUntilTick;
@@ -1290,7 +1525,8 @@ public sealed class AuthoritativeWorldLoop
             target.ParryRiposteReadyUntilTick = CurrentTick + 60; // 3s para ativar riposte condicional
         }
 
-        var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (target.BaseDefense * 0.45)));
+        var effectiveDefense = target.BaseDefense * defenseStanceMult;
+        var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
         // Escudo temporário absorve dano antes da Vida
         if (target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
@@ -1622,6 +1858,20 @@ public sealed class AuthoritativeWorldLoop
     }
 
     private static bool IsHumanPlayer(LiveActorState actor) => !actor.IsMonster && !actor.IsSummon;
+
+    private static double GetStanceAttackMultiplier(FightStance stance, CombatRulesDefinition rules) => stance switch
+    {
+        FightStance.Offensive => rules.OffensiveAttackMultiplier,
+        FightStance.Defensive => rules.DefensiveAttackMultiplier,
+        _ => rules.BalancedAttackMultiplier
+    };
+
+    private static double GetStanceDefenseMultiplier(FightStance stance, CombatRulesDefinition rules) => stance switch
+    {
+        FightStance.Offensive => rules.OffensiveDefenseMultiplier,
+        FightStance.Defensive => rules.DefensiveDefenseMultiplier,
+        _ => rules.BalancedDefenseMultiplier
+    };
 
     private static GridDirection ChooseStepDirectionToward(TileCoord from, TileCoord to) =>
         (Math.Sign(to.X - from.X), Math.Sign(to.Y - from.Y)) switch

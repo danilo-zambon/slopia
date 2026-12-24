@@ -21,6 +21,7 @@ public sealed class SpatialEntityBody
     public byte FootprintW { get; init; } = 1;
     public byte FootprintH { get; init; } = 1;
     public ushort BaseOrthogonalStepTicks { get; set; } = 4; // 200ms a 20 Hz
+    public double SpeedMultiplier { get; set; } = 1.0; // Modificador combinado de atributos + efeitos (Haste/Slow)
     public ulong NextStepAllowedTick { get; set; }
     public bool BlocksMovement { get; init; } = true;
 }
@@ -38,6 +39,7 @@ public sealed class WorldGrid3D
 
     private readonly Dictionary<TileCoord, TileCollisionFlags> _tiles = [];
     private readonly Dictionary<TileCoord, TerrainTileKind> _terrains = [];
+    private readonly Dictionary<TerrainTileKind, double> _terrainStepCostMultipliers = [];
     private readonly Dictionary<ulong, SpatialEntityBody> _entities = [];
     private readonly Dictionary<TileCoord, ulong> _occupiedTiles = [];
 
@@ -63,6 +65,12 @@ public sealed class WorldGrid3D
 
     public TerrainTileKind GetTerrain(TileCoord coord) =>
         _terrains.TryGetValue(coord, out var t) ? t : DefaultTerrain;
+
+    public void SetTerrainStepCostMultiplier(TerrainTileKind terrain, double stepCostMultiplier) =>
+        _terrainStepCostMultipliers[terrain] = Math.Clamp(stepCostMultiplier, 0.25, 4.0);
+
+    public double GetTerrainStepCostMultiplier(TerrainTileKind terrain) =>
+        _terrainStepCostMultipliers.TryGetValue(terrain, out var mult) ? mult : 1.0;
 
     public static TileCollisionFlags FlagsForTerrain(TerrainTileKind terrain) => terrain switch
     {
@@ -212,9 +220,13 @@ public sealed class WorldGrid3D
         }
 
         var baseTicks = Math.Max((ushort)1, body.BaseOrthogonalStepTicks);
+        var terrainCost = GetTerrainStepCostMultiplier(GetTerrain(to));
+        var speedMult = Math.Clamp(body.SpeedMultiplier, 0.25, 4.0);
+        var orthoTicks = (ushort)Math.Clamp((int)Math.Round((baseTicks * terrainCost) / speedMult), 1, ushort.MaxValue);
+
         stepDurationTicks = direction.IsDiagonal()
-            ? (ushort)Math.Min(ushort.MaxValue, baseTicks * SimClock.DiagonalStepMultiplier)
-            : baseTicks;
+            ? (ushort)Math.Min(ushort.MaxValue, orthoTicks * SimClock.DiagonalStepMultiplier)
+            : orthoTicks;
 
         body.Position = to;
         body.Facing = direction.ToCardinalFacing(body.Facing);

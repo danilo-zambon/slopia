@@ -117,6 +117,11 @@ public static class PacketCodec
                 WriteString(w, p.WhisperTarget ?? string.Empty);
                 break;
 
+            case SetCombatModesIntentPacket p:
+                WriteByte(w, (byte)p.Stance);
+                WriteByte(w, (byte)p.Chase);
+                break;
+
             case AuthResultPacket p:
                 WriteBool(w, p.Success);
                 WriteString(w, p.ErrorCodeI18nKey);
@@ -185,6 +190,7 @@ public static class PacketCodec
                 WriteUInt16(w, p.ExhaustTicks);
                 WriteString(w, p.TriggeredSkillId ?? string.Empty);
                 WriteUInt16(w, p.SkillCooldownTicks);
+                WriteUInt16(w, p.GlobalCooldownTicks);
                 break;
 
             case CombatHitEventPacket p:
@@ -289,6 +295,9 @@ public static class PacketCodec
                 return new SayChatIntentPacket(ch, text, string.IsNullOrEmpty(whisper) ? null : whisper);
             }
 
+            case PacketOpcode.SetCombatModesIntent:
+                return new SetCombatModesIntentPacket((FightStance)r.ReadByte(), (ChaseMode)r.ReadByte());
+
             case PacketOpcode.AuthResult:
             {
                 var ok = r.ReadBool();
@@ -365,6 +374,7 @@ public static class PacketCodec
                 var exTicks = r.ReadUInt16();
                 var skId = r.ReadString();
                 var skTicks = r.ReadUInt16();
+                var gcdTicks = r.ReadUInt16();
                 return new VitalsAndCooldownDeltaPacket(
                     id,
                     hp,
@@ -374,7 +384,8 @@ public static class PacketCodec
                     string.IsNullOrEmpty(exGroup) ? null : exGroup,
                     exTicks,
                     string.IsNullOrEmpty(skId) ? null : skId,
-                    skTicks);
+                    skTicks,
+                    gcdTicks);
             }
 
             case PacketOpcode.CombatHitEvent:

@@ -34,7 +34,9 @@ public static class ApprovalPipeline
             payload.ConstellationNodes,
             payload.PhenomenonResonances,
             payload.Items,
-            payload.HuntZones);
+            payload.HuntZones,
+            payload.TerrainMovementRules,
+            payload.CombatRules);
 
         var ipLeaks = IpLeakScanner.ScanPayload(payload);
 

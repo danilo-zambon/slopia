@@ -1,0 +1,12 @@
+{
+  "legacyTurnBaseMs": 2000,
+  "globalCooldownMs": 250,
+  "agilitySpeedBonusPerPoint": 0.015,
+  "levelSpeedBonusPerLevel": 0.008,
+  "offensiveAttackMultiplier": 1.20,
+  "offensiveDefenseMultiplier": 0.75,
+  "balancedAttackMultiplier": 1.00,
+  "balancedDefenseMultiplier": 1.00,
+  "defensiveAttackMultiplier": 0.75,
+  "defensiveDefenseMultiplier": 1.30
+}

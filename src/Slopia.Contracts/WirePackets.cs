@@ -11,6 +11,7 @@ public enum PacketOpcode : byte
     UseSkillIntent = 0x06,
     SayChatIntent = 0x07,
     CreateCharacterIntent = 0x08,
+    SetCombatModesIntent = 0x09,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -86,6 +87,11 @@ public sealed record UseSkillIntentPacket(
 public sealed record SayChatIntentPacket(byte Channel, string Text, string? WhisperTarget) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SayChatIntent;
+}
+
+public sealed record SetCombatModesIntentPacket(FightStance Stance, ChaseMode Chase) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SetCombatModesIntent;
 }
 
 // --- Server -> Client Authoritative Events / Deltas ---
@@ -169,7 +175,8 @@ public sealed record VitalsAndCooldownDeltaPacket(
     string? TriggeredExhaustGroupId,
     ushort ExhaustTicks,
     string? TriggeredSkillId,
-    ushort SkillCooldownTicks) : IWirePacket
+    ushort SkillCooldownTicks,
+    ushort GlobalCooldownTicks = 0) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.VitalsAndCooldownDelta;
 }

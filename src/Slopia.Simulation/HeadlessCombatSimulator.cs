@@ -161,6 +161,7 @@ public static class HeadlessCombatSimulator
                             case RealtimeEffectOpKind.ResourceDelta:
                             case RealtimeEffectOpKind.ParryWindow:
                             case RealtimeEffectOpKind.ApplyMark:
+                            case RealtimeEffectOpKind.SpeedModifier:
                             {
                                 totalHealShield += Math.Max(5, (int)Math.Round(25 * Math.Max(0.5, op.PotencyMultiplier)));
                                 break;

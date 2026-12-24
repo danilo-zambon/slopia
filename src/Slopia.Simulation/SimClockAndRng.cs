@@ -9,6 +9,7 @@ public static class SimClock
     public const byte TickRateHz = 20;
     public const int TickDurationMs = 1000 / TickRateHz; // 50 ms
     public const int DiagonalStepMultiplier = 2;
+    public const int LegacyTurnBaseDurationMs = 2000; // Regra de conversão: 1 turno antigo = 2.000 ms (ajustável por skill)
 
     public static ushort MsToTicks(int durationMs)
     {
@@ -17,6 +18,14 @@ public static class SimClock
 
         var ticks = (durationMs + TickDurationMs - 1) / TickDurationMs;
         return (ushort)Math.Clamp(ticks, 1, ushort.MaxValue);
+    }
+
+    public static int ConvertLegacyTurnsToMs(double legacyTurns, double skillScaleFactor = 1.0, int baseTurnMs = LegacyTurnBaseDurationMs)
+    {
+        if (legacyTurns <= 0 || skillScaleFactor <= 0 || baseTurnMs <= 0)
+            return 0;
+
+        return Math.Max(TickDurationMs, (int)Math.Round(legacyTurns * baseTurnMs * skillScaleFactor));
     }
 }
 

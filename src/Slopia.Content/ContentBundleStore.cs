@@ -26,6 +26,8 @@ public sealed class ImmutableWorldContent
     public IReadOnlyList<PhenomenonResonanceRuleDefinition> PhenomenonResonances { get; }
     public IReadOnlyDictionary<string, ItemTemplateDefinition> Items { get; }
     public IReadOnlyDictionary<string, HuntZoneDefinition> HuntZones { get; }
+    public IReadOnlyDictionary<TerrainTileKind, TerrainMovementRuleDefinition> TerrainMovementRules { get; }
+    public CombatRulesDefinition CombatRules { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -41,7 +43,9 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
         IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null,
         IReadOnlyList<ItemTemplateDefinition>? items = null,
-        IReadOnlyList<HuntZoneDefinition>? huntZones = null)
+        IReadOnlyList<HuntZoneDefinition>? huntZones = null,
+        IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
+        CombatRulesDefinition? combatRules = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -57,6 +61,8 @@ public sealed class ImmutableWorldContent
         PhenomenonResonances = phenomenonResonances ?? [];
         Items = (items ?? []).ToDictionary(i => i.Id, StringComparer.Ordinal);
         HuntZones = (huntZones ?? []).ToDictionary(h => h.Id, StringComparer.Ordinal);
+        TerrainMovementRules = (terrainMovementRules ?? []).ToDictionary(t => t.Terrain);
+        CombatRules = combatRules ?? new CombatRulesDefinition();
     }
 }
 
@@ -73,7 +79,9 @@ public sealed record PackedBundlePayload(
     List<ConstellationNodeDefinition>? ConstellationNodes = null,
     List<PhenomenonResonanceRuleDefinition>? PhenomenonResonances = null,
     List<ItemTemplateDefinition>? Items = null,
-    List<HuntZoneDefinition>? HuntZones = null);
+    List<HuntZoneDefinition>? HuntZones = null,
+    List<TerrainMovementRuleDefinition>? TerrainMovementRules = null,
+    CombatRulesDefinition? CombatRules = null);
 
 public static class ContentBundleCompiler
 {
@@ -109,6 +117,11 @@ public static class ContentBundleCompiler
         var resonances = ReadOptionalJsonList<PhenomenonResonanceRuleDefinition>(Path.Combine(custDir, "phenomenon_resonances.json"));
         var items = ReadAllJsonListsInFolder<ItemTemplateDefinition>(Path.Combine(dataRootDir, "items"));
         var hunts = ReadOptionalJsonList<HuntZoneDefinition>(Path.Combine(dataRootDir, "world", "hunts.json"));
+        var terrainRules = ReadOptionalJsonList<TerrainMovementRuleDefinition>(Path.Combine(dataRootDir, "balance", "terrain_movement.json"));
+        var combatRulesPath = Path.Combine(dataRootDir, "balance", "combat_rules.json");
+        var combatRules = File.Exists(combatRulesPath)
+            ? ReadJsonRequired<CombatRulesDefinition>(combatRulesPath)
+            : new CombatRulesDefinition();
 
         return new PackedBundlePayload(
             locale,
@@ -123,7 +136,9 @@ public static class ContentBundleCompiler
             constellation,
             resonances,
             items,
-            hunts);
+            hunts,
+            terrainRules,
+            combatRules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -141,7 +156,9 @@ public static class ContentBundleCompiler
             payload.ConstellationNodes,
             payload.PhenomenonResonances,
             payload.Items,
-            payload.HuntZones);
+            payload.HuntZones,
+            payload.TerrainMovementRules,
+            payload.CombatRules);
 
         if (errors.Count > 0)
         {
@@ -214,7 +231,9 @@ public static class ContentBundleCompiler
             payload.ConstellationNodes,
             payload.PhenomenonResonances,
             payload.Items,
-            payload.HuntZones);
+            payload.HuntZones,
+            payload.TerrainMovementRules,
+            payload.CombatRules);
 
         if (errors.Count > 0)
         {
@@ -236,7 +255,9 @@ public static class ContentBundleCompiler
             payload.ConstellationNodes,
             payload.PhenomenonResonances,
             payload.Items,
-            payload.HuntZones);
+            payload.HuntZones,
+            payload.TerrainMovementRules,
+            payload.CombatRules);
     }
 
     private static T ReadJsonRequired<T>(string path)

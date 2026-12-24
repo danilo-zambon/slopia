@@ -28,7 +28,9 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
         IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null,
         IReadOnlyList<ItemTemplateDefinition>? items = null,
-        IReadOnlyList<HuntZoneDefinition>? huntZones = null)
+        IReadOnlyList<HuntZoneDefinition>? huntZones = null,
+        IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
+        CombatRulesDefinition? combatRules = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -117,8 +119,8 @@ public static partial class ContentSchemaValidator
 
             if (sk.CooldownMs < 100)
                 errors.Add(new("skills", sk.Id, "CooldownMs deve ser >= 100ms."));
-            if (sk.CastTimeMs < 0 || sk.ResourceCost < 0 || sk.HpPercentCost is < 0 or >= 1.0)
-                errors.Add(new("skills", sk.Id, "Custos ou CastTimeMs fora dos limites físicos."));
+            if (sk.CastTimeMs < 0 || sk.ImpactDelayMs is < 0 or > 10000 || sk.ResourceCost < 0 || sk.HpPercentCost is < 0 or >= 1.0)
+                errors.Add(new("skills", sk.Id, "Custos, CastTimeMs ou ImpactDelayMs fora dos limites físicos."));
             if (sk.RangeSqm is < 0 or > 18)
                 errors.Add(new("skills", sk.Id, "RangeSqm deve estar entre 0 e 18 sqm."));
             if (sk.Effects.Count == 0)
@@ -249,6 +251,30 @@ public static partial class ContentSchemaValidator
                     if (!monsterIds.Contains(mid))
                         errors.Add(new("hunt_zones", hz.Id, $"MonsterTemplateId '{mid}' inexistente."));
                 }
+            }
+        }
+
+        // 13. Validar Regras de Movimento por Terreno e Regras de Combate Global
+        if (terrainMovementRules is not null)
+        {
+            var seenTerrains = new HashSet<TerrainTileKind>();
+            foreach (var tr in terrainMovementRules)
+            {
+                if (!seenTerrains.Add(tr.Terrain))
+                    errors.Add(new("terrain_movement", tr.Terrain.ToString(), "Terreno duplicado em terrain_movement."));
+                if (tr.StepCostMultiplier is < 0.25 or > 4.0)
+                    errors.Add(new("terrain_movement", tr.Terrain.ToString(), "StepCostMultiplier deve estar entre 0.25 e 4.0."));
+            }
+        }
+
+        if (combatRules is not null)
+        {
+            if (combatRules.LegacyTurnBaseMs < 500 || combatRules.GlobalCooldownMs is < 50 or > 2000)
+                errors.Add(new("combat_rules", "global", "LegacyTurnBaseMs (>= 500ms) ou GlobalCooldownMs (50..2000ms) inválido."));
+            if (combatRules.OffensiveAttackMultiplier <= combatRules.BalancedAttackMultiplier ||
+                combatRules.DefensiveDefenseMultiplier <= combatRules.BalancedDefenseMultiplier)
+            {
+                errors.Add(new("combat_rules", "stances", "Multiplicadores de postura Offensive/Balanced/Defensive incoerentes."));
             }
         }
 

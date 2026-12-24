@@ -44,6 +44,7 @@ public static class PowerIndexCalculator
         // que poderes fiéis aos animes atinjam escalas massivas mantendo contrajogo e custo proporcionais.
         var cooldownFactor = Math.Pow(Math.Max(500, skill.CooldownMs) / 2000.0, 0.38);
         var castVulnerabilityBonus = skill.CastTimeMs > 0 ? (skill.CastTimeMs / 2500.0) * 0.35 : 0.0;
+        var impactDelayCounterplayBonus = skill.ImpactDelayMs > 0 ? (skill.ImpactDelayMs / 2000.0) * 0.35 : 0.0;
         var resourceFactor = skill.ResourceCost / 80.0 * 0.30;
         var hpSacrificeFactor = skill.HpPercentCost * 2.40;
         var conditionsFactor = skill.Conditions.Sum(ScoreCondition);
@@ -52,7 +53,7 @@ public static class PowerIndexCalculator
             : 0.0;
 
         var constraintDivisor = Math.Round(
-            Math.Max(0.65, cooldownFactor + castVulnerabilityBonus + resourceFactor + hpSacrificeFactor + conditionsFactor + vowFactor),
+            Math.Max(0.65, cooldownFactor + castVulnerabilityBonus + impactDelayCounterplayBonus + resourceFactor + hpSacrificeFactor + conditionsFactor + vowFactor),
             3);
 
         var effectiveIndex = Math.Round(rawOutput / constraintDivisor, 2);
@@ -60,7 +61,8 @@ public static class PowerIndexCalculator
         var activeConstraints = skill.Conditions.Count(c => c.Kind != ActivationConditionKind.None)
             + (skill.BindingVow is not null ? 1 : 0)
             + (skill.HpPercentCost >= 0.10 ? 1 : 0)
-            + (skill.CastTimeMs >= 750 ? 1 : 0);
+            + (skill.CastTimeMs >= 750 ? 1 : 0)
+            + (skill.ImpactDelayMs >= 500 ? 1 : 0);
 
         var ccDutyCycle = skill.CooldownMs > 0
             ? Math.Round((double)maxCcDurationMs / skill.CooldownMs, 3)
@@ -144,6 +146,8 @@ public static class PowerIndexCalculator
             RealtimeEffectOpKind.SummonEntity => 38.0 * Math.Max(0.5, op.PotencyMultiplier),
             RealtimeEffectOpKind.ExpandSpatialDomain =>
                 95.0 * Math.Max(0.5, op.PotencyMultiplier) * (1.0 + (op.DurationMs / 12000.0) * 0.45),
+            RealtimeEffectOpKind.SpeedModifier =>
+                (14.0 + Math.Abs(op.PotencyMultiplier - 1.0) * 28.0) * (1.0 + (op.DurationMs / 4000.0) * 0.5),
             _ => 15.0
         };
 

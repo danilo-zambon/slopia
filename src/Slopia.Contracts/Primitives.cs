@@ -16,6 +16,7 @@ public readonly record struct TileCoord(int X, int Y, sbyte Z)
 /// <summary>
 /// Tipos de terreno base enviados na viewport do mapa (renderizados no cliente a partir de PixelArt/ e otsp).
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum TerrainTileKind : byte
 {
     Grass = 0,
@@ -136,6 +137,27 @@ public enum ProceduralVfxArchetype : byte
     ShadowTendrils = 9,
     AuraPulse = 10,
     DomainBarrier = 11
+}
+
+/// <summary>
+/// Posturas de luta em tempo real estilo Tibia (ofensivo, equilibrado, defensivo).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum FightStance : byte
+{
+    Balanced = 0,
+    Offensive = 1,
+    Defensive = 2
+}
+
+/// <summary>
+/// Modos de perseguição em tempo real estilo Tibia (ficar parado ou perseguir alvo travado).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ChaseMode : byte
+{
+    Stand = 0,
+    Chase = 1
 }
 
 /// <summary>

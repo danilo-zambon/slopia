@@ -1,0 +1,10 @@
+[
+  { "terrain": "Road", "stepCostMultiplier": 0.75 },
+  { "terrain": "TownStone", "stepCostMultiplier": 1.00 },
+  { "terrain": "Grass", "stepCostMultiplier": 1.00 },
+  { "terrain": "WoodFloor", "stepCostMultiplier": 1.00 },
+  { "terrain": "StairsDown", "stepCostMultiplier": 1.00 },
+  { "terrain": "StairsUp", "stepCostMultiplier": 1.00 },
+  { "terrain": "DungeonFloor", "stepCostMultiplier": 1.15 },
+  { "terrain": "Sand", "stepCostMultiplier": 1.35 }
+]

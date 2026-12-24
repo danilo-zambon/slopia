@@ -302,8 +302,8 @@
     "powerSourceId": "iron_physique",
     "grade": "SemiSpecial",
     "targeting": "DirectionalMask",
-    "exhaustGroupId": "attack",
-    "tileMaskId": "front_wave_3x3",
+    "exhaustGroupId": "special",
+    "tileMaskId": "wide_cone_5x4",
     "rangeSqm": 4,
     "requiresLineOfSight": true,
     "cooldownMs": 14000,
@@ -315,7 +315,7 @@
     ],
     "bindingVow": null,
     "effects": [
-      { "op": "DirectDamage", "scalingStat": "Might", "potencyMultiplier": 19.50, "element": "Physical" },
+      { "op": "DirectDamage", "scalingStat": "Might", "potencyMultiplier": 17.50, "element": "Physical" },
       { "op": "Displacement", "displacementSqm": 4 }
     ],
     "visual": { "archetype": "ExpandingWave", "primaryColorHex": "#00E676", "secondaryColorHex": "#FF5252", "accentColorHex": "#FFFFFF", "seed": 61013, "frameCount": 7, "scale": 1.45 }
@@ -328,7 +328,7 @@
     "grade": "Grade2",
     "targeting": "CrosshairTileMask",
     "exhaustGroupId": "attack",
-    "tileMaskId": "cross_explosion_5x5",
+    "tileMaskId": "orthogonal_cross_5x5",
     "rangeSqm": 5,
     "requiresLineOfSight": true,
     "cooldownMs": 6500,
@@ -341,7 +341,8 @@
     "bindingVow": null,
     "effects": [
       { "op": "SpawnTemporaryWall", "durationMs": 3500 },
-      { "op": "DirectDamage", "scalingStat": "Focus", "potencyMultiplier": 2.40, "element": "Cryo" }
+      { "op": "DirectDamage", "scalingStat": "Focus", "potencyMultiplier": 2.05, "element": "Cryo" },
+      { "op": "SpeedModifier", "scalingStat": "Focus", "potencyMultiplier": 0.65, "durationMs": 3000 }
     ],
     "visual": { "archetype": "CrystalShards", "primaryColorHex": "#40C4FF", "secondaryColorHex": "#FF5722", "accentColorHex": "#FFFFFF", "seed": 61014, "frameCount": 6, "scale": 1.25 }
   },
@@ -400,7 +401,7 @@
     "powerSourceId": "crimson_covenant",
     "grade": "SemiSpecial",
     "targeting": "DirectionalMask",
-    "exhaustGroupId": "attack",
+    "exhaustGroupId": "special",
     "tileMaskId": "front_wave_3x3",
     "rangeSqm": 2,
     "requiresLineOfSight": true,
@@ -509,11 +510,12 @@
     "grade": "Grade1",
     "targeting": "CrosshairTileMask",
     "exhaustGroupId": "attack",
-    "tileMaskId": "cross_explosion_5x5",
+    "tileMaskId": "radius_disc_5x5",
     "rangeSqm": 6,
     "requiresLineOfSight": true,
     "cooldownMs": 8500,
     "castTimeMs": 800,
+    "impactDelayMs": 650,
     "resourceCost": 48,
     "hpPercentCost": 0.0,
     "conditions": [
@@ -556,7 +558,7 @@
     "powerSourceId": "crimson_covenant",
     "grade": "SemiSpecial",
     "targeting": "CenteredMask",
-    "exhaustGroupId": "attack",
+    "exhaustGroupId": "special",
     "tileMaskId": "cross_explosion_5x5",
     "rangeSqm": 0,
     "requiresLineOfSight": true,

@@ -4,6 +4,7 @@ obj/
 out/
 publish/
 .nuget-cache/
+.dotnet-home/
 *.user
 *.suo
 *.userosscache

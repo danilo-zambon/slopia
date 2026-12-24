@@ -43,7 +43,8 @@ public enum RealtimeEffectOpKind : byte
     SpawnTemporaryWall = 10,
     SpawnGroundTrap = 11,
     SummonEntity = 12,
-    ExpandSpatialDomain = 13
+    ExpandSpatialDomain = 13,
+    SpeedModifier = 14
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -130,6 +131,28 @@ public sealed record RealtimeEffectOperation(
     string? StatusOrMarkTag = null);
 
 /// <summary>
+/// Regra declarativa de custo de movimento por terreno no grid (ex.: estrada mais rápida, areia mais lenta).
+/// </summary>
+public sealed record TerrainMovementRuleDefinition(
+    TerrainTileKind Terrain,
+    double StepCostMultiplier);
+
+/// <summary>
+/// Regras globais de ritmo e combate em tempo real definidas em dados (sem hardcode no servidor).
+/// </summary>
+public sealed record CombatRulesDefinition(
+    int LegacyTurnBaseMs = 2000,
+    int GlobalCooldownMs = 300,
+    double AgilitySpeedBonusPerPoint = 0.015,
+    double LevelSpeedBonusPerLevel = 0.008,
+    double OffensiveAttackMultiplier = 1.20,
+    double OffensiveDefenseMultiplier = 0.75,
+    double BalancedAttackMultiplier = 1.00,
+    double BalancedDefenseMultiplier = 1.00,
+    double DefensiveAttackMultiplier = 0.75,
+    double DefensiveDefenseMultiplier = 1.30);
+
+/// <summary>
 /// Habilidade em tempo real 100% orientada a dados (zero turnos/BTA, todas as janelas em milissegundos e sqm).
 /// </summary>
 public sealed record SpatialSkillDefinition(
@@ -150,7 +173,8 @@ public sealed record SpatialSkillDefinition(
     IReadOnlyList<ActivationConditionSpec> Conditions,
     BindingVowConstraintSpec? BindingVow,
     IReadOnlyList<RealtimeEffectOperation> Effects,
-    SkillVisualSpec Visual);
+    SkillVisualSpec Visual,
+    int ImpactDelayMs = 0);
 
 /// <summary>
 /// Template declarativo de criatura/inimigo para combate em tempo real no grid.
