@@ -53,12 +53,19 @@ public sealed class SpatialAoiGrid
 
     public IReadOnlyList<ulong> QueryViewport(TileCoord center, int halfWidthSqm = 11, int halfHeightSqm = 9)
     {
+        var result = new List<ulong>(16);
+        QueryViewportInto(center, halfWidthSqm, halfHeightSqm, result);
+        return result;
+    }
+
+    public void QueryViewportInto(TileCoord center, int halfWidthSqm, int halfHeightSqm, List<ulong> destination)
+    {
+        destination.Clear();
         var minCx = FloorDiv(center.X - halfWidthSqm, CellSize);
         var maxCx = FloorDiv(center.X + halfWidthSqm, CellSize);
         var minCy = FloorDiv(center.Y - halfHeightSqm, CellSize);
         var maxCy = FloorDiv(center.Y + halfHeightSqm, CellSize);
 
-        var result = new List<ulong>();
         for (var cy = minCy; cy <= maxCy; cy++)
         {
             for (var cx = minCx; cx <= maxCx; cx++)
@@ -66,12 +73,10 @@ public sealed class SpatialAoiGrid
                 if (_cells.TryGetValue((cx, cy, center.Z), out var bucket))
                 {
                     foreach (var id in bucket)
-                        result.Add(id);
+                        destination.Add(id);
                 }
             }
         }
-
-        return result;
     }
 
     private static (int Cx, int Cy, sbyte Z) ToCellKey(TileCoord c) =>

@@ -9,3 +9,8 @@
 - **Fase 4 — Personalização Extrema (Fontes Duplas + Individualidade + Constelação em Dados + PvP `???` + Ressonância)** *(Concluída)*
 - **Fase 5 — Mundo Multi-Andar em Dados, IA Espacial de Monstros/Bosses, Contas `1:N` & Economia/PvP Tibia** *(Concluída)*
 - **Fase 6 — Expansão Equilibrada das 18 Obras (50 Skills / 8 Fontes), Áudio Espacial Procedural, Testes de Carga CCU & Operação Live `.pak`** *(Concluída)*
+- **Fase 7 — Movimento Dinâmico (Atributos/Terreno/Efeitos), Posturas & Perseguição, GCD e Áreas com Impacto Atrasado Esquivável** *(Concluída)*
+- **Fase 8 — IA Completa de Monstros, Poções, Runas, Peso (`Cap`), Corpos com Loot, Party & Penalidade de Morte** *(Concluída)*
+- **Fase 9 — Interface Completa Estilo Tibia (Minimapa, Paperdoll, Crosshair, Chat/Log) & Input Buffering para `150 ms`** *(Concluída)*
+- **Fase 10 — PvP com Marcação de Agressor, Legítima Defesa e PZ Lock atrás de Feature Flag** *(Concluída)*
+- **Fase 11 — Replay Determinístico Bit-a-Bit, Combate Multi-Cliente sob `150 ms` RTT & Meta de Carga do Plano 0** *(Concluída)*

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using Slopia.Content;
 using Slopia.Contracts;
 using Slopia.Simulation;
@@ -125,10 +127,14 @@ public sealed class AuthoritativeWorldLoop
     private readonly List<PendingBossTelegraph> _bossTelegraphs = [];
     private readonly List<PendingDelayedSkillImpact> _delayedSkillImpacts = [];
     private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
+    private readonly List<LiveActorState> _tickActorBuffer = new(512);
+    private readonly object _worldGate = new();
+    private bool _isExecutingTick;
     private ulong _nextEntityId = 1000;
     private ulong _nextObjectSeq;
 
     public ulong CurrentTick { get; private set; }
+    public WorldReplayRecorder? ActiveReplayRecorder { get; set; }
     public WorldGrid3D Grid => _grid;
     public DeterministicRng Rng => _rng;
     public ImmutableWorldContent CurrentContent => _contentStore.Current;
@@ -162,62 +168,84 @@ public sealed class AuthoritativeWorldLoop
     public ulong AllocateEntityId() => Interlocked.Increment(ref _nextEntityId);
     private ulong AllocateObjectSequence() => Interlocked.Increment(ref _nextObjectSeq);
 
+    public void AdvanceEntityIdFloor(ulong minEntityId)
+    {
+        ulong cur;
+        while ((cur = Interlocked.Read(ref _nextEntityId)) < minEntityId)
+        {
+            if (Interlocked.CompareExchange(ref _nextEntityId, minEntityId, cur) == cur)
+                break;
+        }
+    }
+
     public LiveActorState? GetActor(ulong entityId) => _actors.GetValueOrDefault(entityId);
 
     public bool TrySpawnActor(LiveActorState actor, TileCoord desiredPos, ushort baseStepTicks = 4, List<OutboundEnvelope>? outbox = null)
     {
-        var freePos = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, desiredPos, actor.FootprintW, actor.FootprintH);
-        var body = new SpatialEntityBody
+        lock (_worldGate)
         {
-            EntityId = actor.EntityId,
-            Position = freePos,
-            FootprintW = actor.FootprintW,
-            FootprintH = actor.FootprintH,
-            BaseOrthogonalStepTicks = baseStepTicks
-        };
-
-        if (!_grid.TrySpawnEntity(body))
-            return false;
-
-        _actors[actor.EntityId] = actor;
-        _aoi.Upsert(actor.EntityId, freePos);
-
-        if (IsHumanPlayer(actor))
-            RecalculateEquipmentBonuses(actor, _contentStore.Current);
-
-        if (outbox is not null)
-        {
-            if (IsHumanPlayer(actor))
+            var freePos = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, desiredPos, actor.FootprintW, actor.FootprintH);
+            var body = new SpatialEntityBody
             {
-                SendViewportIfMovedFar(actor, freePos, force: true, outbox);
-                SyncObserverAoi(actor, outbox);
-                SendInventorySync(actor, outbox);
-            }
-            BroadcastSpawnToNearbyPlayers(actor, freePos, outbox);
-        }
+                EntityId = actor.EntityId,
+                Position = freePos,
+                FootprintW = actor.FootprintW,
+                FootprintH = actor.FootprintH,
+                BaseOrthogonalStepTicks = baseStepTicks
+            };
 
-        return true;
+            if (!_grid.TrySpawnEntity(body))
+                return false;
+
+            if (!_isExecutingTick)
+                ActiveReplayRecorder?.RecordSpawn(CurrentTick, actor, desiredPos, baseStepTicks, outbox is not null);
+
+            _actors[actor.EntityId] = actor;
+            _aoi.Upsert(actor.EntityId, freePos);
+
+            if (IsHumanPlayer(actor))
+                RecalculateEquipmentBonuses(actor, _contentStore.Current);
+
+            if (outbox is not null)
+            {
+                if (IsHumanPlayer(actor))
+                {
+                    SendViewportIfMovedFar(actor, freePos, force: true, outbox);
+                    SyncObserverAoi(actor, outbox);
+                    SendInventorySync(actor, outbox);
+                }
+                BroadcastSpawnToNearbyPlayers(actor, freePos, outbox);
+            }
+
+            return true;
+        }
     }
 
     public void DespawnActor(ulong entityId, List<OutboundEnvelope>? outbox = null)
     {
-        if (!_actors.Remove(entityId, out _))
-            return;
-
-        _grid.RemoveEntity(entityId);
-        _aoi.Remove(entityId);
-
-        // Se o ator dono de um Domínio sair/morrer, seu Domínio colapsa e atualiza eventuais disputas
-        if (_activeDomains.RemoveAll(d => d.OwnerEntityId == entityId) > 0)
-            SpatialDomainRules.RefreshClashFlags(_activeDomains);
-
-        foreach (var other in _actors.Values)
+        lock (_worldGate)
         {
-            if (other.LockedTargetEntityId == entityId)
-                other.LockedTargetEntityId = 0;
+            if (!_actors.Remove(entityId, out _))
+                return;
 
-            if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(entityId))
-                outbox?.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(entityId)));
+            if (!_isExecutingTick)
+                ActiveReplayRecorder?.RecordExternalDespawn(CurrentTick, entityId, outbox is not null);
+
+            _grid.RemoveEntity(entityId);
+            _aoi.Remove(entityId);
+
+            // Se o ator dono de um Domínio sair/morrer, seu Domínio colapsa e atualiza eventuais disputas
+            if (_activeDomains.RemoveAll(d => d.OwnerEntityId == entityId) > 0)
+                SpatialDomainRules.RefreshClashFlags(_activeDomains);
+
+            foreach (var other in _actors.Values)
+            {
+                if (other.LockedTargetEntityId == entityId)
+                    other.LockedTargetEntityId = 0;
+
+                if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(entityId))
+                    outbox?.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(entityId)));
+            }
         }
     }
 
@@ -264,6 +292,22 @@ public sealed class AuthoritativeWorldLoop
 
     public IReadOnlyList<OutboundEnvelope> StepSingleTick()
     {
+        lock (_worldGate)
+        {
+            _isExecutingTick = true;
+            try
+            {
+                return StepSingleTickLocked();
+            }
+            finally
+            {
+                _isExecutingTick = false;
+            }
+        }
+    }
+
+    private IReadOnlyList<OutboundEnvelope> StepSingleTickLocked()
+    {
         var outbox = new List<OutboundEnvelope>();
 
         if (_contentStore.TryCommitStagedAtTickBoundary(out var updatedContent) && updatedContent is not null)
@@ -281,6 +325,8 @@ public sealed class AuthoritativeWorldLoop
         {
             if (!_actors.TryGetValue(cmd.ActorEntityId, out var actor) || !IsHumanPlayer(actor) || actor.Hp <= 0)
                 continue;
+
+            ActiveReplayRecorder?.RecordDequeuedIntent(CurrentTick, cmd.ActorEntityId, cmd.Intent);
 
             switch (cmd.Intent)
             {
@@ -338,9 +384,7 @@ public sealed class AuthoritativeWorldLoop
         StepPendingBossTelegraphs(content, outbox);
         StepPendingDelayedSkills(content, outbox);
         StepPeriodicDotsAndShields(outbox);
-
-        if (CurrentTick % SimClock.TickRateHz == 0)
-            StepNaturalRegen(outbox);
+        StepStaggeredNaturalRegen(outbox);
 
         StepMonstersAndSummonsRealtimeAi(content, outbox);
         StepAutoAttacks(outbox);
@@ -440,14 +484,19 @@ public sealed class AuthoritativeWorldLoop
 
     private void StepPlayerChaseMovement(List<OutboundEnvelope> outbox)
     {
-        foreach (var player in _actors.Values.Where(a =>
-                     IsHumanPlayer(a) &&
-                     a.Hp > 0 &&
-                     a.Chase == ChaseMode.Chase &&
-                     a.LockedTargetEntityId != 0 &&
-                     CurrentTick >= a.ManualMoveOverrideUntilTick &&
-                     CurrentTick >= a.MovementLockedUntilTick).ToList())
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
+            var player = _tickActorBuffer[idx];
+            if (!IsHumanPlayer(player) ||
+                player.Hp <= 0 ||
+                player.Chase != ChaseMode.Chase ||
+                player.LockedTargetEntityId == 0 ||
+                CurrentTick < player.ManualMoveOverrideUntilTick ||
+                CurrentTick < player.MovementLockedUntilTick)
+            {
+                continue;
+            }
             if (!_actors.TryGetValue(player.LockedTargetEntityId, out var target) || target.Hp <= 0)
             {
                 player.LockedTargetEntityId = 0;
@@ -1952,9 +2001,11 @@ public sealed class AuthoritativeWorldLoop
 
     private void StepPeriodicDotsAndShields(List<OutboundEnvelope> outbox)
     {
-        foreach (var actor in _actors.Values.ToList())
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
-            if (actor.Hp <= 0)
+            var actor = _tickActorBuffer[idx];
+            if (actor.Hp <= 0 || !_actors.ContainsKey(actor.EntityId))
                 continue;
 
             if (actor.ShieldHp > 0 && CurrentTick >= actor.ShieldUntilTick)
@@ -2012,9 +2063,11 @@ public sealed class AuthoritativeWorldLoop
 
     private void StepAutoAttacks(List<OutboundEnvelope> outbox)
     {
-        foreach (var attacker in _actors.Values.ToList())
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
-            if (attacker.Hp <= 0 || CurrentTick < attacker.MovementLockedUntilTick || attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
+            var attacker = _tickActorBuffer[idx];
+            if (attacker.Hp <= 0 || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick || attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
                 continue;
 
             if (!_actors.TryGetValue(attacker.LockedTargetEntityId, out var target) || target.Hp <= 0)
@@ -2357,13 +2410,36 @@ public sealed class AuthoritativeWorldLoop
 
     public static long XpForNextLevel(int level) => 50L + (level * level * 20L);
 
-    private void StepNaturalRegen(List<OutboundEnvelope> outbox)
+    private void StepStaggeredNaturalRegen(List<OutboundEnvelope> outbox)
     {
-        foreach (var expiredId in _worldCorpses.Where(kv => CurrentTick >= kv.Value.ExpiresAtTick).Select(kv => (kv.Key, kv.Value.Position)).ToList())
-            RemoveWorldCorpse(expiredId.Key, expiredId.Position, outbox);
-
-        foreach (var actor in _actors.Values.Where(a => a.Hp > 0))
+        // Limpeza de corpos expirados uma vez por segundo
+        if (CurrentTick % SimClock.TickRateHz == 0 && _worldCorpses.Count > 0)
         {
+            List<(string Id, TileCoord Pos)>? expired = null;
+            foreach (var kv in _worldCorpses)
+            {
+                if (CurrentTick >= kv.Value.ExpiresAtTick)
+                {
+                    expired ??= [];
+                    expired.Add((kv.Key, kv.Value.Position));
+                }
+            }
+            if (expired is not null)
+            {
+                foreach (var e in expired)
+                    RemoveWorldCorpse(e.Id, e.Pos, outbox);
+            }
+        }
+
+        // Regeneração natural de 1 Hz escalonada deterministicamente por (EntityId + CurrentTick) % 20 == 0
+        // (elimina picos de cauda p99 mantendo exatamente 1 pulso por segundo por entidade!)
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
+        {
+            var actor = _tickActorBuffer[idx];
+            if (actor.Hp <= 0 || ((actor.EntityId + CurrentTick) % SimClock.TickRateHz) != 0 || !_actors.ContainsKey(actor.EntityId))
+                continue;
+
             if (actor.IsMonster)
             {
                 if (actor.PrimaryResource < actor.MaxPrimaryResource)
@@ -2392,8 +2468,12 @@ public sealed class AuthoritativeWorldLoop
 
     private void StepMonstersAndSummonsRealtimeAi(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
-        foreach (var aiActor in _actors.Values.Where(a => (a.IsMonster || a.IsSummon) && a.Hp > 0).ToList())
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
+            var aiActor = _tickActorBuffer[idx];
+            if ((!aiActor.IsMonster && !aiActor.IsSummon) || aiActor.Hp <= 0 || !_actors.ContainsKey(aiActor.EntityId))
+                continue;
             if (CurrentTick < aiActor.MovementLockedUntilTick)
                 continue;
 
@@ -2666,16 +2746,32 @@ public sealed class AuthoritativeWorldLoop
         if (oBody is null)
             return;
 
-        var nearbyIds = _aoi.QueryViewport(oBody.Position, halfWidthSqm: 12, halfHeightSqm: 10).ToHashSet();
+        var nearbyList = _aoi.QueryViewport(oBody.Position, halfWidthSqm: 12, halfHeightSqm: 10);
+        var nearbyIds = new HashSet<ulong>(nearbyList.Count);
+        for (var i = 0; i < nearbyList.Count; i++)
+            nearbyIds.Add(nearbyList[i]);
 
-        foreach (var vanishedId in observer.KnownAoiEntities.Where(id => !nearbyIds.Contains(id)).ToList())
+        List<ulong>? vanished = null;
+        foreach (var knownId in observer.KnownAoiEntities)
         {
-            observer.KnownAoiEntities.Remove(vanishedId);
-            outbox.Add(new OutboundEnvelope(observer.EntityId, new EntityDespawnPacket(vanishedId)));
+            if (!nearbyIds.Contains(knownId))
+            {
+                vanished ??= [];
+                vanished.Add(knownId);
+            }
+        }
+        if (vanished is not null)
+        {
+            for (var i = 0; i < vanished.Count; i++)
+            {
+                observer.KnownAoiEntities.Remove(vanished[i]);
+                outbox.Add(new OutboundEnvelope(observer.EntityId, new EntityDespawnPacket(vanished[i])));
+            }
         }
 
-        foreach (var visibleId in nearbyIds)
+        for (var i = 0; i < nearbyList.Count; i++)
         {
+            var visibleId = nearbyList[i];
             if (!observer.KnownAoiEntities.Add(visibleId))
                 continue;
 
@@ -2683,7 +2779,17 @@ public sealed class AuthoritativeWorldLoop
                 outbox.Add(new OutboundEnvelope(observer.EntityId, BuildSpawnPacket(ent, entBody)));
         }
 
-        // Sincroniza corpos físicos com loot visíveis no andar Z atual
+        // Sincroniza corpos físicos com loot visíveis no andar Z atual sem alocações supérfluas quando não há corpos
+        if (_worldCorpses.Count == 0)
+        {
+            if (observer.KnownAoiCorpses.Count > 0)
+            {
+                foreach (var gone in observer.KnownAoiCorpses)
+                    outbox.Add(new OutboundEnvelope(observer.EntityId, new CorpseDespawnPacket(gone)));
+                observer.KnownAoiCorpses.Clear();
+            }
+            return;
+        }
         var nearbyCorpseIds = _worldCorpses.Values
             .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= 12)
             .Select(c => c.CorpseId)
@@ -2803,6 +2909,44 @@ public sealed class AuthoritativeWorldLoop
         {
             var pos = _grid.GetEntity(actor.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
             BroadcastToAoiPlayers(pos, new PvpMarkChangedPacket(actor.EntityId, nextMark), outbox);
+        }
+    }
+
+    private void SnapshotActorsToBuffer()
+    {
+        _tickActorBuffer.Clear();
+        foreach (var a in _actors.Values)
+            _tickActorBuffer.Add(a);
+    }
+
+    public string ComputeWorldStateDigestSha256()
+    {
+        lock (_worldGate)
+        {
+            var sb = new StringBuilder(2048);
+            sb.Append($"T:{CurrentTick}|");
+
+            foreach (var actor in _actors.Values.OrderBy(a => a.EntityId))
+            {
+                var body = _grid.GetEntity(actor.EntityId);
+                var pos = body?.Position ?? default;
+                var facing = body?.Facing ?? GridDirection.South;
+                sb.Append($"A:{actor.EntityId}:{actor.Name}:{pos.X},{pos.Y},{pos.Z}:{(byte)facing}:{actor.Hp}/{actor.MaxHp}:{actor.ShieldHp}:{actor.PrimaryResource}/{actor.MaxPrimaryResource}:L{actor.Level}:X{actor.Xp}:G{actor.Gold}:S{(byte)actor.Stance}:C{(byte)actor.Chase}:M{(byte)actor.AggressorMark}:K{actor.UnjustifiedPvpKills}:I{actor.CarriedItems.Count}|");
+            }
+
+            foreach (var dom in _activeDomains.OrderBy(d => d.DomainId))
+                sb.Append($"D:{dom.DomainId}:{dom.Center.X},{dom.Center.Y},{dom.Center.Z}:{dom.IsClashing}:{dom.ExpiresAtTick}|");
+
+            foreach (var trap in _groundTraps.OrderBy(t => t.TrapId))
+                sb.Append($"TR:{trap.TrapId}:{trap.Coord.X},{trap.Coord.Y},{trap.Coord.Z}|");
+
+            foreach (var wall in _temporaryWalls.OrderBy(w => w.Coord.X).ThenBy(w => w.Coord.Y).ThenBy(w => w.Coord.Z))
+                sb.Append($"W:{wall.Coord.X},{wall.Coord.Y},{wall.Coord.Z}:{wall.ExpiresAtTick}|");
+
+            foreach (var corpse in _worldCorpses.Values.OrderBy(c => c.CorpseId, StringComparer.Ordinal))
+                sb.Append($"CP:{corpse.CorpseId}:{corpse.Position.X},{corpse.Position.Y},{corpse.Position.Z}:G{corpse.DroppedGold}:I{corpse.DroppedItems.Count}|");
+
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
         }
     }
 

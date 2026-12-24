@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Fases 0 a 6 Concluídas (Núcleo Tempo Real v7+ Completo, Validado e Publicável via `.pak`)**  
+> **Fase Atual:** **Fases 0 a 11 Concluídas (Núcleo Tempo Real v7+ Completo, HUD Estilo Tibia, PvP com Marcação de Agressor, Replay Determinístico e Aceite 150 ms / Carga Aprovados)**  
 > **Última atualização:** 2026-12-24
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário
@@ -18,3 +18,8 @@
 - [x] **Fase 4:** Motor de personalização extrema (24 fragmentos modulares de Individualidade Inata, Constelação Radial em dados com pontes e ápices, revelação progressiva PvP `???` e Ressonâncias Cooperativas no mapa aberto).
 - [x] **Fase 5:** Mundo 6 andares (`Z = -3..+2`) com validação de conectividade BFS, Boss 3×3 com telegrafia espacial no chão e leash, economia ACID (9 slots, Trade bifásico, Depot), corpos físicos de PvP estilo Tibia, Combat Lock de 30s, Amuleto de Proteção, Party e Guildas.
 - [x] **Fase 6:** Cobertura equilibrada de todas as **18 obras canônicas** (`50` skills curadas distribuídas em `8` Fontes de Poder com `0` vazamentos de IP), bundle oficial `data/bundles/world_v1.pak`, `LiveBundleReloadWatcher` para hot-reload atômico entre ticks sem derrubar sessões, `ProceduralSfxSynthesizer` espacial 2D e benchmark CCU de 250 atores simultâneos a 20 Hz com determinismo bit-a-bit.
+- [x] **Fase 7:** Velocidade tile-a-tile dinâmica (atributos + atrito de terreno em dados + efeitos *Haste/Slow* + diagonal `2×`), modos de luta (`Offensive`, `Balanced`, `Defensive`) e perseguição (`Stand`, `Chase`), grupo de exaustão `special` + intervalo global curto (GCD `250 ms`), 6 famílias de máscaras espaciais (`linha`, `cone`, `raio`, `anel oco`, `cruz`, `desenho livre`) e impacto atrasado esquivável (`ImpactDelayMs` + conversão base `1 turno = 2000 ms`).
+- [x] **Fase 8:** IA completa de monstros em tempo real (perseguir, fugir com pouca vida, *kiting*, trocar de alvo, invocar e rotacionar áreas), capacidade por peso (`Cap` em `oz`), uso autoritativo de poções e runas (`self`, `target`, `tile`), equipamentos idempotentes, corpos físicos de monstros/jogadores com loot em dados, protocolo de Party e penalidade de morte PvE/PvP.
+- [x] **Fase 9:** Interface gráfica completa estilo Tibia no MonoGame (`TibiaClientHudState`: Minimapa multi-andar `Z`, Paperdoll 9 slots + `Cap`, seletores de postura/perseguição, Vida/Energia, Battle List, Mochila/Saque, Hotbar `F1..F8`, Crosshair e Chat/Server Log com balões de fala) + *input buffering* (`75 ms` lookahead) e transporte FIFO sob latência simulada.
+- [x] **Fase 10:** Sistema de PvP atrás de *feature flag* (`data/balance/pvp_rules.json` / `SLOPIA_ENABLE_PVP`) com Marcação de Agressor (`Aggressor` `[!]` e `SerialAggressor` `[!!]`), legítima defesa sem punição, *PZ Lock* para agressores marcados e perda integral de itens para assassinos recorrentes.
+- [x] **Fase 11:** Gravador e verificador de Replay Determinístico (`WorldReplayRecorder` / `DeterministicReplayRunner`), teste fim-a-fim com 3 clientes TCP lutando no mesmo mapa sob `150 ms` de latência simulada e teste de carga validando a meta do Plano 0 (`200 CCU` + `100` monstros a `20 Hz` com `p99 < 4.0 ms/tick`).

@@ -17,3 +17,8 @@ Núcleo autoritativo e determinístico (`20 Hz`) em **C# / .NET 10** com jogabil
 - [`docs/06-customization-and-constellation.md`](./docs/06-customization-and-constellation.md) — Individualidade Inata, Constelação, PvP `???` e Ressonâncias
 - [`docs/07-world-pvp-and-economy.md`](./docs/07-world-pvp-and-economy.md) — Mundo 6 andares (`Z = -3..+2`), Bosses, Trade/Depot ACID e PvP Tibia
 - [`docs/08-live-operations-and-hot-reload.md`](./docs/08-live-operations-and-hot-reload.md) — Catálogo das 18 obras, hot-reload `.pak`, áudio procedural e carga CCU
+- [`docs/09-movement-stances-and-delayed-areas.md`](./docs/09-movement-stances-and-delayed-areas.md) — Velocidade dinâmica, modos de luta/perseguição, GCD e áreas atrasadas esquiváveis
+- [`docs/10-monster-ai-items-loot-and-death.md`](./docs/10-monster-ai-items-loot-and-death.md) — IA tática de monstros, poções, runas, peso (`Cap`), corpos com loot e penalidade de morte
+- [`docs/11-tibia-ui-and-latency-buffering.md`](./docs/11-tibia-ui-and-latency-buffering.md) — Interface estilo Tibia (minimapa, equipamentos, crosshair, chat) e fluidez sob 150 ms
+- [`docs/12-pvp-feature-flag-and-aggressor-system.md`](./docs/12-pvp-feature-flag-and-aggressor-system.md) — PvP atrás de feature flag, marcação de agressor, legítima defesa e PZ lock
+- [`docs/13-deterministic-replay-latency-and-load-acceptance.md`](./docs/13-deterministic-replay-latency-and-load-acceptance.md) — Replay determinístico, combate multi-cliente a 150 ms e aceite de carga do Plano 0
