@@ -157,6 +157,45 @@ public static class ProceduralSfxSynthesizer
         return new SoundEffect(rawBytes, SampleRate, AudioChannels.Mono);
     }
 
+    /// <summary>
+    /// Sintetiza o som procedural exclusivo de uma skill combinando arquétipo primário + camada secundária + pitch em semitons (100% orientado a dados).
+    /// </summary>
+    public static short[] SynthesizeSkillSoundPcm16(SkillSoundSpec spec)
+    {
+        var basePcm = SynthesizePcm16(MapSkillSfx(spec.PrimarySfx), spec.Seed);
+        var pitchFactor = Math.Pow(2.0, Math.Clamp((int)spec.PitchSemitones, -12, 12) / 12.0);
+        var outLen = Math.Max(64, (int)Math.Round(basePcm.Length / pitchFactor));
+        var mixed = new short[outLen];
+
+        short[]? layerPcm = spec.LayerSfx.HasValue
+            ? SynthesizePcm16(MapSkillSfx(spec.LayerSfx.Value), spec.Seed ^ 0x5A5A)
+            : null;
+
+        for (var i = 0; i < outLen; i++)
+        {
+            var srcIdx = Math.Min(basePcm.Length - 1, (int)(i * pitchFactor));
+            int val = basePcm[srcIdx];
+            if (layerPcm is not null && srcIdx < layerPcm.Length)
+                val = (int)Math.Round((val * 0.68) + (layerPcm[srcIdx] * 0.45));
+
+            mixed[i] = (short)Math.Clamp(val, short.MinValue, short.MaxValue);
+        }
+
+        return mixed;
+    }
+
+    private static ProceduralSfxArchetype MapSkillSfx(ProceduralSkillSfxKind kind) => kind switch
+    {
+        ProceduralSkillSfxKind.MeleeImpact or ProceduralSkillSfxKind.BloodSlash => ProceduralSfxArchetype.MeleeHit,
+        ProceduralSkillSfxKind.ParryClang or ProceduralSkillSfxKind.CrystalShatter => ProceduralSfxArchetype.ParryClang,
+        ProceduralSkillSfxKind.AstralBeam or ProceduralSkillSfxKind.LightningSnap => ProceduralSfxArchetype.AstralBeam,
+        ProceduralSkillSfxKind.FlameWave or ProceduralSkillSfxKind.ShadowWhisper => ProceduralSfxArchetype.FlameWave,
+        ProceduralSkillSfxKind.DomainHum or ProceduralSkillSfxKind.GravityPulse => ProceduralSfxArchetype.DomainHum,
+        ProceduralSkillSfxKind.ChronoChime => ProceduralSfxArchetype.LevelUpFanfare,
+        ProceduralSkillSfxKind.RunicBell => ProceduralSfxArchetype.BossTelegraphAlarm,
+        _ => ProceduralSfxArchetype.AstralBeam
+    };
+
     private static double StepSweep(ref double phaseA, ref double phaseB, double freqA, double freqB, double progress)
     {
         phaseA += (2.0 * Math.PI * freqA) / SampleRate;

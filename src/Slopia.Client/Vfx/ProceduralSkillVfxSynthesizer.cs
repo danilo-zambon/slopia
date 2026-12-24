@@ -4,17 +4,43 @@ using Slopia.Simulation;
 
 namespace Slopia.Client.Vfx;
 
+public enum SkillVfxRenderPhase : byte
+{
+    Combined = 0,
+    Projectile = 1,
+    Impact = 2,
+    AreaField = 3
+}
+
 public sealed record SynthesizedVfxSheet(int Width, int Height, int FrameSize, int FrameCount, byte[] RgbaPixels);
 
 /// <summary>
-/// Sintetizador RGBA 100% procedural e determinístico exclusivo para os efeitos visuais (VFX) de habilidades.
-/// Nunca acessa SpritePackLoader / PixelArt / otsp — todos os 12 arquétipos visuais são gerados matematicamente.
+/// Sintetizador RGBA 100% procedural e determinístico em Pixel Art no estilo do Tibia para efeitos visuais (VFX) de skills:
+/// - Nunca acessa SpritePackLoader / PixelArt / otsp;
+/// - Suporta sprites separados por fase (Projétil, Impacto e Área), paleta quantizada, múltiplas camadas temporizadas,
+///   dithering Bayer 2x2 e contorno pixelado escuro de 1px característico da estética 2D do Tibia.
 /// </summary>
 public static class ProceduralSkillVfxSynthesizer
 {
     public const int DefaultFrameSize = 64;
+    private static readonly int[,] Bayer2x2 = { { 0, 2 }, { 3, 1 } };
 
-    public static SynthesizedVfxSheet SynthesizeSheet(SkillVisualSpec spec, int frameSize = DefaultFrameSize)
+    public static SynthesizedVfxSheet SynthesizeSheet(SkillVisualSpec spec, int frameSize = DefaultFrameSize) =>
+        SynthesizePhaseSheet(spec, SkillVfxRenderPhase.Combined, frameSize);
+
+    public static SynthesizedVfxSheet SynthesizeProjectileSheet(SkillVisualSpec spec, int frameSize = 32) =>
+        SynthesizePhaseSheet(spec, SkillVfxRenderPhase.Projectile, frameSize);
+
+    public static SynthesizedVfxSheet SynthesizeImpactSheet(SkillVisualSpec spec, int frameSize = DefaultFrameSize) =>
+        SynthesizePhaseSheet(spec, SkillVfxRenderPhase.Impact, frameSize);
+
+    public static SynthesizedVfxSheet SynthesizeAreaSheet(SkillVisualSpec spec, int frameSize = 32) =>
+        SynthesizePhaseSheet(spec, SkillVfxRenderPhase.AreaField, frameSize);
+
+    public static SynthesizedVfxSheet SynthesizePhaseSheet(
+        SkillVisualSpec spec,
+        SkillVfxRenderPhase phase,
+        int frameSize = DefaultFrameSize)
     {
         var frames = Math.Clamp((int)spec.FrameCount, 4, 12);
         var sheetW = frameSize * frames;
@@ -24,50 +50,107 @@ public static class ProceduralSkillVfxSynthesizer
         var primary = ParseHexColor(spec.PrimaryColorHex, (110, 210, 255));
         var secondary = ParseHexColor(spec.SecondaryColorHex, (48, 90, 200));
         var accent = ParseHexColor(spec.AccentColorHex, (255, 255, 255));
+        var outline = ParseHexColor(spec.OutlineColorHex, (20, 16, 28));
+
+        var baseArchetype = phase switch
+        {
+            SkillVfxRenderPhase.Projectile => spec.ProjectileArchetype ?? spec.Archetype,
+            SkillVfxRenderPhase.Impact => spec.ImpactArchetype ?? spec.Archetype,
+            SkillVfxRenderPhase.AreaField => spec.AreaArchetype ?? spec.Archetype,
+            _ => spec.Archetype
+        };
+
+        var totalAnimMs = Math.Max(120, frames * Math.Max(30, (int)spec.FrameDurationMs));
 
         for (var f = 0; f < frames; f++)
         {
             var t = frames > 1 ? f / (float)(frames - 1) : 0.5f;
-            PaintFrame(pixels, sheetW, f * frameSize, frameSize, spec, t, primary, secondary, accent);
+            var currentMs = t * totalAnimMs;
+            var offsetX = f * frameSize;
+
+            PaintArchetypeGeometry(
+                pixels,
+                sheetW,
+                offsetX,
+                frameSize,
+                baseArchetype,
+                spec.Seed ^ ((int)phase * 7919),
+                t,
+                Math.Clamp(spec.Scale, 0.5f, 2.5f),
+                primary,
+                secondary,
+                accent,
+                alphaScale: 1.0f);
+
+            // Renderiza camadas adicionais declaradas em dados respeitando DelayMs e DurationMs
+            if (spec.Layers is { Count: > 0 })
+            {
+                for (var li = 0; li < spec.Layers.Count; li++)
+                {
+                    var layer = spec.Layers[li];
+                    if (currentMs < layer.DelayMs || currentMs > layer.DelayMs + Math.Max((ushort)50, layer.DurationMs))
+                        continue;
+
+                    var lt = Math.Clamp((currentMs - layer.DelayMs) / Math.Max(50f, layer.DurationMs), 0f, 1f);
+                    var layerCol = ParseHexColor(layer.ColorHex, accent);
+                    PaintArchetypeGeometry(
+                        pixels,
+                        sheetW,
+                        offsetX,
+                        frameSize,
+                        layer.Archetype,
+                        spec.Seed ^ ((li + 1) * 31337),
+                        lt,
+                        Math.Clamp(spec.Scale * layer.ScaleMultiplier, 0.4f, 2.8f),
+                        layerCol,
+                        secondary,
+                        accent,
+                        alphaScale: layer.Alpha / 255f);
+                }
+            }
+
+            // Passe final Pixel Art Estilo Tibia: quantização cromática + dithering ordenado + contorno escuro 1px
+            ApplyTibiaPixelArtOutlineAndQuantization(pixels, sheetW, offsetX, frameSize, outline);
         }
 
         return new SynthesizedVfxSheet(sheetW, sheetH, frameSize, frames, pixels);
     }
 
-    private static void PaintFrame(
+    private static void PaintArchetypeGeometry(
         byte[] sheet,
         int sheetWidth,
         int offsetX,
         int size,
-        SkillVisualSpec spec,
+        ProceduralVfxArchetype archetype,
+        int seed,
         float t,
+        float scale,
         (byte R, byte G, byte B) primary,
         (byte R, byte G, byte B) secondary,
-        (byte R, byte G, byte B) accent)
+        (byte R, byte G, byte B) accent,
+        float alphaScale)
     {
-        var rng = new DeterministicRng(unchecked((ulong)spec.Seed ^ 0xA57F91UL));
+        var rng = new DeterministicRng(unchecked((ulong)seed ^ 0xA57F91UL));
         var cx = size * 0.5f;
         var cy = size * 0.5f;
-        var pulse = 0.72f + (MathF.Sin(t * MathF.PI) * 0.35f);
+        var pulse = (0.72f + (MathF.Sin(t * MathF.PI) * 0.35f)) * Math.Clamp(scale, 0.6f, 1.5f);
 
-        // 1. Halo atmosférico suave
-        PlotSoftCircle(sheet, sheetWidth, offsetX, size, cx, cy, size * 0.38f * pulse, primary, alpha: 64);
+        PlotPixelCircle(sheet, sheetWidth, offsetX, size, cx, cy, size * 0.34f * pulse, secondary, (byte)(90 * alphaScale), dither: true);
 
-        // 2. Geometria principal por arquétipo
-        switch (spec.Archetype)
+        switch (archetype)
         {
             case ProceduralVfxArchetype.SlashArc:
             {
                 var startA = -1.5f + (t * 0.7f);
                 var endA = startA + 2.2f;
-                var radius = size * 0.31f;
-                for (var a = startA; a <= endA; a += 0.04f)
+                var radius = size * 0.30f * Math.Clamp(scale, 0.7f, 1.3f);
+                for (var a = startA; a <= endA; a += 0.05f)
                 {
                     var frac = (a - startA) / (endA - startA);
                     var px = cx + (MathF.Cos(a) * radius);
                     var py = cy + (MathF.Sin(a) * radius * 0.85f);
                     var col = frac > 0.68f ? accent : (frac > 0.35f ? primary : secondary);
-                    PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 2.2f + (MathF.Sin(frac * MathF.PI) * 2.4f), col, 235);
+                    PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 2.0f + (MathF.Sin(frac * MathF.PI) * 2.2f), col, (byte)(245 * alphaScale), dither: false);
                 }
                 break;
             }
@@ -75,14 +158,31 @@ public static class ProceduralSkillVfxSynthesizer
             case ProceduralVfxArchetype.PiercingLance:
             case ProceduralVfxArchetype.EnergyBeam:
             {
-                var len = size * 0.38f;
+                var len = size * 0.36f;
                 for (var s = -len; s <= len; s += 1.0f)
                 {
                     var norm = (s + len) / (2 * len);
                     var px = cx + (s * 0.75f);
                     var py = cy - (s * 0.55f);
-                    PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 3.8f * pulse, secondary, 150);
-                    PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 1.9f, norm > 0.75f ? accent : primary, 245);
+                    PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 3.4f * pulse, secondary, (byte)(180 * alphaScale), dither: true);
+                    PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 1.8f, norm > 0.72f ? accent : primary, (byte)(250 * alphaScale), dither: false);
+                }
+                break;
+            }
+
+            case ProceduralVfxArchetype.LightningChain:
+            {
+                var prevX = cx - (size * 0.32f);
+                var prevY = cy + (size * 0.24f);
+                for (var seg = 1; seg <= 6; seg++)
+                {
+                    var frac = seg / 6f;
+                    var jitter = (float)((rng.NextDouble01() - 0.5) * size * 0.22f);
+                    var nx = (cx - size * 0.32f) + (frac * size * 0.64f);
+                    var ny = (cy + size * 0.24f) - (frac * size * 0.48f) + (seg < 6 ? jitter : 0f);
+                    PlotPixelLine(sheet, sheetWidth, offsetX, size, prevX, prevY, nx, ny, seg % 2 == 0 ? accent : primary, (byte)(250 * alphaScale));
+                    prevX = nx;
+                    prevY = ny;
                 }
                 break;
             }
@@ -91,49 +191,68 @@ public static class ProceduralSkillVfxSynthesizer
             case ProceduralVfxArchetype.RunicSeal:
             case ProceduralVfxArchetype.ExpandingWave:
             {
-                var ringR = size * (0.16f + (t * 0.26f));
-                for (var a = 0f; a < MathF.PI * 2f; a += 0.05f)
+                var ringR = size * (0.16f + (t * 0.24f));
+                for (var a = 0f; a < MathF.PI * 2f; a += 0.06f)
                 {
                     var px = cx + (MathF.Cos(a) * ringR);
                     var py = cy + (MathF.Sin(a) * ringR);
-                    PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 2.4f, primary, 220);
+                    PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 2.2f, primary, (byte)(235 * alphaScale), dither: false);
                 }
-                PlotSoftCircle(sheet, sheetWidth, offsetX, size, cx, cy, 5.5f * pulse, accent, 230);
+                PlotPixelCircle(sheet, sheetWidth, offsetX, size, cx, cy, 4.8f * pulse, accent, (byte)(240 * alphaScale), dither: false);
                 break;
             }
 
             default:
             {
-                var rays = 6;
+                var rays = archetype == ProceduralVfxArchetype.CrystalShards ? 8 : 6;
                 var rot = t * MathF.PI;
                 for (var i = 0; i < rays; i++)
                 {
                     var a = rot + (i * MathF.PI * 2f / rays);
-                    for (var r = 2f; r <= size * 0.32f * pulse; r += 2.0f)
+                    for (var r = 2f; r <= size * 0.30f * pulse; r += 2.0f)
                     {
                         var px = cx + (MathF.Cos(a) * r);
                         var py = cy + (MathF.Sin(a) * r);
-                        PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 2.1f, r > size * 0.2f ? accent : primary, 215);
+                        PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 2.0f, r > size * 0.19f ? accent : primary, (byte)(235 * alphaScale), dither: false);
                     }
                 }
-                PlotSoftCircle(sheet, sheetWidth, offsetX, size, cx, cy, 6.0f * pulse, secondary, 240);
+                PlotPixelCircle(sheet, sheetWidth, offsetX, size, cx, cy, 5.0f * pulse, secondary, (byte)(245 * alphaScale), dither: false);
                 break;
             }
         }
 
-        // 3. Partículas orbitais determinísticas
         for (var p = 0; p < 8; p++)
         {
             var baseAngle = (float)(rng.NextDouble01() * Math.PI * 2.0);
-            var orbitR = 7f + (float)(rng.NextDouble01() * (size * 0.26f));
+            var orbitR = 6f + (float)(rng.NextDouble01() * (size * 0.25f));
             var angle = baseAngle + (t * 2.4f);
             var px = cx + (MathF.Cos(angle) * orbitR);
             var py = cy + (MathF.Sin(angle) * orbitR);
-            PlotSoftCircle(sheet, sheetWidth, offsetX, size, px, py, 1.5f, accent, 210);
+            PlotPixelCircle(sheet, sheetWidth, offsetX, size, px, py, 1.4f, accent, (byte)(230 * alphaScale), dither: false);
         }
     }
 
-    private static void PlotSoftCircle(
+    private static void PlotPixelLine(
+        byte[] sheet,
+        int sheetWidth,
+        int offsetX,
+        int cellSize,
+        float x0,
+        float y0,
+        float x1,
+        float y1,
+        (byte R, byte G, byte B) col,
+        byte alpha)
+    {
+        var steps = Math.Max(2, (int)MathF.Ceiling(MathF.Max(MathF.Abs(x1 - x0), MathF.Abs(y1 - y0))));
+        for (var i = 0; i <= steps; i++)
+        {
+            var f = i / (float)steps;
+            PlotPixelCircle(sheet, sheetWidth, offsetX, cellSize, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 1.6f, col, alpha, dither: false);
+        }
+    }
+
+    private static void PlotPixelCircle(
         byte[] sheet,
         int sheetWidth,
         int offsetX,
@@ -142,15 +261,17 @@ public static class ProceduralSkillVfxSynthesizer
         float cy,
         float radius,
         (byte R, byte G, byte B) color,
-        byte alpha)
+        byte alpha,
+        bool dither)
     {
-        if (radius <= 0.2f)
+        if (radius <= 0.2f || alpha == 0)
             return;
 
-        var minX = Math.Max(1, (int)MathF.Floor(cx - radius));
-        var maxX = Math.Min(cellSize - 2, (int)MathF.Ceiling(cx + radius));
-        var minY = Math.Max(1, (int)MathF.Floor(cy - radius));
-        var maxY = Math.Min(cellSize - 2, (int)MathF.Ceiling(cy + radius));
+        // Snap discreto para manter leitura nítida de pixel art
+        var minX = Math.Max(2, (int)MathF.Floor(cx - radius));
+        var maxX = Math.Min(cellSize - 3, (int)MathF.Ceiling(cx + radius));
+        var minY = Math.Max(2, (int)MathF.Floor(cy - radius));
+        var maxY = Math.Min(cellSize - 3, (int)MathF.Ceiling(cy + radius));
         var rSq = radius * radius;
 
         for (var y = minY; y <= maxY; y++)
@@ -163,26 +284,73 @@ public static class ProceduralSkillVfxSynthesizer
                 if (dSq > rSq)
                     continue;
 
-                var falloff = 1.0f - (dSq / rSq);
-                var srcA = (int)(alpha * falloff);
-                if (srcA <= 0)
-                    continue;
+                if (dither)
+                {
+                    var norm = 1.0f - (dSq / rSq);
+                    var threshold = (Bayer2x2[y & 1, x & 1] + 0.5f) / 4.0f;
+                    if (norm < threshold)
+                        continue;
+                }
 
                 var idx = ((y * sheetWidth) + (offsetX + x)) * 4;
-                var dstA = sheet[idx + 3];
-                var outA = Math.Min(255, srcA + ((dstA * (255 - srcA)) / 255));
-                if (outA <= 0)
-                    continue;
-
-                sheet[idx] = (byte)Math.Clamp(((color.R * srcA) + (sheet[idx] * dstA * (255 - srcA) / 255)) / outA, 0, 255);
-                sheet[idx + 1] = (byte)Math.Clamp(((color.G * srcA) + (sheet[idx + 1] * dstA * (255 - srcA) / 255)) / outA, 0, 255);
-                sheet[idx + 2] = (byte)Math.Clamp(((color.B * srcA) + (sheet[idx + 2] * dstA * (255 - srcA) / 255)) / outA, 0, 255);
-                sheet[idx + 3] = (byte)outA;
+                sheet[idx] = color.R;
+                sheet[idx + 1] = color.G;
+                sheet[idx + 2] = color.B;
+                sheet[idx + 3] = Math.Max(sheet[idx + 3], alpha);
             }
         }
     }
 
-    private static (byte R, byte G, byte B) ParseHexColor(string hex, (byte R, byte G, byte B) fallback)
+    private static void ApplyTibiaPixelArtOutlineAndQuantization(
+        byte[] sheet,
+        int sheetWidth,
+        int offsetX,
+        int cellSize,
+        (byte R, byte G, byte B) outline)
+    {
+        var outlineMask = new bool[cellSize * cellSize];
+
+        for (var y = 1; y < cellSize - 1; y++)
+        {
+            for (var x = 1; x < cellSize - 1; x++)
+            {
+                var idx = ((y * sheetWidth) + (offsetX + x)) * 4;
+                if (sheet[idx + 3] >= 120)
+                {
+                    // Quantização de paleta em degraus estilo pixel art 16-bit
+                    sheet[idx] = (byte)((sheet[idx] / 24) * 24);
+                    sheet[idx + 1] = (byte)((sheet[idx + 1] / 24) * 24);
+                    sheet[idx + 2] = (byte)((sheet[idx + 2] / 24) * 24);
+                    continue;
+                }
+
+                // Se este pixel está vazio mas tem vizinho ortogonal sólido, recebe contorno pixel art de 1px!
+                var up = (((y - 1) * sheetWidth) + (offsetX + x)) * 4;
+                var dn = (((y + 1) * sheetWidth) + (offsetX + x)) * 4;
+                var lf = ((y * sheetWidth) + (offsetX + x - 1)) * 4;
+                var rt = ((y * sheetWidth) + (offsetX + x + 1)) * 4;
+
+                if (sheet[up + 3] >= 140 || sheet[dn + 3] >= 140 || sheet[lf + 3] >= 140 || sheet[rt + 3] >= 140)
+                    outlineMask[(y * cellSize) + x] = true;
+            }
+        }
+
+        for (var y = 1; y < cellSize - 1; y++)
+        {
+            for (var x = 1; x < cellSize - 1; x++)
+            {
+                if (!outlineMask[(y * cellSize) + x])
+                    continue;
+                var idx = ((y * sheetWidth) + (offsetX + x)) * 4;
+                sheet[idx] = outline.R;
+                sheet[idx + 1] = outline.G;
+                sheet[idx + 2] = outline.B;
+                sheet[idx + 3] = 240;
+            }
+        }
+    }
+
+    private static (byte R, byte G, byte B) ParseHexColor(string? hex, (byte R, byte G, byte B) fallback)
     {
         if (string.IsNullOrWhiteSpace(hex))
             return fallback;

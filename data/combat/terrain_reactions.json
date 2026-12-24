@@ -1,0 +1,38 @@
+[
+  {
+    "id": "ice_over_water_freezes_sheet",
+    "existingSurface": "ConductiveWater",
+    "incomingElement": "Cryo",
+    "resultingSurface": "GlacialIceSheet",
+    "bonusBurstPotencyMultiplier": 1.35,
+    "burstElement": "Cryo",
+    "resultingDurationMs": 8000
+  },
+  {
+    "id": "voltaic_over_water_chain_shock",
+    "existingSurface": "ConductiveWater",
+    "incomingElement": "Voltaic",
+    "resultingSurface": "ConductiveWater",
+    "bonusBurstPotencyMultiplier": 1.60,
+    "burstElement": "Voltaic",
+    "resultingDurationMs": 6000
+  },
+  {
+    "id": "thermal_over_ice_pressure_blast",
+    "existingSurface": "GlacialIceSheet",
+    "incomingElement": "Thermal",
+    "resultingSurface": "ConductiveWater",
+    "bonusBurstPotencyMultiplier": 1.85,
+    "burstElement": "Thermal",
+    "resultingDurationMs": 5000
+  },
+  {
+    "id": "water_quenches_normal_flame_not_eternal",
+    "existingSurface": "ThermalFlame",
+    "incomingElement": "Cryo",
+    "resultingSurface": "None",
+    "bonusBurstPotencyMultiplier": 1.20,
+    "burstElement": "Thermal",
+    "resultingDurationMs": 0
+  }
+]

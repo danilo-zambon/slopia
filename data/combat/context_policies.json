@@ -1,0 +1,16 @@
+{
+  "pvpTimeBubbleMaxMs": 1500,
+  "pvpTimeRepeatImmunityMs": 12000,
+  "bossTimeDilationMinClockScale": 0.35,
+  "bossTimeDilationMaxMs": 1200,
+  "pvpForcedControlOrTransformMaxMs": 2500,
+  "pvpControlDiminishingImmunityMs": 10000,
+  "pvpCaptureOrPocketMaxMs": 3500,
+  "pvpCaptureBreakDamageHpRatio": 0.15,
+  "pvpSensoryOrIllusionMaxMs": 3500,
+  "pvpSkillStealBlockMaxMs": 10000,
+  "pvpSkillStealRepeatImmunityMs": 20000,
+  "allowPermanentSkillRemovalOnPlayers": false,
+  "pvpExecutionMaxHpCapRatio": 0.35,
+  "bossExecutionCapMultiplier": 4.50
+}

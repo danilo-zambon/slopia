@@ -182,7 +182,9 @@ public sealed record SpatialSkillDefinition(
     BindingVowConstraintSpec? BindingVow,
     IReadOnlyList<RealtimeEffectOperation> Effects,
     SkillVisualSpec Visual,
-    int ImpactDelayMs = 0);
+    int ImpactDelayMs = 0,
+    IReadOnlyList<ComposableSkillPiece>? ComposablePieces = null,
+    IReadOnlyList<string>? RequestedMechanics = null);
 
 /// <summary>
 /// Entrada declarativa de tabela de loot de monstros em dados.
@@ -219,4 +221,5 @@ public sealed record MonsterTemplateDefinition(
     ushort CorpseSpriteItemId = 2886,
     int MinGoldDrop = 5,
     int MaxGoldDrop = 25,
-    IReadOnlyList<MonsterLootEntryDefinition>? LootTable = null);
+    IReadOnlyList<MonsterLootEntryDefinition>? LootTable = null,
+    string DefenseMaterialTag = "flesh");

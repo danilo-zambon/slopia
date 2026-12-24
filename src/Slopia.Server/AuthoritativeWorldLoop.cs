@@ -9,7 +9,7 @@ namespace Slopia.Server;
 
 public readonly record struct OutboundEnvelope(ulong TargetEntityId, IWirePacket Packet);
 
-public sealed class LiveActorState
+public sealed partial class LiveActorState
 {
     public required ulong EntityId { get; init; }
     public required string CharacterId { get; init; }
@@ -25,8 +25,8 @@ public sealed class LiveActorState
     public string? MonsterTemplateId { get; init; }
     public TileCoord HomeSpawn { get; init; }
     public ushort OutfitId { get; set; } = 128;
-    public byte FootprintW { get; init; } = 1;
-    public byte FootprintH { get; init; } = 1;
+    public byte FootprintW { get; set; } = 1;
+    public byte FootprintH { get; set; } = 1;
     public int Level { get; set; } = 1;
     public long Xp { get; set; }
     public int Gold { get; set; } = 100;
@@ -109,7 +109,7 @@ public sealed record PendingDelayedSkillImpact(
 /// da Effect DSL espacial (DoT, Escudos, Parry/Counter em ticks, Marcas/Detonação, Empurrão/Puxão/Dash,
 /// Paredes Temporárias, Armadilhas de Piso, Invocações Físicas e Expansão de Domínio com Domain Clash).
 /// </summary>
-public sealed class AuthoritativeWorldLoop
+public sealed partial class AuthoritativeWorldLoop
 {
     public const byte ViewportWidth = 21;
     public const byte ViewportHeight = 17;
@@ -369,17 +369,31 @@ public sealed class AuthoritativeWorldLoop
                     HandlePartyActionIntent(actor, partyAct, content, outbox);
                     break;
 
+                case SummonCommandIntentPacket sumCmd:
+                    HandleSummonCommandIntent(actor, sumCmd, outbox);
+                    break;
+
+                case SelectSkillModifierIntentPacket selMod:
+                    HandleSelectSkillModifierIntent(actor, selMod, content);
+                    break;
+
+                case TriggerRemoteSkillActionIntentPacket trigRem:
+                    HandleTriggerRemoteSkillActionIntent(actor, trigRem, content, outbox);
+                    break;
+
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
                 {
                     var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
                     var safeText = chat.Text.Length > 140 ? chat.Text[..140] : chat.Text;
                     BroadcastToAoiPlayers(pos, new SpeechBubblePacket(actor.EntityId, actor.Name, pos, chat.Channel, safeText), outbox);
+                    NotifyTargetActionPerformed(actor, WatchedTargetActionKind.ChatReply, content, outbox);
                     break;
                 }
             }
         }
 
         StepPlayerChaseMovement(outbox);
+        StepComposableRuntimeSystems(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
         StepPendingBossTelegraphs(content, outbox);
         StepPendingDelayedSkills(content, outbox);
@@ -466,6 +480,8 @@ public sealed class AuthoritativeWorldLoop
 
         // Verifica acionamento de Armadilhas de Piso (SpawnGroundTrap) no tile pisado
         CheckGroundTrapsTriggeredOnStep(actor, to, outbox);
+        NotifyTargetActionPerformed(actor, WatchedTargetActionKind.MoveStep, _contentStore.Current, outbox);
+        FireReactiveTrigger(actor, SkillTriggerKind.OnStepMoved, null, _contentStore.Current, outbox);
         return true;
     }
 
@@ -826,13 +842,7 @@ public sealed class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        var isOffensive = skill.Effects.Any(e => e.Op is
-            RealtimeEffectOpKind.DirectDamage or
-            RealtimeEffectOpKind.PeriodicDamage or
-            RealtimeEffectOpKind.ConsumeMark or
-            RealtimeEffectOpKind.MovementControl or
-            RealtimeEffectOpKind.ExpandSpatialDomain ||
-            (e.Op == RealtimeEffectOpKind.SpeedModifier && e.PotencyMultiplier < 1.0));
+        var isOffensive = IsSkillConsideredOffensive(skill);
 
         if (isOffensive && (_grid.IsProtectionZone(body.Position) || _grid.IsProtectionZone(aimTile)))
             return false;
@@ -897,6 +907,12 @@ public sealed class AuthoritativeWorldLoop
 
         BroadcastToAoiPlayers(body.Position, new TileEffectVfxPacket(skill.Id, skill.Visual, 10, affectedTiles), outbox);
         ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
+        var runeCastIntent = new UseSkillIntentPacket(skill.Id, facing, targetEntityId, aimTile);
+        var runePrimaryTarget = targetEntityId != 0 ? _actors.GetValueOrDefault(targetEntityId) : null;
+        ExecuteComposablePiecesForCast(actor, body, skill, runeCastIntent, runePrimaryTarget, affectedTiles, hitTargets, content, outbox);
+
+        var isHealCast = skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectHeal);
+        NotifyTargetActionPerformed(actor, isHealCast ? WatchedTargetActionKind.CastHeal : WatchedTargetActionKind.UseSkill, content, outbox);
         return true;
     }
 
@@ -1017,15 +1033,12 @@ public sealed class AuthoritativeWorldLoop
         if (body is null)
             return;
 
-        var isOffensive = skill.Effects.Any(e => e.Op is
-            RealtimeEffectOpKind.DirectDamage or
-            RealtimeEffectOpKind.PeriodicDamage or
-            RealtimeEffectOpKind.ConsumeMark or
-            RealtimeEffectOpKind.MovementControl or
-            RealtimeEffectOpKind.ExpandSpatialDomain ||
-            (e.Op == RealtimeEffectOpKind.SpeedModifier && e.PotencyMultiplier < 1.0));
+        var isOffensive = IsSkillConsideredOffensive(skill);
 
         if (isOffensive && _grid.IsProtectionZone(body.Position))
+            return;
+
+        if (IsSkillCastBlockedByNullificationOrLoadout(actor, body.Position, skill))
             return;
 
         if (CurrentTick < actor.GlobalCooldownUntilTick)
@@ -1060,6 +1073,9 @@ public sealed class AuthoritativeWorldLoop
         }
 
         if (!EvaluateActivationConditions(actor, body.Position, primaryTarget, skill.Conditions))
+            return;
+
+        if (!EvaluateComposableTriggerGates(actor, body, primaryTarget, skill, content))
             return;
 
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
@@ -1251,6 +1267,10 @@ public sealed class AuthoritativeWorldLoop
             outbox);
 
         ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
+        ExecuteComposablePiecesForCast(actor, body, skill, cast, primaryTarget, affectedTiles, hitTargets, content, outbox);
+
+        var isHealCast = skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectHeal);
+        NotifyTargetActionPerformed(actor, isHealCast ? WatchedTargetActionKind.CastHeal : WatchedTargetActionKind.UseSkill, content, outbox);
 
         // Avança revelação PvP da Individualidade para observadores próximos e avalia Ressonância Cooperativa no mapa aberto!
         if (actor.Innate is not null)
@@ -1861,6 +1881,8 @@ public sealed class AuthoritativeWorldLoop
             }
 
             ExecuteSkillOperations(caster, cBody, pending.Skill, content, pending.LockedTiles, hitTargets, outbox);
+            var delayedIntent = new UseSkillIntentPacket(pending.Skill.Id, cBody.Facing, hitTargets.FirstOrDefault()?.EntityId ?? 0, originPos);
+            ExecuteComposablePiecesForCast(caster, cBody, pending.Skill, delayedIntent, hitTargets.FirstOrDefault(), pending.LockedTiles.ToList(), hitTargets, content, outbox);
 
             if (caster.Innate is not null && hitTargets.Count > 0)
                 TriggerCooperativePhenomenonResonance(caster, cBody.Position, hitTargets, content, outbox);
@@ -2088,7 +2110,7 @@ public sealed class AuthoritativeWorldLoop
                 continue;
 
             var dist = aBody.Position.ChebyshevDistance2D(tBody.Position);
-            if (dist > attacker.AutoAttackRangeSqm)
+            if (dist > attacker.AutoAttackRangeSqm + attacker.DynamicReachBonusSqm)
                 continue;
 
             if (!HasEffectiveLineOfSight(attacker.EntityId, aBody.Position, tBody.Position))
@@ -2096,6 +2118,7 @@ public sealed class AuthoritativeWorldLoop
 
             aBody.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - aBody.Position.X, tBody.Position.Y - aBody.Position.Y, aBody.Facing);
             attacker.NextAutoAttackTick = CurrentTick + Math.Max((ushort)6, attacker.AutoAttackIntervalTicks);
+            NotifyTargetActionPerformed(attacker, WatchedTargetActionKind.Attack, _contentStore.Current, outbox);
 
             if (dist > 1)
             {
@@ -2103,7 +2126,7 @@ public sealed class AuthoritativeWorldLoop
                 BroadcastToAoiPlayers(aBody.Position, new ProjectileSpawnPacket(aBody.Position, tBody.Position, 3, boltSpec), outbox);
             }
 
-            var raw = (int)Math.Round(attacker.BaseAttackPower * (0.85 + (_rng.NextDouble01() * 0.30)));
+            var raw = (int)Math.Round((attacker.BaseAttackPower + attacker.EnergyArmorCoAttackBonus) * (0.85 + (_rng.NextDouble01() * 0.30)));
             ApplyDamage(attacker, target, raw, DamageElement.Physical, outbox);
         }
     }
@@ -2114,10 +2137,31 @@ public sealed class AuthoritativeWorldLoop
         int rawDamage,
         DamageElement element,
         List<OutboundEnvelope> outbox,
-        bool allowParry = true)
+        bool allowParry = true,
+        DamageLayerKind attackLayer = DamageLayerKind.Physical,
+        bool isDomainSureHit = false,
+        bool isReflectableProjectile = false,
+        IReadOnlyList<string>? perceptionCuttableTags = null)
     {
         if (target.Hp <= 0)
             return;
+
+        var content = _contentStore.Current;
+        if (!TryPreProcessIncomingDamageComposable(
+                attacker,
+                ref target,
+                ref rawDamage,
+                element,
+                attackLayer,
+                isDomainSureHit,
+                isReflectableProjectile,
+                perceptionCuttableTags,
+                content,
+                outbox,
+                out var bypassArmorAndShield))
+        {
+            return;
+        }
 
         // Agressão PvP entre jogadores humanos (atrás de Feature Flag + Marcação de Agressor + Legítima Defesa)!
         var effectiveAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var sumOwner) ? sumOwner : attacker;
@@ -2127,31 +2171,48 @@ public sealed class AuthoritativeWorldLoop
                 return;
         }
 
-        var rules = _contentStore.Current.CombatRules;
-        var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules);
-        var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules);
+        var rules = content.CombatRules;
+        var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules) * attacker.OffenseAllocationMultiplier;
+        var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules) * target.DefenseAllocationMultiplier;
 
         var isCrit = _rng.NextDouble01() < 0.10;
         var mult = isCrit ? 1.50 : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
+        if (TryConsumeWeakSpotMultiplier(target, out var weakSpotMult))
+        {
+            isCrit = true;
+            mult *= weakSpotMult;
+        }
         mult *= target.IncomingDamageVowMultiplier;
-        mult *= attackStanceMult / defenseStanceMult;
+        mult *= GetFixedWeaknessMultiplier(target, element);
+        mult *= attackStanceMult / Math.Max(0.25, defenseStanceMult);
 
         // Janela real de Parry/Contra-golpe em ticks!
-        var parried = allowParry && CurrentTick <= target.ParryUntilTick;
+        var parried = allowParry && !isDomainSureHit && CurrentTick <= target.ParryUntilTick;
         if (parried)
         {
             mult *= 0.35;
             target.ParryUntilTick = 0;
             target.ParryRiposteReadyUntilTick = CurrentTick + 60; // 3s para ativar riposte condicional
+            FireReactiveTrigger(target, SkillTriggerKind.OnParrySuccess, attacker, content, outbox);
         }
 
-        var effectiveDefense = target.BaseDefense * defenseStanceMult;
+        var effectiveDefense = bypassArmorAndShield ? 0.0 : (target.BaseDefense * defenseStanceMult);
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
+        // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
+        if (!bypassArmorAndShield && target.EnergyArmorHp > 0 && CurrentTick < target.EnergyArmorUntilTick)
+        {
+            var armAbsorbed = Math.Min(target.EnergyArmorHp, finalDmg);
+            target.EnergyArmorHp -= armAbsorbed;
+            finalDmg -= armAbsorbed;
+            if (target.EnergyArmorHp <= 0)
+                target.EnergyArmorCoAttackBonus = 0;
+        }
+
         // Escudo temporário absorve dano antes da Vida
-        if (target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
+        if (!bypassArmorAndShield && finalDmg > 0 && target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
         {
             var absorbed = Math.Min(target.ShieldHp, finalDmg);
             target.ShieldHp -= absorbed;
@@ -2159,6 +2220,19 @@ public sealed class AuthoritativeWorldLoop
         }
 
         target.Hp = Math.Max(0, target.Hp - finalDmg);
+
+        // Cura Guardada (P03/M026): se liberada e alvo sobreviveu ao hit atômico, regenera imediatamente do reservatório!
+        if (target.Hp > 0 && finalDmg > 0 && target.BankedHealReleaseActive && target.BankedHealPool > 0 && !target.ForbidSelfHealFromVow)
+        {
+            var instantRestore = Math.Min(target.BankedHealPool, target.MaxHp - target.Hp);
+            if (instantRestore > 0)
+            {
+                target.BankedHealPool -= instantRestore;
+                target.Hp += instantRestore;
+            }
+            if (target.BankedHealPool <= 0)
+                target.BankedHealReleaseActive = false;
+        }
 
         var tPos = _grid.GetEntity(target.EntityId)?.Position ?? target.HomeSpawn;
         BroadcastToAoiPlayers(
@@ -2179,8 +2253,25 @@ public sealed class AuthoritativeWorldLoop
             ApplyDamage(target, attacker, counterDmg, DamageElement.Physical, outbox, allowParry: false);
         }
 
+        if (finalDmg > 0 && attacker.EntityId != target.EntityId)
+        {
+            FireReactiveTrigger(attacker, SkillTriggerKind.OnHitDealt, target, content, outbox);
+            if (target.Hp > 0)
+            {
+                FireReactiveTrigger(target, SkillTriggerKind.OnDamageTaken, attacker, content, outbox);
+                if (target.Hp <= target.MaxHp * 0.35)
+                    FireReactiveTrigger(target, SkillTriggerKind.OnLowVitals, attacker, content, outbox);
+            }
+        }
+
         if (target.Hp <= 0)
+        {
+            if (TryPreventDeathOrConditionalMortality(attacker, target, element, attackLayer, content, outbox))
+                return;
+
+            FireReactiveTrigger(attacker, SkillTriggerKind.OnKill, target, content, outbox);
             HandleActorDeath(attacker, target, outbox);
+        }
     }
 
     private void HandleActorDeath(LiveActorState killer, LiveActorState victim, List<OutboundEnvelope> outbox)
@@ -2453,7 +2544,7 @@ public sealed class AuthoritativeWorldLoop
             var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
             var hpRegen = inPz ? 8 : 2;
-            var resRegen = inPz ? 10 : 5;
+            var resRegen = CurrentTick < actor.PowerNullifiedUntilTick ? 0 : (inPz ? 10 : 5);
 
             if (actor.Hp < actor.MaxHp || actor.PrimaryResource < actor.MaxPrimaryResource)
             {
@@ -2525,7 +2616,7 @@ public sealed class AuthoritativeWorldLoop
                 LiveActorState? bestCandidate = null;
                 var bestDist = int.MaxValue;
 
-                foreach (var candidateId in _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm, aiActor.AggroRadiusSqm))
+                foreach (var candidateId in _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm + 6, aiActor.AggroRadiusSqm + 6))
                 {
                     if (shouldAttemptRetarget && candidateId == previousTargetId)
                         continue;
@@ -2534,8 +2625,9 @@ public sealed class AuthoritativeWorldLoop
                     var pb = _grid.GetEntity(p.EntityId);
                     if (pb is null || _grid.IsProtectionZone(pb.Position))
                         continue;
+                    var effectiveAggro = (int)Math.Round(aiActor.AggroRadiusSqm * GetActorCurseAggroMultiplier(p));
                     var d = mBody.Position.ChebyshevDistance2D(pb.Position);
-                    if (d <= aiActor.AggroRadiusSqm && d < bestDist)
+                    if (d <= effectiveAggro && d < bestDist)
                     {
                         bestDist = d;
                         bestCandidate = p;
@@ -2945,6 +3037,8 @@ public sealed class AuthoritativeWorldLoop
 
             foreach (var corpse in _worldCorpses.Values.OrderBy(c => c.CorpseId, StringComparer.Ordinal))
                 sb.Append($"CP:{corpse.CorpseId}:{corpse.Position.X},{corpse.Position.Y},{corpse.Position.Z}:G{corpse.DroppedGold}:I{corpse.DroppedItems.Count}|");
+
+            AppendComposableStateToDigest(sb);
 
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
         }

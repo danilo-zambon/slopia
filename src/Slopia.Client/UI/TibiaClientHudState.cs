@@ -118,6 +118,12 @@ public sealed class TibiaClientHudState
 
     public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> ExhaustUntilSec { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, SecondaryMeterWireEntry> SecondaryMeters { get; } = new(StringComparer.Ordinal);
+    public List<string> ActiveOverrideSkillBar { get; } = [];
+    public bool IsSkillBarLockedByOverride { get; private set; }
+    public Vector2 CameraShakeOffsetPx { get; private set; }
+    private double _cameraShakeRemainingSec;
+    private byte _cameraShakeIntensityPx;
     public double GlobalCooldownUntilSec { get; private set; }
 
     public List<ActiveVfxView> ActiveVfx { get; } = [];
@@ -294,6 +300,11 @@ public sealed class TibiaClientHudState
 
             case TileEffectVfxPacket vfx:
                 ActiveVfx.Add(new ActiveVfxView(vfx.Visual, vfx.AffectedTiles, nowSec, Math.Max(0.25, vfx.DurationTicks * 0.05)));
+                if (vfx.Visual.CameraShakePx > 0 && vfx.Visual.CameraShakeDurationMs > 0)
+                {
+                    _cameraShakeIntensityPx = Math.Max(_cameraShakeIntensityPx, vfx.Visual.CameraShakePx);
+                    _cameraShakeRemainingSec = Math.Max(_cameraShakeRemainingSec, vfx.Visual.CameraShakeDurationMs / 1000.0);
+                }
                 break;
 
             case ActorDiedPacket died:
@@ -359,6 +370,36 @@ public sealed class TibiaClientHudState
                 if (Entities.TryGetValue(pmk.EntityId, out var markedEnt))
                     markedEnt.AggressorMark = pmk.AggressorMark;
                 break;
+
+            case SkillBarOverrideDeltaPacket sbo when sbo.EntityId == SelfEntityId:
+                ActiveOverrideSkillBar.Clear();
+                ActiveOverrideSkillBar.AddRange(sbo.ActiveSkillIds);
+                IsSkillBarLockedByOverride = sbo.LockedUntilCondition;
+                if (ActiveOverrideSkillBar.Count > 0)
+                {
+                    Hotbar.RemoveAll(h => h.Kind == HotbarSlotKind.Skill);
+                    byte idxSlot = 0;
+                    foreach (var sid in ActiveOverrideSkillBar.Take(5))
+                        Hotbar.Insert(idxSlot, new HotbarSlotBinding(idxSlot++, HotbarSlotKind.Skill, sid));
+                }
+                else
+                {
+                    RebuildDefaultHotbar();
+                }
+                break;
+
+            case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:
+                foreach (var m in smd.Meters)
+                    SecondaryMeters[m.MeterId] = m;
+                break;
+
+            case PerceptualProjectionDeltaPacket ppd:
+                if (ppd.PredictedOrSpoofedTiles.Count > 0)
+                {
+                    var previewSpec = new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#00E5FF", "#006064", "#FFFFFF", 77701, 4, 0.9f);
+                    ActiveVfx.Add(new ActiveVfxView(previewSpec, ppd.PredictedOrSpoofedTiles, nowSec, Math.Max(0.20, ppd.DurationTicks * 0.05)));
+                }
+                break;
         }
     }
 
@@ -384,6 +425,17 @@ public sealed class TibiaClientHudState
         Projectiles.RemoveAll(p => nowSec - p.SpawnTimeSec >= p.DurationSec);
         Splats.RemoveAll(s => nowSec - s.SpawnTimeSec >= 1.15);
         SpeechBubbles.RemoveAll(b => nowSec - b.SpawnTimeSec >= 3.50);
+
+        if (_cameraShakeRemainingSec > 0)
+        {
+            _cameraShakeRemainingSec = Math.Max(0, _cameraShakeRemainingSec - dt);
+            var phase = (float)(nowSec * 48.0);
+            CameraShakeOffsetPx = _cameraShakeRemainingSec > 0
+                ? new Vector2(MathF.Sin(phase) * _cameraShakeIntensityPx, MathF.Cos(phase * 1.3f) * _cameraShakeIntensityPx)
+                : Vector2.Zero;
+            if (_cameraShakeRemainingSec <= 0)
+                _cameraShakeIntensityPx = 0;
+        }
     }
 
     /// <summary>

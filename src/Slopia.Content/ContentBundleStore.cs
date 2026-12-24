@@ -29,6 +29,10 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<TerrainTileKind, TerrainMovementRuleDefinition> TerrainMovementRules { get; }
     public CombatRulesDefinition CombatRules { get; }
     public PvpRulesDefinition PvpRules { get; }
+    public ResolutionPriorityTableDefinition ResolutionPriorities { get; }
+    public SafetyLimitsDefinition SafetyLimits { get; }
+    public ContextPoliciesCatalogDefinition ContextPolicies { get; }
+    public IReadOnlyList<TerrainElementalReactionRuleDefinition> TerrainReactions { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -47,7 +51,11 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<HuntZoneDefinition>? huntZones = null,
         IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
         CombatRulesDefinition? combatRules = null,
-        PvpRulesDefinition? pvpRules = null)
+        PvpRulesDefinition? pvpRules = null,
+        ResolutionPriorityTableDefinition? resolutionPriorities = null,
+        SafetyLimitsDefinition? safetyLimits = null,
+        ContextPoliciesCatalogDefinition? contextPolicies = null,
+        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -66,6 +74,10 @@ public sealed class ImmutableWorldContent
         TerrainMovementRules = (terrainMovementRules ?? []).ToDictionary(t => t.Terrain);
         CombatRules = combatRules ?? new CombatRulesDefinition();
         PvpRules = pvpRules ?? new PvpRulesDefinition();
+        ResolutionPriorities = resolutionPriorities ?? new ResolutionPriorityTableDefinition();
+        SafetyLimits = safetyLimits ?? new SafetyLimitsDefinition();
+        ContextPolicies = contextPolicies ?? new ContextPoliciesCatalogDefinition();
+        TerrainReactions = terrainReactions ?? [];
     }
 }
 
@@ -85,7 +97,11 @@ public sealed record PackedBundlePayload(
     List<HuntZoneDefinition>? HuntZones = null,
     List<TerrainMovementRuleDefinition>? TerrainMovementRules = null,
     CombatRulesDefinition? CombatRules = null,
-    PvpRulesDefinition? PvpRules = null);
+    PvpRulesDefinition? PvpRules = null,
+    ResolutionPriorityTableDefinition? ResolutionPriorities = null,
+    SafetyLimitsDefinition? SafetyLimits = null,
+    ContextPoliciesCatalogDefinition? ContextPolicies = null,
+    List<TerrainElementalReactionRuleDefinition>? TerrainReactions = null);
 
 public static class ContentBundleCompiler
 {
@@ -130,6 +146,20 @@ public static class ContentBundleCompiler
         var pvpRules = File.Exists(pvpRulesPath)
             ? ReadJsonRequired<PvpRulesDefinition>(pvpRulesPath)
             : new PvpRulesDefinition();
+        var prioritiesPath = Path.Combine(dataRootDir, "balance", "resolution_priorities.json");
+        var resolutionPriorities = File.Exists(prioritiesPath)
+            ? ReadJsonRequired<ResolutionPriorityTableDefinition>(prioritiesPath)
+            : new ResolutionPriorityTableDefinition();
+        var safetyPath = Path.Combine(dataRootDir, "balance", "safety_limits.json");
+        var safetyLimits = File.Exists(safetyPath)
+            ? ReadJsonRequired<SafetyLimitsDefinition>(safetyPath)
+            : new SafetyLimitsDefinition();
+        var contextPath = Path.Combine(dataRootDir, "combat", "context_policies.json");
+        var contextPolicies = File.Exists(contextPath)
+            ? ReadJsonRequired<ContextPoliciesCatalogDefinition>(contextPath)
+            : new ContextPoliciesCatalogDefinition();
+        var terrainReactions = ReadOptionalJsonList<TerrainElementalReactionRuleDefinition>(
+            Path.Combine(dataRootDir, "combat", "terrain_reactions.json"));
 
         return new PackedBundlePayload(
             locale,
@@ -147,7 +177,11 @@ public static class ContentBundleCompiler
             hunts,
             terrainRules,
             combatRules,
-            pvpRules);
+            pvpRules,
+            resolutionPriorities,
+            safetyLimits,
+            contextPolicies,
+            terrainReactions);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -168,7 +202,11 @@ public static class ContentBundleCompiler
             payload.HuntZones,
             payload.TerrainMovementRules,
             payload.CombatRules,
-            payload.PvpRules);
+            payload.PvpRules,
+            payload.ResolutionPriorities,
+            payload.SafetyLimits,
+            payload.ContextPolicies,
+            payload.TerrainReactions);
 
         if (errors.Count > 0)
         {
@@ -244,7 +282,11 @@ public static class ContentBundleCompiler
             payload.HuntZones,
             payload.TerrainMovementRules,
             payload.CombatRules,
-            payload.PvpRules);
+            payload.PvpRules,
+            payload.ResolutionPriorities,
+            payload.SafetyLimits,
+            payload.ContextPolicies,
+            payload.TerrainReactions);
 
         if (errors.Count > 0)
         {
@@ -269,7 +311,11 @@ public static class ContentBundleCompiler
             payload.HuntZones,
             payload.TerrainMovementRules,
             payload.CombatRules,
-            payload.PvpRules);
+            payload.PvpRules,
+            payload.ResolutionPriorities,
+            payload.SafetyLimits,
+            payload.ContextPolicies,
+            payload.TerrainReactions);
     }
 
     private static T ReadJsonRequired<T>(string path)

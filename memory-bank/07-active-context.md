@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Fases 0 a 11 Concluídas (Núcleo Tempo Real v7+ Completo, HUD Estilo Tibia, PvP com Marcação de Agressor, Replay Determinístico e Aceite 150 ms / Carga Aprovados)**  
+> **Fase Atual:** **Motor Componível Universal (Onda 1 Concluída; Ondas 2 a 5 em Execução Contínua sobre Núcleo Tempo Real v7+ Fases 0–11)**  
 > **Última atualização:** 2026-12-24
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário

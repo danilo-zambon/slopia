@@ -34,7 +34,8 @@ public sealed record ItemTemplateDefinition(
     int RestoreResourceAmount = 0,
     int BonusAgility = 0,
     ItemUsageTargetKind UsageTarget = ItemUsageTargetKind.None,
-    int RuneRangeSqm = 0);
+    int RuneRangeSqm = 0,
+    string DefenseMaterialTag = "metal_plate");
 
 /// <summary>
 /// Configuração declarativa de PvP e Marcação de Agressor (atrás de feature flag).

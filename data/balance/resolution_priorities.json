@@ -1,0 +1,45 @@
+{
+  "causalZeroTier": 100,
+  "timeStopTier": 90,
+  "domainAndAreaLawTier": 80,
+  "sureHitAndConceptualPenetrationTier": 70,
+  "barrierAndIntangibilityTier": 65,
+  "redirectAndConditionalMortalityTier": 60,
+  "explicitRules": [
+    {
+      "ruleId": "causal_zero_overrides_offense",
+      "priorityTier": 100,
+      "winnerTag": "causal_zero_undo",
+      "loserTag": "standard_offense",
+      "outcomeBehavior": "CancelBeforeEffectAndRewindAttacker"
+    },
+    {
+      "ruleId": "temporal_resistance_moves_inside_timestop",
+      "priorityTier": 90,
+      "winnerTag": "temporal_resistance",
+      "loserTag": "time_stop_bubble",
+      "outcomeBehavior": "AllowActionForResistanceWindowMs"
+    },
+    {
+      "ruleId": "nullify_shatters_lower_refinement_domain",
+      "priorityTier": 80,
+      "winnerTag": "anti_power_nullify",
+      "loserTag": "spatial_domain",
+      "outcomeBehavior": "ShatterIfNullifyScoreMeetsDomainRefinementElseCancelProjectileOnly"
+    },
+    {
+      "ruleId": "sure_hit_bypasses_spatial_barrier",
+      "priorityTier": 70,
+      "winnerTag": "domain_sure_hit",
+      "loserTag": "spatial_approach_barrier",
+      "outcomeBehavior": "BypassBarrierWhenNotInClash"
+    },
+    {
+      "ruleId": "soul_and_perception_bypass_intangibility",
+      "priorityTier": 70,
+      "winnerTag": "defense_or_perception_penetration",
+      "loserTag": "elemental_intangibility",
+      "outcomeBehavior": "BypassIntangibilityAndConventionalArmor"
+    }
+  ]
+}

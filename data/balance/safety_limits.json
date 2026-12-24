@@ -1,0 +1,9 @@
+{
+  "maxTriggerRecursionDepth": 3,
+  "enforceFixedActiveEntityCapPerPlayer": false,
+  "worldTickBudgetCircuitBreakerMs": 38.0,
+  "maxProjectilesInFlightPerActor": 16,
+  "maxSkillRangeSqm": 18,
+  "maxActiveSurfaceCellsPerChunk": 96,
+  "temporalRingBufferHistoryTicks": 120
+}

@@ -16,6 +16,9 @@ public enum PacketOpcode : byte
     EquipItemIntent = 0x0B,
     LootCorpseIntent = 0x0C,
     PartyActionIntent = 0x0D,
+    SummonCommandIntent = 0x0E,
+    SelectSkillModifierIntent = 0x0F,
+    TriggerRemoteSkillActionIntent = 0x10,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -37,7 +40,10 @@ public enum PacketOpcode : byte
     CorpseSpawn = 0x90,
     CorpseDespawn = 0x91,
     SystemLogMessage = 0x92,
-    PvpMarkChanged = 0x93
+    PvpMarkChanged = 0x93,
+    SkillBarOverrideDelta = 0x94,
+    SecondaryMetersDelta = 0x95,
+    PerceptualProjectionDelta = 0x96
 }
 
 public interface IWirePacket
@@ -127,6 +133,30 @@ public sealed record LootCorpseIntentPacket(string CorpseId) : IWirePacket
 public sealed record PartyActionIntentPacket(PartyActionKind Action, string TargetCharacterName) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.PartyActionIntent;
+}
+
+public sealed record SummonCommandIntentPacket(
+    SummonCommandKind Command,
+    ulong TargetEntityId,
+    TileCoord? AnchorTile) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SummonCommandIntent;
+}
+
+public sealed record SelectSkillModifierIntentPacket(
+    string SkillId,
+    string VariantId,
+    double IntensityRatio) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SelectSkillModifierIntent;
+}
+
+public sealed record TriggerRemoteSkillActionIntentPacket(
+    string SkillIdOrMarkTag,
+    byte SubActionCode,
+    TileCoord? TargetTile) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.TriggerRemoteSkillActionIntent;
 }
 
 // --- Server -> Client Authoritative Events / Deltas ---
@@ -325,4 +355,36 @@ public sealed record SystemLogMessagePacket(byte Category, string Message) : IWi
 public sealed record PvpMarkChangedPacket(ulong EntityId, PvpAggressorMark AggressorMark) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.PvpMarkChanged;
+}
+
+public sealed record SkillBarOverrideDeltaPacket(
+    ulong EntityId,
+    string OverrideSourceId,
+    bool LockedUntilCondition,
+    IReadOnlyList<string> ActiveSkillIds) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SkillBarOverrideDelta;
+}
+
+public sealed record SecondaryMeterWireEntry(
+    string MeterId,
+    int CurrentValue,
+    int MinValue,
+    int MaxValue);
+
+public sealed record SecondaryMetersDeltaPacket(
+    ulong EntityId,
+    IReadOnlyList<SecondaryMeterWireEntry> Meters) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SecondaryMetersDelta;
+}
+
+public sealed record PerceptualProjectionDeltaPacket(
+    byte FilterKind,
+    ulong SubjectEntityId,
+    ushort DurationTicks,
+    IReadOnlyList<TileCoord> PredictedOrSpoofedTiles,
+    string MetadataTag) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.PerceptualProjectionDelta;
 }

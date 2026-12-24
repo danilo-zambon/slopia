@@ -31,7 +31,11 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<HuntZoneDefinition>? huntZones = null,
         IReadOnlyList<TerrainMovementRuleDefinition>? terrainMovementRules = null,
         CombatRulesDefinition? combatRules = null,
-        PvpRulesDefinition? pvpRules = null)
+        PvpRulesDefinition? pvpRules = null,
+        ResolutionPriorityTableDefinition? resolutionPriorities = null,
+        SafetyLimitsDefinition? safetyLimits = null,
+        ContextPoliciesCatalogDefinition? contextPolicies = null,
+        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -94,8 +98,12 @@ public static partial class ContentSchemaValidator
                 errors.Add(new("power_sources", src.Id, "PreferredElements não pode ser vazio."));
         }
 
-        // 6. Validar Skills em Tempo Real
+        // 6. Validar Skills em Tempo Real (incluindo Peças Combináveis, Unicidade Visual e Diagnóstico "missing_mechanic")
         var skillIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenVisualFingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
+        var maxRangeLimit = safetyLimits?.MaxSkillRangeSqm ?? 18;
+        var maxRecursionLimit = safetyLimits?.MaxTriggerRecursionDepth ?? 3;
+
         foreach (var sk in skills)
         {
             RequireSlug(sk.Id, "skills", errors);
@@ -122,19 +130,68 @@ public static partial class ContentSchemaValidator
                 errors.Add(new("skills", sk.Id, "CooldownMs deve ser >= 100ms."));
             if (sk.CastTimeMs < 0 || sk.ImpactDelayMs is < 0 or > 10000 || sk.ResourceCost < 0 || sk.HpPercentCost is < 0 or >= 1.0)
                 errors.Add(new("skills", sk.Id, "Custos, CastTimeMs ou ImpactDelayMs fora dos limites físicos."));
-            if (sk.RangeSqm is < 0 or > 18)
-                errors.Add(new("skills", sk.Id, "RangeSqm deve estar entre 0 e 18 sqm."));
-            if (sk.Effects.Count == 0)
-                errors.Add(new("skills", sk.Id, "Skill deve possuir ao menos 1 RealtimeEffectOperation."));
+            if (sk.RangeSqm < 0 || sk.RangeSqm > maxRangeLimit)
+                errors.Add(new("skills", sk.Id, $"RangeSqm deve estar entre 0 e {maxRangeLimit} sqm."));
+            if (sk.Effects.Count == 0 && (sk.ComposablePieces is null || sk.ComposablePieces.Count == 0))
+                errors.Add(new("skills", sk.Id, "Skill deve possuir ao menos 1 RealtimeEffectOperation ou ComposableSkillPiece."));
 
             if (sk.BindingVow is not null)
                 RequireI18n(glossary, sk.BindingVow.DescriptionKey, "skills", sk.Id, errors);
 
             if (!HexColorRegex().IsMatch(sk.Visual.PrimaryColorHex) ||
                 !HexColorRegex().IsMatch(sk.Visual.SecondaryColorHex) ||
-                !HexColorRegex().IsMatch(sk.Visual.AccentColorHex))
+                !HexColorRegex().IsMatch(sk.Visual.AccentColorHex) ||
+                !HexColorRegex().IsMatch(sk.Visual.OutlineColorHex ?? "#14101C"))
             {
                 errors.Add(new("skills", sk.Id, "Cores de SkillVisualSpec devem estar no formato #RRGGBB."));
+            }
+
+            if (sk.Visual.Layers is not null)
+            {
+                if (sk.Visual.Layers.Count > 4)
+                    errors.Add(new("skills", sk.Id, "SkillVisualSpec suporta no máximo 4 camadas adicionais."));
+                foreach (var layer in sk.Visual.Layers)
+                {
+                    if (!HexColorRegex().IsMatch(layer.ColorHex))
+                        errors.Add(new("skills", sk.Id, $"Cor inválida '{layer.ColorHex}' em camada de VFX."));
+                }
+            }
+
+            // Rejeição obrigatória de combinação visual idêntica à de outra skill!
+            var visualFingerprint = VisualSignatureFingerprinter.ComputeCanonicalFingerprint(sk.Visual);
+            if (seenVisualFingerprints.TryGetValue(visualFingerprint, out var otherSkillId))
+            {
+                errors.Add(new("duplicate_visual", sk.Id, $"Combinação visual idêntica à da skill '{otherSkillId}' não é permitida."));
+            }
+            else
+            {
+                seenVisualFingerprints[visualFingerprint] = sk.Id;
+            }
+
+            // Registro explícito de "missing_mechanic" sem simplificar em silêncio!
+            if (sk.RequestedMechanics is not null)
+            {
+                foreach (var reqMech in sk.RequestedMechanics)
+                {
+                    if (!MissingMechanicRegistry.IsSupported(reqMech))
+                    {
+                        errors.Add(new("missing_mechanic", sk.Id, $"Mecânica solicitada inexistente no motor: '{reqMech}'."));
+                    }
+                }
+            }
+
+            if (sk.ComposablePieces is not null)
+            {
+                foreach (var piece in sk.ComposablePieces)
+                {
+                    if (!Enum.IsDefined(piece.Kind))
+                    {
+                        errors.Add(new("missing_mechanic", sk.Id, $"ComposablePieceKind desconhecido: '{piece.Kind}'."));
+                        continue;
+                    }
+
+                    ValidateComposablePiece(sk.Id, piece, maxRecursionLimit, errors);
+                }
             }
         }
 
@@ -308,7 +365,144 @@ public static partial class ContentSchemaValidator
             }
         }
 
+        // 14. Validar Prioridades de Resolução, Políticas PvP/Boss/Raid, Limites de Segurança e Reações de Terreno
+        if (resolutionPriorities is not null)
+        {
+            if (resolutionPriorities.CausalZeroTier <= resolutionPriorities.TimeStopTier ||
+                resolutionPriorities.TimeStopTier <= resolutionPriorities.DomainAndAreaLawTier)
+            {
+                errors.Add(new("resolution_priorities", "tiers", "Hierarquia de prioridade CausalZero > TimeStop > DomainAndAreaLaw inválida."));
+            }
+        }
+
+        if (safetyLimits is not null)
+        {
+            if (safetyLimits.MaxTriggerRecursionDepth is < 1 or > 5)
+                errors.Add(new("safety_limits", "recursion", "MaxTriggerRecursionDepth deve estar entre 1 e 5."));
+            if (safetyLimits.EnforceFixedActiveEntityCapPerPlayer)
+                errors.Add(new("safety_limits", "active_entities", "EnforceFixedActiveEntityCapPerPlayer deve permanecer false (sem limite fixo por jogador)."));
+            if (safetyLimits.WorldTickBudgetCircuitBreakerMs is < 5.0 or > 48.0)
+                errors.Add(new("safety_limits", "tick_budget", "WorldTickBudgetCircuitBreakerMs deve estar entre 5.0ms e 48.0ms (tick 20 Hz = 50ms)."));
+        }
+
+        if (contextPolicies is not null)
+        {
+            if (contextPolicies.AllowPermanentSkillRemovalOnPlayers)
+                errors.Add(new("context_policies", "skill_steal", "Roubo de skill jamais pode remover permanentemente uma skill de outro jogador."));
+            if (contextPolicies.PvpSkillStealBlockMaxMs is < 1000 or > 30000)
+                errors.Add(new("context_policies", "skill_steal", "PvpSkillStealBlockMaxMs fora da faixa segura (1000..30000ms)."));
+            if (contextPolicies.PvpTimeBubbleMaxMs is < 250 or > 4000 || contextPolicies.PvpForcedControlOrTransformMaxMs is < 250 or > 6000)
+                errors.Add(new("context_policies", "pvp_caps", "Tetos PvP de tempo ou controle forçado fora da faixa segura."));
+        }
+
+        if (terrainReactions is not null)
+        {
+            var reactionIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tr in terrainReactions)
+            {
+                RequireSlug(tr.Id, "terrain_reactions", errors);
+                if (!reactionIds.Add(tr.Id))
+                    errors.Add(new("terrain_reactions", tr.Id, "TerrainReactionId duplicado."));
+            }
+        }
+
         return errors;
+    }
+
+    private static void ValidateComposablePiece(
+        string skillId,
+        ComposableSkillPiece piece,
+        int maxRecursionLimit,
+        List<ContentValidationError> errors)
+    {
+        switch (piece.Kind)
+        {
+            case ComposablePieceKind.P01_TriggerAndGate:
+                if (piece.TriggerGate is null)
+                    errors.Add(new("skills", skillId, "P01_TriggerAndGate exige bloco TriggerGate."));
+                else if (piece.TriggerGate.MaxRecursionDepth < 1 || piece.TriggerGate.MaxRecursionDepth > maxRecursionLimit)
+                    errors.Add(new("skills", skillId, $"MaxRecursionDepth de P01 deve estar em [1..{maxRecursionLimit}]."));
+                break;
+
+            case ComposablePieceKind.P02_KinematicsAndBodyGeometry:
+                if (piece.Kinematics is null)
+                    errors.Add(new("skills", skillId, "P02_KinematicsAndBodyGeometry exige bloco Kinematics."));
+                else if (piece.Kinematics.BounceCount is < 0 or > 8 || piece.Kinematics.ChainCount is < 0 or > 8)
+                    errors.Add(new("skills", skillId, "BounceCount e ChainCount devem estar entre 0 e 8."));
+                break;
+
+            case ComposablePieceKind.P03_VitalitySacrificeAndMeters:
+                if (piece.Vitality is null)
+                    errors.Add(new("skills", skillId, "P03_VitalitySacrificeAndMeters exige bloco Vitality."));
+                break;
+
+            case ComposablePieceKind.P04_MarkAccrualAndDelayedPayload:
+                if (piece.MarkAccrual is null || string.IsNullOrWhiteSpace(piece.MarkAccrual.MarkTag))
+                    errors.Add(new("skills", skillId, "P04_MarkAccrualAndDelayedPayload exige MarkAccrual com MarkTag válido."));
+                break;
+
+            case ComposablePieceKind.P05_ForceGravityAndTraversal:
+                if (piece.ForceTraversal is null)
+                    errors.Add(new("skills", skillId, "P05_ForceGravityAndTraversal exige bloco ForceTraversal."));
+                break;
+
+            case ComposablePieceKind.P06_InterceptorNullifierAndAdaptation:
+                if (piece.Interceptor is null)
+                    errors.Add(new("skills", skillId, "P06_InterceptorNullifierAndAdaptation exige bloco Interceptor."));
+                break;
+
+            case ComposablePieceKind.P07_LoadoutFormAndBodyOverride:
+                if (piece.LoadoutOverride is null || string.IsNullOrWhiteSpace(piece.LoadoutOverride.FormOrLoadoutId))
+                    errors.Add(new("skills", skillId, "P07_LoadoutFormAndBodyOverride exige LoadoutOverride com FormOrLoadoutId."));
+                break;
+
+            case ComposablePieceKind.P08_AutonomousEntityAndArmy:
+                if (piece.AutonomousEntity is null)
+                    errors.Add(new("skills", skillId, "P08_AutonomousEntityAndArmy exige bloco AutonomousEntity."));
+                break;
+
+            case ComposablePieceKind.P09_SkillSlotMutatorAndComboFusion:
+                if (piece.SlotMutation is null)
+                    errors.Add(new("skills", skillId, "P09_SkillSlotMutatorAndComboFusion exige bloco SlotMutation."));
+                break;
+
+            case ComposablePieceKind.P10_ServerRollContractAndRuleDomain:
+                if (piece.RollContractRule is null)
+                    errors.Add(new("skills", skillId, "P10_ServerRollContractAndRuleDomain exige bloco RollContractRule."));
+                break;
+
+            case ComposablePieceKind.P11_ControllerOverrideAndFormChain:
+                if (piece.ControllerChain is null)
+                    errors.Add(new("skills", skillId, "P11_ControllerOverrideAndFormChain exige bloco ControllerChain."));
+                break;
+
+            case ComposablePieceKind.P12_ProgressionEvolutionAndCap:
+                if (piece.Progression is null)
+                    errors.Add(new("skills", skillId, "P12_ProgressionEvolutionAndCap exige bloco Progression."));
+                else if (piece.Progression.HardBonusCap is <= 0.0 or > 0.65)
+                    errors.Add(new("skills", skillId, "P12 exige HardBonusCap obrigatório em (0.0, 0.65] para não anular o teto de pontos."));
+                break;
+
+            case ComposablePieceKind.S01_TemporalClockAndRewind:
+                if (piece.Temporal is null)
+                    errors.Add(new("skills", skillId, "S01_TemporalClockAndRewind exige bloco Temporal."));
+                break;
+
+            case ComposablePieceKind.S02_TopologicalLinkAndPocket:
+                if (piece.Topological is null)
+                    errors.Add(new("skills", skillId, "S02_TopologicalLinkAndPocket exige bloco Topological."));
+                break;
+
+            case ComposablePieceKind.S03_PerObserverPerceptualFilter:
+                if (piece.Perceptual is null)
+                    errors.Add(new("skills", skillId, "S03_PerObserverPerceptualFilter exige bloco Perceptual."));
+                break;
+
+            case ComposablePieceKind.S04_ReactiveAndDestructibleTerrain:
+                if (piece.ReactiveTerrain is null)
+                    errors.Add(new("skills", skillId, "S04_ReactiveAndDestructibleTerrain exige bloco ReactiveTerrain."));
+                break;
+        }
     }
 
     private static void RequireSlug(string id, string category, List<ContentValidationError> errors)

@@ -38,6 +38,21 @@ public static class PowerIndexCalculator
                 maxCcDurationMs = op.DurationMs;
         }
 
+        var pieceConstraintBonus = 0.0;
+        var extraPieceConstraintCount = 0;
+        if (skill.ComposablePieces is { Count: > 0 })
+        {
+            foreach (var piece in skill.ComposablePieces)
+            {
+                var (pScore, pConstraintBonus, pConstraintCount, pCcMs) = ScoreComposablePiece(piece);
+                rawOps += pScore;
+                pieceConstraintBonus += pConstraintBonus;
+                extraPieceConstraintCount += pConstraintCount;
+                if (pCcMs > maxCcDurationMs)
+                    maxCcDurationMs = pCcMs;
+            }
+        }
+
         var rawOutput = Math.Round(rawOps * areaFactor, 2);
 
         // Divisor de restrição: custos reais, recarga longa, vulnerabilidade de cast, condições e Votos permitem
@@ -53,7 +68,7 @@ public static class PowerIndexCalculator
             : 0.0;
 
         var constraintDivisor = Math.Round(
-            Math.Max(0.65, cooldownFactor + castVulnerabilityBonus + impactDelayCounterplayBonus + resourceFactor + hpSacrificeFactor + conditionsFactor + vowFactor),
+            Math.Max(0.65, cooldownFactor + castVulnerabilityBonus + impactDelayCounterplayBonus + resourceFactor + hpSacrificeFactor + conditionsFactor + vowFactor + pieceConstraintBonus),
             3);
 
         var effectiveIndex = Math.Round(rawOutput / constraintDivisor, 2);
@@ -62,7 +77,8 @@ public static class PowerIndexCalculator
             + (skill.BindingVow is not null ? 1 : 0)
             + (skill.HpPercentCost >= 0.10 ? 1 : 0)
             + (skill.CastTimeMs >= 750 ? 1 : 0)
-            + (skill.ImpactDelayMs >= 500 ? 1 : 0);
+            + (skill.ImpactDelayMs >= 500 ? 1 : 0)
+            + extraPieceConstraintCount;
 
         var ccDutyCycle = skill.CooldownMs > 0
             ? Math.Round((double)maxCcDurationMs / skill.CooldownMs, 3)
@@ -167,4 +183,94 @@ public static class PowerIndexCalculator
         ActivationConditionKind.InsideOwnDomain => 0.28,
         _ => 0.15
     };
+
+    private static (double RawScore, double ConstraintBonus, int ConstraintCount, int CcMs) ScoreComposablePiece(ComposableSkillPiece p)
+    {
+        switch (p.Kind)
+        {
+            case ComposablePieceKind.P01_TriggerAndGate when p.TriggerGate is { } tg:
+            {
+                var hasGate = tg.Trigger != SkillTriggerKind.OnManualCast
+                    || tg.GazeMode != GazeConditionMode.None
+                    || tg.EnvironmentRequirement != EnvironmentStateRequirement.Any
+                    || tg.RequiredPartyRole != PartyRoleKind.Any
+                    || (tg.WatchedTargetActions is { Count: > 0 })
+                    || (tg.RequiredTargetTags is { Count: > 0 });
+                return (hasGate ? 10.0 : 0.0, hasGate ? 0.28 : 0.0, hasGate ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P02_KinematicsAndBodyGeometry when p.Kinematics is { } k:
+                return (8.0 + (k.BounceCount * 6.5) + (k.ChainCount * 7.0) + (k.ReachBonusSqm * 4.0), 0.0, 0, 0);
+
+            case ComposablePieceKind.P03_VitalitySacrificeAndMeters when p.Vitality is { } v:
+            {
+                var sacBonus = v.SacrificeKind != SacrificeResourceKind.None ? 0.35 + (v.SacrificeAmount * 0.8) : 0.0;
+                var backlashBonus = v.SelfBacklashMultiplier > 0 ? 0.25 + (v.SelfBacklashMultiplier * 0.3) : 0.0;
+                var weaknessBonus = v.FixedWeaknessTags is { Count: > 0 } ? 0.30 : 0.0;
+                var bipolarBonus = v.IsBipolarGauge ? 0.22 : 0.0;
+                var cCount = (sacBonus > 0 ? 1 : 0) + (backlashBonus > 0 ? 1 : 0) + (weaknessBonus > 0 ? 1 : 0) + (bipolarBonus > 0 ? 1 : 0);
+                return (22.0 * Math.Max(0.4, v.PotencyMultiplier), sacBonus + backlashBonus + weaknessBonus + bipolarBonus, cCount, 0);
+            }
+            case ComposablePieceKind.P04_MarkAccrualAndDelayedPayload when p.MarkAccrual is { } m:
+            {
+                var delayed = m.DetonationKind is MarkDetonationKind.TimedDelay or MarkDetonationKind.RemoteCommand or MarkDetonationKind.ThresholdCompoundBankruptcy or MarkDetonationKind.RepeatedFlankExecution;
+                return (24.0 * Math.Max(0.5, m.DetonationPotencyMultiplier * 0.55), delayed ? 0.24 : 0.0, delayed ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P05_ForceGravityAndTraversal when p.ForceTraversal is { } f:
+                return (20.0 + (Math.Abs(f.DistanceSqm) * 4.0), f.TargetMarkTag is not null ? 0.18 : 0.0, f.TargetMarkTag is not null ? 1 : 0, f.CrushToFloor ? Math.Min(1500, f.WallSlamStunMs) : 0);
+
+            case ComposablePieceKind.P06_InterceptorNullifierAndAdaptation when p.Interceptor is { } ic:
+            {
+                var sym = ic.SymmetricAffectsCaster ? 0.32 : 0.0;
+                var meterReq = !string.IsNullOrWhiteSpace(ic.RequiredMeterId) || ic.ResourceOrMeterCostPerTrigger > 0 ? 0.22 : 0.0;
+                return (34.0 + (ic.PriorityTier * 0.25), sym + meterReq, (sym > 0 ? 1 : 0) + (meterReq > 0 ? 1 : 0), 0);
+            }
+            case ComposablePieceKind.P07_LoadoutFormAndBodyOverride when p.LoadoutOverride is { } lo:
+            {
+                var locked = lo.MinCastsBeforeUnlock > 0 || lo.UpkeepResourcePerSec > 0;
+                return (36.0 * Math.Max(0.8, lo.AttackMultiplier), locked ? 0.25 : 0.0, locked ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P08_AutonomousEntityAndArmy when p.AutonomousEntity is { } ae:
+            {
+                var ritualOrUpkeep = ae.Archetype is AutonomousEntityArchetype.RitualSubjugationTrial or AutonomousEntityArchetype.CorpseExtractedArmy || ae.UpkeepResourcePerSec > 0;
+                return (40.0 * Math.Max(0.5, ae.StatScalingRatio) * Math.Min(3.0, 0.7 + ae.BaseCount * 0.3), ritualOrUpkeep ? 0.28 : 0.0, ritualOrUpkeep ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P09_SkillSlotMutatorAndComboFusion when p.SlotMutation is { } sm:
+            {
+                var comboReq = sm.Mode == SkillSlotMutationMode.CombinedTechniqueFusion || sm.ComboPartnerSkillId is not null;
+                return (38.0 * Math.Max(0.8, sm.AllyPotencyBoostMultiplier), comboReq ? 0.35 : 0.15, comboReq ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P10_ServerRollContractAndRuleDomain when p.RollContractRule is { } rc:
+            {
+                var rngOrLaw = (rc.WeightedOutcomes is { Count: > 1 }) || rc.AreaRuleAppliesToCaster || (rc.TargetConditionChecklist is { Count: > 0 });
+                return (42.0, rngOrLaw ? 0.38 : 0.15, rngOrLaw ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.P11_ControllerOverrideAndFormChain when p.ControllerChain is { } cc:
+            {
+                var loss = cc.Mode == ActorControlOverrideMode.LossOfControlBerserkAi;
+                var ccMs = cc.Mode is ActorControlOverrideMode.PuppeteerTarget or ActorControlOverrideMode.InvertDirectionalControls
+                    ? Math.Min(2500, cc.DurationMs)
+                    : 0;
+                return (28.0, loss ? 0.45 : 0.15, loss ? 1 : 0, ccMs);
+            }
+            case ComposablePieceKind.P12_ProgressionEvolutionAndCap when p.Progression is { } pr:
+            {
+                var resLock = pr.PermanentMaxResourceReservation > 0 || pr.DualIgnitionOverloadRisk;
+                return (24.0 * (1.0 + pr.HardBonusCap), resLock ? 0.30 : 0.12, resLock ? 1 : 0, 0);
+            }
+            case ComposablePieceKind.S01_TemporalClockAndRewind when p.Temporal is { } tm:
+                return (78.0, 0.25, 0, tm.Mode == TemporalOperationMode.TimeStopBubble ? Math.Min(1500, tm.DurationOrLookbackMs) : 0);
+
+            case ComposablePieceKind.S02_TopologicalLinkAndPocket when p.Topological is { } tp:
+                return (36.0, 0.15, 0, tp.Mode == TopologicalLinkMode.CompressedCaptureCapsule ? Math.Min(2500, tp.DurationMs) : 0);
+
+            case ComposablePieceKind.S03_PerObserverPerceptualFilter when p.Perceptual is { } pf:
+                return (30.0, 0.12, 0, pf.Mode is PerceptualFilterMode.SensoryDeprivation or PerceptualFilterMode.SensoryIllusionProjection ? Math.Min(2500, pf.DurationMs) : 0);
+
+            case ComposablePieceKind.S04_ReactiveAndDestructibleTerrain when p.ReactiveTerrain is { } rt:
+                return (32.0, rt.AutoRegenerateMapAfterMs > 0 ? 0.10 : 0.0, 0, 0);
+
+            default:
+                return (15.0, 0.0, 0, 0);
+        }
+    }
 }

@@ -147,6 +147,28 @@ public static class PacketCodec
                 WriteString(w, p.TargetCharacterName);
                 break;
 
+            case SummonCommandIntentPacket p:
+                WriteByte(w, (byte)p.Command);
+                WriteUInt64(w, p.TargetEntityId);
+                WriteBool(w, p.AnchorTile.HasValue);
+                if (p.AnchorTile.HasValue)
+                    WriteCoord(w, p.AnchorTile.Value);
+                break;
+
+            case SelectSkillModifierIntentPacket p:
+                WriteString(w, p.SkillId);
+                WriteString(w, p.VariantId ?? string.Empty);
+                WriteUInt64(w, unchecked((ulong)BitConverter.DoubleToInt64Bits(p.IntensityRatio)));
+                break;
+
+            case TriggerRemoteSkillActionIntentPacket p:
+                WriteString(w, p.SkillIdOrMarkTag);
+                WriteByte(w, p.SubActionCode);
+                WriteBool(w, p.TargetTile.HasValue);
+                if (p.TargetTile.HasValue)
+                    WriteCoord(w, p.TargetTile.Value);
+                break;
+
             case AuthResultPacket p:
                 WriteBool(w, p.Success);
                 WriteString(w, p.ErrorCodeI18nKey);
@@ -315,6 +337,37 @@ public static class PacketCodec
                 WriteByte(w, (byte)p.AggressorMark);
                 break;
 
+            case SkillBarOverrideDeltaPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteString(w, p.OverrideSourceId);
+                WriteBool(w, p.LockedUntilCondition);
+                WriteInt32(w, p.ActiveSkillIds.Count);
+                foreach (var sid in p.ActiveSkillIds)
+                    WriteString(w, sid);
+                break;
+
+            case SecondaryMetersDeltaPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteInt32(w, p.Meters.Count);
+                foreach (var m in p.Meters)
+                {
+                    WriteString(w, m.MeterId);
+                    WriteInt32(w, m.CurrentValue);
+                    WriteInt32(w, m.MinValue);
+                    WriteInt32(w, m.MaxValue);
+                }
+                break;
+
+            case PerceptualProjectionDeltaPacket p:
+                WriteByte(w, p.FilterKind);
+                WriteUInt64(w, p.SubjectEntityId);
+                WriteUInt16(w, p.DurationTicks);
+                WriteInt32(w, p.PredictedOrSpoofedTiles.Count);
+                foreach (var tc in p.PredictedOrSpoofedTiles)
+                    WriteCoord(w, tc);
+                WriteString(w, p.MetadataTag ?? string.Empty);
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -387,6 +440,30 @@ public static class PacketCodec
 
             case PacketOpcode.PartyActionIntent:
                 return new PartyActionIntentPacket((PartyActionKind)r.ReadByte(), r.ReadString());
+
+            case PacketOpcode.SummonCommandIntent:
+            {
+                var cmd = (SummonCommandKind)r.ReadByte();
+                var tid = r.ReadUInt64();
+                TileCoord? anchor = r.ReadBool() ? r.ReadCoord() : null;
+                return new SummonCommandIntentPacket(cmd, tid, anchor);
+            }
+
+            case PacketOpcode.SelectSkillModifierIntent:
+            {
+                var sid = r.ReadString();
+                var vid = r.ReadString();
+                var ratio = BitConverter.Int64BitsToDouble(unchecked((long)r.ReadUInt64()));
+                return new SelectSkillModifierIntentPacket(sid, vid, ratio);
+            }
+
+            case PacketOpcode.TriggerRemoteSkillActionIntent:
+            {
+                var tag = r.ReadString();
+                var sub = r.ReadByte();
+                TileCoord? tc = r.ReadBool() ? r.ReadCoord() : null;
+                return new TriggerRemoteSkillActionIntentPacket(tag, sub, tc);
+            }
 
             case PacketOpcode.AuthResult:
             {
@@ -577,6 +654,47 @@ public static class PacketCodec
             case PacketOpcode.PvpMarkChanged:
                 return new PvpMarkChangedPacket(r.ReadUInt64(), (PvpAggressorMark)r.ReadByte());
 
+            case PacketOpcode.SkillBarOverrideDelta:
+            {
+                var eid = r.ReadUInt64();
+                var src = r.ReadString();
+                var locked = r.ReadBool();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 32)
+                    throw new InvalidDataException($"Quantidade inválida de skills na barra: {count}");
+                var list = new List<string>(count);
+                for (var i = 0; i < count; i++)
+                    list.Add(r.ReadString());
+                return new SkillBarOverrideDeltaPacket(eid, src, locked, list);
+            }
+
+            case PacketOpcode.SecondaryMetersDelta:
+            {
+                var eid = r.ReadUInt64();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 32)
+                    throw new InvalidDataException($"Quantidade inválida de medidores secundários: {count}");
+                var list = new List<SecondaryMeterWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                    list.Add(new SecondaryMeterWireEntry(r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()));
+                return new SecondaryMetersDeltaPacket(eid, list);
+            }
+
+            case PacketOpcode.PerceptualProjectionDelta:
+            {
+                var kind = r.ReadByte();
+                var subj = r.ReadUInt64();
+                var dur = r.ReadUInt16();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 512)
+                    throw new InvalidDataException($"Quantidade inválida de tiles em projeção perceptual: {count}");
+                var tiles = new List<TileCoord>(count);
+                for (var i = 0; i < count; i++)
+                    tiles.Add(r.ReadCoord());
+                var meta = r.ReadString();
+                return new PerceptualProjectionDeltaPacket(kind, subj, dur, tiles, meta);
+            }
+
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
@@ -591,6 +709,43 @@ public static class PacketCodec
         WriteInt32(w, v.Seed);
         WriteByte(w, v.FrameCount);
         WriteInt32(w, BitConverter.SingleToInt32Bits(v.Scale));
+        WriteBool(w, v.ProjectileArchetype.HasValue);
+        if (v.ProjectileArchetype.HasValue)
+            WriteByte(w, (byte)v.ProjectileArchetype.Value);
+        WriteBool(w, v.ImpactArchetype.HasValue);
+        if (v.ImpactArchetype.HasValue)
+            WriteByte(w, (byte)v.ImpactArchetype.Value);
+        WriteBool(w, v.AreaArchetype.HasValue);
+        if (v.AreaArchetype.HasValue)
+            WriteByte(w, (byte)v.AreaArchetype.Value);
+        WriteString(w, v.OutlineColorHex ?? "#14101C");
+        WriteUInt16(w, v.FrameDurationMs);
+        WriteByte(w, v.CameraShakePx);
+        WriteUInt16(w, v.CameraShakeDurationMs);
+        WriteBool(w, v.Sound is not null);
+        if (v.Sound is not null)
+        {
+            WriteByte(w, (byte)v.Sound.PrimarySfx);
+            WriteBool(w, v.Sound.LayerSfx.HasValue);
+            if (v.Sound.LayerSfx.HasValue)
+                WriteByte(w, (byte)v.Sound.LayerSfx.Value);
+            WriteByte(w, unchecked((byte)v.Sound.PitchSemitones));
+            WriteInt32(w, v.Sound.Seed);
+        }
+        var layers = v.Layers;
+        WriteInt32(w, layers?.Count ?? 0);
+        if (layers is not null)
+        {
+            foreach (var layer in layers)
+            {
+                WriteByte(w, (byte)layer.Archetype);
+                WriteString(w, layer.ColorHex);
+                WriteUInt16(w, layer.DelayMs);
+                WriteUInt16(w, layer.DurationMs);
+                WriteInt32(w, BitConverter.SingleToInt32Bits(layer.ScaleMultiplier));
+                WriteByte(w, layer.Alpha);
+            }
+        }
     }
 
     private static SkillVisualSpec ReadVisualSpec(ref SpanReader r)
@@ -602,7 +757,58 @@ public static class PacketCodec
         var seed = r.ReadInt32();
         var frames = r.ReadByte();
         var scale = BitConverter.Int32BitsToSingle(r.ReadInt32());
-        return new SkillVisualSpec(arch, c1, c2, c3, seed, frames, scale);
+        ProceduralVfxArchetype? projArch = r.ReadBool() ? (ProceduralVfxArchetype)r.ReadByte() : null;
+        ProceduralVfxArchetype? impArch = r.ReadBool() ? (ProceduralVfxArchetype)r.ReadByte() : null;
+        ProceduralVfxArchetype? areaArch = r.ReadBool() ? (ProceduralVfxArchetype)r.ReadByte() : null;
+        var outline = r.ReadString();
+        var frameDur = r.ReadUInt16();
+        var shakePx = r.ReadByte();
+        var shakeMs = r.ReadUInt16();
+        SkillSoundSpec? sound = null;
+        if (r.ReadBool())
+        {
+            var prim = (ProceduralSkillSfxKind)r.ReadByte();
+            ProceduralSkillSfxKind? layerSfx = r.ReadBool() ? (ProceduralSkillSfxKind)r.ReadByte() : null;
+            var pitch = unchecked((sbyte)r.ReadByte());
+            var sSeed = r.ReadInt32();
+            sound = new SkillSoundSpec(prim, layerSfx, pitch, sSeed);
+        }
+        var layerCount = r.ReadInt32();
+        if (layerCount < 0 || layerCount > 8)
+            throw new InvalidDataException($"Quantidade inválida de camadas de VFX: {layerCount}");
+        List<SkillVisualLayerSpec>? layers = null;
+        if (layerCount > 0)
+        {
+            layers = new List<SkillVisualLayerSpec>(layerCount);
+            for (var i = 0; i < layerCount; i++)
+            {
+                layers.Add(new SkillVisualLayerSpec(
+                    (ProceduralVfxArchetype)r.ReadByte(),
+                    r.ReadString(),
+                    r.ReadUInt16(),
+                    r.ReadUInt16(),
+                    BitConverter.Int32BitsToSingle(r.ReadInt32()),
+                    r.ReadByte()));
+            }
+        }
+
+        return new SkillVisualSpec(
+            arch,
+            c1,
+            c2,
+            c3,
+            seed,
+            frames,
+            scale,
+            projArch,
+            impArch,
+            areaArch,
+            string.IsNullOrEmpty(outline) ? "#14101C" : outline,
+            frameDur == 0 ? (ushort)70 : frameDur,
+            shakePx,
+            shakeMs,
+            sound,
+            layers);
     }
 
     private static void WriteByte(IBufferWriter<byte> w, byte v)

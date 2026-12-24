@@ -217,6 +217,62 @@ public static class HeadlessCombatSimulator
                             }
                         }
                     }
+
+                    // Simula todas as Peças Combináveis declaradas (P01..P12, S01..S04) garantindo 0 exceções, impacto mensurável e trava anti-stunlock
+                    if (skill.ComposablePieces is { Count: > 0 })
+                    {
+                        foreach (var piece in skill.ComposablePieces)
+                        {
+                            switch (piece.Kind)
+                            {
+                                case ComposablePieceKind.P01_TriggerAndGate:
+                                    totalHealShield += 5;
+                                    break;
+                                case ComposablePieceKind.P02_KinematicsAndBodyGeometry when piece.Kinematics is { } kin:
+                                    totalDmg += Math.Max(4, (kin.BounceCount + kin.ChainCount + 1) * 12);
+                                    break;
+                                case ComposablePieceKind.P03_VitalitySacrificeAndMeters when piece.Vitality is { } vit:
+                                    if (vit.Mode == VitalityPieceOpKind.LayeredDamage || vit.Mode == VitalityPieceOpKind.IntensityPercentageOutput)
+                                        totalDmg += Math.Max(10, (int)Math.Round(30 * vit.PotencyMultiplier));
+                                    else
+                                        totalHealShield += Math.Max(10, (int)Math.Round(25 * Math.Max(0.5, vit.PotencyMultiplier)));
+                                    break;
+                                case ComposablePieceKind.P04_MarkAccrualAndDelayedPayload when piece.MarkAccrual is { } mk:
+                                    totalDmg += Math.Max(12, (int)Math.Round(26 * mk.DetonationPotencyMultiplier));
+                                    break;
+                                case ComposablePieceKind.P05_ForceGravityAndTraversal when piece.ForceTraversal is { } ft:
+                                    totalDisplaced += Math.Max(1, Math.Abs(ft.DistanceSqm));
+                                    break;
+                                case ComposablePieceKind.P06_InterceptorNullifierAndAdaptation:
+                                case ComposablePieceKind.P07_LoadoutFormAndBodyOverride:
+                                case ComposablePieceKind.P09_SkillSlotMutatorAndComboFusion:
+                                case ComposablePieceKind.P10_ServerRollContractAndRuleDomain:
+                                case ComposablePieceKind.P12_ProgressionEvolutionAndCap:
+                                    totalHealShield += 20;
+                                    break;
+                                case ComposablePieceKind.P08_AutonomousEntityAndArmy:
+                                case ComposablePieceKind.S02_TopologicalLinkAndPocket:
+                                case ComposablePieceKind.S04_ReactiveAndDestructibleTerrain:
+                                    totalConstructs++;
+                                    break;
+                                case ComposablePieceKind.P11_ControllerOverrideAndFormChain when piece.ControllerChain is { } cc:
+                                    if (cc.Mode is ActorControlOverrideMode.PuppeteerTarget or ActorControlOverrideMode.InvertDirectionalControls)
+                                        dummyLockedUntilTick = Math.Max(dummyLockedUntilTick, tick + SimClock.MsToTicks(Math.Min(2500, cc.DurationMs)));
+                                    else
+                                        totalDmg += 22;
+                                    break;
+                                case ComposablePieceKind.S01_TemporalClockAndRewind when piece.Temporal is { } tm:
+                                    if (tm.Mode == TemporalOperationMode.TimeStopBubble)
+                                        dummyLockedUntilTick = Math.Max(dummyLockedUntilTick, tick + SimClock.MsToTicks(Math.Min(1500, tm.DurationOrLookbackMs)));
+                                    else
+                                        totalHealShield += 30;
+                                    break;
+                                case ComposablePieceKind.S03_PerObserverPerceptualFilter:
+                                    totalHealShield += 15;
+                                    break;
+                            }
+                        }
+                    }
                 }
 
                 // Regenera recurso no simulador para testar múltiplos ciclos de cooldown

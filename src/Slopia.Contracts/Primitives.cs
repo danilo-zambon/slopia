@@ -213,7 +213,126 @@ public enum PvpAggressorMark : byte
 }
 
 /// <summary>
-/// Especificação determinística e compacta do VFX procedural de uma habilidade.
+/// Contexto de resolução de efeitos para regras próprias de PvE, PvP, Bosses e Raids.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CombatContextKind : byte
+{
+    PveNormal = 0,
+    Pvp = 1,
+    Boss = 2,
+    Raid = 3
+}
+
+/// <summary>
+/// Gatilhos determinísticos de ativação de habilidades componíveis (P01).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SkillTriggerKind : byte
+{
+    OnManualCast = 0,
+    OnHitDealt = 1,
+    OnDamageTaken = 2,
+    OnFatalDamage = 3,
+    OnKill = 4,
+    OnStepMoved = 5,
+    OnPeriodicTick = 6,
+    OnLowVitals = 7,
+    OnComboStep = 8,
+    OnGazeAligned = 9,
+    OnTargetAction = 10,
+    OnEnvironmentState = 11,
+    BeforeIncomingHit = 12,
+    BeforeEnemyEffectCommit = 13,
+    OnSurvivedDirectSkillHit = 14,
+    BeforeAllyFatalOrCriticalHit = 15,
+    OnParrySuccess = 16
+}
+
+/// <summary>
+/// Ações observadas em um alvo marcado para disparo reativo (P01).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WatchedTargetActionKind : byte
+{
+    None = 0,
+    Attack = 1,
+    MoveStep = 2,
+    CastHeal = 3,
+    UseSkill = 4,
+    ChatReply = 5
+}
+
+/// <summary>
+/// Camada ontológica do dano para resolução contra barreiras, intangibilidade e alma (P03/P06).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DamageLayerKind : byte
+{
+    Physical = 0,
+    Elemental = 1,
+    AstralSoul = 2,
+    Conceptual = 3
+}
+
+/// <summary>
+/// Ordens universais do invocador para entidades autônomas, clones, objetos e sombras (P08).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SummonCommandKind : byte
+{
+    Follow = 0,
+    AttackTarget = 1,
+    DefendOwner = 2,
+    HoldTile = 3,
+    Orbit = 4,
+    Intercept = 5
+}
+
+/// <summary>
+/// Arquétipos de áudio procedural compartilhados entre dados (Slopia.Content) e sintetizador (Slopia.Client).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProceduralSkillSfxKind : byte
+{
+    MeleeImpact = 0,
+    ParryClang = 1,
+    AstralBeam = 2,
+    FlameWave = 3,
+    DomainHum = 4,
+    LightningSnap = 5,
+    GravityPulse = 6,
+    ShadowWhisper = 7,
+    CrystalShatter = 8,
+    ChronoChime = 9,
+    BloodSlash = 10,
+    RunicBell = 11
+}
+
+/// <summary>
+/// Camada adicional de composição pixel art procedural para projétil, impacto ou área.
+/// </summary>
+public sealed record SkillVisualLayerSpec(
+    ProceduralVfxArchetype Archetype,
+    string ColorHex,
+    ushort DelayMs = 0,
+    ushort DurationMs = 300,
+    float ScaleMultiplier = 1.0f,
+    byte Alpha = 220);
+
+/// <summary>
+/// Especificação declarativa de som procedural acoplada à habilidade.
+/// </summary>
+public sealed record SkillSoundSpec(
+    ProceduralSkillSfxKind PrimarySfx,
+    ProceduralSkillSfxKind? LayerSfx = null,
+    sbyte PitchSemitones = 0,
+    int Seed = 1337);
+
+/// <summary>
+/// Especificação determinística e compacta do VFX e SFX procedural em pixel art estilo Tibia de uma habilidade:
+/// - Sprites separados por fase (projétil, impacto e área/piso), paleta, contorno pixelado, camadas, tempo, tremor e som;
+/// - Mantém compatibilidade integral com os 7 parâmetros posicionais existentes.
 /// </summary>
 public sealed record SkillVisualSpec(
     ProceduralVfxArchetype Archetype,
@@ -222,4 +341,13 @@ public sealed record SkillVisualSpec(
     string AccentColorHex,
     int Seed,
     byte FrameCount = 6,
-    float Scale = 1.0f);
+    float Scale = 1.0f,
+    ProceduralVfxArchetype? ProjectileArchetype = null,
+    ProceduralVfxArchetype? ImpactArchetype = null,
+    ProceduralVfxArchetype? AreaArchetype = null,
+    string OutlineColorHex = "#14101C",
+    ushort FrameDurationMs = 70,
+    byte CameraShakePx = 0,
+    ushort CameraShakeDurationMs = 0,
+    SkillSoundSpec? Sound = null,
+    IReadOnlyList<SkillVisualLayerSpec>? Layers = null);
