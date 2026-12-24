@@ -81,6 +81,18 @@ public static class IpLeakScanner
                 ScanText($"phenomenon_resonance:{rule.Id}", rule.Id, findings);
         }
 
+        if (payload.Items is not null)
+        {
+            foreach (var item in payload.Items)
+                ScanText($"item:{item.Id}", item.Id, findings);
+        }
+
+        if (payload.HuntZones is not null)
+        {
+            foreach (var hz in payload.HuntZones)
+                ScanText($"hunt_zone:{hz.Id}", hz.Id, findings);
+        }
+
         return findings;
     }
 

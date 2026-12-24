@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Fase 4 Concluída — Iniciando Fase 5 (Mundo Multi-Andar em Dados, IA Tática de Bosses, Contas 1:N, PvP Corpse & Economia ACID)**  
+> **Fase Atual:** **Fase 5 Concluída — Iniciando Fase 6 (Catálogo Equilibrado das 18 Obras, Teste de Carga CCU & Operação Live)**  
 > **Última atualização:** 2026-12-24
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário

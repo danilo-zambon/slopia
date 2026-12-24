@@ -1,0 +1,42 @@
+[
+  {
+    "id": "hunt_ashwood_surface",
+    "nameKey": "hunt.ashwood_surface.name",
+    "center": { "x": 10, "y": 0, "z": 0 },
+    "radiusSqm": 5,
+    "pvpRule": "OpenPve",
+    "monsterTemplateIds": ["feral_stalker"],
+    "targetPopulation": 3,
+    "leashRadiusSqm": 12
+  },
+  {
+    "id": "hunt_watchtower_upper",
+    "nameKey": "hunt.watchtower_upper.name",
+    "center": { "x": -10, "y": 0, "z": 1 },
+    "radiusSqm": 4,
+    "pvpRule": "OpenPve",
+    "monsterTemplateIds": ["ruin_sentinel"],
+    "targetPopulation": 2,
+    "leashRadiusSqm": 10
+  },
+  {
+    "id": "hunt_sunken_catacombs_z1",
+    "nameKey": "hunt.sunken_catacombs_z1.name",
+    "center": { "x": 24, "y": 2, "z": -1 },
+    "radiusSqm": 6,
+    "pvpRule": "OpenPve",
+    "monsterTemplateIds": ["feral_stalker", "ruin_sentinel"],
+    "targetPopulation": 3,
+    "leashRadiusSqm": 14
+  },
+  {
+    "id": "hunt_abyss_sanctum_z3",
+    "nameKey": "hunt.abyss_sanctum_z3.name",
+    "center": { "x": 24, "y": 4, "z": -3 },
+    "radiusSqm": 6,
+    "pvpRule": "OpenPvpFrontier",
+    "monsterTemplateIds": ["abyssal_archon_boss"],
+    "targetPopulation": 1,
+    "leashRadiusSqm": 16
+  }
+]

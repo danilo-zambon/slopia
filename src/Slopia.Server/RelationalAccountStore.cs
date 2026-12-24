@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
+using Slopia.Content;
 using Slopia.Contracts;
+using Slopia.Simulation;
 
 namespace Slopia.Server;
 
@@ -15,16 +18,26 @@ public sealed record CharacterRecord(
     string SecondarySourceId,
     TileCoord Position,
     int Hp,
-    int MaxHp);
+    int MaxHp,
+    int Gold = 100,
+    int DepotGold = 0);
+
+public sealed record StoredCharacterItem(
+    string InstanceId,
+    string CharacterId,
+    string TemplateId,
+    string StorageLocation, // "inventory" | "equipped" | "depot"
+    EquipmentSlotKind? EquippedSlot,
+    int Quantity);
 
 /// <summary>
-/// Persistência relacional limpa (Accounts 1:N Characters) com migração incremental não-destrutiva
-/// (ZERO DROP TABLE) e canal Write-Behind assíncrono para nunca executar I/O de disco no tick de 20 Hz.
+/// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
+/// com migração incremental v1 -> v2 NÃO-DESTRUTIVA (ZERO DROP TABLE) e canal Write-Behind assíncrono.
 /// </summary>
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -45,14 +58,14 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             Cache = SqliteCacheMode.Shared
         }.ToString();
 
-        InitializeSchema();
+        InitializeOrMigrateSchema();
 
         _writeBehindQueue = Channel.CreateUnbounded<Func<CancellationToken, ValueTask>>(
             new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         _writerTask = Task.Run(() => DrainWriteBehindAsync(_cts.Token));
     }
 
-    private void InitializeSchema()
+    private void InitializeOrMigrateSchema()
     {
         using var conn = new SqliteConnection(_connectionString);
         conn.Open();
@@ -75,7 +88,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             using var tx = conn.BeginTransaction();
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = $"""
+            cmd.CommandText = """
                 CREATE TABLE IF NOT EXISTS accounts (
                     account_id TEXT PRIMARY KEY,
                     login TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -101,11 +114,85 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 );
 
                 CREATE INDEX IF NOT EXISTS ix_characters_account ON characters(account_id);
+                PRAGMA user_version = 1;
+                """;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 1;
+        }
+
+        if (version < 2)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "gold", "INTEGER NOT NULL DEFAULT 100");
+            EnsureColumnExists(conn, tx, "characters", "depot_gold", "INTEGER NOT NULL DEFAULT 0");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS character_items (
+                    instance_id TEXT PRIMARY KEY,
+                    character_id TEXT NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+                    template_id TEXT NOT NULL,
+                    storage_location TEXT NOT NULL,
+                    equipped_slot INTEGER,
+                    quantity INTEGER NOT NULL DEFAULT 1
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_character_items_owner ON character_items(character_id, storage_location);
+
+                CREATE TABLE IF NOT EXISTS guilds (
+                    guild_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    tag TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    leader_character_id TEXT NOT NULL,
+                    vault_gold INTEGER NOT NULL DEFAULT 0,
+                    created_at_utc TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS guild_members (
+                    guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+                    character_id TEXT NOT NULL UNIQUE REFERENCES characters(character_id) ON DELETE CASCADE,
+                    role TEXT NOT NULL,
+                    PRIMARY KEY (guild_id, character_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS world_corpses (
+                    corpse_id TEXT PRIMARY KEY,
+                    victim_character_id TEXT NOT NULL,
+                    killer_character_id TEXT,
+                    x INTEGER NOT NULL,
+                    y INTEGER NOT NULL,
+                    z INTEGER NOT NULL,
+                    dropped_gold INTEGER NOT NULL DEFAULT 0,
+                    items_json TEXT NOT NULL DEFAULT '[]',
+                    created_at_utc TEXT NOT NULL
+                );
+
                 PRAGMA user_version = {CurrentSchemaVersion};
                 """;
             cmd.ExecuteNonQuery();
             tx.Commit();
         }
+    }
+
+    private static void EnsureColumnExists(SqliteConnection conn, SqliteTransaction tx, string table, string col, string def)
+    {
+        using var check = conn.CreateCommand();
+        check.Transaction = tx;
+        check.CommandText = $"PRAGMA table_info({table});";
+        using var r = check.ExecuteReader();
+        while (r.Read())
+        {
+            if (string.Equals(r.GetString(1), col, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        r.Close();
+
+        using var alter = conn.CreateCommand();
+        alter.Transaction = tx;
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {col} {def};";
+        alter.ExecuteNonQuery();
     }
 
     public async Task<string> RegisterAccountAsync(string login, string password, CancellationToken ct = default)
@@ -161,13 +248,14 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         string primarySourceId,
         string secondarySourceId,
         TileCoord spawn,
+        int initialGold = 100,
         CancellationToken ct = default)
     {
         if (string.Equals(primarySourceId, secondarySourceId, StringComparison.Ordinal))
             throw new ArgumentException("As duas Fontes de Poder do personagem devem ser distintas.");
 
         var charId = $"chr_{Guid.NewGuid():N}"[..20];
-        var record = new CharacterRecord(charId, accountId, name.Trim(), 1, 0, primarySourceId, secondarySourceId, spawn, 150, 150);
+        var record = new CharacterRecord(charId, accountId, name.Trim(), 1, 0, primarySourceId, secondarySourceId, spawn, 150, 150, initialGold, 0);
 
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
@@ -175,10 +263,10 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.CommandText = """
             INSERT INTO characters (
                 character_id, account_id, name, level, xp,
-                primary_source_id, secondary_source_id, x, y, z, hp, max_hp, updated_at_utc
+                primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold, updated_at_utc
             ) VALUES (
                 $id, $acc, $name, $lvl, $xp,
-                $src1, $src2, $x, $y, $z, $hp, $maxHp, $now
+                $src1, $src2, $x, $y, $z, $hp, $maxHp, $gold, 0, $now
             );
             """;
         cmd.Parameters.AddWithValue("$id", record.CharacterId);
@@ -193,6 +281,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.Parameters.AddWithValue("$z", (int)record.Position.Z);
         cmd.Parameters.AddWithValue("$hp", record.Hp);
         cmd.Parameters.AddWithValue("$maxHp", record.MaxHp);
+        cmd.Parameters.AddWithValue("$gold", record.Gold);
         cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync(ct);
 
@@ -206,7 +295,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp
+            SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -224,15 +313,329 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 r.GetString(6),
                 new TileCoord(r.GetInt32(7), r.GetInt32(8), (sbyte)r.GetInt32(9)),
                 r.GetInt32(10),
-                r.GetInt32(11)));
+                r.GetInt32(11),
+                r.GetInt32(12),
+                r.GetInt32(13)));
         }
 
         return list;
     }
 
+    public async Task<StoredCharacterItem> GrantItemAsync(
+        string characterId,
+        string templateId,
+        int quantity = 1,
+        string location = "inventory",
+        EquipmentSlotKind? equippedSlot = null,
+        CancellationToken ct = default)
+    {
+        var instId = $"itm_{Guid.NewGuid():N}"[..20];
+        var item = new StoredCharacterItem(instId, characterId, templateId, location, equippedSlot, Math.Max(1, quantity));
+
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO character_items (instance_id, character_id, template_id, storage_location, equipped_slot, quantity)
+            VALUES ($id, $chr, $tmpl, $loc, $slot, $qty);
+            """;
+        cmd.Parameters.AddWithValue("$id", item.InstanceId);
+        cmd.Parameters.AddWithValue("$chr", item.CharacterId);
+        cmd.Parameters.AddWithValue("$tmpl", item.TemplateId);
+        cmd.Parameters.AddWithValue("$loc", item.StorageLocation);
+        cmd.Parameters.AddWithValue("$slot", equippedSlot.HasValue ? (object)(int)equippedSlot.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("$qty", item.Quantity);
+        await cmd.ExecuteNonQueryAsync(ct);
+
+        return item;
+    }
+
+    public async Task<IReadOnlyList<StoredCharacterItem>> ListCharacterItemsAsync(string characterId, CancellationToken ct = default)
+    {
+        var list = new List<StoredCharacterItem>();
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT instance_id, character_id, template_id, storage_location, equipped_slot, quantity
+            FROM character_items WHERE character_id = $chr ORDER BY instance_id;
+            """;
+        cmd.Parameters.AddWithValue("$chr", characterId);
+
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            EquipmentSlotKind? slot = r.IsDBNull(4) ? null : (EquipmentSlotKind)r.GetInt32(4);
+            list.Add(new StoredCharacterItem(
+                r.GetString(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetString(3),
+                slot,
+                r.GetInt32(5)));
+        }
+        return list;
+    }
+
     /// <summary>
-    /// Enfileira checkpoint de posição/vitais em memória em O(1) (zero bloqueio para o tick loop de 20 Hz).
+    /// Troca Segura em 2 Etapas (ACID): transfere itens e ouro entre Jogador A e Jogador B em uma única transação atômica.
     /// </summary>
+    public async Task<bool> ExecuteAtomicTwoPhaseTradeAsync(
+        string charA,
+        IReadOnlyList<string> itemsFromA,
+        int goldFromA,
+        string charB,
+        IReadOnlyList<string> itemsFromB,
+        int goldFromB,
+        CancellationToken ct = default)
+    {
+        if (charA == charB || goldFromA < 0 || goldFromB < 0)
+            return false;
+
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        try
+        {
+            var goldA = await ReadCharacterGoldInTxAsync(conn, tx, charA, ct);
+            var goldB = await ReadCharacterGoldInTxAsync(conn, tx, charB, ct);
+            if (goldA < goldFromA || goldB < goldFromB)
+            {
+                await tx.RollbackAsync(ct);
+                return false;
+            }
+
+            foreach (var itemId in itemsFromA)
+            {
+                if (!await ReassignInventoryItemInTxAsync(conn, tx, itemId, fromChar: charA, toChar: charB, ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+            }
+
+            foreach (var itemId in itemsFromB)
+            {
+                if (!await ReassignInventoryItemInTxAsync(conn, tx, itemId, fromChar: charB, toChar: charA, ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+            }
+
+            var netDeltaA = goldFromB - goldFromA;
+            if (netDeltaA != 0)
+            {
+                await AdjustCharacterGoldInTxAsync(conn, tx, charA, netDeltaA, ct);
+                await AdjustCharacterGoldInTxAsync(conn, tx, charB, -netDeltaA, ct);
+            }
+
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Transfere item e/ou ouro atomicamente entre Inventário e Depot Seguro da cidade.
+    /// </summary>
+    public async Task<bool> ExecuteAtomicDepotTransferAsync(
+        string characterId,
+        string? itemInstanceId,
+        bool moveToDepot,
+        int goldDeltaToDepot,
+        CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        try
+        {
+            if (goldDeltaToDepot != 0)
+            {
+                await using var gCmd = conn.CreateCommand();
+                gCmd.Transaction = tx;
+                gCmd.CommandText = "SELECT gold, depot_gold FROM characters WHERE character_id = $chr;";
+                gCmd.Parameters.AddWithValue("$chr", characterId);
+                await using var r = await gCmd.ExecuteReaderAsync(ct);
+                if (!await r.ReadAsync(ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+                var gold = r.GetInt32(0);
+                var depotGold = r.GetInt32(1);
+                await r.CloseAsync();
+
+                if (gold - goldDeltaToDepot < 0 || depotGold + goldDeltaToDepot < 0)
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+
+                await using var uCmd = conn.CreateCommand();
+                uCmd.Transaction = tx;
+                uCmd.CommandText = "UPDATE characters SET gold = gold - $d, depot_gold = depot_gold + $d WHERE character_id = $chr;";
+                uCmd.Parameters.AddWithValue("$d", goldDeltaToDepot);
+                uCmd.Parameters.AddWithValue("$chr", characterId);
+                await uCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            if (!string.IsNullOrWhiteSpace(itemInstanceId))
+            {
+                var expectedSrc = moveToDepot ? "inventory" : "depot";
+                var nextDst = moveToDepot ? "depot" : "inventory";
+                await using var iCmd = conn.CreateCommand();
+                iCmd.Transaction = tx;
+                iCmd.CommandText = """
+                    UPDATE character_items
+                    SET storage_location = $dst, equipped_slot = NULL
+                    WHERE instance_id = $id AND character_id = $chr AND storage_location = $src;
+                    """;
+                iCmd.Parameters.AddWithValue("$dst", nextDst);
+                iCmd.Parameters.AddWithValue("$id", itemInstanceId);
+                iCmd.Parameters.AddWithValue("$chr", characterId);
+                iCmd.Parameters.AddWithValue("$src", expectedSrc);
+                if (await iCmd.ExecuteNonQueryAsync(ct) != 1)
+                {
+                    await tx.RollbackAsync(ct);
+                    return false;
+                }
+            }
+
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            return false;
+        }
+    }
+
+    public async Task<string> CreateGuildAsync(string name, string tag, string leaderCharacterId, CancellationToken ct = default)
+    {
+        var guildId = $"gld_{Guid.NewGuid():N}"[..16];
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO guilds (guild_id, name, tag, leader_character_id, vault_gold, created_at_utc)
+                VALUES ($id, $name, $tag, $leader, 0, $now);
+
+                INSERT INTO guild_members (guild_id, character_id, role)
+                VALUES ($id, $leader, 'Leader');
+                """;
+            cmd.Parameters.AddWithValue("$id", guildId);
+            cmd.Parameters.AddWithValue("$name", name.Trim());
+            cmd.Parameters.AddWithValue("$tag", tag.Trim().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("$leader", leaderCharacterId);
+            cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+        return guildId;
+    }
+
+    public async Task PersistWorldCorpseAtomicAsync(WorldCorpseContainer corpse, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        // Remove itens dropados (e eventual ouro dropado) da vítima e persiste no Corpse Container na mesma transação!
+        if (corpse.DroppedGold > 0)
+            await AdjustCharacterGoldInTxAsync(conn, tx, corpse.VictimCharacterId, -corpse.DroppedGold, ct);
+
+        foreach (var dropped in corpse.DroppedItems)
+        {
+            await using var del = conn.CreateCommand();
+            del.Transaction = tx;
+            del.CommandText = "DELETE FROM character_items WHERE instance_id = $id AND character_id = $chr;";
+            del.Parameters.AddWithValue("$id", dropped.InstanceId);
+            del.Parameters.AddWithValue("$chr", corpse.VictimCharacterId);
+            await del.ExecuteNonQueryAsync(ct);
+        }
+
+        await using (var ins = conn.CreateCommand())
+        {
+            ins.Transaction = tx;
+            ins.CommandText = """
+                INSERT INTO world_corpses (corpse_id, victim_character_id, killer_character_id, x, y, z, dropped_gold, items_json, created_at_utc)
+                VALUES ($id, $vic, $kil, $x, $y, $z, $gold, $items, $now);
+                """;
+            ins.Parameters.AddWithValue("$id", corpse.CorpseId);
+            ins.Parameters.AddWithValue("$vic", corpse.VictimCharacterId);
+            ins.Parameters.AddWithValue("$kil", (object?)corpse.KillerCharacterId ?? DBNull.Value);
+            ins.Parameters.AddWithValue("$x", corpse.Position.X);
+            ins.Parameters.AddWithValue("$y", corpse.Position.Y);
+            ins.Parameters.AddWithValue("$z", (int)corpse.Position.Z);
+            ins.Parameters.AddWithValue("$gold", corpse.DroppedGold);
+            ins.Parameters.AddWithValue("$items", JsonSerializer.Serialize(corpse.DroppedItems));
+            ins.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+    }
+
+    private static async Task<int> ReadCharacterGoldInTxAsync(SqliteConnection conn, SqliteTransaction tx, string charId, CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT gold FROM characters WHERE character_id = $id;";
+        cmd.Parameters.AddWithValue("$id", charId);
+        var val = await cmd.ExecuteScalarAsync(ct);
+        return val is null ? -1 : Convert.ToInt32(val);
+    }
+
+    private static async Task<bool> ReassignInventoryItemInTxAsync(
+        SqliteConnection conn,
+        SqliteTransaction tx,
+        string itemId,
+        string fromChar,
+        string toChar,
+        CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            UPDATE character_items
+            SET character_id = $to, equipped_slot = NULL
+            WHERE instance_id = $id AND character_id = $from AND storage_location = 'inventory';
+            """;
+        cmd.Parameters.AddWithValue("$to", toChar);
+        cmd.Parameters.AddWithValue("$id", itemId);
+        cmd.Parameters.AddWithValue("$from", fromChar);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private static async Task AdjustCharacterGoldInTxAsync(
+        SqliteConnection conn,
+        SqliteTransaction tx,
+        string charId,
+        int delta,
+        CancellationToken ct)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE characters SET gold = MAX(0, gold + $d) WHERE character_id = $id;";
+        cmd.Parameters.AddWithValue("$d", delta);
+        cmd.Parameters.AddWithValue("$id", charId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public void EnqueueCheckpoint(string characterId, TileCoord pos, int hp, long xp)
     {
         _writeBehindQueue.Writer.TryWrite(async ct =>
@@ -275,14 +678,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         {
             await foreach (var work in _writeBehindQueue.Reader.ReadAllAsync(ct))
             {
-                try
-                {
-                    await work(ct);
-                }
-                catch
-                {
-                    // Falhas individuais de checkpoint não derrubam o worker
-                }
+                try { await work(ct); } catch { }
             }
         }
         catch (OperationCanceledException)
@@ -293,13 +689,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _writeBehindQueue.Writer.TryComplete();
-        try
-        {
-            await _writerTask.WaitAsync(TimeSpan.FromSeconds(3));
-        }
-        catch
-        {
-        }
+        try { await _writerTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         _cts.Cancel();
         _cts.Dispose();
     }

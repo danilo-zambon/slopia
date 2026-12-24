@@ -217,7 +217,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             ? req.SecondarySourceId
             : content.PowerSources.Keys.First(k => k != src1);
 
-        _ = await _accountStore.CreateCharacterAsync(accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn, ct);
+        _ = await _accountStore.CreateCharacterAsync(accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn, ct: ct);
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
         var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accountId, entries), ct);

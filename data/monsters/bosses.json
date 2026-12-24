@@ -1,0 +1,20 @@
+[
+  {
+    "id": "abyssal_archon_boss",
+    "nameKey": "monster.abyssal_archon_boss.name",
+    "level": 45,
+    "maxHp": 4200,
+    "stepDurationMs": 400,
+    "attackIntervalMs": 1500,
+    "preferredRangeSqm": 2,
+    "aggroRadiusSqm": 8,
+    "spriteOutfitId": 12,
+    "footprintW": 3,
+    "footprintH": 3,
+    "skillIds": ["crimson_wave_slash"],
+    "isBoss": true,
+    "leashRadiusSqm": 16,
+    "telegraphLeadMs": 1200,
+    "telegraphSkillId": "lunar_crescent_beam"
+  }
+]

@@ -167,4 +167,8 @@ public sealed record MonsterTemplateDefinition(
     ushort SpriteOutfitId,
     byte FootprintW,
     byte FootprintH,
-    IReadOnlyList<string> SkillIds);
+    IReadOnlyList<string> SkillIds,
+    bool IsBoss = false,
+    int LeashRadiusSqm = 14,
+    int TelegraphLeadMs = 0,
+    string? TelegraphSkillId = null);

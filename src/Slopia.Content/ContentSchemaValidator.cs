@@ -26,7 +26,9 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<MonsterTemplateDefinition> monsters,
         IReadOnlyList<InnateFragmentDefinition>? innateFragments = null,
         IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
-        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null)
+        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null,
+        IReadOnlyList<ItemTemplateDefinition>? items = null,
+        IReadOnlyList<HuntZoneDefinition>? huntZones = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -209,6 +211,44 @@ public static partial class ContentSchemaValidator
                 RequireI18n(glossary, rule.DescriptionKey, "phenomenon_resonances", rule.Id, errors);
                 if (rule.BonusDamageMultiplier < 1.0 || rule.RadiusSqm is < 1 or > 8)
                     errors.Add(new("phenomenon_resonances", rule.Id, "Multiplicador ou raio de ressonância inválido."));
+            }
+        }
+
+        // 11. Validar Itens (9 slots + consumíveis)
+        if (items is not null)
+        {
+            var itemIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                RequireSlug(item.Id, "items", errors);
+                if (!itemIds.Add(item.Id))
+                    errors.Add(new("items", item.Id, "ItemId duplicado."));
+                RequireI18n(glossary, item.NameKey, "items", item.Id, errors);
+                RequireI18n(glossary, item.DescriptionKey, "items", item.Id, errors);
+                if (item.BaseGoldValue <= 0 || item.RequiredLevel is < 1 or > 100)
+                    errors.Add(new("items", item.Id, "BaseGoldValue ou RequiredLevel inválido."));
+                if (item.GrantedSkillId is not null && !skillIds.Contains(item.GrantedSkillId))
+                    errors.Add(new("items", item.Id, $"GrantedSkillId '{item.GrantedSkillId}' inexistente."));
+            }
+        }
+
+        // 12. Validar Zonas de Caça / Fronteira PvP
+        if (huntZones is not null)
+        {
+            var huntIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var hz in huntZones)
+            {
+                RequireSlug(hz.Id, "hunt_zones", errors);
+                if (!huntIds.Add(hz.Id))
+                    errors.Add(new("hunt_zones", hz.Id, "HuntZoneId duplicado."));
+                RequireI18n(glossary, hz.NameKey, "hunt_zones", hz.Id, errors);
+                if (hz.Center.Z is < -3 or > 2 || hz.RadiusSqm < 2 || hz.LeashRadiusSqm < hz.RadiusSqm)
+                    errors.Add(new("hunt_zones", hz.Id, "Coordenada Z (-3..+2), RadiusSqm ou LeashRadiusSqm inválido."));
+                foreach (var mid in hz.MonsterTemplateIds)
+                {
+                    if (!monsterIds.Contains(mid))
+                        errors.Add(new("hunt_zones", hz.Id, $"MonsterTemplateId '{mid}' inexistente."));
+                }
             }
         }
 

@@ -4,8 +4,10 @@ using Slopia.Simulation;
 namespace Slopia.Server;
 
 /// <summary>
-/// Constrói a região inicial multi-andar estilo Tibia (Templo PZ seguro, muralhas com portões,
-/// estradas, bosques, rio com ponte e escadas para masmorra subterrânea Z=-1).
+/// Constrói a região inicial conectada em todos os 6 níveis verticais (Z = -3..+2 estilo Tibia):
+/// - Z=0: Templo Seguro (PZ), estradas cardinais, rio com ponte, Bosque das Cinzas;
+/// - Z=+1 -> Z=+2: Torre de Vigia Ocidental em X=-10, Y=0;
+/// - Z=-1 -> Z=-2 -> Z=-3: Catacumbas Submersas até o Fosso da Fronteira Abissal (PvP Aberto).
 /// </summary>
 public static class StarterRegionMapBuilder
 {
@@ -24,7 +26,7 @@ public static class StarterRegionMapBuilder
             }
         }
 
-        // 2. Estradas cardinais saindo dos 4 portões do templo
+        // 2. Estradas cardinais saindo dos 4 portões
         for (var d = 5; d <= 26; d++)
         {
             grid.SetTerrain(new TileCoord(d, 0, 0), TerrainTileKind.Road);
@@ -33,7 +35,7 @@ public static class StarterRegionMapBuilder
             grid.SetTerrain(new TileCoord(0, -d, 0), TerrainTileKind.Road);
         }
 
-        // 3. Rio Norte-Sul em X=14 com ponte em Y=-1..+1
+        // 3. Rio Norte-Sul em X=14..15 com ponte em Y=-1..+1
         for (var y = -24; y <= 24; y++)
         {
             var isBridge = y is >= -1 and <= 1;
@@ -41,7 +43,7 @@ public static class StarterRegionMapBuilder
             grid.SetTerrain(new TileCoord(15, y, 0), isBridge ? TerrainTileKind.WoodFloor : TerrainTileKind.Water);
         }
 
-        // 4. Bosque com árvores e pilares de cobertura tática (LoS) nas áreas de caça
+        // 4. Bosque e pilares táticos na superfície Z=0
         (int X, int Y)[] trees = [(8, -5), (9, 4), (11, -3), (18, -6), (19, 5), (-9, -6), (-11, 5)];
         foreach (var (tx, ty) in trees)
             grid.SetTerrain(new TileCoord(tx, ty, 0), TerrainTileKind.TreeBlocked);
@@ -50,18 +52,39 @@ public static class StarterRegionMapBuilder
         foreach (var (px, py) in pillars)
             grid.SetTerrain(new TileCoord(px, py, 0), TerrainTileKind.StoneWall);
 
-        // 5. Entrada de Masmorra em (22, 0, 0) -> Z = -1
-        grid.SetTerrain(new TileCoord(22, 0, 0), TerrainTileKind.StairsDown);
+        // 5. Torre de Vigia Ocidental: Z=0 (-12, 0) -> Z=+1 -> Z=+2
+        BuildRoom(grid, minX: -16, maxX: -6, minY: -5, maxY: 5, z: 1, TerrainTileKind.WoodFloor);
+        BuildRoom(grid, minX: -15, maxX: -7, minY: -4, maxY: 4, z: 2, TerrainTileKind.WoodFloor);
+        grid.SetTerrain(new TileCoord(-12, 0, 0), TerrainTileKind.StairsUp);
+        grid.SetTerrain(new TileCoord(-12, 0, 1), TerrainTileKind.StairsDown);
+        grid.SetTerrain(new TileCoord(-9, 0, 1), TerrainTileKind.StairsUp);
+        grid.SetTerrain(new TileCoord(-9, 0, 2), TerrainTileKind.StairsDown);
 
-        for (var y = -10; y <= 10; y++)
+        // 6. Catacumbas Submersas & Fosso Abissal: Z=0 (22, 0) -> Z=-1 -> Z=-2 -> Z=-3
+        BuildRoom(grid, minX: 14, maxX: 32, minY: -10, maxY: 10, z: -1, TerrainTileKind.DungeonFloor);
+        BuildRoom(grid, minX: 16, maxX: 32, minY: -8, maxY: 8, z: -2, TerrainTileKind.DungeonFloor);
+        BuildRoom(grid, minX: 16, maxX: 34, minY: -8, maxY: 10, z: -3, TerrainTileKind.DungeonFloor);
+
+        grid.SetTerrain(new TileCoord(22, 0, 0), TerrainTileKind.StairsDown);
+        grid.SetTerrain(new TileCoord(22, 0, -1), TerrainTileKind.StairsUp);
+
+        grid.SetTerrain(new TileCoord(26, 2, -1), TerrainTileKind.StairsDown);
+        grid.SetTerrain(new TileCoord(26, 2, -2), TerrainTileKind.StairsUp);
+
+        grid.SetTerrain(new TileCoord(22, 4, -2), TerrainTileKind.StairsDown);
+        grid.SetTerrain(new TileCoord(22, 4, -3), TerrainTileKind.StairsUp);
+    }
+
+    private static void BuildRoom(WorldGrid3D grid, int minX, int maxX, int minY, int maxY, sbyte z, TerrainTileKind floor)
+    {
+        for (var y = minY; y <= maxY; y++)
         {
-            for (var x = 14; x <= 32; x++)
+            for (var x = minX; x <= maxX; x++)
             {
-                var border = x == 14 || x == 32 || y == -10 || y == 10;
-                grid.SetTerrain(new TileCoord(x, y, -1), border ? TerrainTileKind.StoneWall : TerrainTileKind.DungeonFloor);
+                var isWall = x == minX || x == maxX || y == minY || y == maxY;
+                grid.SetTerrain(new TileCoord(x, y, z), isWall ? TerrainTileKind.StoneWall : floor);
             }
         }
-        grid.SetTerrain(new TileCoord(22, 0, -1), TerrainTileKind.StairsUp);
     }
 
     public static TileCoord FindFreeSpawnNear(WorldGrid3D grid, TileCoord center, byte footprintW = 1, byte footprintH = 1)

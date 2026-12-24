@@ -13,6 +13,10 @@ public sealed class LiveActorState
     public required string CharacterId { get; init; }
     public required string Name { get; init; }
     public bool IsMonster { get; init; }
+    public bool IsBoss { get; init; }
+    public int LeashRadiusSqm { get; init; } = 14;
+    public ushort TelegraphLeadTicks { get; init; }
+    public string? TelegraphSkillId { get; init; }
     public bool IsSummon { get; init; }
     public ulong OwnerEntityId { get; init; }
     public ulong SummonExpiresAtTick { get; init; }
@@ -23,6 +27,10 @@ public sealed class LiveActorState
     public byte FootprintH { get; init; } = 1;
     public int Level { get; set; } = 1;
     public long Xp { get; set; }
+    public int Gold { get; set; } = 100;
+    public List<OwnedItemStack> CarriedItems { get; } = [];
+    public string? PartyId { get; set; }
+    public ulong CombatLockUntilTick { get; set; }
     public int Hp { get; set; } = 150;
     public int MaxHp { get; set; } = 150;
     public int ShieldHp { get; set; }
@@ -61,6 +69,13 @@ public sealed class LiveActorState
 
 public sealed record ScheduledRespawn(ulong RespawnAtTick, string MonsterTemplateId, TileCoord SpawnOrigin);
 
+public sealed record PendingBossTelegraph(
+    ulong BossEntityId,
+    string SkillId,
+    ulong DetonateAtTick,
+    IReadOnlyList<TileCoord>LockedWarningTiles,
+    SkillVisualSpec Visual);
+
 /// <summary>
 /// Loop autoritativo determinístico de 20 Hz do mundo em tempo real com suporte completo às 14 operações
 /// da Effect DSL espacial (DoT, Escudos, Parry/Counter em ticks, Marcas/Detonação, Empurrão/Puxão/Dash,
@@ -81,6 +96,8 @@ public sealed class AuthoritativeWorldLoop
     private readonly List<TemporaryWallInstance> _temporaryWalls = [];
     private readonly List<GroundTrapInstance> _groundTraps = [];
     private readonly List<ActiveSpatialDomain> _activeDomains = [];
+    private readonly List<PendingBossTelegraph> _bossTelegraphs = [];
+    private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
     private ulong _nextEntityId = 1000;
 
     public ulong CurrentTick { get; private set; }
@@ -90,6 +107,11 @@ public sealed class AuthoritativeWorldLoop
     public IReadOnlyList<ActiveSpatialDomain> ActiveDomains => _activeDomains;
     public IReadOnlyList<GroundTrapInstance> GroundTraps => _groundTraps;
     public IReadOnlyList<TemporaryWallInstance> TemporaryWalls => _temporaryWalls;
+    public IReadOnlyList<PendingBossTelegraph> BossTelegraphs => _bossTelegraphs;
+    public IReadOnlyDictionary<string, WorldCorpseContainer> WorldCorpses => _worldCorpses;
+
+    public bool CanLogoutSafely(ulong actorEntityId) =>
+        !_actors.TryGetValue(actorEntityId, out var a) || CurrentTick >= a.CombatLockUntilTick;
 
     public AuthoritativeWorldLoop(HotReloadContentStore contentStore, WorldGrid3D? grid = null, ulong rngSeed = 0x510B1AUL)
     {
@@ -170,6 +192,10 @@ public sealed class AuthoritativeWorldLoop
             CharacterId = $"mon_{id}",
             Name = tmpl.NameKey,
             IsMonster = true,
+            IsBoss = tmpl.IsBoss,
+            LeashRadiusSqm = Math.Max(6, tmpl.LeashRadiusSqm),
+            TelegraphLeadTicks = tmpl.TelegraphLeadMs > 0 ? SimClock.MsToTicks(tmpl.TelegraphLeadMs) : (ushort)0,
+            TelegraphSkillId = tmpl.TelegraphSkillId,
             MonsterTemplateId = tmpl.Id,
             HomeSpawn = spawnPos,
             OutfitId = tmpl.SpriteOutfitId,
@@ -239,6 +265,7 @@ public sealed class AuthoritativeWorldLoop
         }
 
         StepTemporaryConstructsAndDomains(outbox);
+        StepPendingBossTelegraphs(content, outbox);
         StepPeriodicDotsAndShields(outbox);
 
         if (CurrentTick % SimClock.TickRateHz == 0)
@@ -1064,6 +1091,74 @@ public sealed class AuthoritativeWorldLoop
             SpatialDomainRules.RefreshClashFlags(_activeDomains);
     }
 
+    private void StepPendingBossTelegraphs(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        for (var i = _bossTelegraphs.Count - 1; i >= 0; i--)
+        {
+            var bt = _bossTelegraphs[i];
+            if (!_actors.TryGetValue(bt.BossEntityId, out var boss) || boss.Hp <= 0)
+            {
+                _bossTelegraphs.RemoveAt(i);
+                continue;
+            }
+
+            if (CurrentTick < bt.DetonateAtTick)
+                continue;
+
+            _bossTelegraphs.RemoveAt(i);
+            if (!content.Skills.TryGetValue(bt.SkillId, out var skill))
+                continue;
+
+            var bPos = _grid.GetEntity(boss.EntityId)?.Position ?? boss.HomeSpawn;
+            BroadcastToAoiPlayers(bPos, new TileEffectVfxPacket(skill.Id, bt.Visual, 10, bt.LockedWarningTiles), outbox);
+
+            var hitVictims = new List<LiveActorState>();
+            CollectTargetsInTiles(boss, bt.LockedWarningTiles, isOffensive: true, hitVictims);
+
+            var mult = skill.Effects.FirstOrDefault()?.PotencyMultiplier ?? 2.20;
+            var elem = skill.Effects.FirstOrDefault()?.Element ?? DamageElement.Astral;
+            foreach (var victim in hitVictims)
+            {
+                var raw = (int)Math.Round(boss.BaseAttackPower * mult * 1.35);
+                ApplyDamage(boss, victim, raw, elem, outbox);
+            }
+        }
+    }
+
+    public bool TryLootWorldCorpse(string corpseId, LiveActorState looter, out int goldLooted, out int itemsLooted)
+    {
+        goldLooted = 0;
+        itemsLooted = 0;
+
+        if (!_worldCorpses.TryGetValue(corpseId, out var corpse))
+            return false;
+
+        if (CurrentTick >= corpse.ExpiresAtTick)
+        {
+            _worldCorpses.Remove(corpseId);
+            return false;
+        }
+
+        // Respeita janela de prioridade do vencedor (KillerLootPriorityTicks)
+        if (CurrentTick < corpse.PriorityLootUntilTick &&
+            !string.IsNullOrEmpty(corpse.KillerCharacterId) &&
+            !string.Equals(looter.CharacterId, corpse.KillerCharacterId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var lBody = _grid.GetEntity(looter.EntityId);
+        if (lBody is null || !lBody.Position.IsSameFloor(corpse.Position) || lBody.Position.ChebyshevDistance2D(corpse.Position) > 1)
+            return false;
+
+        looter.Gold += corpse.DroppedGold;
+        looter.CarriedItems.AddRange(corpse.DroppedItems);
+        goldLooted = corpse.DroppedGold;
+        itemsLooted = corpse.DroppedItems.Count;
+        _worldCorpses.Remove(corpseId);
+        return true;
+    }
+
     private void StepPeriodicDotsAndShields(List<OutboundEnvelope> outbox)
     {
         foreach (var actor in _actors.Values.ToList())
@@ -1108,6 +1203,9 @@ public sealed class AuthoritativeWorldLoop
                 if (caster.IsMonster && target.IsMonster && !caster.IsSummon && !target.IsSummon)
                     continue;
                 if (target.IsSummon && target.OwnerEntityId == caster.EntityId)
+                    continue;
+                // Proteção contra fogo amigo entre membros do mesmo Grupo (Party)!
+                if (isOffensive && !string.IsNullOrEmpty(caster.PartyId) && caster.PartyId == target.PartyId)
                     continue;
                 results.Add(target);
             }
@@ -1166,6 +1264,16 @@ public sealed class AuthoritativeWorldLoop
     {
         if (target.Hp <= 0)
             return;
+
+        // Agressão PvP entre jogadores humanos ativa Combat Lock estilo Tibia (30s = 600 ticks)!
+        if (IsHumanPlayer(attacker) && IsHumanPlayer(target) && attacker.EntityId != target.EntityId)
+        {
+            if (!string.IsNullOrEmpty(attacker.PartyId) && attacker.PartyId == target.PartyId)
+                return;
+
+            attacker.CombatLockUntilTick = Math.Max(attacker.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
+            target.CombatLockUntilTick = Math.Max(target.CombatLockUntilTick, CurrentTick + EconomyPvpAndWorldRules.PvpCombatLockTicks);
+        }
 
         var isCrit = _rng.NextDouble01() < 0.10;
         var mult = isCrit ? 1.50 : 1.0;
@@ -1230,7 +1338,32 @@ public sealed class AuthoritativeWorldLoop
             var xpOwner = killer.IsSummon ? _actors.GetValueOrDefault(killer.OwnerEntityId) : killer;
             var xpGain = 25 + (victim.Level * 20);
             if (xpOwner is not null && IsHumanPlayer(xpOwner))
-                GrantPlayerXp(xpOwner, xpGain, outbox);
+            {
+                if (!string.IsNullOrEmpty(xpOwner.PartyId))
+                {
+                    var vPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
+                    var partyMembersInAoi = _actors.Values
+                        .Where(a => IsHumanPlayer(a) && a.PartyId == xpOwner.PartyId && a.Hp > 0 &&
+                                    _grid.GetEntity(a.EntityId) is { } mb && mb.Position.IsSameFloor(vPos) &&
+                                    mb.Position.ChebyshevDistance2D(vPos) <= 14)
+                        .ToList();
+
+                    if (partyMembersInAoi.Count > 1)
+                    {
+                        var shared = Math.Max(10, (int)Math.Round((xpGain * 1.15) / partyMembersInAoi.Count));
+                        foreach (var member in partyMembersInAoi)
+                            GrantPlayerXp(member, shared, outbox);
+                    }
+                    else
+                    {
+                        GrantPlayerXp(xpOwner, xpGain, outbox);
+                    }
+                }
+                else
+                {
+                    GrantPlayerXp(xpOwner, xpGain, outbox);
+                }
+            }
 
             if (victim.MonsterTemplateId is not null)
                 _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + 200, victim.MonsterTemplateId, victim.HomeSpawn));
@@ -1238,6 +1371,37 @@ public sealed class AuthoritativeWorldLoop
             DespawnActor(victim.EntityId, outbox);
             return;
         }
+
+        // Morte em PvP Aberto (killer humano != vítima): avalia Amuleto de Proteção ou cria Corpse Container no tile!
+        var deathCoord = _grid.GetEntity(victim.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
+        if (IsHumanPlayer(killer) && killer.EntityId != victim.EntityId)
+        {
+            var dropResult = EconomyPvpAndWorldRules.ComputeTibiaStylePvpDrops(
+                victim.CarriedItems,
+                victim.Gold,
+                _contentStore.Current.Items,
+                _rng);
+
+            victim.CarriedItems.Clear();
+            victim.CarriedItems.AddRange(dropResult.SurvivingItems);
+            victim.Gold = Math.Max(0, victim.Gold - dropResult.DroppedGold);
+
+            if (!dropResult.AmuletConsumedAndProtectedAll && (dropResult.DroppedGold > 0 || dropResult.DroppedItems.Count > 0))
+            {
+                var corpseId = $"corpse_{AllocateEntityId()}";
+                _worldCorpses[corpseId] = new WorldCorpseContainer(
+                    corpseId,
+                    victim.CharacterId,
+                    killer.CharacterId,
+                    deathCoord,
+                    dropResult.DroppedGold,
+                    dropResult.DroppedItems,
+                    CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks,
+                    CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks);
+            }
+        }
+
+        victim.CombatLockUntilTick = 0;
 
         victim.LockedTargetEntityId = 0;
         victim.ActiveDots.Clear();
@@ -1323,6 +1487,18 @@ public sealed class AuthoritativeWorldLoop
                 continue;
             }
 
+            // Regra de Leash: se arrastado além de LeashRadiusSqm do HomeSpawn, reseta alvo e retorna ao posto!
+            if (mBody.Position.IsSameFloor(aiActor.HomeSpawn) &&
+                mBody.Position.ChebyshevDistance2D(aiActor.HomeSpawn) > aiActor.LeashRadiusSqm)
+            {
+                aiActor.LockedTargetEntityId = 0;
+                aiActor.Hp = aiActor.MaxHp;
+                var homeFree = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, aiActor.HomeSpawn, aiActor.FootprintW, aiActor.FootprintH);
+                if (_grid.TryTeleportEntity(aiActor.EntityId, homeFree))
+                    _aoi.Upsert(aiActor.EntityId, homeFree);
+                continue;
+            }
+
             LiveActorState? target = null;
             if (aiActor.LockedTargetEntityId != 0 && _actors.TryGetValue(aiActor.LockedTargetEntityId, out var curTarget) && curTarget.Hp > 0)
             {
@@ -1370,6 +1546,35 @@ public sealed class AuthoritativeWorldLoop
                     HandleMoveIntent(aiActor, ChooseStepDirectionToward(mBody.Position, targetBody.Position), outbox);
                 else if (aiActor.PreferredAiRangeSqm >= 3 && dist == 1)
                     HandleMoveIntent(aiActor, ChooseStepDirectionToward(targetBody.Position, mBody.Position), outbox);
+            }
+
+            // Boss com Telegraph Espacial: trava os tiles no chão com antecedência permitindo esquiva posicional!
+            if (aiActor.IsBoss &&
+                aiActor.TelegraphLeadTicks > 0 &&
+                !string.IsNullOrWhiteSpace(aiActor.TelegraphSkillId) &&
+                content.Skills.TryGetValue(aiActor.TelegraphSkillId, out var teleSkill) &&
+                !_bossTelegraphs.Any(bt => bt.BossEntityId == aiActor.EntityId) &&
+                (!aiActor.SkillCooldownUntilTick.TryGetValue(teleSkill.Id, out var teleCd) || CurrentTick >= teleCd) &&
+                dist <= Math.Max(2, teleSkill.RangeSqm))
+            {
+                var facing = GridDirectionExtensions.FromVector(targetBody.Position.X - mBody.Position.X, targetBody.Position.Y - mBody.Position.Y, mBody.Facing);
+                mBody.Facing = facing;
+
+                IReadOnlyList<TileCoord> warningTiles = teleSkill.TileMaskId is not null && content.TileMasks.TryGetValue(teleSkill.TileMaskId, out var tMask)
+                    ? TileMaskGeometry.ProjectMask(tMask, mBody.Position, facing, _grid, teleSkill.RequiresLineOfSight)
+                    : [targetBody.Position];
+
+                var warnVisual = new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#FF1744", "#B71C1C", "#FFD54F", 88801, 6, 1.15f);
+                _bossTelegraphs.Add(new PendingBossTelegraph(
+                    aiActor.EntityId,
+                    teleSkill.Id,
+                    CurrentTick + aiActor.TelegraphLeadTicks,
+                    warningTiles,
+                    teleSkill.Visual));
+
+                aiActor.SkillCooldownUntilTick[teleSkill.Id] = CurrentTick + aiActor.TelegraphLeadTicks + SimClock.MsToTicks(teleSkill.CooldownMs);
+                BroadcastToAoiPlayers(mBody.Position, new TileEffectVfxPacket("telegraph_warning", warnVisual, aiActor.TelegraphLeadTicks, warningTiles), outbox);
+                continue;
             }
 
             if (aiActor.MonsterTemplateId is not null &&

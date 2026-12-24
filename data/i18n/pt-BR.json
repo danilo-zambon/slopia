@@ -194,5 +194,25 @@
   "resonance.absolute_singularity.name": "Ressonância: Singularidade Absoluta",
   "resonance.absolute_singularity.desc": "Vazio e Gravidade colapsam juntos em implosão astral massiva!",
   "resonance.miasma_ignition.name": "Ressonância: Ignição Miasmática",
-  "resonance.miasma_ignition.desc": "Nuvem corrosiva entra em combustão instantânea em área!"
+  "resonance.miasma_ignition.desc": "Nuvem corrosiva entra em combustão instantânea em área!",
+
+  "item.crimson_katana_1h.name": "Sabre da Brasa Temperada",
+  "item.crimson_katana_1h.desc": "Lâmina rápida de uma mão forjada para conduzir {{term.vital_flux}}.",
+  "item.colossal_greatsword_2h.name": "Montante da Fenda Negra",
+  "item.colossal_greatsword_2h.desc": "Lâmina colossal de duas mãos que exige ambas as empunhaduras.",
+  "item.obsidian_tower_shield.name": "Égide de Obsidiana",
+  "item.obsidian_tower_shield.desc": "Escudo pesado que bloqueia impactos diretos na mão secundária.",
+  "item.astral_warden_coat.name": "Sobretudo do Vigia Astral",
+  "item.astral_warden_coat.desc": "Vestimenta trançada com fios resistentes a {{term.umbral_ether}}.",
+  "item.sanctuary_covenant_amulet.name": "Relicário do Pacto Intacto",
+  "item.sanctuary_covenant_amulet.desc": "Consome-se ao morrer em Fronteira PvP para impedir perda de ouro, mochila e equipamentos.",
+  "item.vital_elixir_flask.name": "Frasco de Essência Restauradora",
+  "item.vital_elixir_flask.desc": "Restaura instantaneamente 95 pontos de Vida.",
+
+  "monster.abyssal_archon_boss.name": "Arconte do Fosso Soberano",
+
+  "hunt.ashwood_surface.name": "Bosque das Cinzas (Z=0)",
+  "hunt.watchtower_upper.name": "Torre de Vigia Ocidental (Z=+1/+2)",
+  "hunt.sunken_catacombs_z1.name": "Catacumbas Submersas (Z=-1)",
+  "hunt.abyss_sanctum_z3.name": "Fosso da Fronteira Abissal (Z=-3 | PvP Aberto)"
 }

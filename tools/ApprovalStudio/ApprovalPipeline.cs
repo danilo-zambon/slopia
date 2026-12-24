@@ -32,7 +32,9 @@ public static class ApprovalPipeline
             payload.Monsters,
             payload.InnateFragments,
             payload.ConstellationNodes,
-            payload.PhenomenonResonances);
+            payload.PhenomenonResonances,
+            payload.Items,
+            payload.HuntZones);
 
         var ipLeaks = IpLeakScanner.ScanPayload(payload);
 

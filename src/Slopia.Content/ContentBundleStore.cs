@@ -24,6 +24,8 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, InnateFragmentDefinition> InnateFragments { get; }
     public IReadOnlyDictionary<string, ConstellationNodeDefinition> ConstellationNodes { get; }
     public IReadOnlyList<PhenomenonResonanceRuleDefinition> PhenomenonResonances { get; }
+    public IReadOnlyDictionary<string, ItemTemplateDefinition> Items { get; }
+    public IReadOnlyDictionary<string, HuntZoneDefinition> HuntZones { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -37,7 +39,9 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<MonsterTemplateDefinition> monsters,
         IReadOnlyList<InnateFragmentDefinition>? innateFragments = null,
         IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
-        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null)
+        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null,
+        IReadOnlyList<ItemTemplateDefinition>? items = null,
+        IReadOnlyList<HuntZoneDefinition>? huntZones = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -51,6 +55,8 @@ public sealed class ImmutableWorldContent
         InnateFragments = (innateFragments ?? []).ToDictionary(f => f.Id, StringComparer.Ordinal);
         ConstellationNodes = (constellationNodes ?? []).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         PhenomenonResonances = phenomenonResonances ?? [];
+        Items = (items ?? []).ToDictionary(i => i.Id, StringComparer.Ordinal);
+        HuntZones = (huntZones ?? []).ToDictionary(h => h.Id, StringComparer.Ordinal);
     }
 }
 
@@ -65,7 +71,9 @@ public sealed record PackedBundlePayload(
     List<MonsterTemplateDefinition> Monsters,
     List<InnateFragmentDefinition>? InnateFragments = null,
     List<ConstellationNodeDefinition>? ConstellationNodes = null,
-    List<PhenomenonResonanceRuleDefinition>? PhenomenonResonances = null);
+    List<PhenomenonResonanceRuleDefinition>? PhenomenonResonances = null,
+    List<ItemTemplateDefinition>? Items = null,
+    List<HuntZoneDefinition>? HuntZones = null);
 
 public static class ContentBundleCompiler
 {
@@ -99,6 +107,8 @@ public static class ContentBundleCompiler
         var fragments = ReadOptionalJsonList<InnateFragmentDefinition>(Path.Combine(custDir, "innate_fragments.json"));
         var constellation = ReadOptionalJsonList<ConstellationNodeDefinition>(Path.Combine(custDir, "constellation_nodes.json"));
         var resonances = ReadOptionalJsonList<PhenomenonResonanceRuleDefinition>(Path.Combine(custDir, "phenomenon_resonances.json"));
+        var items = ReadAllJsonListsInFolder<ItemTemplateDefinition>(Path.Combine(dataRootDir, "items"));
+        var hunts = ReadOptionalJsonList<HuntZoneDefinition>(Path.Combine(dataRootDir, "world", "hunts.json"));
 
         return new PackedBundlePayload(
             locale,
@@ -111,7 +121,9 @@ public static class ContentBundleCompiler
             monsters,
             fragments,
             constellation,
-            resonances);
+            resonances,
+            items,
+            hunts);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -127,7 +139,9 @@ public static class ContentBundleCompiler
             payload.Monsters,
             payload.InnateFragments,
             payload.ConstellationNodes,
-            payload.PhenomenonResonances);
+            payload.PhenomenonResonances,
+            payload.Items,
+            payload.HuntZones);
 
         if (errors.Count > 0)
         {
@@ -198,7 +212,9 @@ public static class ContentBundleCompiler
             payload.Monsters,
             payload.InnateFragments,
             payload.ConstellationNodes,
-            payload.PhenomenonResonances);
+            payload.PhenomenonResonances,
+            payload.Items,
+            payload.HuntZones);
 
         if (errors.Count > 0)
         {
@@ -218,7 +234,9 @@ public static class ContentBundleCompiler
             payload.Monsters,
             payload.InnateFragments,
             payload.ConstellationNodes,
-            payload.PhenomenonResonances);
+            payload.PhenomenonResonances,
+            payload.Items,
+            payload.HuntZones);
     }
 
     private static T ReadJsonRequired<T>(string path)
