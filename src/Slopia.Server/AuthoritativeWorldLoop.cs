@@ -331,11 +331,15 @@ public sealed partial class AuthoritativeWorldLoop
             switch (cmd.Intent)
             {
                 case MoveStepIntentPacket move:
+                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
+                        break;
                     actor.ManualMoveOverrideUntilTick = CurrentTick + 8;
-                    HandleMoveIntent(actor, move.Direction, outbox);
+                    HandleMoveIntent(actor, ResolveEffectiveInputDirection(actor, move.Direction), outbox);
                     break;
 
                 case SetTargetIntentPacket target:
+                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
+                        break;
                     actor.LockedTargetEntityId =
                         target.TargetEntityId != actor.EntityId && _actors.ContainsKey(target.TargetEntityId)
                             ? target.TargetEntityId
@@ -350,7 +354,12 @@ public sealed partial class AuthoritativeWorldLoop
                     break;
 
                 case UseSkillIntentPacket cast:
-                    HandleUseSkillIntent(actor, cast, content, outbox);
+                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
+                        break;
+                    var effectiveCast = CurrentTick < actor.InvertControlsUntilTick
+                        ? cast with { Facing = InvertDirection(cast.Facing) }
+                        : cast;
+                    HandleUseSkillIntent(actor, effectiveCast, content, outbox);
                     break;
 
                 case UseItemIntentPacket useItem:
