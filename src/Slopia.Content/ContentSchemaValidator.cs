@@ -23,7 +23,10 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<TileMaskDefinition> tileMasks,
         IReadOnlyList<PowerSourceDefinition> powerSources,
         IReadOnlyList<SpatialSkillDefinition> skills,
-        IReadOnlyList<MonsterTemplateDefinition> monsters)
+        IReadOnlyList<MonsterTemplateDefinition> monsters,
+        IReadOnlyList<InnateFragmentDefinition>? innateFragments = null,
+        IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
+        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -146,6 +149,66 @@ public static partial class ContentSchemaValidator
             {
                 if (!skillIds.Contains(mSkill))
                     errors.Add(new("monsters", mon.Id, $"SkillId '{mSkill}' referenciada pelo monstro não existe."));
+            }
+        }
+
+        // 8. Validar Fragmentos de Individualidade
+        if (innateFragments is not null)
+        {
+            var fragIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var frag in innateFragments)
+            {
+                RequireSlug(frag.Id, "innate_fragments", errors);
+                if (!fragIds.Add(frag.Id))
+                    errors.Add(new("innate_fragments", frag.Id, "FragmentId duplicado."));
+                RequireI18n(glossary, frag.NameKey, "innate_fragments", frag.Id, errors);
+                RequireI18n(glossary, frag.SummaryKey, "innate_fragments", frag.Id, errors);
+                if (frag.RarityWeight <= 0)
+                    errors.Add(new("innate_fragments", frag.Id, "RarityWeight deve ser > 0."));
+            }
+        }
+
+        // 9. Validar Nós da Constelação Radial
+        if (constellationNodes is not null && constellationNodes.Count > 0)
+        {
+            var nodeIds = constellationNodes.Select(n => n.NodeId).ToHashSet(StringComparer.Ordinal);
+            var seenNodes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in constellationNodes)
+            {
+                RequireSlug(node.NodeId, "constellation_nodes", errors);
+                if (!seenNodes.Add(node.NodeId))
+                    errors.Add(new("constellation_nodes", node.NodeId, "NodeId duplicado."));
+                RequireI18n(glossary, node.NameKey, "constellation_nodes", node.NodeId, errors);
+                RequireI18n(glossary, node.DescriptionKey, "constellation_nodes", node.NodeId, errors);
+
+                if (node.PowerSourceId is not null && !sourceIds.Contains(node.PowerSourceId))
+                    errors.Add(new("constellation_nodes", node.NodeId, $"PowerSourceId '{node.PowerSourceId}' inexistente."));
+                if (node.GrantedSkillId is not null && !skillIds.Contains(node.GrantedSkillId))
+                    errors.Add(new("constellation_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                if (node.Ring > 6 || node.RequiredLevel is < 1 or > 100 || node.PointCost > 3)
+                    errors.Add(new("constellation_nodes", node.NodeId, "Ring (0..6), RequiredLevel (1..100) ou PointCost (0..3) fora de faixa."));
+
+                foreach (var pid in node.ParentNodeIds)
+                {
+                    if (!nodeIds.Contains(pid) || pid == node.NodeId)
+                        errors.Add(new("constellation_nodes", node.NodeId, $"ParentNodeId '{pid}' inválido ou auto-referente."));
+                }
+            }
+        }
+
+        // 10. Validar Regras de Ressonância Cooperativa
+        if (phenomenonResonances is not null)
+        {
+            var resIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rule in phenomenonResonances)
+            {
+                RequireSlug(rule.Id, "phenomenon_resonances", errors);
+                if (!resIds.Add(rule.Id))
+                    errors.Add(new("phenomenon_resonances", rule.Id, "ResonanceId duplicado."));
+                RequireI18n(glossary, rule.NameKey, "phenomenon_resonances", rule.Id, errors);
+                RequireI18n(glossary, rule.DescriptionKey, "phenomenon_resonances", rule.Id, errors);
+                if (rule.BonusDamageMultiplier < 1.0 || rule.RadiusSqm is < 1 or > 8)
+                    errors.Add(new("phenomenon_resonances", rule.Id, "Multiplicador ou raio de ressonância inválido."));
             }
         }
 

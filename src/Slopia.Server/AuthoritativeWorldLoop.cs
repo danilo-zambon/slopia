@@ -45,7 +45,12 @@ public sealed class LiveActorState
     public ulong ParryRiposteReadyUntilTick { get; set; }
     public HashSet<string> ActiveBindingVows { get; } = new(StringComparer.Ordinal);
     public bool ForbidSelfHealFromVow { get; set; }
+    public bool ExposesAuraInPvpFromVow { get; set; }
     public double IncomingDamageVowMultiplier { get; set; } = 1.0;
+    public SynthesizedCharacterInnate? Innate { get; set; }
+    public HashSet<string> UnlockedConstellationNodes { get; } = new(StringComparer.Ordinal);
+    public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
+    public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
     public Dictionary<string, ulong> ExhaustUntilTick { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ulong> SkillCooldownUntilTick { get; } = new(StringComparer.Ordinal);
@@ -387,6 +392,8 @@ public sealed class AuthoritativeWorldLoop
             actor.ActiveBindingVows.Add(skill.BindingVow.Id);
             if (skill.BindingVow.ForbidsSelfHeal)
                 actor.ForbidSelfHealFromVow = true;
+            if (skill.BindingVow.ExposesPositionOrAura)
+                actor.ExposesAuraInPvpFromVow = true;
             if (skill.BindingVow.IncomingDamageMultiplier > actor.IncomingDamageVowMultiplier)
                 actor.IncomingDamageVowMultiplier = skill.BindingVow.IncomingDamageMultiplier;
         }
@@ -540,6 +547,94 @@ public sealed class AuthoritativeWorldLoop
             outbox);
 
         ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
+
+        // Avança revelação PvP da Individualidade para observadores próximos e avalia Ressonância Cooperativa no mapa aberto!
+        if (actor.Innate is not null)
+        {
+            AdvancePvpInnateRevelation(actor, body.Position);
+            TriggerCooperativePhenomenonResonance(actor, body.Position, hitTargets, content, outbox);
+        }
+    }
+
+    public PvpRevealStage GetPvpRevealStageForObserver(ulong targetActorId, ulong observerActorId)
+    {
+        if (!_actors.TryGetValue(targetActorId, out var target) || target.Innate is null)
+            return PvpRevealStage.Hidden;
+        if (target.ExposesAuraInPvpFromVow)
+            return PvpRevealStage.FullyRevealed;
+        return target.PvpRevealByObserver.GetValueOrDefault(observerActorId, PvpRevealStage.Hidden);
+    }
+
+    private void AdvancePvpInnateRevelation(LiveActorState caster, TileCoord pos)
+    {
+        foreach (var obsId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
+        {
+            if (obsId == caster.EntityId || !_actors.TryGetValue(obsId, out var obs) || !IsHumanPlayer(obs))
+                continue;
+
+            var cur = caster.PvpRevealByObserver.GetValueOrDefault(obsId, PvpRevealStage.Hidden);
+            if (cur < PvpRevealStage.FullyRevealed)
+                caster.PvpRevealByObserver[obsId] = (PvpRevealStage)((byte)cur + 1);
+        }
+    }
+
+    private void TriggerCooperativePhenomenonResonance(
+        LiveActorState caster,
+        TileCoord casterPos,
+        IReadOnlyList<LiveActorState> hitTargets,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (caster.Innate is null || hitTargets.Count == 0)
+            return;
+
+        var incomingPhenom = caster.Innate.PrimaryPhenomenon;
+        foreach (var victim in hitTargets.Where(v => v.EntityId != caster.EntityId && v.Hp > 0))
+        {
+            var matched = false;
+            foreach (var (existingPhenom, seedInfo) in victim.ActivePhenomenonSeeds.ToList())
+            {
+                if (CurrentTick >= seedInfo.ExpiresAtTick)
+                {
+                    victim.ActivePhenomenonSeeds.Remove(existingPhenom);
+                    continue;
+                }
+
+                // Ressonância Cooperativa: disparada apenas quando OUTRO aliado plantou a semente de fenômeno!
+                if (seedInfo.PlanterEntityId == caster.EntityId)
+                    continue;
+
+                var rule = CharacterCustomizationEngine.LookupResonance(existingPhenom, incomingPhenom, content);
+                if (rule is null)
+                    continue;
+
+                victim.ActivePhenomenonSeeds.Remove(existingPhenom);
+                matched = true;
+
+                var vPos = _grid.GetEntity(victim.EntityId)?.Position ?? casterPos;
+                BroadcastToAoiPlayers(vPos, new TileEffectVfxPacket(rule.Id, rule.Visual, 14, [vPos]), outbox);
+
+                var resDamage = Math.Max(10, (int)Math.Round(caster.BaseAttackPower * rule.BonusDamageMultiplier));
+                ApplyDamage(caster, victim, resDamage, rule.Element, outbox, allowParry: false);
+
+                if (rule.AllyShieldAmount > 0)
+                {
+                    caster.ShieldHp = Math.Max(caster.ShieldHp, rule.AllyShieldAmount);
+                    caster.ShieldUntilTick = Math.Max(caster.ShieldUntilTick, CurrentTick + 120);
+                    if (_actors.TryGetValue(seedInfo.PlanterEntityId, out var allyPlanter) && allyPlanter.Hp > 0)
+                    {
+                        allyPlanter.ShieldHp = Math.Max(allyPlanter.ShieldHp, rule.AllyShieldAmount);
+                        allyPlanter.ShieldUntilTick = Math.Max(allyPlanter.ShieldUntilTick, CurrentTick + 120);
+                    }
+                }
+                break;
+            }
+
+            if (!matched && victim.Hp > 0)
+            {
+                victim.ActivePhenomenonSeeds[incomingPhenom] = (caster.EntityId, CurrentTick + 100); // Janela de 5s (100 ticks)
+            }
+        }
     }
 
     private void ExecuteSkillOperations(

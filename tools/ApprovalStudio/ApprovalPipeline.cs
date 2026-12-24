@@ -29,7 +29,10 @@ public static class ApprovalPipeline
             payload.TileMasks,
             payload.PowerSources,
             payload.Skills,
-            payload.Monsters);
+            payload.Monsters,
+            payload.InnateFragments,
+            payload.ConstellationNodes,
+            payload.PhenomenonResonances);
 
         var ipLeaks = IpLeakScanner.ScanPayload(payload);
 

@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Fase 3 Concluída — Iniciando Fase 4 (Fontes Duplas, Individualidades, Constelação em Dados & Ressonância)**  
+> **Fase Atual:** **Fase 4 Concluída — Iniciando Fase 5 (Mundo Multi-Andar em Dados, IA Tática de Bosses, Contas 1:N, PvP Corpse & Economia ACID)**  
 > **Última atualização:** 2026-12-24
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário

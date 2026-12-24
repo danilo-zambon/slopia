@@ -21,6 +21,9 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, PowerSourceDefinition> PowerSources { get; }
     public IReadOnlyDictionary<string, SpatialSkillDefinition> Skills { get; }
     public IReadOnlyDictionary<string, MonsterTemplateDefinition> Monsters { get; }
+    public IReadOnlyDictionary<string, InnateFragmentDefinition> InnateFragments { get; }
+    public IReadOnlyDictionary<string, ConstellationNodeDefinition> ConstellationNodes { get; }
+    public IReadOnlyList<PhenomenonResonanceRuleDefinition> PhenomenonResonances { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -31,7 +34,10 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<TileMaskDefinition> tileMasks,
         IReadOnlyList<PowerSourceDefinition> powerSources,
         IReadOnlyList<SpatialSkillDefinition> skills,
-        IReadOnlyList<MonsterTemplateDefinition> monsters)
+        IReadOnlyList<MonsterTemplateDefinition> monsters,
+        IReadOnlyList<InnateFragmentDefinition>? innateFragments = null,
+        IReadOnlyList<ConstellationNodeDefinition>? constellationNodes = null,
+        IReadOnlyList<PhenomenonResonanceRuleDefinition>? phenomenonResonances = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -42,6 +48,9 @@ public sealed class ImmutableWorldContent
         PowerSources = powerSources.ToDictionary(p => p.Id, StringComparer.Ordinal);
         Skills = skills.ToDictionary(s => s.Id, StringComparer.Ordinal);
         Monsters = monsters.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        InnateFragments = (innateFragments ?? []).ToDictionary(f => f.Id, StringComparer.Ordinal);
+        ConstellationNodes = (constellationNodes ?? []).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        PhenomenonResonances = phenomenonResonances ?? [];
     }
 }
 
@@ -53,12 +62,11 @@ public sealed record PackedBundlePayload(
     List<TileMaskDefinition> TileMasks,
     List<PowerSourceDefinition> PowerSources,
     List<SpatialSkillDefinition> Skills,
-    List<MonsterTemplateDefinition> Monsters);
+    List<MonsterTemplateDefinition> Monsters,
+    List<InnateFragmentDefinition>? InnateFragments = null,
+    List<ConstellationNodeDefinition>? ConstellationNodes = null,
+    List<PhenomenonResonanceRuleDefinition>? PhenomenonResonances = null);
 
-/// <summary>
-/// Compilador e leitor de Content Bundles (.pak comprimidos com Brotli + hash SHA-256 determinístico),
-/// permitindo publicar conteúdo novo no servidor em execução sem novo deploy.
-/// </summary>
 public static class ContentBundleCompiler
 {
     private static readonly byte[] MagicHeader = "SLPK1"u8.ToArray();
@@ -87,6 +95,11 @@ public static class ContentBundleCompiler
         var skills = ReadAllJsonListsInFolder<SpatialSkillDefinition>(Path.Combine(dataRootDir, "skills"));
         var monsters = ReadAllJsonListsInFolder<MonsterTemplateDefinition>(Path.Combine(dataRootDir, "monsters"));
 
+        var custDir = Path.Combine(dataRootDir, "customization");
+        var fragments = ReadOptionalJsonList<InnateFragmentDefinition>(Path.Combine(custDir, "innate_fragments.json"));
+        var constellation = ReadOptionalJsonList<ConstellationNodeDefinition>(Path.Combine(custDir, "constellation_nodes.json"));
+        var resonances = ReadOptionalJsonList<PhenomenonResonanceRuleDefinition>(Path.Combine(custDir, "phenomenon_resonances.json"));
+
         return new PackedBundlePayload(
             locale,
             glossaryDict,
@@ -95,7 +108,10 @@ public static class ContentBundleCompiler
             tileMasks,
             powerSources,
             skills,
-            monsters);
+            monsters,
+            fragments,
+            constellation,
+            resonances);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -108,7 +124,10 @@ public static class ContentBundleCompiler
             payload.TileMasks,
             payload.PowerSources,
             payload.Skills,
-            payload.Monsters);
+            payload.Monsters,
+            payload.InnateFragments,
+            payload.ConstellationNodes,
+            payload.PhenomenonResonances);
 
         if (errors.Count > 0)
         {
@@ -122,7 +141,7 @@ public static class ContentBundleCompiler
 
         using var ms = new MemoryStream();
         ms.Write(MagicHeader);
-        ms.Write(hashBytes); // 32 bytes SHA-256
+        ms.Write(hashBytes);
 
         using (var brotli = new BrotliStream(ms, CompressionLevel.Optimal, leaveOpen: true))
         {
@@ -176,7 +195,10 @@ public static class ContentBundleCompiler
             payload.TileMasks,
             payload.PowerSources,
             payload.Skills,
-            payload.Monsters);
+            payload.Monsters,
+            payload.InnateFragments,
+            payload.ConstellationNodes,
+            payload.PhenomenonResonances);
 
         if (errors.Count > 0)
         {
@@ -193,7 +215,10 @@ public static class ContentBundleCompiler
             payload.TileMasks,
             payload.PowerSources,
             payload.Skills,
-            payload.Monsters);
+            payload.Monsters,
+            payload.InnateFragments,
+            payload.ConstellationNodes,
+            payload.PhenomenonResonances);
     }
 
     private static T ReadJsonRequired<T>(string path)
@@ -205,6 +230,9 @@ public static class ContentBundleCompiler
         return JsonSerializer.Deserialize<T>(json, JsonOptions)
             ?? throw new InvalidDataException($"Desserialização retornou nulo para: {path}");
     }
+
+    private static List<T> ReadOptionalJsonList<T>(string path) =>
+        File.Exists(path) ? ReadJsonRequired<List<T>>(path) : [];
 
     private static List<T> ReadAllJsonListsInFolder<T>(string folderPath)
     {
@@ -221,10 +249,6 @@ public static class ContentBundleCompiler
     }
 }
 
-/// <summary>
-/// Repositório atômico de conteúdo em memória para hot-reload sem restart.
-/// Carrega e valida novos pacotes em background e aplica a troca exclusivamente na fronteira entre ticks.
-/// </summary>
 public sealed class HotReloadContentStore
 {
     private ImmutableWorldContent _current;
@@ -240,9 +264,6 @@ public sealed class HotReloadContentStore
     public ImmutableWorldContent Current => Volatile.Read(ref _current);
     public bool HasStagedUpdate => Volatile.Read(ref _stagedNext) is not null;
 
-    /// <summary>
-    /// Valida e prepara um novo pacote .pak em background sem alterar o tick em execução.
-    /// </summary>
     public ImmutableWorldContent StageBundleBytes(ReadOnlySpan<byte> pakBytes)
     {
         var nextRev = Interlocked.Increment(ref _revisionCounter);
@@ -251,9 +272,6 @@ public sealed class HotReloadContentStore
         return loaded;
     }
 
-    /// <summary>
-    /// Chamado exclusivamente pelo loop autoritativo entre o fim do Tick T e o início do Tick T+1.
-    /// </summary>
     public bool TryCommitStagedAtTickBoundary(out ImmutableWorldContent? activated)
     {
         var candidate = Interlocked.Exchange(ref _stagedNext, null);

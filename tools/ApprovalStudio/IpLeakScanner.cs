@@ -63,6 +63,24 @@ public static class IpLeakScanner
         foreach (var mon in payload.Monsters)
             ScanText($"monster:{mon.Id}", mon.Id, findings);
 
+        if (payload.InnateFragments is not null)
+        {
+            foreach (var frag in payload.InnateFragments)
+                ScanText($"innate_fragment:{frag.Id}", frag.Id, findings);
+        }
+
+        if (payload.ConstellationNodes is not null)
+        {
+            foreach (var node in payload.ConstellationNodes)
+                ScanText($"constellation_node:{node.NodeId}", node.NodeId, findings);
+        }
+
+        if (payload.PhenomenonResonances is not null)
+        {
+            foreach (var rule in payload.PhenomenonResonances)
+                ScanText($"phenomenon_resonance:{rule.Id}", rule.Id, findings);
+        }
+
         return findings;
     }
 

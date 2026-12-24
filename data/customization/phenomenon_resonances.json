@@ -1,0 +1,74 @@
+[
+  {
+    "id": "dimensional_rift",
+    "nameKey": "resonance.dimensional_rift.name",
+    "descriptionKey": "resonance.dimensional_rift.desc",
+    "firstPhenomenon": "Gravity",
+    "secondPhenomenon": "Sever",
+    "bonusDamageMultiplier": 1.65,
+    "allyShieldAmount": 35,
+    "radiusSqm": 2,
+    "element": "Astral",
+    "visual": { "archetype": "SlashArc", "primaryColorHex": "#7C4DFF", "secondaryColorHex": "#ECEFF1", "accentColorHex": "#FF5252", "seed": 7001 }
+  },
+  {
+    "id": "crimson_combustion",
+    "nameKey": "resonance.crimson_combustion.name",
+    "descriptionKey": "resonance.crimson_combustion.desc",
+    "firstPhenomenon": "Blood",
+    "secondPhenomenon": "Flame",
+    "bonusDamageMultiplier": 1.60,
+    "allyShieldAmount": 40,
+    "radiusSqm": 2,
+    "element": "Thermal",
+    "visual": { "archetype": "FlameBurst", "primaryColorHex": "#FF6D00", "secondaryColorHex": "#D50000", "accentColorHex": "#FFD180", "seed": 7002 }
+  },
+  {
+    "id": "eclipse_thunder",
+    "nameKey": "resonance.eclipse_thunder.name",
+    "descriptionKey": "resonance.eclipse_thunder.desc",
+    "firstPhenomenon": "Shadow",
+    "secondPhenomenon": "Volt",
+    "bonusDamageMultiplier": 1.58,
+    "allyShieldAmount": 30,
+    "radiusSqm": 2,
+    "element": "Voltaic",
+    "visual": { "archetype": "LightningChain", "primaryColorHex": "#FFEE58", "secondaryColorHex": "#651FFF", "accentColorHex": "#FFFFFF", "seed": 7003 }
+  },
+  {
+    "id": "harmonic_shatter",
+    "nameKey": "resonance.harmonic_shatter.name",
+    "descriptionKey": "resonance.harmonic_shatter.desc",
+    "firstPhenomenon": "Crystal",
+    "secondPhenomenon": "Sonic",
+    "bonusDamageMultiplier": 1.45,
+    "allyShieldAmount": 65,
+    "radiusSqm": 3,
+    "element": "Cryo",
+    "visual": { "archetype": "ExpandingWave", "primaryColorHex": "#18FFFF", "secondaryColorHex": "#FFD54F", "accentColorHex": "#FFFFFF", "seed": 7004 }
+  },
+  {
+    "id": "absolute_singularity",
+    "nameKey": "resonance.absolute_singularity.name",
+    "descriptionKey": "resonance.absolute_singularity.desc",
+    "firstPhenomenon": "Void",
+    "secondPhenomenon": "Gravity",
+    "bonusDamageMultiplier": 1.75,
+    "allyShieldAmount": 45,
+    "radiusSqm": 3,
+    "element": "Umbral",
+    "visual": { "archetype": "GravityVortex", "primaryColorHex": "#AA00FF", "secondaryColorHex": "#1A237E", "accentColorHex": "#00E5FF", "seed": 7005 }
+  },
+  {
+    "id": "miasma_ignition",
+    "nameKey": "resonance.miasma_ignition.name",
+    "descriptionKey": "resonance.miasma_ignition.desc",
+    "firstPhenomenon": "Venom",
+    "secondPhenomenon": "Flame",
+    "bonusDamageMultiplier": 1.62,
+    "allyShieldAmount": 25,
+    "radiusSqm": 2,
+    "element": "Thermal",
+    "visual": { "archetype": "FlameBurst", "primaryColorHex": "#76FF03", "secondaryColorHex": "#FF6D00", "accentColorHex": "#FFF8E1", "seed": 7006 }
+  }
+]
