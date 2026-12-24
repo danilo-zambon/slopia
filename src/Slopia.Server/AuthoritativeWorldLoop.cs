@@ -418,7 +418,7 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick)
+        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
             return false;
 
         var bodyBefore = _grid.GetEntity(actor.EntityId);
@@ -429,6 +429,9 @@ public sealed partial class AuthoritativeWorldLoop
 
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
+
+        if (BlocksStepByElasticTether(actor, intended))
+            return false;
 
         // Agressores marcados (White/Red Aggressor Mark) têm entrada bloqueada em Protection Zone (PZ Lock estilo Tibia),
         // enquanto vítimas inocentes podem correr para dentro do Templo PZ!
@@ -449,6 +452,29 @@ public sealed partial class AuthoritativeWorldLoop
             return false;
 
         actor.LastMovedAtTick = CurrentTick;
+        actor.LastRecordedStepDirection = dir;
+
+        // S02: Retransmissão instantânea de passo por Par de Portais Bidirecionais!
+        if (TryRelayStepThroughPortal(actor, to, outbox))
+            to = _grid.GetEntity(actor.EntityId)!.Position;
+
+        // S02: Elo de espelhamento de sombra (MirrorOwnerSteps) força a vítima amarrada a repetir o passo!
+        foreach (var tether in _elasticTethers)
+        {
+            if (CurrentTick < tether.ExpiresAtTick && tether.MirrorOwnerSteps && tether.OwnerEntityId == actor.EntityId &&
+                _actors.TryGetValue(tether.TargetEntityId, out var mirrored) && mirrored.Hp > 0 && _currentTriggerRecursionDepth < 2)
+            {
+                _currentTriggerRecursionDepth++;
+                try
+                {
+                    HandleMoveIntent(mirrored, dir, outbox);
+                }
+                finally
+                {
+                    _currentTriggerRecursionDepth--;
+                }
+            }
+        }
 
         var steppedTerrain = _grid.GetTerrain(to);
         if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
@@ -1032,7 +1058,7 @@ public sealed partial class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick)
+        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
             return;
 
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
@@ -1043,6 +1069,17 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var isOffensive = IsSkillConsideredOffensive(skill);
+
+        // S01 Trecho Apagado: o usuário se reposiciona intangível sem poder causar ataques diretos até a retomada!
+        if (isOffensive && CurrentTick < actor.SkippedTimeActiveUntilTick)
+            return;
+
+        // S03 Furtividade quebra imediatamente ao desferir ação ofensiva, revelando o atacante no AOI!
+        if (isOffensive && CurrentTick < actor.TrueStealthUntilTick)
+        {
+            actor.TrueStealthUntilTick = 0;
+            BroadcastSpawnToNearbyPlayers(actor, body.Position, outbox);
+        }
 
         if (isOffensive && _grid.IsProtectionZone(body.Position))
             return;
@@ -1140,11 +1177,26 @@ public sealed partial class AuthoritativeWorldLoop
                 else
                 {
                     var endTile = body.Position;
-                    for (var step = 1; step <= Math.Max(1, skill.RangeSqm); step++)
+                    var curRay = body.Position;
+                    for (var step = 1; step <= Math.Max(1, effectiveRangeSqm); step++)
                     {
-                        var probe = new TileCoord(body.Position.X + (dx * step), body.Position.Y + (dy * step), body.Position.Z);
+                        var probe = new TileCoord(curRay.X + dx, curRay.Y + dy, curRay.Z);
                         if (_grid.BlocksProjectiles(probe))
                             break;
+
+                        // S02: Projétil linear entrando em um Portal emerge do Portal parceiro preservando o vetor!
+                        var hitPortal = _portalPairs.FirstOrDefault(p =>
+                            CurrentTick < p.ExpiresAtTick && p.RelayProjectiles && (p.TileA == probe || p.TileB == probe));
+                        if (hitPortal is not null)
+                        {
+                            var exitTile = hitPortal.TileA == probe ? hitPortal.TileB : hitPortal.TileA;
+                            BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(curRay, probe, 2, skill.Visual), outbox);
+                            curRay = exitTile;
+                            endTile = exitTile;
+                            continue;
+                        }
+
+                        curRay = probe;
                         endTile = probe;
                         if (_grid.GetOccupyingEntityId(probe) is { } occId && occId != actor.EntityId && _actors.TryGetValue(occId, out var hitActor))
                         {
@@ -2127,7 +2179,9 @@ public sealed partial class AuthoritativeWorldLoop
         for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
             var attacker = _tickActorBuffer[idx];
-            if (attacker.Hp <= 0 || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick || attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
+            if (attacker.Hp <= 0 || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick ||
+                attacker.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(attacker) || CurrentTick < attacker.SkippedTimeActiveUntilTick ||
+                attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
                 continue;
 
             if (!_actors.TryGetValue(attacker.LockedTargetEntityId, out var target) || target.Hp <= 0)
@@ -2630,7 +2684,7 @@ public sealed partial class AuthoritativeWorldLoop
             var aiActor = _tickActorBuffer[idx];
             if ((!aiActor.IsMonster && !aiActor.IsSummon) || aiActor.Hp <= 0 || !_actors.ContainsKey(aiActor.EntityId))
                 continue;
-            if (CurrentTick < aiActor.MovementLockedUntilTick)
+            if (CurrentTick < aiActor.MovementLockedUntilTick || aiActor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(aiActor))
                 continue;
 
             var mBody = _grid.GetEntity(aiActor.EntityId);
@@ -2688,7 +2742,7 @@ public sealed partial class AuthoritativeWorldLoop
                     if (!_actors.TryGetValue(candidateId, out var p) || (p.IsMonster && !p.IsSummon) || p.Hp <= 0)
                         continue;
                     var pb = _grid.GetEntity(p.EntityId);
-                    if (pb is null || _grid.IsProtectionZone(pb.Position))
+                    if (pb is null || _grid.IsProtectionZone(pb.Position) || !CanObserverPerceiveActor(aiActor, p))
                         continue;
                     var effectiveAggro = (int)Math.Round(aiActor.AggroRadiusSqm * GetActorCurseAggroMultiplier(p));
                     var d = mBody.Position.ChebyshevDistance2D(pb.Position);
@@ -2934,7 +2988,11 @@ public sealed partial class AuthoritativeWorldLoop
         var nearbyList = _aoi.QueryViewport(oBody.Position, halfWidthSqm: 12, halfHeightSqm: 10);
         var nearbyIds = new HashSet<ulong>(nearbyList.Count);
         for (var i = 0; i < nearbyList.Count; i++)
-            nearbyIds.Add(nearbyList[i]);
+        {
+            var cid = nearbyList[i];
+            if (_actors.TryGetValue(cid, out var sub) && CanObserverPerceiveActor(observer, sub))
+                nearbyIds.Add(cid);
+        }
 
         List<ulong>? vanished = null;
         foreach (var knownId in observer.KnownAoiEntities)
@@ -2954,9 +3012,8 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        for (var i = 0; i < nearbyList.Count; i++)
+        foreach (var visibleId in nearbyIds)
         {
-            var visibleId = nearbyList[i];
             if (!observer.KnownAoiEntities.Add(visibleId))
                 continue;
 
@@ -3006,7 +3063,7 @@ public sealed partial class AuthoritativeWorldLoop
         var pkt = BuildSpawnPacket(spawned, body);
         foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
         {
-            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiEntities.Add(spawned.EntityId))
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && CanObserverPerceiveActor(obs, spawned) && obs.KnownAoiEntities.Add(spawned.EntityId))
                 outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
         }
     }
@@ -3020,8 +3077,17 @@ public sealed partial class AuthoritativeWorldLoop
         var spawnPkt = BuildSpawnPacket(entity, body);
         foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
         {
-            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiEntities.Add(entity.EntityId))
-                outbox.Add(new OutboundEnvelope(obs.EntityId, spawnPkt));
+            if (!_actors.TryGetValue(observerId, out var obs) || !IsHumanPlayer(obs))
+                continue;
+            if (CanObserverPerceiveActor(obs, entity))
+            {
+                if (obs.KnownAoiEntities.Add(entity.EntityId))
+                    outbox.Add(new OutboundEnvelope(obs.EntityId, spawnPkt));
+            }
+            else if (obs.KnownAoiEntities.Remove(entity.EntityId))
+            {
+                outbox.Add(new OutboundEnvelope(obs.EntityId, new EntityDespawnPacket(entity.EntityId)));
+            }
         }
     }
 

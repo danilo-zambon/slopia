@@ -1110,6 +1110,50 @@ public sealed partial class AuthoritativeWorldLoop
         out bool bypassArmorAndShield)
     {
         bypassArmorAndShield = false;
+        if (target.IsIsolatedInPocketOrCapsule)
+            return false;
+
+        // S01 Parada de Tempo: golpes e projéteis contra alvos congelados acumulam na borda e detonam juntos no tick exato em que o tempo volta!
+        if (IsActorFrozenByTimeStop(target))
+        {
+            var tCoord = _grid.GetEntity(target.EntityId)?.Position ?? default;
+            var activeBubble = _timeStopBubbles.FirstOrDefault(b =>
+                CurrentTick < b.ExpiresAtTick && b.FreezeProjectilesAndQueue &&
+                b.Center.IsSameFloor(tCoord) && b.Center.ChebyshevDistance2D(tCoord) <= b.RadiusSqm);
+
+            if (activeBubble is not null)
+            {
+                _queuedTimeStopImpulses.Add(new QueuedTimeStopImpulse(
+                    attacker.EntityId,
+                    target.EntityId,
+                    rawDamage,
+                    element,
+                    attackLayer,
+                    activeBubble.ExpiresAtTick));
+                return false;
+            }
+        }
+
+        // S03 Bússola da Intenção Assassina: defesa e contra-ataque escalam com a agressividade (Offensive stance / Attack) do agressor!
+        if (target.CompassScalesWithHostileIntent && CurrentTick < target.DetectionSenseUntilTick && attacker.EntityId != target.EntityId)
+        {
+            var intentScore = attacker.Stance == FightStance.Offensive ? 0.55 : (attacker.Stance == FightStance.Balanced ? 0.25 : 0.05);
+            rawDamage = Math.Max(1, (int)Math.Round(rawDamage * (1.0 - intentScore)));
+            if (_currentTriggerRecursionDepth < content.SafetyLimits.MaxTriggerRecursionDepth && attacker.Stance == FightStance.Offensive)
+            {
+                _currentTriggerRecursionDepth++;
+                try
+                {
+                    var counter = Math.Max(6, (int)Math.Round(target.BaseAttackPower * (1.0 + intentScore)));
+                    ApplyDamage(target, attacker, counter, DamageElement.Physical, outbox, allowParry: false);
+                }
+                finally
+                {
+                    _currentTriggerRecursionDepth--;
+                }
+            }
+        }
+
         var attackerId = attacker.EntityId;
         var targetId = target.EntityId;
 

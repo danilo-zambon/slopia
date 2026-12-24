@@ -1,6 +1,6 @@
 # 07 — Contexto Ativo
 
-> **Fase Atual:** **Motor Componível Universal (Ondas 1, 2 e 3 Concluídas; Ondas 4 e 5 em Execução Contínua sobre Núcleo Tempo Real v7+ Fases 0–11)**  
+> **Fase Atual:** **Motor Componível Universal (Ondas 1 a 4 Concluídas; Onda 5 — Pacote Oficial das 55 Skills Difíceis, Replay e Benchmark em Execução)**  
 > **Última atualização:** 2026-12-24
 
 ## 1. Decisões Arquiteturais Travadas pelo Usuário
