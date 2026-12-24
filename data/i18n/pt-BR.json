@@ -67,6 +67,43 @@
   "skill.sentinel_echo_summon.name": "Manifestar Guardião de Ressonância",
   "skill.sentinel_echo_summon.desc": "Materializa um guardião físico de {{term.spirit_resonance}} que ocupa tile real, bloqueia corredores e ataca o alvo travado.",
 
+  "skill.ratio_weakpoint_cleave.name": "Talho da Proporção Exata",
+  "skill.ratio_weakpoint_cleave.desc": "Inscreve um ponto estrutural vulnerável no alvo e desfere corte preciso de {{term.umbral_ether}}.",
+  "skill.clap_spatial_transposition.name": "Estalo de Permuta Vetorial",
+  "skill.clap_spatial_transposition.desc": "Requer marca ativa no alvo para colapsar a distância com {{term.umbral_ether}}, puxando-o abruptamente e desorientando seus passos.",
+  "skill.crimson_shrine_cataclysm.name": "Catedral das Mil Lâminas Abissais",
+  "skill.crimson_shrine_cataclysm.desc": "Sob {{term.binding_pact}} extremo e ferimento grave, expande um {{term.domain_horizon}} aberto de lacerações contínuas inevitáveis.",
+  "vow.cataclysm_open_altar.desc": "Exige Vida abaixo de 35%, postura imóvel prévia, sacrifício de 24% de Vida, proíbe autocura e expõe a defesa em +30%.",
+
+  "skill.stationary_trinity_fist.name": "Punho da Concentração Tripla",
+  "skill.stationary_trinity_fist.desc": "Exige manter os pés imóveis acumulando {{term.vow_aura}} antes de descarregar um impacto curto devastador.",
+  "skill.elastic_tether_snap.name": "Laço de Tensão Elástica",
+  "skill.elastic_tether_snap.desc": "Prende um filamento aderente de {{term.vow_aura}} que marca e arrasta o inimigo por 3 sqm.",
+  "skill.judgment_chain_arbiter.name": "Grilhão da Sentença Irrevogável",
+  "skill.judgment_chain_arbiter.desc": "Sob {{term.binding_pact}} solene, crava correntes de {{term.vow_aura}} no alvo marcado, travando seus pés e queimando sua essência.",
+  "vow.arbiter_scarlet_oath.desc": "Proíbe qualquer autocura direta e amplia o dano sofrido em +20% em troca de autoridade absoluta sobre alvos marcados.",
+
+  "skill.lunar_crescent_beam.name": "Crescente de Pressão Astral",
+  "skill.lunar_crescent_beam.desc": "Dispara uma lâmina linear de {{term.spirit_resonance}} que varre 5 sqm à frente.",
+  "skill.thousand_petals_vortex.name": "Turbilhão das Mil Lâminas",
+  "skill.thousand_petals_vortex.desc": "Fragmenta a guarda em centenas de fios de {{term.spirit_resonance}} em cruz 5x5 enquanto ergue barreira ao redor.",
+  "skill.sensory_mirage_parry.name": "Miragem da Guarda Invertida",
+  "skill.sensory_mirage_parry.desc": "Distorce a percepção com {{term.spirit_resonance}}, abrindo janela de aparar e avançando 2 sqm.",
+
+  "skill.null_severing_arc.name": "Arco Fatiador de Éter",
+  "skill.null_severing_arc.desc": "Varre um cone pesado com {{term.astral_grimoire}} nulo que dilacera barreiras e recupera fôlego.",
+  "skill.dimension_fault_slash.name": "Fenda do Gume Abissal",
+  "skill.dimension_fault_slash.desc": "Após breve postura imóvel, rasga o próprio espaço em feixe de 5 sqm com poder massivo de {{term.astral_grimoire}}.",
+  "skill.destiny_thread_ward.name": "Trama Escarlate do Acaso",
+  "skill.destiny_thread_ward.desc": "Tece fios protetores de {{term.astral_grimoire}} que invocam um guardião ágil e blindam o conjurador.",
+
+  "skill.modular_circuit_reconfig.name": "Reconfiguração de Circuito Vetorial",
+  "skill.modular_circuit_reconfig.desc": "Redireciona módulos de {{term.umbral_ether}} para avançar 2 sqm, erguer escudo tático e restaurar fluxo.",
+  "skill.phase_lattice_prison.name": "Malha Geométrica de Contenção",
+  "skill.phase_lattice_prison.desc": "Materializa paredes modulares em cruz no ponto mirado, dividindo o campo de batalha por 5 segundos.",
+  "skill.composite_resonance_overload.name": "Sobrecarga do Módulo Composto",
+  "skill.composite_resonance_overload.desc": "Exige reserva elevada de {{term.umbral_ether}} para detonar selos ativos em anel 3x3 de alta densidade.",
+
   "monster.feral_stalker.name": "Rastreador das Cinzas",
   "monster.ruin_sentinel.name": "Sentinela do Obelisco"
 }

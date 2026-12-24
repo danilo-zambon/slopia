@@ -1,0 +1,388 @@
+[
+  {
+    "id": "ratio_weakpoint_cleave",
+    "nameKey": "skill.ratio_weakpoint_cleave.name",
+    "descriptionKey": "skill.ratio_weakpoint_cleave.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade3",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 1,
+    "requiresLineOfSight": true,
+    "cooldownMs": 2600,
+    "castTimeMs": 0,
+    "resourceCost": 20,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      { "op": "ApplyMark", "durationMs": 7000, "statusOrMarkTag": "structural_weakpoint" },
+      { "op": "DirectDamage", "scalingStat": "Precision", "potencyMultiplier": 2.15, "element": "Physical" }
+    ],
+    "visual": { "archetype": "SlashArc", "primaryColorHex": "#FFD54F", "secondaryColorHex": "#37474F", "accentColorHex": "#FFFFFF", "seed": 41001, "frameCount": 6, "scale": 1.05 }
+  },
+  {
+    "id": "clap_spatial_transposition",
+    "nameKey": "skill.clap_spatial_transposition.name",
+    "descriptionKey": "skill.clap_spatial_transposition.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade2",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "movement",
+    "tileMaskId": null,
+    "rangeSqm": 6,
+    "requiresLineOfSight": true,
+    "cooldownMs": 4800,
+    "castTimeMs": 0,
+    "resourceCost": 28,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresActiveMark", "requiredTag": "structural_weakpoint" }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "Displacement", "displacementSqm": -4 },
+      { "op": "DirectDamage", "scalingStat": "Focus", "potencyMultiplier": 2.80, "element": "Astral" },
+      { "op": "MovementControl", "durationMs": 650 }
+    ],
+    "visual": { "archetype": "RunicSeal", "primaryColorHex": "#40C4FF", "secondaryColorHex": "#311B92", "accentColorHex": "#FFFFFF", "seed": 41002, "frameCount": 6, "scale": 1.1 }
+  },
+  {
+    "id": "crimson_shrine_cataclysm",
+    "nameKey": "skill.crimson_shrine_cataclysm.name",
+    "descriptionKey": "skill.crimson_shrine_cataclysm.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Anomaly",
+    "targeting": "SpatialDomain",
+    "exhaustGroupId": "domain",
+    "tileMaskId": null,
+    "rangeSqm": 6,
+    "requiresLineOfSight": false,
+    "cooldownMs": 60000,
+    "castTimeMs": 1200,
+    "resourceCost": 110,
+    "hpPercentCost": 0.24,
+    "conditions": [
+      { "kind": "SelfHpBelowPercent", "thresholdValue": 0.35 },
+      { "kind": "RequiresStationaryCharge", "thresholdValue": 800 },
+      { "kind": "RequiresActiveBindingVow", "requiredTag": "cataclysm_open_altar" }
+    ],
+    "bindingVow": {
+      "id": "cataclysm_open_altar",
+      "descriptionKey": "vow.cataclysm_open_altar.desc",
+      "selfPenaltySeverity": 1.15,
+      "forbidsSelfHeal": true,
+      "exposesPositionOrAura": true,
+      "incomingDamageMultiplier": 1.30
+    },
+    "effects": [
+      { "op": "ExpandSpatialDomain", "scalingStat": "Focus", "potencyMultiplier": 7.90, "element": "Umbral", "durationMs": 14000, "tickIntervalMs": 750, "radiusSqm": 6, "sureHitInsideDomain": true },
+      { "op": "PeriodicDamage", "scalingStat": "Focus", "potencyMultiplier": 3.40, "element": "Physical", "durationMs": 8000, "tickIntervalMs": 500, "sureHitInsideDomain": true }
+    ],
+    "visual": { "archetype": "DomainBarrier", "primaryColorHex": "#D50000", "secondaryColorHex": "#1A0000", "accentColorHex": "#FF8A80", "seed": 41003, "frameCount": 8, "scale": 1.8 }
+  },
+  {
+    "id": "stationary_trinity_fist",
+    "nameKey": "skill.stationary_trinity_fist.name",
+    "descriptionKey": "skill.stationary_trinity_fist.desc",
+    "powerSourceId": "vow_weaver",
+    "grade": "Grade2",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 1,
+    "requiresLineOfSight": true,
+    "cooldownMs": 5500,
+    "castTimeMs": 850,
+    "resourceCost": 36,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresStationaryCharge", "thresholdValue": 600 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "DirectDamage", "scalingStat": "Might", "potencyMultiplier": 5.80, "element": "Radiant" },
+      { "op": "Displacement", "displacementSqm": 2 }
+    ],
+    "visual": { "archetype": "FlameBurst", "primaryColorHex": "#FFAB00", "secondaryColorHex": "#E65100", "accentColorHex": "#FFF8E1", "seed": 41004, "frameCount": 6, "scale": 1.25 }
+  },
+  {
+    "id": "elastic_tether_snap",
+    "nameKey": "skill.elastic_tether_snap.name",
+    "descriptionKey": "skill.elastic_tether_snap.desc",
+    "powerSourceId": "vow_weaver",
+    "grade": "Grade3",
+    "targeting": "LinearProjectile",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 3600,
+    "castTimeMs": 0,
+    "resourceCost": 22,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      { "op": "ApplyMark", "durationMs": 8000, "statusOrMarkTag": "elastic_seal" },
+      { "op": "DirectDamage", "scalingStat": "Precision", "potencyMultiplier": 1.45, "element": "Astral" },
+      { "op": "Displacement", "displacementSqm": -3 }
+    ],
+    "visual": { "archetype": "PiercingLance", "primaryColorHex": "#FF4081", "secondaryColorHex": "#880E4F", "accentColorHex": "#FCE4EC", "seed": 41005, "frameCount": 6, "scale": 1.0 }
+  },
+  {
+    "id": "judgment_chain_arbiter",
+    "nameKey": "skill.judgment_chain_arbiter.name",
+    "descriptionKey": "skill.judgment_chain_arbiter.desc",
+    "powerSourceId": "vow_weaver",
+    "grade": "SpecialGrade",
+    "targeting": "TargetLock",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 28000,
+    "castTimeMs": 800,
+    "resourceCost": 80,
+    "hpPercentCost": 0.14,
+    "conditions": [
+      { "kind": "RequiresActiveMark", "requiredTag": "elastic_seal" },
+      { "kind": "RequiresActiveBindingVow", "requiredTag": "arbiter_scarlet_oath" }
+    ],
+    "bindingVow": {
+      "id": "arbiter_scarlet_oath",
+      "descriptionKey": "vow.arbiter_scarlet_oath.desc",
+      "selfPenaltySeverity": 0.85,
+      "forbidsSelfHeal": true,
+      "exposesPositionOrAura": false,
+      "incomingDamageMultiplier": 1.20
+    },
+    "effects": [
+      { "op": "ConsumeMark", "scalingStat": "Willpower", "potencyMultiplier": 22.0, "element": "Radiant", "statusOrMarkTag": "elastic_seal" },
+      { "op": "PeriodicDamage", "scalingStat": "Willpower", "potencyMultiplier": 7.50, "element": "Radiant", "durationMs": 6000, "tickIntervalMs": 500 },
+      { "op": "MovementControl", "durationMs": 2200 }
+    ],
+    "visual": { "archetype": "LightningChain", "primaryColorHex": "#FFD740", "secondaryColorHex": "#B71C1C", "accentColorHex": "#FFFFFF", "seed": 41006, "frameCount": 8, "scale": 1.45 }
+  },
+  {
+    "id": "lunar_crescent_beam",
+    "nameKey": "skill.lunar_crescent_beam.name",
+    "descriptionKey": "skill.lunar_crescent_beam.desc",
+    "powerSourceId": "spirit_blade",
+    "grade": "Grade3",
+    "targeting": "DirectionalMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "beam_north_5",
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 3000,
+    "castTimeMs": 100,
+    "resourceCost": 24,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      { "op": "DirectDamage", "scalingStat": "Agility", "potencyMultiplier": 1.80, "element": "Astral" }
+    ],
+    "visual": { "archetype": "EnergyBeam", "primaryColorHex": "#00B0FF", "secondaryColorHex": "#0D47A1", "accentColorHex": "#E1F5FE", "seed": 41007, "frameCount": 6, "scale": 1.2 }
+  },
+  {
+    "id": "thousand_petals_vortex",
+    "nameKey": "skill.thousand_petals_vortex.name",
+    "descriptionKey": "skill.thousand_petals_vortex.desc",
+    "powerSourceId": "spirit_blade",
+    "grade": "Grade1",
+    "targeting": "CenteredMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "cross_explosion_5x5",
+    "rangeSqm": 2,
+    "requiresLineOfSight": true,
+    "cooldownMs": 12000,
+    "castTimeMs": 750,
+    "resourceCost": 58,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresResourceAbovePercent", "thresholdValue": 0.50 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "PeriodicDamage", "scalingStat": "Focus", "potencyMultiplier": 1.55, "element": "Physical", "durationMs": 5000, "tickIntervalMs": 500 },
+      { "op": "ShieldBarrier", "scalingStat": "Focus", "potencyMultiplier": 2.40, "durationMs": 5000 }
+    ],
+    "visual": { "archetype": "ExpandingWave", "primaryColorHex": "#F48FB1", "secondaryColorHex": "#880E4F", "accentColorHex": "#FFF8E1", "seed": 41008, "frameCount": 8, "scale": 1.35 }
+  },
+  {
+    "id": "sensory_mirage_parry",
+    "nameKey": "skill.sensory_mirage_parry.name",
+    "descriptionKey": "skill.sensory_mirage_parry.desc",
+    "powerSourceId": "spirit_blade",
+    "grade": "Grade2",
+    "targeting": "Self",
+    "exhaustGroupId": "movement",
+    "tileMaskId": null,
+    "rangeSqm": 2,
+    "requiresLineOfSight": false,
+    "cooldownMs": 7000,
+    "castTimeMs": 750,
+    "resourceCost": 34,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresResourceAbovePercent", "thresholdValue": 0.35 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "ParryWindow", "scalingStat": "Focus", "potencyMultiplier": 4.50, "durationMs": 900 },
+      { "op": "Displacement", "displacementSqm": 3 },
+      { "op": "ShieldBarrier", "scalingStat": "Focus", "potencyMultiplier": 2.60, "durationMs": 4000 }
+    ],
+    "visual": { "archetype": "CrystalShards", "primaryColorHex": "#B2DFDB", "secondaryColorHex": "#004D40", "accentColorHex": "#FFFFFF", "seed": 41009, "frameCount": 6, "scale": 1.1 }
+  },
+  {
+    "id": "null_severing_arc",
+    "nameKey": "skill.null_severing_arc.name",
+    "descriptionKey": "skill.null_severing_arc.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade3",
+    "targeting": "DirectionalMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "front_wave_3x3",
+    "rangeSqm": 2,
+    "requiresLineOfSight": true,
+    "cooldownMs": 3200,
+    "castTimeMs": 0,
+    "resourceCost": 15,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      { "op": "DirectDamage", "scalingStat": "Might", "potencyMultiplier": 1.65, "element": "Umbral" },
+      { "op": "ResourceDelta", "potencyMultiplier": 0.80 }
+    ],
+    "visual": { "archetype": "SlashArc", "primaryColorHex": "#212121", "secondaryColorHex": "#B71C1C", "accentColorHex": "#FF5252", "seed": 41010, "frameCount": 6, "scale": 1.15 }
+  },
+  {
+    "id": "dimension_fault_slash",
+    "nameKey": "skill.dimension_fault_slash.name",
+    "descriptionKey": "skill.dimension_fault_slash.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade1",
+    "targeting": "DirectionalMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "beam_north_5",
+    "rangeSqm": 5,
+    "requiresLineOfSight": false,
+    "cooldownMs": 14000,
+    "castTimeMs": 900,
+    "resourceCost": 62,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresStationaryCharge", "thresholdValue": 500 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "DirectDamage", "scalingStat": "Might", "potencyMultiplier": 8.40, "element": "Umbral" }
+    ],
+    "visual": { "archetype": "EnergyBeam", "primaryColorHex": "#4A148C", "secondaryColorHex": "#000000", "accentColorHex": "#EA80FC", "seed": 41011, "frameCount": 8, "scale": 1.4 }
+  },
+  {
+    "id": "destiny_thread_ward",
+    "nameKey": "skill.destiny_thread_ward.name",
+    "descriptionKey": "skill.destiny_thread_ward.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade2",
+    "targeting": "Self",
+    "exhaustGroupId": "support",
+    "tileMaskId": null,
+    "rangeSqm": 0,
+    "requiresLineOfSight": false,
+    "cooldownMs": 15000,
+    "castTimeMs": 800,
+    "resourceCost": 52,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresResourceAbovePercent", "thresholdValue": 0.45 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "SummonEntity", "scalingStat": "Willpower", "potencyMultiplier": 4.20, "durationMs": 12000, "statusOrMarkTag": "skill.destiny_thread_ward.name" },
+      { "op": "ShieldBarrier", "scalingStat": "Willpower", "potencyMultiplier": 4.50, "durationMs": 8000 }
+    ],
+    "visual": { "archetype": "AuraPulse", "primaryColorHex": "#FF1744", "secondaryColorHex": "#880E4F", "accentColorHex": "#FFCDD2", "seed": 41012, "frameCount": 6, "scale": 1.2 }
+  },
+  {
+    "id": "modular_circuit_reconfig",
+    "nameKey": "skill.modular_circuit_reconfig.name",
+    "descriptionKey": "skill.modular_circuit_reconfig.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade3",
+    "targeting": "Self",
+    "exhaustGroupId": "movement",
+    "tileMaskId": null,
+    "rangeSqm": 2,
+    "requiresLineOfSight": false,
+    "cooldownMs": 5000,
+    "castTimeMs": 0,
+    "resourceCost": 18,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      { "op": "Displacement", "displacementSqm": 2 },
+      { "op": "ShieldBarrier", "scalingStat": "Focus", "potencyMultiplier": 1.95, "durationMs": 4000 },
+      { "op": "ResourceDelta", "potencyMultiplier": 1.10 }
+    ],
+    "visual": { "archetype": "LightningChain", "primaryColorHex": "#00E5FF", "secondaryColorHex": "#1A237E", "accentColorHex": "#FFFFFF", "seed": 41013, "frameCount": 6, "scale": 1.05 }
+  },
+  {
+    "id": "phase_lattice_prison",
+    "nameKey": "skill.phase_lattice_prison.name",
+    "descriptionKey": "skill.phase_lattice_prison.desc",
+    "powerSourceId": "null_grimoire",
+    "grade": "Grade2",
+    "targeting": "CrosshairTileMask",
+    "exhaustGroupId": "support",
+    "tileMaskId": "adjacent_ring_3x3",
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 11000,
+    "castTimeMs": 750,
+    "resourceCost": 44,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      { "kind": "RequiresResourceAbovePercent", "thresholdValue": 0.40 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "SpawnTemporaryWall", "durationMs": 5000 },
+      { "op": "DirectDamage", "scalingStat": "Focus", "potencyMultiplier": 3.40, "element": "Astral" }
+    ],
+    "visual": { "archetype": "CrystalShards", "primaryColorHex": "#7C4DFF", "secondaryColorHex": "#006064", "accentColorHex": "#E0F7FA", "seed": 41014, "frameCount": 6, "scale": 1.25 }
+  },
+  {
+    "id": "composite_resonance_overload",
+    "nameKey": "skill.composite_resonance_overload.name",
+    "descriptionKey": "skill.composite_resonance_overload.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "SemiSpecial",
+    "targeting": "CenteredMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "cross_explosion_5x5",
+    "rangeSqm": 3,
+    "requiresLineOfSight": true,
+    "cooldownMs": 22000,
+    "castTimeMs": 950,
+    "resourceCost": 78,
+    "hpPercentCost": 0.12,
+    "conditions": [
+      { "kind": "RequiresResourceAbovePercent", "thresholdValue": 0.60 },
+      { "kind": "RequiresStationaryCharge", "thresholdValue": 500 }
+    ],
+    "bindingVow": null,
+    "effects": [
+      { "op": "ConsumeMark", "scalingStat": "Focus", "potencyMultiplier": 8.40, "element": "Astral", "statusOrMarkTag": "structural_weakpoint" },
+      { "op": "PeriodicDamage", "scalingStat": "Focus", "potencyMultiplier": 3.20, "element": "Voltaic", "durationMs": 5000, "tickIntervalMs": 500 }
+    ],
+    "visual": { "archetype": "GravityVortex", "primaryColorHex": "#00E5FF", "secondaryColorHex": "#651FFF", "accentColorHex": "#FFFFFF", "seed": 41015, "frameCount": 8, "scale": 1.55 }
+  }
+]
