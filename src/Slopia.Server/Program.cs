@@ -1,93 +1,51 @@
-using Slopia.AI;
-using Slopia.Core.Classes;
-using Slopia.Core.Sprites;
-using Slopia.Server;
-using Slopia.Server.AI;
-using Slopia.Server.Networking;
-using Slopia.Server.Persistence;
-using Slopia.Server.World;
+using System.Net;
+using Slopia.Content;
 
-var builder = WebApplication.CreateBuilder(args);
+namespace Slopia.Server;
 
-var port = Environment.GetEnvironmentVariable("SLOPIA_PORT") ?? "5050";
-var legacyDbPath = Path.Combine(AppContext.BaseDirectory, "worlds", "default", "slopia.db");
-var organizedDbPath = Path.Combine(AppContext.BaseDirectory, "arquivos", "worlds", "default", "slopia.db");
-var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH")
-    ?? (File.Exists(legacyDbPath) ? legacyDbPath : organizedDbPath);
-
-builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
-
-var aiOptions = AiOptions.FromEnvironment();
-builder.Services.AddSingleton(aiOptions);
-builder.Services.AddSingleton(_ => PromptRegistry.LoadDefault());
-builder.Services.AddHttpClient<ILocalLlmClient, OpenAiCompatibleLlmClient>();
-builder.Services.AddSingleton<IAiContentService, LocalAiContentService>();
-builder.Services.AddSingleton<AiJobDispatcher>();
-
-builder.Services.AddSingleton(_ => ClassCatalog.LoadDefault());
-builder.Services.AddSingleton(_ => new WorldDatabase(dbPath));
-builder.Services.AddSingleton<WorldSimulation>();
-builder.Services.AddSingleton<WebSocketSessionManager>();
-builder.Services.AddHostedService<GameLoopHostedService>();
-builder.Services.AddHostedService<AiWorkerHostedService>();
-
-var app = builder.Build();
-app.UseWebSockets(new WebSocketOptions
+public static class Program
 {
-    KeepAliveInterval = TimeSpan.FromSeconds(20)
-});
-
-app.MapGet("/health", async (
-    WorldSimulation world,
-    WorldDatabase db,
-    IAiContentService ai,
-    AiJobDispatcher aiQueue,
-    CancellationToken ct) =>
-{
-    var aiStatus = await ai.HealthCheckAsync(ct);
-    return Results.Ok(new
+    public static async Task<int> Main(string[] args)
     {
-        status = "ok",
-        game = "Slopia",
-        tick = world.CurrentTick,
-        onlinePlayers = world.OnlinePlayerCount,
-        activeBattles = world.ActiveBattleCount,
-        activeInstances = world.ActiveInstanceCount,
-        activeParties = world.ActivePartyCount,
-        npcs = world.NpcCount,
-        activeCorpses = world.ActiveCorpseCount,
-        activeWorldEvent = world.GetActiveWorldEventSummary()?.Title ?? "Nenhum",
-        zone = world.Map.ZoneName,
-        ai = aiStatus,
-        aiPendingJobs = aiQueue.PendingCount,
-        bestiaryTemplates = db.GetBestiaryCount(),
-        aiItemPoolCount = db.GetPooledItemCount(),
-        spriteCoherenceAi = new
+        var dataDir = ResolveDataDirectory();
+        var initialContent = ContentBundleCompiler.LoadFromDirectory(dataDir);
+        var contentStore = new HotReloadContentStore(initialContent);
+        var worldLoop = new AuthoritativeWorldLoop(contentStore);
+
+        if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {
-            totalAudited = SpriteCoherencePipeline.TotalSpritesAudited,
-            totalAnalyses = SpriteCoherencePipeline.TotalAnalysesPerformed,
-            totalRegenerations = SpriteCoherencePipeline.TotalRegenerations,
-            persistedRegistry = db.GetSpriteAuditStats().PersistedCount,
-            llmAuditedRegistry = db.GetSpriteAuditStats().LlmAuditedCount
+            Console.WriteLine($"[Slopia.Server] Self-check OK | TickRate=20Hz | ContentHash={initialContent.ContentHash[..12]} | Sources={initialContent.PowerSources.Count} | Skills={initialContent.Skills.Count}");
+            return 0;
         }
-    });
-});
 
-app.Map("/ws", async (HttpContext context, WebSocketSessionManager sessions, CancellationToken ct) =>
-{
-    if (!context.WebSockets.IsWebSocketRequest)
-    {
-        context.Response.StatusCode = StatusCodes.Status400BadRequest;
-        await context.Response.WriteAsync("Endpoint WebSocket do Slopia. Conecte via ws://host:porta/ws", ct);
-        return;
+        var port = int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_PORT"), out var envPort) ? envPort : 7171;
+        await using var tcp = new TcpRealtimeServer(IPAddress.Loopback, port, worldLoop);
+        tcp.Start();
+        Console.WriteLine($"[Slopia.Server] Rodando a 20 Hz em 127.0.0.1:{tcp.Port} (Zero IA em runtime | Bundle {initialContent.ContentHash[..12]})");
+
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        while (await timer.WaitForNextTickAsync())
+        {
+            _ = worldLoop.StepSingleTick();
+        }
+
+        return 0;
     }
 
-    using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
-    await sessions.HandleConnectionAsync(webSocket, ct);
-});
+    public static string ResolveDataDirectory()
+    {
+        string[] roots = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
+        foreach (var root in roots)
+        {
+            var dir = new DirectoryInfo(root);
+            for (var i = 0; i < 6 && dir is not null; i++, dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, "data");
+                if (File.Exists(Path.Combine(candidate, "i18n", "pt-BR.json")))
+                    return candidate;
+            }
+        }
 
-app.Logger.LogInformation("Slopia Dedicated Server ouvindo em http://0.0.0.0:{Port} (WS: /ws | Health: /health)", port);
-app.Logger.LogInformation("Banco SQLite (WAL): {DbPath}", dbPath);
-app.Logger.LogInformation("IA Local configurada: {Url} (Modelo: {Model} | Enabled: {Enabled})", aiOptions.BaseUrl, aiOptions.Model, aiOptions.Enabled);
-
-app.Run();
+        throw new DirectoryNotFoundException("Diretório 'data/' com 'i18n/pt-BR.json' não localizado.");
+    }
+}

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Slopia.Contracts\Slopia.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Slopia.Content\Slopia.Content.csproj" />
+    <ProjectReference Include="..\..\src\Slopia.Simulation\Slopia.Simulation.csproj" />
+  </ItemGroup>
+</Project>
