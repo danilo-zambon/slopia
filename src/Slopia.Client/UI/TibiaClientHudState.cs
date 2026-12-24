@@ -1,0 +1,555 @@
+using Microsoft.Xna.Framework;
+using Slopia.Content;
+using Slopia.Contracts;
+
+namespace Slopia.Client.UI;
+
+public sealed class ClientEntityView
+{
+    public required ulong EntityId { get; init; }
+    public required string RawNameOrKey { get; set; }
+    public bool IsMonster { get; init; }
+    public TileCoord LogicalPos { get; set; }
+    public Vector2 RenderPos { get; set; }
+    public TileCoord StepFrom { get; set; }
+    public double StepElapsedSec { get; set; }
+    public double StepTotalSec { get; set; }
+    public GridDirection Facing { get; set; } = GridDirection.South;
+    public ushort OutfitId { get; set; }
+    public byte FootprintW { get; set; } = 1;
+    public byte FootprintH { get; set; } = 1;
+    public int Hp { get; set; } = 100;
+    public int MaxHp { get; set; } = 100;
+}
+
+public sealed record ClientCorpseView(
+    string CorpseId,
+    TileCoord Position,
+    ushort SpriteItemId,
+    string OwnerNameOrKey,
+    int GoldAmount,
+    int ItemCount);
+
+public sealed record ActiveVfxView(
+    SkillVisualSpec Visual,
+    IReadOnlyList<TileCoord> Tiles,
+    double SpawnTimeSec,
+    double DurationSec);
+
+public sealed record ActiveProjectileView(
+    TileCoord From,
+    TileCoord To,
+    SkillVisualSpec Visual,
+    double SpawnTimeSec,
+    double DurationSec);
+
+public sealed record FloatingSplatView(
+    TileCoord Tile,
+    string Text,
+    Color Color,
+    double SpawnTimeSec);
+
+public sealed record SpeechBubbleView(
+    ulong SpeakerEntityId,
+    string SpeakerName,
+    TileCoord Origin,
+    byte Channel,
+    string Text,
+    double SpawnTimeSec);
+
+public sealed record ChatLogLine(
+    byte TabChannel, // 0 = Local, 1 = Party, 2 = Server Log
+    string FormattedText,
+    Color Color);
+
+public enum HotbarSlotKind : byte
+{
+    Skill = 0,
+    ItemTemplate = 1
+}
+
+public sealed record HotbarSlotBinding(
+    byte SlotIndex,
+    HotbarSlotKind Kind,
+    string TargetId);
+
+/// <summary>
+/// Estado completo e testável da interface estilo Tibia:
+/// - Minimapa multi-andar (memória de tiles explorados por Z = -3..+2)
+/// - Equipamentos (9 slots Paperdoll), Mochila, Ouro e Capacidade por Peso (Cap)
+/// - Modos de Luta (Ofensivo, Equilibrado, Defensivo) e Perseguição (Ficar Parado, Seguir)
+/// - Battle List, Corpos com Loot, Mira Crosshair (Self, Alvo, Tile) e Hotbar 8 slots (Skills, Poções, Runas)
+/// - Console de Chat e Server Log com abas + comandos de Party
+/// - Input Buffering / Pipelining de passos para movimento e ataque responsivos sob 150 ms de latência RTT.
+/// </summary>
+public sealed class TibiaClientHudState
+{
+    // Pipeline lookahead de 75ms (meio RTT de 150ms) para eliminar pausas entre tiles consecutivos
+    public const double LatencyPipelineLookaheadSec = 0.075;
+
+    public ImmutableWorldContent Content { get; private set; }
+    public bool InWorld { get; private set; }
+    public ulong SelfEntityId { get; private set; }
+    public ulong LockedTargetId { get; set; }
+    public int SelfResource { get; private set; } = 100;
+    public int SelfMaxResource { get; private set; } = 100;
+    public int SelfLevel { get; private set; } = 1;
+    public long SelfXp { get; private set; }
+    public long SelfNextXp { get; private set; } = 70;
+    public int Gold { get; private set; }
+    public int CurrentWeightOz { get; private set; }
+    public int MaxCapacityOz { get; private set; } = 400;
+    public FightStance Stance { get; private set; } = FightStance.Balanced;
+    public ChaseMode Chase { get; private set; } = ChaseMode.Stand;
+    public string? PartyId { get; private set; }
+
+    public TileCoord ViewportTopLeft { get; private set; }
+    public byte ViewportW { get; private set; }
+    public byte ViewportH { get; private set; }
+    public byte[] ViewportTiles { get; private set; } = [];
+
+    public Dictionary<ulong, ClientEntityView> Entities { get; } = [];
+    public Dictionary<string, ClientCorpseView> Corpses { get; } = new(StringComparer.Ordinal);
+    public Dictionary<TileCoord, TerrainTileKind> ExploredMinimap { get; } = [];
+    public Dictionary<EquipmentSlotKind, InventoryItemWireEntry> EquippedSlots { get; } = [];
+    public List<InventoryItemWireEntry> BackpackItems { get; } = [];
+    public List<HotbarSlotBinding> Hotbar { get; } = [];
+
+    public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> ExhaustUntilSec { get; } = new(StringComparer.Ordinal);
+    public double GlobalCooldownUntilSec { get; private set; }
+
+    public List<ActiveVfxView> ActiveVfx { get; } = [];
+    public List<ActiveProjectileView> Projectiles { get; } = [];
+    public List<FloatingSplatView> Splats { get; } = [];
+    public List<SpeechBubbleView> SpeechBubbles { get; } = [];
+    public List<ChatLogLine> ChatLines { get; } = [];
+
+    public byte ActiveChatTab { get; set; } // 0 = Local, 1 = Party, 2 = Server Log
+    public bool IsTypingChat { get; set; }
+    public string ChatInputBuffer { get; set; } = string.Empty;
+
+    // Mira Crosshair estilo Tibia (para Runas e Skills de tile/alvo)
+    public string? ArmedCrosshairSkillId { get; private set; }
+    public string? ArmedCrosshairItemId { get; private set; }
+    public bool IsCrosshairArmed => ArmedCrosshairSkillId is not null || ArmedCrosshairItemId is not null;
+
+    // Input Buffering / Pipelining para responsividade sob 150 ms de latência
+    private uint _moveSeq;
+    private double _lastConfirmedOrthoStepSec = 0.20;
+    private double _nextMoveDispatchAllowedSec;
+    private GridDirection? _bufferedNextDirection;
+
+    public TibiaClientHudState(ImmutableWorldContent content)
+    {
+        Content = content;
+        RebuildDefaultHotbar();
+    }
+
+    public void UpdateContent(ImmutableWorldContent newContent)
+    {
+        Content = newContent;
+        RebuildDefaultHotbar();
+    }
+
+    public void RebuildDefaultHotbar()
+    {
+        Hotbar.Clear();
+        var skills = Content.Skills.Values.Take(5).ToList();
+        byte slot = 0;
+        foreach (var sk in skills)
+            Hotbar.Add(new HotbarSlotBinding(slot++, HotbarSlotKind.Skill, sk.Id));
+
+        string[] defaultConsumables = ["vital_elixir_flask", "ether_draught_flask", "frostfire_field_rune"];
+        foreach (var itemTmpl in defaultConsumables)
+        {
+            if (slot < 8 && Content.Items.ContainsKey(itemTmpl))
+                Hotbar.Add(new HotbarSlotBinding(slot++, HotbarSlotKind.ItemTemplate, itemTmpl));
+        }
+    }
+
+    public void ArmCrosshairForSkill(string skillId)
+    {
+        ArmedCrosshairSkillId = skillId;
+        ArmedCrosshairItemId = null;
+    }
+
+    public void ArmCrosshairForItem(string instanceOrTemplateId)
+    {
+        ArmedCrosshairItemId = instanceOrTemplateId;
+        ArmedCrosshairSkillId = null;
+    }
+
+    public void CancelCrosshair()
+    {
+        ArmedCrosshairSkillId = null;
+        ArmedCrosshairItemId = null;
+    }
+
+    public void ApplyServerPacket(IWirePacket pkt, double nowSec)
+    {
+        switch (pkt)
+        {
+            case EnterWorldPacket enter:
+                SelfEntityId = enter.SelfEntityId;
+                InWorld = true;
+                PushLog(2, $"Conectado ao mundo em ({enter.Position.X}, {enter.Position.Y}, Z={enter.Position.Z}).", new Color(140, 235, 165));
+                break;
+
+            case ViewportTilesPacket vp:
+                ViewportTopLeft = vp.TopLeft;
+                ViewportW = vp.Width;
+                ViewportH = vp.Height;
+                ViewportTiles = vp.Tiles;
+
+                var idx = 0;
+                for (var dy = 0; dy < vp.Height; dy++)
+                {
+                    for (var dx = 0; dx < vp.Width; dx++)
+                    {
+                        if (idx < vp.Tiles.Length)
+                            ExploredMinimap[new TileCoord(vp.TopLeft.X + dx, vp.TopLeft.Y + dy, vp.TopLeft.Z)] = (TerrainTileKind)vp.Tiles[idx++];
+                    }
+                }
+                break;
+
+            case EntitySpawnPacket sp:
+                Entities[sp.EntityId] = new ClientEntityView
+                {
+                    EntityId = sp.EntityId,
+                    RawNameOrKey = sp.NameOrI18nKey,
+                    IsMonster = sp.IsMonster,
+                    LogicalPos = sp.Position,
+                    StepFrom = sp.Position,
+                    RenderPos = new Vector2(sp.Position.X, sp.Position.Y),
+                    Facing = sp.Facing,
+                    OutfitId = sp.OutfitOrSpriteId == 0 ? (ushort)128 : sp.OutfitOrSpriteId,
+                    FootprintW = sp.FootprintW,
+                    FootprintH = sp.FootprintH,
+                    Hp = sp.Hp,
+                    MaxHp = sp.MaxHp
+                };
+                break;
+
+            case EntityDespawnPacket dsp:
+                Entities.Remove(dsp.EntityId);
+                if (LockedTargetId == dsp.EntityId)
+                    LockedTargetId = 0;
+                break;
+
+            case EntityStepPacket step:
+                if (Entities.TryGetValue(step.EntityId, out var mover))
+                {
+                    mover.StepFrom = step.From;
+                    mover.LogicalPos = step.To;
+                    mover.Facing = step.Facing;
+                    mover.StepElapsedSec = 0;
+                    mover.StepTotalSec = Math.Max(0.05, step.StepDurationTicks * 0.05);
+
+                    if (step.EntityId == SelfEntityId)
+                    {
+                        var isDiag = Math.Abs(step.To.X - step.From.X) == 1 && Math.Abs(step.To.Y - step.From.Y) == 1;
+                        _lastConfirmedOrthoStepSec = isDiag
+                            ? Math.Max(0.08, (step.StepDurationTicks * 0.05) * 0.5)
+                            : Math.Max(0.08, step.StepDurationTicks * 0.05);
+                    }
+                }
+                break;
+
+            case VitalsAndCooldownDeltaPacket vit:
+                if (Entities.TryGetValue(vit.EntityId, out var vEnt))
+                {
+                    vEnt.Hp = vit.Hp;
+                    vEnt.MaxHp = vit.MaxHp;
+                }
+                if (vit.EntityId == SelfEntityId)
+                {
+                    SelfResource = vit.PrimaryResource;
+                    SelfMaxResource = vit.MaxPrimaryResource;
+                    if (!string.IsNullOrEmpty(vit.TriggeredExhaustGroupId) && vit.ExhaustTicks > 0)
+                        ExhaustUntilSec[vit.TriggeredExhaustGroupId] = nowSec + (vit.ExhaustTicks * 0.05);
+                    if (!string.IsNullOrEmpty(vit.TriggeredSkillId) && vit.SkillCooldownTicks > 0)
+                        SkillCooldownUntilSec[vit.TriggeredSkillId] = nowSec + (vit.SkillCooldownTicks * 0.05);
+                    if (vit.GlobalCooldownTicks > 0)
+                        GlobalCooldownUntilSec = nowSec + (vit.GlobalCooldownTicks * 0.05);
+                }
+                break;
+
+            case CombatHitEventPacket hit:
+                if (Entities.TryGetValue(hit.TargetEntityId, out var victim))
+                {
+                    victim.Hp = hit.TargetHpAfter;
+                    victim.MaxHp = hit.TargetMaxHp;
+                }
+                var splatText = hit.IsHeal ? $"+{hit.Amount}" : (hit.IsCritical ? $"{hit.Amount}!" : $"{hit.Amount}");
+                var splatColor = hit.IsHeal ? new Color(90, 245, 120) : (hit.IsCritical ? new Color(255, 215, 64) : new Color(255, 76, 76));
+                Splats.Add(new FloatingSplatView(hit.TargetPos, splatText, splatColor, nowSec));
+                break;
+
+            case ProjectileSpawnPacket proj:
+                Projectiles.Add(new ActiveProjectileView(proj.From, proj.To, proj.Visual, nowSec, Math.Max(0.10, proj.TravelTicks * 0.05)));
+                break;
+
+            case TileEffectVfxPacket vfx:
+                ActiveVfx.Add(new ActiveVfxView(vfx.Visual, vfx.AffectedTiles, nowSec, Math.Max(0.25, vfx.DurationTicks * 0.05)));
+                break;
+
+            case ActorDiedPacket died:
+                if (Entities.TryGetValue(died.EntityId, out var deadEnt))
+                {
+                    deadEnt.LogicalPos = died.RespawnPosition;
+                    deadEnt.RenderPos = new Vector2(died.RespawnPosition.X, died.RespawnPosition.Y);
+                    deadEnt.StepTotalSec = 0;
+                }
+                if (died.EntityId == SelfEntityId)
+                {
+                    LockedTargetId = 0;
+                    PushLog(2, $"Você caiu em combate para {ResolveDisplayName(died.KillerNameOrKey)} e retornou ao Templo.", new Color(255, 110, 110));
+                }
+                break;
+
+            case ProgressDeltaPacket prog when prog.EntityId == SelfEntityId:
+                SelfLevel = prog.Level;
+                SelfXp = prog.Xp;
+                SelfNextXp = prog.NextLevelXp;
+                break;
+
+            case InventorySyncPacket inv:
+                Gold = inv.Gold;
+                CurrentWeightOz = inv.CurrentWeightOz;
+                MaxCapacityOz = Math.Max(1, inv.MaxCapacityOz);
+                Stance = inv.Stance;
+                Chase = inv.Chase;
+                PartyId = inv.PartyId;
+                EquippedSlots.Clear();
+                BackpackItems.Clear();
+                foreach (var it in inv.Items)
+                {
+                    if (it.EquippedSlotCode.HasValue)
+                        EquippedSlots[(EquipmentSlotKind)it.EquippedSlotCode.Value] = it;
+                    else
+                        BackpackItems.Add(it);
+                }
+                break;
+
+            case CorpseSpawnPacket cs:
+                Corpses[cs.CorpseId] = new ClientCorpseView(cs.CorpseId, cs.Position, cs.SpriteItemId, cs.OwnerNameOrKey, cs.GoldAmount, cs.ItemCount);
+                break;
+
+            case CorpseDespawnPacket cd:
+                Corpses.Remove(cd.CorpseId);
+                break;
+
+            case SpeechBubblePacket spk:
+                SpeechBubbles.RemoveAll(b => b.SpeakerEntityId == spk.SpeakerEntityId);
+                SpeechBubbles.Add(new SpeechBubbleView(spk.SpeakerEntityId, spk.SpeakerName, spk.Origin, spk.Channel, spk.Text, nowSec));
+                var tab = spk.Channel == 1 ? (byte)1 : (byte)0;
+                var col = tab == 1 ? new Color(130, 225, 255) : new Color(255, 240, 150);
+                PushLog(tab, $"{spk.SpeakerName}: {spk.Text}", col);
+                break;
+
+            case SystemLogMessagePacket sys:
+                var sysTab = sys.Category == 2 ? (byte)1 : (byte)2;
+                PushLog(sysTab, sys.Message, sys.Category == 2 ? new Color(130, 225, 255) : new Color(165, 240, 175));
+                break;
+        }
+    }
+
+    public void TickAnimations(double nowSec, double dt)
+    {
+        foreach (var e in Entities.Values)
+        {
+            if (e.StepTotalSec > 0)
+            {
+                e.StepElapsedSec = Math.Min(e.StepTotalSec, e.StepElapsedSec + dt);
+                var t = (float)(e.StepElapsedSec / e.StepTotalSec);
+                e.RenderPos = Vector2.Lerp(new Vector2(e.StepFrom.X, e.StepFrom.Y), new Vector2(e.LogicalPos.X, e.LogicalPos.Y), t);
+                if (e.StepElapsedSec >= e.StepTotalSec)
+                    e.StepTotalSec = 0;
+            }
+            else
+            {
+                e.RenderPos = new Vector2(e.LogicalPos.X, e.LogicalPos.Y);
+            }
+        }
+
+        ActiveVfx.RemoveAll(v => nowSec - v.SpawnTimeSec >= v.DurationSec);
+        Projectiles.RemoveAll(p => nowSec - p.SpawnTimeSec >= p.DurationSec);
+        Splats.RemoveAll(s => nowSec - s.SpawnTimeSec >= 1.15);
+        SpeechBubbles.RemoveAll(b => nowSec - b.SpawnTimeSec >= 3.50);
+    }
+
+    /// <summary>
+    /// Input Buffering / Pipelining:
+    /// - Se a janela estiver aberta, despacha MoveStepIntentPacket imediatamente e atualiza Facing visual;
+    /// - Se o jogador pressionar uma direção no meio do passo, armazena 1 próximo passo no buffer para disparo automático
+    ///   75ms antes do término estimado (compensando 150ms RTT sem violar a autoridade do servidor!).
+    /// </summary>
+    public MoveStepIntentPacket? RequestOrPumpBufferedMove(GridDirection? currentlyHeldOrTappedDir, double nowSec)
+    {
+        if (currentlyHeldOrTappedDir.HasValue)
+            _bufferedNextDirection = currentlyHeldOrTappedDir.Value;
+
+        if (!_bufferedNextDirection.HasValue || nowSec < _nextMoveDispatchAllowedSec)
+            return null;
+
+        var dir = _bufferedNextDirection.Value;
+        _bufferedNextDirection = null;
+
+        if (Entities.TryGetValue(SelfEntityId, out var self))
+            self.Facing = dir.ToCardinalFacing(self.Facing);
+
+        var expectedStepSec = dir.IsDiagonal() ? _lastConfirmedOrthoStepSec * 2.0 : _lastConfirmedOrthoStepSec;
+        var cadenceSec = Math.Max(0.085, expectedStepSec - LatencyPipelineLookaheadSec);
+        _nextMoveDispatchAllowedSec = nowSec + cadenceSec;
+
+        return new MoveStepIntentPacket(dir, ++_moveSeq);
+    }
+
+    /// <summary>
+    /// Aciona um slot da Hotbar (por tecla 1..8/F1..F8 ou por clique).
+    /// Se exigir mira em tile e não houver alvo travado (ou clique explícito de mira), pode armar Crosshair ou disparar no alvo atual.
+    /// </summary>
+    public IWirePacket? TriggerHotbarSlot(int slotIndex, bool preferCrosshairOnTileItems)
+    {
+        if (slotIndex < 0 || slotIndex >= Hotbar.Count)
+            return null;
+
+        var binding = Hotbar[slotIndex];
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        var facing = self?.Facing ?? GridDirection.South;
+        TileCoord? targetTile = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt)
+            ? tEnt.LogicalPos
+            : self?.LogicalPos;
+
+        if (binding.Kind == HotbarSlotKind.Skill)
+        {
+            if (!Content.Skills.TryGetValue(binding.TargetId, out var sk))
+                return null;
+
+            if (preferCrosshairOnTileItems && sk.Targeting is SpatialTargetingMode.CrosshairTileMask or SpatialTargetingMode.GroundTrap && LockedTargetId == 0)
+            {
+                ArmCrosshairForSkill(sk.Id);
+                return null;
+            }
+
+            CancelCrosshair();
+            return new UseSkillIntentPacket(sk.Id, facing, LockedTargetId, targetTile);
+        }
+
+        if (!Content.Items.TryGetValue(binding.TargetId, out var tmpl))
+            return null;
+
+        if (preferCrosshairOnTileItems && tmpl.UsageTarget == ItemUsageTargetKind.TargetTile && LockedTargetId == 0)
+        {
+            ArmCrosshairForItem(tmpl.Id);
+            return null;
+        }
+
+        CancelCrosshair();
+        var itemTargetId = tmpl.UsageTarget == ItemUsageTargetKind.Self ? SelfEntityId : LockedTargetId;
+        return new UseItemIntentPacket(tmpl.Id, itemTargetId, targetTile);
+    }
+
+    /// <summary>
+    /// Resolve um clique com o Crosshair armado sobre um tile ou entidade específica (próprio personagem, alvo ou tile).
+    /// </summary>
+    public IWirePacket? ResolveArmedCrosshairClick(TileCoord clickedTile, ulong? clickedEntityId)
+    {
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        var facing = self is not null
+            ? GridDirectionExtensions.FromVector(clickedTile.X - self.LogicalPos.X, clickedTile.Y - self.LogicalPos.Y, self.Facing)
+            : GridDirection.South;
+
+        if (ArmedCrosshairSkillId is not null)
+        {
+            var skId = ArmedCrosshairSkillId;
+            CancelCrosshair();
+            return new UseSkillIntentPacket(skId, facing, clickedEntityId ?? LockedTargetId, clickedTile);
+        }
+
+        if (ArmedCrosshairItemId is not null)
+        {
+            var itemId = ArmedCrosshairItemId;
+            CancelCrosshair();
+            return new UseItemIntentPacket(itemId, clickedEntityId ?? 0UL, clickedTile);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Processa envio da barra de Chat (suportando comandos /party invite, /party accept, /party leave e canais Local/Party).
+    /// </summary>
+    public IWirePacket? SubmitChatLine(string rawInput)
+    {
+        var trimmed = rawInput.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+
+        if (trimmed.StartsWith("/party ", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = trimmed.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && parts[1].Equals("invite", StringComparison.OrdinalIgnoreCase))
+                return new PartyActionIntentPacket(PartyActionKind.Invite, parts[2]);
+            if (parts.Length >= 2 && parts[1].Equals("accept", StringComparison.OrdinalIgnoreCase))
+                return new PartyActionIntentPacket(PartyActionKind.Accept, parts.Length >= 3 ? parts[2] : string.Empty);
+            if (parts.Length >= 2 && parts[1].Equals("leave", StringComparison.OrdinalIgnoreCase))
+                return new PartyActionIntentPacket(PartyActionKind.Leave, string.Empty);
+        }
+
+        var channel = ActiveChatTab == 1 ? (byte)1 : (byte)0;
+        return new SayChatIntentPacket(channel, trimmed, null);
+    }
+
+    public List<ClientEntityView> GetBattleListEntities()
+    {
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        if (self is null)
+            return [];
+
+        return Entities.Values
+            .Where(e => e.EntityId != SelfEntityId && e.LogicalPos.Z == self.LogicalPos.Z)
+            .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
+            .ThenBy(e => e.EntityId)
+            .ToList();
+    }
+
+    public ClientCorpseView? FindNearestLootableCorpse()
+    {
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        if (self is null)
+            return null;
+
+        return Corpses.Values
+            .Where(c => c.Position.Z == self.LogicalPos.Z && c.Position.ChebyshevDistance2D(self.LogicalPos) <= 1)
+            .OrderBy(c => c.Position.ChebyshevDistance2D(self.LogicalPos))
+            .FirstOrDefault();
+    }
+
+    public TerrainTileKind LookupClientTerrain(int worldX, int worldY, sbyte worldZ)
+    {
+        var rx = worldX - ViewportTopLeft.X;
+        var ry = worldY - ViewportTopLeft.Y;
+        if (worldZ == ViewportTopLeft.Z && rx >= 0 && ry >= 0 && rx < ViewportW && ry < ViewportH)
+        {
+            var idx = (ry * ViewportW) + rx;
+            if (idx >= 0 && idx < ViewportTiles.Length)
+                return (TerrainTileKind)ViewportTiles[idx];
+        }
+
+        return ExploredMinimap.TryGetValue(new TileCoord(worldX, worldY, worldZ), out var mem)
+            ? mem
+            : TerrainTileKind.Grass;
+    }
+
+    public string ResolveDisplayName(string rawOrKey) =>
+        Content.Glossary.ContainsKey(rawOrKey) ? Content.Glossary.Resolve(rawOrKey) : rawOrKey;
+
+    private void PushLog(byte tab, string text, Color color)
+    {
+        ChatLines.Add(new ChatLogLine(tab, text, color));
+        if (ChatLines.Count > 80)
+            ChatLines.RemoveAt(0);
+    }
+}

@@ -1,22 +1,36 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using Slopia.Contracts;
 
 namespace Slopia.Client.Network;
 
 /// <summary>
 /// Cliente TCP assíncrono não-bloqueante com TCP_NODELAY para o loop de 60 FPS do MonoGame.
+/// Suporta latência RTT simulada preservando estritamente a ordem FIFO dos pacotes TCP.
 /// </summary>
 public sealed class TcpGameClient : IAsyncDisposable
 {
     private readonly ConcurrentQueue<IWirePacket> _incoming = new();
+    private readonly Channel<(long DeliverAtTimestamp, IWirePacket Packet)> _delayedInbound =
+        Channel.CreateUnbounded<(long, IWirePacket)>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+    private readonly Channel<(long SendAtTimestamp, byte[] Frame)> _delayedOutbound =
+        Channel.CreateUnbounded<(long, byte[])>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private TcpClient? _tcp;
     private NetworkStream? _stream;
     private CancellationTokenSource? _cts;
     private Task? _readTask;
+    private Task? _inboundDelayTask;
+    private Task? _outboundDelayTask;
 
     public bool IsConnected => _tcp?.Connected == true;
+
+    /// <summary>
+    /// Latência RTT simulada opcional (ex.: 150 ms = 75 ms envio + 75 ms recepção) mantendo ordem FIFO.
+    /// </summary>
+    public int SimulatedRoundTripLatencyMs { get; set; }
 
     public async Task ConnectAsync(string host, int port, CancellationToken ct = default)
     {
@@ -29,6 +43,8 @@ public sealed class TcpGameClient : IAsyncDisposable
         _stream = tcp.GetStream();
         _cts = new CancellationTokenSource();
         _readTask = Task.Run(() => ReadLoopAsync(_stream, _cts.Token));
+        _inboundDelayTask = Task.Run(() => DrainDelayedInboundLoopAsync(_cts.Token));
+        _outboundDelayTask = Task.Run(() => DrainDelayedOutboundLoopAsync(_stream, _cts.Token));
     }
 
     public bool TryDequeuePacket(out IWirePacket? packet) => _incoming.TryDequeue(out packet);
@@ -40,6 +56,19 @@ public sealed class TcpGameClient : IAsyncDisposable
             return;
 
         var frame = PacketCodec.Encode(packet);
+        var halfRtt = SimulatedRoundTripLatencyMs / 2;
+        if (halfRtt > 0)
+        {
+            var due = Stopwatch.GetTimestamp() + (long)(halfRtt * (Stopwatch.Frequency / 1000.0));
+            _delayedOutbound.Writer.TryWrite((due, frame));
+            return;
+        }
+
+        await WriteRawFrameAsync(stream, frame, ct);
+    }
+
+    private async Task WriteRawFrameAsync(NetworkStream stream, byte[] frame, CancellationToken ct)
+    {
         await _sendLock.WaitAsync(ct);
         try
         {
@@ -51,6 +80,48 @@ public sealed class TcpGameClient : IAsyncDisposable
         finally
         {
             _sendLock.Release();
+        }
+    }
+
+    private async Task DrainDelayedOutboundLoopAsync(NetworkStream stream, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var (sendAt, frame) in _delayedOutbound.Reader.ReadAllAsync(ct))
+            {
+                var remainingTicks = sendAt - Stopwatch.GetTimestamp();
+                if (remainingTicks > 0)
+                {
+                    var ms = (int)Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency);
+                    if (ms > 0)
+                        await Task.Delay(ms, ct);
+                }
+                await WriteRawFrameAsync(stream, frame, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task DrainDelayedInboundLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var (deliverAt, pkt) in _delayedInbound.Reader.ReadAllAsync(ct))
+            {
+                var remainingTicks = deliverAt - Stopwatch.GetTimestamp();
+                if (remainingTicks > 0)
+                {
+                    var ms = (int)Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency);
+                    if (ms > 0)
+                        await Task.Delay(ms, ct);
+                }
+                _incoming.Enqueue(pkt);
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -66,7 +137,16 @@ public sealed class TcpGameClient : IAsyncDisposable
                 while (PacketCodec.TryPeekFrameLength(buffer.AsSpan(0, filled), out var frameBytes))
                 {
                     var decoded = PacketCodec.DecodeFrame(buffer.AsSpan(0, frameBytes));
-                    _incoming.Enqueue(decoded);
+                    var halfRtt = SimulatedRoundTripLatencyMs / 2;
+                    if (halfRtt > 0)
+                    {
+                        var due = Stopwatch.GetTimestamp() + (long)(halfRtt * (Stopwatch.Frequency / 1000.0));
+                        _delayedInbound.Writer.TryWrite((due, decoded));
+                    }
+                    else
+                    {
+                        _incoming.Enqueue(decoded);
+                    }
 
                     var rem = filled - frameBytes;
                     if (rem > 0)
@@ -98,6 +178,16 @@ public sealed class TcpGameClient : IAsyncDisposable
         {
             try { await _readTask.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch { }
             _readTask = null;
+        }
+        if (_inboundDelayTask is not null)
+        {
+            try { await _inboundDelayTask.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch { }
+            _inboundDelayTask = null;
+        }
+        if (_outboundDelayTask is not null)
+        {
+            try { await _outboundDelayTask.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch { }
+            _outboundDelayTask = null;
         }
 
         _stream?.Dispose();

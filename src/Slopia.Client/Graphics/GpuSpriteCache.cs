@@ -18,6 +18,7 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Texture2D _whitePixel;
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
+    private readonly Dictionary<ushort, Texture2D> _itemCache = [];
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1), Texture2D> _vfxCache = [];
 
     public Texture2D WhitePixel => _whitePixel;
@@ -58,6 +59,20 @@ public sealed class GpuSpriteCache : IDisposable
 
         var tex = ComposeOutfitTexture(requestedOutfitId, tibiaDir, walkPhase & 3);
         _outfitCache[key] = tex;
+        return tex;
+    }
+
+    public Texture2D GetItemTexture(ushort spriteItemId)
+    {
+        if (_itemCache.TryGetValue(spriteItemId, out var cached))
+            return cached;
+
+        Texture2D? tex = null;
+        if (_pack is not null && spriteItemId > 0 && _pack.TryComposeItem(spriteItemId, out var w, out var h, out var rgba))
+            tex = RgbaBytesToTexture(rgba, w, h);
+
+        tex ??= CreateSolidFallback(32, 32, new Color(160, 140, 95));
+        _itemCache[spriteItemId] = tex;
         return tex;
     }
 
@@ -140,6 +155,7 @@ public sealed class GpuSpriteCache : IDisposable
     {
         foreach (var t in _terrainCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
+        foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
         _whitePixel.Dispose();
     }

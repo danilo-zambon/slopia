@@ -5,88 +5,46 @@ using Slopia.Client.Graphics;
 using Slopia.Client.Network;
 using Slopia.Client.Services;
 using Slopia.Client.Sprites;
+using Slopia.Client.UI;
 using Slopia.Client.Vfx;
 using Slopia.Content;
 using Slopia.Contracts;
 
 namespace Slopia.Client;
 
-internal sealed class ClientEntityView
-{
-    public required ulong EntityId { get; init; }
-    public required string RawNameOrKey { get; set; }
-    public bool IsMonster { get; init; }
-    public TileCoord LogicalPos { get; set; }
-    public Vector2 RenderPos { get; set; }
-    public TileCoord StepFrom { get; set; }
-    public double StepElapsedSec { get; set; }
-    public double StepTotalSec { get; set; }
-    public GridDirection Facing { get; set; } = GridDirection.South;
-    public ushort OutfitId { get; set; }
-    public byte FootprintW { get; set; } = 1;
-    public byte FootprintH { get; set; } = 1;
-    public int Hp { get; set; } = 100;
-    public int MaxHp { get; set; } = 100;
-}
-
-internal sealed record ActiveVfxInstance(
-    SkillVisualSpec Visual,
-    IReadOnlyList<TileCoord> Tiles,
-    double SpawnTimeSec,
-    double DurationSec);
-
-internal sealed record ActiveProjectileView(
-    TileCoord From,
-    TileCoord To,
-    SkillVisualSpec Visual,
-    double SpawnTimeSec,
-    double DurationSec);
-
-internal sealed record FloatingSplatView(
-    TileCoord Tile,
-    string Text,
-    Color Color,
-    double SpawnTimeSec);
-
 public sealed class SlopiaRealtimeGame : Game
 {
-    private const int TilePx = 56;
+    private const int TilePx = 54;
     private const int ViewCols = 17;
-    private const int ViewRows = 13;
-    private const int SidebarWidth = 310;
+    private const int ViewRows = 11;
+    private const int HotbarHeight = 56;
+    private const int ChatConsoleHeight = 130;
+    private const int SidebarWidth = 342;
+
+    private static readonly EquipmentSlotKind?[,] PaperdollGrid =
+    {
+        { EquipmentSlotKind.Amulet, EquipmentSlotKind.Helmet, EquipmentSlotKind.Ring1 },
+        { EquipmentSlotKind.MainHand, EquipmentSlotKind.Armor, EquipmentSlotKind.OffHand },
+        { EquipmentSlotKind.Ring2, EquipmentSlotKind.Pants, EquipmentSlotKind.Boots }
+    };
+
+    private static readonly string[,] PaperdollLabels =
+    {
+        { "AMU", "ELM", "AN1" },
+        { "MAO", "ARM", "ESC" },
+        { "AN2", "CAL", "BOT" }
+    };
 
     private readonly GraphicsDeviceManager _graphics;
     private readonly TcpGameClient _net = new();
-    private ImmutableWorldContent _content;
+    private readonly TibiaClientHudState _hud;
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
 
-    private bool _inWorld;
     private bool _connecting;
     private string _statusMessage = "Pressione [ENTER] para conectar em 127.0.0.1:7171";
-    private ulong _selfEntityId;
-    private ulong _lockedTargetId;
-    private int _selfResource = 100;
-    private int _selfMaxResource = 100;
-    private int _selfLevel = 1;
-    private long _selfXp;
-    private long _selfNextXp = 70;
-    private uint _moveSeq;
-    private double _nextInputStepSec;
     private double _nowSec;
-
-    private TileCoord _viewportTopLeft;
-    private byte _viewportW;
-    private byte _viewportH;
-    private byte[] _viewportTiles = [];
-
-    private readonly Dictionary<ulong, ClientEntityView> _entities = [];
-    private readonly Dictionary<string, double> _skillCooldownUntilSec = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, double> _exhaustUntilSec = new(StringComparer.Ordinal);
-    private readonly List<ActiveVfxInstance> _activeVfx = [];
-    private readonly List<ActiveProjectileView> _projectiles = [];
-    private readonly List<FloatingSplatView> _splats = [];
 
     private KeyboardState _prevKb;
     private MouseState _prevMouse;
@@ -96,12 +54,16 @@ public sealed class SlopiaRealtimeGame : Game
         _graphics = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = (ViewCols * TilePx) + SidebarWidth,
-            PreferredBackBufferHeight = (ViewRows * TilePx) + 74,
+            PreferredBackBufferHeight = (ViewRows * TilePx) + HotbarHeight + ChatConsoleHeight,
             SynchronizeWithVerticalRetrace = true
         };
         IsMouseVisible = true;
-        Window.Title = "Slopia — MMORPG 2D Tempo Real (Estilo Tibia)";
-        _content = LoadLocalContentOrEmpty();
+        Window.Title = "Slopia — MMORPG 2D Tempo Real (Interface Estilo Tibia)";
+
+        if (int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_SIM_RTT_MS"), out var simRtt) && simRtt > 0)
+            _net.SimulatedRoundTripLatencyMs = simRtt;
+
+        _hud = new TibiaClientHudState(LoadLocalContentOrEmpty());
     }
 
     protected override void LoadContent()
@@ -109,6 +71,23 @@ public sealed class SlopiaRealtimeGame : Game
         _sb = new SpriteBatch(GraphicsDevice);
         _font = new TibiaMiniFont(GraphicsDevice);
         _sprites = new GpuSpriteCache(GraphicsDevice);
+        Window.TextInput += OnWindowTextInput;
+    }
+
+    private void OnWindowTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (!_hud.InWorld || !_hud.IsTypingChat)
+            return;
+
+        if (e.Character == '\b')
+        {
+            if (_hud.ChatInputBuffer.Length > 0)
+                _hud.ChatInputBuffer = _hud.ChatInputBuffer[..^1];
+        }
+        else if (!char.IsControl(e.Character) && _hud.ChatInputBuffer.Length < 120)
+        {
+            _hud.ChatInputBuffer += e.Character;
+        }
     }
 
     protected override void Update(GameTime gameTime)
@@ -117,16 +96,12 @@ public sealed class SlopiaRealtimeGame : Game
         var dt = gameTime.ElapsedGameTime.TotalSeconds;
 
         DrainNetworkPackets();
-        UpdateInterpolatedEntities(dt);
-
-        _activeVfx.RemoveAll(v => _nowSec - v.SpawnTimeSec >= v.DurationSec);
-        _projectiles.RemoveAll(p => _nowSec - p.SpawnTimeSec >= p.DurationSec);
-        _splats.RemoveAll(s => _nowSec - s.SpawnTimeSec >= 1.15);
+        _hud.TickAnimations(_nowSec, dt);
 
         var kb = Keyboard.GetState();
         var mouse = Mouse.GetState();
 
-        if (!_inWorld)
+        if (!_hud.InWorld)
         {
             if (!_connecting && IsNewKeyPress(kb, Keys.Enter))
             {
@@ -154,7 +129,7 @@ public sealed class SlopiaRealtimeGame : Game
             var login = Environment.GetEnvironmentVariable("SLOPIA_USER") ?? $"hero_{Environment.ProcessId % 1000}";
 
             await _net.ConnectAsync(host, port);
-            await _net.SendAsync(new AuthenticateAccountPacket(login, "Slopia#2026", _content.ContentHash, RegisterIfMissing: true));
+            await _net.SendAsync(new AuthenticateAccountPacket(login, "Slopia#2026", _hud.Content.ContentHash, RegisterIfMissing: true));
         }
         catch (Exception ex)
         {
@@ -187,226 +162,294 @@ public sealed class SlopiaRealtimeGame : Game
                     }
                     break;
 
-                case EnterWorldPacket enter:
-                    _selfEntityId = enter.SelfEntityId;
-                    _inWorld = true;
-                    _connecting = false;
-                    break;
-
-                case ViewportTilesPacket vp:
-                    _viewportTopLeft = vp.TopLeft;
-                    _viewportW = vp.Width;
-                    _viewportH = vp.Height;
-                    _viewportTiles = vp.Tiles;
-                    break;
-
-                case EntitySpawnPacket sp:
-                    _entities[sp.EntityId] = new ClientEntityView
-                    {
-                        EntityId = sp.EntityId,
-                        RawNameOrKey = sp.NameOrI18nKey,
-                        IsMonster = sp.IsMonster,
-                        LogicalPos = sp.Position,
-                        StepFrom = sp.Position,
-                        RenderPos = new Vector2(sp.Position.X, sp.Position.Y),
-                        Facing = sp.Facing,
-                        OutfitId = sp.OutfitIdOrDefault(),
-                        FootprintW = sp.FootprintW,
-                        FootprintH = sp.FootprintH,
-                        Hp = sp.Hp,
-                        MaxHp = sp.MaxHp
-                    };
-                    break;
-
-                case EntityDespawnPacket dsp:
-                    _entities.Remove(dsp.EntityId);
-                    if (_lockedTargetId == dsp.EntityId)
-                        _lockedTargetId = 0;
-                    break;
-
-                case EntityStepPacket step:
-                    if (_entities.TryGetValue(step.EntityId, out var mover))
-                    {
-                        mover.StepFrom = step.From;
-                        mover.LogicalPos = step.To;
-                        mover.Facing = step.Facing;
-                        mover.StepElapsedSec = 0;
-                        mover.StepTotalSec = Math.Max(0.05, step.StepDurationTicks * 0.05);
-                    }
-                    break;
-
-                case VitalsAndCooldownDeltaPacket vit:
-                    if (_entities.TryGetValue(vit.EntityId, out var vEnt))
-                    {
-                        vEnt.Hp = vit.Hp;
-                        vEnt.MaxHp = vit.MaxHp;
-                    }
-                    if (vit.EntityId == _selfEntityId)
-                    {
-                        _selfResource = vit.PrimaryResource;
-                        _selfMaxResource = vit.MaxPrimaryResource;
-                        if (!string.IsNullOrEmpty(vit.TriggeredExhaustGroupId) && vit.ExhaustTicks > 0)
-                            _exhaustUntilSec[vit.TriggeredExhaustGroupId] = _nowSec + (vit.ExhaustTicks * 0.05);
-                        if (!string.IsNullOrEmpty(vit.TriggeredSkillId) && vit.SkillCooldownTicks > 0)
-                            _skillCooldownUntilSec[vit.TriggeredSkillId] = _nowSec + (vit.SkillCooldownTicks * 0.05);
-                    }
-                    break;
-
-                case CombatHitEventPacket hit:
-                    if (_entities.TryGetValue(hit.TargetEntityId, out var victim))
-                    {
-                        victim.Hp = hit.TargetHpAfter;
-                        victim.MaxHp = hit.TargetMaxHp;
-                    }
-                    var splatText = hit.IsHeal ? $"+{hit.Amount}" : (hit.IsCritical ? $"{hit.Amount}!" : $"{hit.Amount}");
-                    var splatColor = hit.IsHeal ? new Color(90, 245, 120) : (hit.IsCritical ? new Color(255, 215, 64) : new Color(255, 76, 76));
-                    _splats.Add(new FloatingSplatView(hit.TargetPos, splatText, splatColor, _nowSec));
-                    break;
-
-                case ProjectileSpawnPacket proj:
-                    _projectiles.Add(new ActiveProjectileView(proj.From, proj.To, proj.Visual, _nowSec, Math.Max(0.10, proj.TravelTicks * 0.05)));
-                    break;
-
-                case TileEffectVfxPacket vfx:
-                    _activeVfx.Add(new ActiveVfxInstance(vfx.Visual, vfx.AffectedTiles, _nowSec, Math.Max(0.25, vfx.DurationTicks * 0.05)));
-                    break;
-
-                case ActorDiedPacket died:
-                    if (_entities.TryGetValue(died.EntityId, out var deadEnt))
-                    {
-                        deadEnt.LogicalPos = died.RespawnPosition;
-                        deadEnt.RenderPos = new Vector2(died.RespawnPosition.X, died.RespawnPosition.Y);
-                        deadEnt.StepTotalSec = 0;
-                    }
-                    if (died.EntityId == _selfEntityId)
-                        _lockedTargetId = 0;
-                    break;
-
-                case ProgressDeltaPacket prog when prog.EntityId == _selfEntityId:
-                    _selfLevel = prog.Level;
-                    _selfXp = prog.Xp;
-                    _selfNextXp = prog.NextLevelXp;
-                    break;
-
                 case ContentVersionChangedPacket _:
-                    _content = LoadLocalContentOrEmpty();
+                    _hud.UpdateContent(LoadLocalContentOrEmpty());
                     break;
-            }
-        }
-    }
 
-    private void UpdateInterpolatedEntities(double dt)
-    {
-        foreach (var e in _entities.Values)
-        {
-            if (e.StepTotalSec > 0)
-            {
-                e.StepElapsedSec = Math.Min(e.StepTotalSec, e.StepElapsedSec + dt);
-                var t = (float)(e.StepElapsedSec / e.StepTotalSec);
-                e.RenderPos = Vector2.Lerp(new Vector2(e.StepFrom.X, e.StepFrom.Y), new Vector2(e.LogicalPos.X, e.LogicalPos.Y), t);
-                if (e.StepElapsedSec >= e.StepTotalSec)
-                    e.StepTotalSec = 0;
-            }
-            else
-            {
-                e.RenderPos = new Vector2(e.LogicalPos.X, e.LogicalPos.Y);
+                default:
+                    _hud.ApplyServerPacket(pkt, _nowSec);
+                    if (_hud.InWorld)
+                        _connecting = false;
+                    break;
             }
         }
     }
 
     private void HandleRealtimeGameplayInput(KeyboardState kb, MouseState mouse)
     {
-        // 1. Movimento 8-direcional estilo Tibia (WASD / Setas / QEZC diagonais)
-        if (_nowSec >= _nextInputStepSec)
+        // 0. Modo de digitação no Console de Chat
+        if (IsNewKeyPress(kb, Keys.Enter))
         {
-            var dx = 0;
-            var dy = 0;
-            if (kb.IsKeyDown(Keys.W) || kb.IsKeyDown(Keys.Up)) dy--;
-            if (kb.IsKeyDown(Keys.S) || kb.IsKeyDown(Keys.Down)) dy++;
-            if (kb.IsKeyDown(Keys.A) || kb.IsKeyDown(Keys.Left)) dx--;
-            if (kb.IsKeyDown(Keys.D) || kb.IsKeyDown(Keys.Right)) dx++;
-            if (kb.IsKeyDown(Keys.Q)) { dx = -1; dy = -1; }
-            if (kb.IsKeyDown(Keys.E)) { dx = 1; dy = -1; }
-            if (kb.IsKeyDown(Keys.Z)) { dx = -1; dy = 1; }
-            if (kb.IsKeyDown(Keys.C)) { dx = 1; dy = 1; }
-
-            if (dx != 0 || dy != 0)
+            if (!_hud.IsTypingChat)
             {
-                var dir = (dx, dy) switch
-                {
-                    (0, -1) => GridDirection.North,
-                    (1, 0) => GridDirection.East,
-                    (0, 1) => GridDirection.South,
-                    (-1, 0) => GridDirection.West,
-                    (1, -1) => GridDirection.NorthEast,
-                    (1, 1) => GridDirection.SouthEast,
-                    (-1, 1) => GridDirection.SouthWest,
-                    _ => GridDirection.NorthWest
-                };
-                _ = _net.SendAsync(new MoveStepIntentPacket(dir, ++_moveSeq));
-                _nextInputStepSec = _nowSec + (dir.IsDiagonal() ? 0.36 : 0.18);
+                _hud.IsTypingChat = true;
+            }
+            else
+            {
+                var chatPkt = _hud.SubmitChatLine(_hud.ChatInputBuffer);
+                _hud.ChatInputBuffer = string.Empty;
+                _hud.IsTypingChat = false;
+                if (chatPkt is not null)
+                    _ = _net.SendAsync(chatPkt);
+            }
+            return;
+        }
+
+        if (_hud.IsTypingChat)
+        {
+            if (IsNewKeyPress(kb, Keys.Escape))
+            {
+                _hud.ChatInputBuffer = string.Empty;
+                _hud.IsTypingChat = false;
+            }
+            return;
+        }
+
+        // 1. Movimento 8-direcional com Input Buffering / Pipelining para 150 ms de latência
+        GridDirection? desiredDir = null;
+        var dx = 0;
+        var dy = 0;
+        if (kb.IsKeyDown(Keys.W) || kb.IsKeyDown(Keys.Up)) dy--;
+        if (kb.IsKeyDown(Keys.S) || kb.IsKeyDown(Keys.Down)) dy++;
+        if (kb.IsKeyDown(Keys.A) || kb.IsKeyDown(Keys.Left)) dx--;
+        if (kb.IsKeyDown(Keys.D) || kb.IsKeyDown(Keys.Right)) dx++;
+        if (kb.IsKeyDown(Keys.Q)) { dx = -1; dy = -1; }
+        if (kb.IsKeyDown(Keys.E)) { dx = 1; dy = -1; }
+        if (kb.IsKeyDown(Keys.Z)) { dx = -1; dy = 1; }
+        if (kb.IsKeyDown(Keys.C)) { dx = 1; dy = 1; }
+
+        if (dx != 0 || dy != 0)
+        {
+            desiredDir = (dx, dy) switch
+            {
+                (0, -1) => GridDirection.North,
+                (1, 0) => GridDirection.East,
+                (0, 1) => GridDirection.South,
+                (-1, 0) => GridDirection.West,
+                (1, -1) => GridDirection.NorthEast,
+                (1, 1) => GridDirection.SouthEast,
+                (-1, 1) => GridDirection.SouthWest,
+                _ => GridDirection.NorthWest
+            };
+        }
+
+        var movePkt = _hud.RequestOrPumpBufferedMove(desiredDir, _nowSec);
+        if (movePkt is not null)
+            _ = _net.SendAsync(movePkt);
+
+        // 2. ESC cancela Crosshair armado ou limpa Target Lock
+        if (IsNewKeyPress(kb, Keys.Escape))
+        {
+            if (_hud.IsCrosshairArmed)
+            {
+                _hud.CancelCrosshair();
+            }
+            else
+            {
+                _hud.LockedTargetId = 0;
+                _ = _net.SendAsync(new SetTargetIntentPacket(0));
             }
         }
 
-        // 2. ESC limpa Target Lock
-        if (IsNewKeyPress(kb, Keys.Escape))
+        // 3. Hotkeys 1..8 e F1..F8 (skills, poções e runas)
+        Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
+        Keys[] fnKeys = [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8];
+        for (var i = 0; i < 8; i++)
         {
-            _lockedTargetId = 0;
-            _ = _net.SendAsync(new SetTargetIntentPacket(0));
+            if (IsNewKeyPress(kb, numKeys[i]) || IsNewKeyPress(kb, fnKeys[i]))
+            {
+                var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
+                if (hotPkt is not null)
+                    _ = _net.SendAsync(hotPkt);
+            }
         }
 
-        // 3. Clique Direito no mapa ou Clique Esquerdo na Battle List -> Target Lock!
-        var self = _entities.GetValueOrDefault(_selfEntityId);
-        var rightClick = mouse.RightButton == ButtonState.Pressed && _prevMouse.RightButton == ButtonState.Released;
+        // 4. Interações de Mouse no Viewport, Hotbar, Chat e Painel Lateral Estilo Tibia
         var leftClick = mouse.LeftButton == ButtonState.Pressed && _prevMouse.LeftButton == ButtonState.Released;
+        var rightClick = mouse.RightButton == ButtonState.Pressed && _prevMouse.RightButton == ButtonState.Released;
+        if (!leftClick && !rightClick)
+            return;
 
-        if (self is not null && rightClick && mouse.X < ViewCols * TilePx && mouse.Y < ViewRows * TilePx)
+        var mapW = ViewCols * TilePx;
+        var mapH = ViewRows * TilePx;
+        var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
+
+        // 4A. Clique no Mapa
+        if (self is not null && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
             var camX = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f;
             var camY = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f;
-            var clickedTileX = (int)MathF.Floor(camX + ((float)mouse.X / TilePx));
-            var clickedTileY = (int)MathF.Floor(camY + ((float)mouse.Y / TilePx));
+            var clickedTile = new TileCoord(
+                (int)MathF.Floor(camX + ((float)mouse.X / TilePx)),
+                (int)MathF.Floor(camY + ((float)mouse.Y / TilePx)),
+                self.LogicalPos.Z);
 
-            var hit = _entities.Values.FirstOrDefault(e =>
-                e.EntityId != _selfEntityId &&
+            var clickedActor = _hud.Entities.Values.FirstOrDefault(e =>
                 e.LogicalPos.Z == self.LogicalPos.Z &&
-                clickedTileX >= e.LogicalPos.X && clickedTileX < e.LogicalPos.X + e.FootprintW &&
-                clickedTileY >= e.LogicalPos.Y && clickedTileY < e.LogicalPos.Y + e.FootprintH);
+                clickedTile.X >= e.LogicalPos.X && clickedTile.X < e.LogicalPos.X + e.FootprintW &&
+                clickedTile.Y >= e.LogicalPos.Y && clickedTile.Y < e.LogicalPos.Y + e.FootprintH);
 
-            var nextTarget = hit is not null && hit.EntityId != _lockedTargetId ? hit.EntityId : 0UL;
-            _lockedTargetId = nextTarget;
-            _ = _net.SendAsync(new SetTargetIntentPacket(nextTarget));
+            if (leftClick && _hud.IsCrosshairArmed)
+            {
+                var crossPkt = _hud.ResolveArmedCrosshairClick(clickedTile, clickedActor?.EntityId);
+                if (crossPkt is not null)
+                    _ = _net.SendAsync(crossPkt);
+                return;
+            }
+
+            if (rightClick && _hud.IsCrosshairArmed)
+            {
+                _hud.CancelCrosshair();
+                return;
+            }
+
+            // Clique em corpo físico adjacente no chão -> saqueia!
+            var clickedCorpse = _hud.Corpses.Values.FirstOrDefault(c =>
+                c.Position == clickedTile && c.Position.ChebyshevDistance2D(self.LogicalPos) <= 1);
+            if (clickedCorpse is not null && (leftClick || (rightClick && clickedActor is null)))
+            {
+                _ = _net.SendAsync(new LootCorpseIntentPacket(clickedCorpse.CorpseId));
+                return;
+            }
+
+            if (rightClick)
+            {
+                var nextTarget = clickedActor is not null && clickedActor.EntityId != _hud.SelfEntityId && clickedActor.EntityId != _hud.LockedTargetId
+                    ? clickedActor.EntityId
+                    : 0UL;
+                _hud.LockedTargetId = nextTarget;
+                _ = _net.SendAsync(new SetTargetIntentPacket(nextTarget));
+            }
+            return;
         }
 
-        // Clique na Battle List lateral
-        var sidebarX = ViewCols * TilePx;
-        if (leftClick && mouse.X >= sidebarX + 12 && mouse.X <= sidebarX + SidebarWidth - 12 && mouse.Y >= 190)
+        // 4B. Clique na Hotbar (1..8)
+        if (leftClick && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= mapH && mouse.Y < mapH + HotbarHeight)
         {
-            var battleList = GetBattleListEntities();
-            var idx = (mouse.Y - 190) / 28;
+            var slotW = (mapW - 16) / 8;
+            var slotIdx = (mouse.X - 8) / Math.Max(1, slotW);
+            var pkt = _hud.TriggerHotbarSlot(slotIdx, preferCrosshairOnTileItems: true);
+            if (pkt is not null)
+                _ = _net.SendAsync(pkt);
+            return;
+        }
+
+        // 4C. Clique nas Abas ou Caixa de Chat
+        if (leftClick && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= mapH + HotbarHeight)
+        {
+            var chatTop = mapH + HotbarHeight;
+            if (mouse.Y <= chatTop + 24)
+            {
+                var tabIdx = (mouse.X - 8) / 96;
+                if (tabIdx is >= 0 and <= 2)
+                    _hud.ActiveChatTab = (byte)tabIdx;
+            }
+            else if (mouse.Y >= chatTop + ChatConsoleHeight - 28)
+            {
+                _hud.IsTypingChat = true;
+            }
+            return;
+        }
+
+        // 4D. Clique na Coluna Lateral Direita Estilo Tibia
+        if (mouse.X >= mapW)
+            HandleSidebarMouseClick(mouse, leftClick, rightClick, mapW);
+    }
+
+    private void HandleSidebarMouseClick(MouseState mouse, bool leftClick, bool rightClick, int sideX)
+    {
+        // 1. Grade 3x3 de Equipamentos (y = 200..314, x = sideX + 12 .. sideX + 126) -> Desequipar
+        if ((leftClick || rightClick) && mouse.Y is >= 200 and < 314 && mouse.X >= sideX + 12 && mouse.X < sideX + 126)
+        {
+            var col = (mouse.X - (sideX + 12)) / 38;
+            var row = (mouse.Y - 200) / 38;
+            if (row is >= 0 and < 3 && col is >= 0 and < 3 && PaperdollGrid[row, col] is { } slot &&
+                _hud.EquippedSlots.TryGetValue(slot, out var eqItem))
+            {
+                _ = _net.SendAsync(new EquipItemIntentPacket(eqItem.InstanceId, Equip: false));
+            }
+            return;
+        }
+
+        // 2. Botões de Postura (Offensive/Balanced/Defensive) e Perseguição (Stand/Chase) ao lado do Paperdoll
+        if (leftClick && mouse.Y is >= 200 and < 314 && mouse.X >= sideX + 136 && mouse.X <= sideX + SidebarWidth - 12)
+        {
+            var relY = mouse.Y - 200;
+            var isRightCol = mouse.X >= sideX + 236;
+            if (!isRightCol)
+            {
+                var stanceIdx = relY / 38;
+                var nextStance = stanceIdx switch { 0 => FightStance.Offensive, 1 => FightStance.Balanced, _ => FightStance.Defensive };
+                _ = _net.SendAsync(new SetCombatModesIntentPacket(nextStance, _hud.Chase));
+            }
+            else
+            {
+                var nextChase = (relY / 56) == 0 ? ChaseMode.Stand : ChaseMode.Chase;
+                _ = _net.SendAsync(new SetCombatModesIntentPacket(_hud.Stance, nextChase));
+            }
+            return;
+        }
+
+        // 3. Battle List (y = 352..544) -> Target Lock ou disparo direto com Crosshair armado!
+        if (leftClick && mouse.Y is >= 352 and < 544 && mouse.X >= sideX + 12 && mouse.X <= sideX + SidebarWidth - 12)
+        {
+            var battleList = _hud.GetBattleListEntities();
+            var idx = (mouse.Y - 352) / 24;
             if (idx >= 0 && idx < battleList.Count)
             {
                 var chosen = battleList[idx];
-                _lockedTargetId = _lockedTargetId == chosen.EntityId ? 0UL : chosen.EntityId;
-                _ = _net.SendAsync(new SetTargetIntentPacket(_lockedTargetId));
+                if (_hud.IsCrosshairArmed)
+                {
+                    var crossPkt = _hud.ResolveArmedCrosshairClick(chosen.LogicalPos, chosen.EntityId);
+                    if (crossPkt is not null)
+                        _ = _net.SendAsync(crossPkt);
+                }
+                else
+                {
+                    _hud.LockedTargetId = _hud.LockedTargetId == chosen.EntityId ? 0UL : chosen.EntityId;
+                    _ = _net.SendAsync(new SetTargetIntentPacket(_hud.LockedTargetId));
+                }
             }
+            return;
         }
 
-        // 4. Hotkeys 1..3 / F1..F3 disparam skills espaciais do catálogo de dados!
-        var skills = _content.Skills.Values.ToList();
-        Keys[] keysA = [Keys.D1, Keys.D2, Keys.D3];
-        Keys[] keysB = [Keys.F1, Keys.F2, Keys.F3];
-        for (var i = 0; i < Math.Min(3, skills.Count); i++)
+        // 4. Botão Rápido de Saquear Corpo Adjacente (y = 552..574)
+        if (leftClick && mouse.Y is >= 552 and < 576 && mouse.X >= sideX + 190 && mouse.X <= sideX + SidebarWidth - 12)
         {
-            if (IsNewKeyPress(kb, keysA[i]) || IsNewKeyPress(kb, keysB[i]))
-            {
-                var sk = skills[i];
-                var facing = self?.Facing ?? GridDirection.South;
-                TileCoord? aimTile = self?.LogicalPos;
-                if (_lockedTargetId != 0 && _entities.TryGetValue(_lockedTargetId, out var tEnt))
-                    aimTile = tEnt.LogicalPos;
+            var corpse = _hud.FindNearestLootableCorpse();
+            if (corpse is not null)
+                _ = _net.SendAsync(new LootCorpseIntentPacket(corpse.CorpseId));
+            return;
+        }
 
-                _ = _net.SendAsync(new UseSkillIntentPacket(sk.Id, facing, _lockedTargetId, aimTile));
+        // 5. Grade da Mochila / Inventário (5x4 slots em y = 580..760)
+        if ((leftClick || rightClick) && mouse.Y is >= 580 and < 760 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 62))
+        {
+            var col = (mouse.X - (sideX + 12)) / 62;
+            var row = (mouse.Y - 580) / 44;
+            var itemIdx = (row * 5) + col;
+            if (col is >= 0 and < 5 && row is >= 0 and < 4 && itemIdx >= 0 && itemIdx < _hud.BackpackItems.Count)
+            {
+                var item = _hud.BackpackItems[itemIdx];
+                if (!_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
+                    return;
+
+                if (tmpl.Slot != EquipmentSlotKind.Consumable)
+                {
+                    _ = _net.SendAsync(new EquipItemIntentPacket(item.InstanceId, Equip: true));
+                }
+                else if (tmpl.UsageTarget == ItemUsageTargetKind.Self)
+                {
+                    _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.SelfEntityId, null));
+                }
+                else if (rightClick && _hud.LockedTargetId != 0 && _hud.Entities.TryGetValue(_hud.LockedTargetId, out var lockedEnt))
+                {
+                    _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.LockedTargetId, lockedEnt.LogicalPos));
+                }
+                else
+                {
+                    _hud.ArmCrosshairForItem(item.InstanceId);
+                }
             }
         }
     }
@@ -419,14 +462,16 @@ public sealed class SlopiaRealtimeGame : Game
 
         _sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        if (!_inWorld)
+        if (!_hud.InWorld)
         {
             DrawLoginScreen(_sb, _font, _sprites);
         }
         else
         {
             DrawWorldViewport(_sb, _font, _sprites);
-            DrawTibiaSidebarAndHotbar(_sb, _font, _sprites);
+            DrawHotbarStrip(_sb, _font, _sprites);
+            DrawChatAndServerLogConsole(_sb, _font, _sprites);
+            DrawTibiaRightSidebar(_sb, _font, _sprites);
         }
 
         _sb.End();
@@ -437,41 +482,42 @@ public sealed class SlopiaRealtimeGame : Game
     {
         var cx = GraphicsDevice.Viewport.Width / 2;
         var cy = GraphicsDevice.Viewport.Height / 2;
-        DrawPanel(sb, sprites, cx - 290, cy - 110, 580, 220, new Color(30, 33, 42), new Color(184, 148, 76));
+        DrawPanel(sb, sprites, cx - 300, cy - 110, 600, 220, new Color(30, 33, 42), new Color(184, 148, 76));
         font.DrawOutlined(sb, "SLOPIA - MMORPG 2D TEMPO REAL", cx - 220, cy - 72, new Color(255, 220, 128), scale: 3);
-        font.DrawOutlined(sb, "Grid Discreto Estilo Tibia + Poderes Assimétricos", cx - 210, cy - 26, new Color(210, 218, 230), scale: 2);
+        font.DrawOutlined(sb, "Grid Estilo Tibia + Poderes Assimetricos", cx - 200, cy - 26, new Color(210, 218, 230), scale: 2);
         font.DrawOutlined(sb, _statusMessage, cx - 250, cy + 28, new Color(130, 240, 160), scale: 2);
     }
 
     private void DrawWorldViewport(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var self = _entities.GetValueOrDefault(_selfEntityId);
+        var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
         if (self is null)
             return;
 
+        var mapW = ViewCols * TilePx;
+        var mapH = ViewRows * TilePx;
         var camLeft = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f;
         var camTop = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f;
         var animPhase = (int)(_nowSec * 5.0) & 3;
 
-        // 1. Terrenos de PixelArt/
         var minTileX = (int)MathF.Floor(camLeft) - 1;
         var maxTileX = minTileX + ViewCols + 2;
         var minTileY = (int)MathF.Floor(camTop) - 1;
         var maxTileY = minTileY + ViewRows + 2;
 
+        // 1. Terrenos e Paredes
         for (var ty = minTileY; ty <= maxTileY; ty++)
         {
             for (var tx = minTileX; tx <= maxTileX; tx++)
             {
-                var terrain = LookupClientTerrain(tx, ty);
+                var terrain = _hud.LookupClientTerrain(tx, ty, self.LogicalPos.Z);
                 var tex = sprites.GetTerrainTexture(terrain, animPhase);
                 var sx = (int)MathF.Round((tx - camLeft) * TilePx);
                 var sy = (int)MathF.Round((ty - camTop) * TilePx);
 
-                if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= ViewCols * TilePx || sy >= ViewRows * TilePx)
+                if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                     continue;
 
-                // Se for parede/árvore 64x64, desenha piso base sob ela e ancora no canto inferior-direito estilo Tibia 3/4
                 if (terrain is TerrainTileKind.StoneWall or TerrainTileKind.TreeBlocked)
                 {
                     var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
@@ -487,8 +533,24 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 2. VFX Procedurais de Skills nos tiles atingidos (100% ProceduralSkillVfxSynthesizer!)
-        foreach (var vfx in _activeVfx)
+        // 2. Corpos Físicos com Loot no Chão
+        foreach (var corpse in _hud.Corpses.Values)
+        {
+            if (corpse.Position.Z != self.LogicalPos.Z)
+                continue;
+            var sx = (int)MathF.Round((corpse.Position.X - camLeft) * TilePx);
+            var sy = (int)MathF.Round((corpse.Position.Y - camTop) * TilePx);
+            if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
+                continue;
+
+            var cTex = sprites.GetItemTexture(corpse.SpriteItemId);
+            sb.Draw(cTex, new Rectangle(sx + 4, sy + 4, TilePx - 8, TilePx - 8), Color.White);
+            if (corpse.Position.ChebyshevDistance2D(self.LogicalPos) <= 1)
+                DrawBorder(sb, sprites, sx + 2, sy + 2, TilePx - 4, TilePx - 4, 1, new Color(255, 215, 80));
+        }
+
+        // 3. VFX Procedurais de Skills e Alertas de Impacto Atrasado
+        foreach (var vfx in _hud.ActiveVfx)
         {
             var sheet = sprites.GetProceduralSkillVfxSheet(vfx.Visual);
             var frames = Math.Max(1, sheet.Width / 64);
@@ -502,19 +564,23 @@ public sealed class SlopiaRealtimeGame : Game
                     continue;
                 var sx = (int)MathF.Round((tile.X - camLeft) * TilePx);
                 var sy = (int)MathF.Round((tile.Y - camTop) * TilePx);
+                if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
+                    continue;
                 sb.Draw(sheet, new Rectangle(sx - 6, sy - 6, TilePx + 12, TilePx + 12), srcRect, Color.White);
             }
         }
 
-        // 3. Entidades ordenadas por Y (caminhada 4-direcional + quadrado vermelho Target Lock + barra HP + nameplate)
-        foreach (var ent in _entities.Values.Where(e => e.LogicalPos.Z == self.LogicalPos.Z).OrderBy(e => e.RenderPos.Y).ThenBy(e => e.RenderPos.X))
+        // 4. Entidades Ordenadas por Y
+        foreach (var ent in _hud.Entities.Values.Where(e => e.LogicalPos.Z == self.LogicalPos.Z).OrderBy(e => e.RenderPos.Y).ThenBy(e => e.RenderPos.X))
         {
             var sx = (int)MathF.Round((ent.RenderPos.X - camLeft) * TilePx);
             var sy = (int)MathF.Round((ent.RenderPos.Y - camTop) * TilePx);
             var footW = ent.FootprintW * TilePx;
             var footH = ent.FootprintH * TilePx;
+            if (sx + footW < 0 || sy + footH < 0 || sx >= mapW || sy >= mapH)
+                continue;
 
-            if (ent.EntityId == _lockedTargetId)
+            if (ent.EntityId == _hud.LockedTargetId)
                 DrawBorder(sb, sprites, sx, sy, footW, footH, 3, new Color(245, 45, 45));
 
             var walkPhase = ent.StepTotalSec > 0 ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
@@ -523,7 +589,6 @@ public sealed class SlopiaRealtimeGame : Game
             var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
             sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
 
-            // Barra de Vida e Nome estilo Tibia
             var hpPct = ent.MaxHp > 0 ? Math.Clamp((float)ent.Hp / ent.MaxHp, 0f, 1f) : 0f;
             var hpColor = hpPct > 0.6f ? new Color(60, 220, 80) : (hpPct > 0.28f ? new Color(240, 200, 50) : new Color(235, 50, 50));
             var barW = 40;
@@ -533,13 +598,13 @@ public sealed class SlopiaRealtimeGame : Game
             sb.Draw(sprites.WhitePixel, new Rectangle(barX - 1, barY - 1, barW + 2, 6), Color.Black);
             sb.Draw(sprites.WhitePixel, new Rectangle(barX, barY, (int)(barW * hpPct), 4), hpColor);
 
-            var displayName = ResolveDisplayName(ent.RawNameOrKey);
+            var displayName = _hud.ResolveDisplayName(ent.RawNameOrKey);
             var nameW = font.MeasureWidth(displayName, 1);
             font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, hpColor, scale: 1);
         }
 
-        // 4. Projéteis Procedurais Voando no Grid
-        foreach (var proj in _projectiles)
+        // 5. Projéteis Procedurais
+        foreach (var proj in _hud.Projectiles)
         {
             if (proj.From.Z != self.LogicalPos.Z)
                 continue;
@@ -548,104 +613,296 @@ public sealed class SlopiaRealtimeGame : Game
             var wy = MathHelper.Lerp(proj.From.Y, proj.To.Y, t);
             var sx = (int)MathF.Round((wx - camLeft) * TilePx);
             var sy = (int)MathF.Round((wy - camTop) * TilePx);
+            if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
+                continue;
 
             var sheet = sprites.GetProceduralSkillVfxSheet(proj.Visual);
             sb.Draw(sheet, new Rectangle(sx + 6, sy + 6, TilePx - 12, TilePx - 12), new Rectangle(0, 0, 64, 64), Color.White);
         }
 
-        // 5. Números Flutuantes de Dano/Cura (Splats estilo Tibia)
-        foreach (var sp in _splats)
+        // 6. Números de Dano/Cura e Balões de Fala Estilo Tibia
+        foreach (var sp in _hud.Splats)
         {
             if (sp.Tile.Z != self.LogicalPos.Z)
                 continue;
             var age = (float)(_nowSec - sp.SpawnTimeSec);
             var sx = (int)MathF.Round((sp.Tile.X - camLeft) * TilePx) + 12;
             var sy = (int)MathF.Round((sp.Tile.Y - camTop) * TilePx) - (int)(age * 28f);
-            font.DrawOutlined(sb, sp.Text, sx, sy, sp.Color, scale: 2);
+            if (sx >= 0 && sx < mapW && sy >= 0 && sy < mapH)
+                font.DrawOutlined(sb, sp.Text, sx, sy, sp.Color, scale: 2);
+        }
+
+        foreach (var bub in _hud.SpeechBubbles)
+        {
+            if (bub.Origin.Z != self.LogicalPos.Z)
+                continue;
+            var label = $"{bub.SpeakerName} diz: {bub.Text}";
+            var w = font.MeasureWidth(label, 1);
+            var sx = Math.Clamp((int)MathF.Round((bub.Origin.X - camLeft) * TilePx) + (TilePx / 2) - (w / 2), 6, mapW - w - 6);
+            var sy = Math.Clamp((int)MathF.Round((bub.Origin.Y - camTop) * TilePx) - 34, 6, mapH - 20);
+            font.DrawOutlined(sb, label, sx, sy, new Color(255, 240, 120), scale: 1);
+        }
+
+        // 7. Destaque de Mira Crosshair no sqm sob o cursor
+        var mouse = Mouse.GetState();
+        if (_hud.IsCrosshairArmed && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
+        {
+            var aimX = (int)MathF.Floor(camLeft + ((float)mouse.X / TilePx));
+            var aimY = (int)MathF.Floor(camTop + ((float)mouse.Y / TilePx));
+            var sx = (int)MathF.Round((aimX - camLeft) * TilePx);
+            var sy = (int)MathF.Round((aimY - camTop) * TilePx);
+            DrawBorder(sb, sprites, sx, sy, TilePx, TilePx, 3, new Color(64, 235, 255));
+            font.DrawOutlined(sb, "+", sx + (TilePx / 2) - 4, sy + (TilePx / 2) - 6, new Color(64, 235, 255), scale: 2);
         }
     }
 
-    private void DrawTibiaSidebarAndHotbar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    private void DrawHotbarStrip(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         var mapW = ViewCols * TilePx;
         var mapH = ViewRows * TilePx;
-        var self = _entities.GetValueOrDefault(_selfEntityId);
+        DrawPanel(sb, sprites, 0, mapH, mapW, HotbarHeight, new Color(24, 26, 32), new Color(150, 122, 68));
 
-        // Painel Lateral Direito Estilo Tibia (Pedra Escura + Moldura Bronze)
-        DrawPanel(sb, sprites, mapW, 0, SidebarWidth, GraphicsDevice.Viewport.Height, new Color(28, 30, 36), new Color(150, 122, 68));
+        var slotW = (mapW - 16) / 8;
+        var gcdRem = Math.Max(0.0, _hud.GlobalCooldownUntilSec - _nowSec);
 
-        font.DrawOutlined(sb, self?.RawNameOrKey ?? "Heroi", mapW + 14, 14, new Color(255, 224, 140), scale: 2);
-        font.DrawOutlined(sb, $"Nv.{_selfLevel}  XP:{_selfXp}/{_selfNextXp}  Z:{self?.LogicalPos.Z ?? 0}", mapW + 14, 38, new Color(200, 210, 225), scale: 1);
+        for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
+        {
+            var b = _hud.Hotbar[i];
+            var bx = 8 + (i * slotW);
+            var by = mapH + 6;
+            var waitSec = gcdRem;
+            var label = b.TargetId;
 
-        // Barras de Vida e Recurso Primário
+            if (b.Kind == HotbarSlotKind.Skill && _hud.Content.Skills.TryGetValue(b.TargetId, out var sk))
+            {
+                var cdRem = Math.Max(0.0, _hud.SkillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
+                var exRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
+                waitSec = Math.Max(waitSec, Math.Max(cdRem, exRem));
+                var armed = _hud.ArmedCrosshairSkillId == sk.Id;
+                DrawPanel(sb, sprites, bx, by, slotW - 4, HotbarHeight - 12, waitSec > 0 ? new Color(36, 28, 32) : new Color(40, 45, 58), armed ? new Color(64, 235, 255) : new Color(165, 138, 78));
+
+                var vfxSheet = sprites.GetProceduralSkillVfxSheet(sk.Visual);
+                sb.Draw(vfxSheet, new Rectangle(bx + 4, by + 4, 34, 34), new Rectangle(0, 0, 64, 64), Color.White);
+                label = _hud.Content.Glossary.Resolve(sk.NameKey);
+            }
+            else if (b.Kind == HotbarSlotKind.ItemTemplate && _hud.Content.Items.TryGetValue(b.TargetId, out var tmpl))
+            {
+                var qty = _hud.BackpackItems.Where(it => it.TemplateId == tmpl.Id).Sum(it => it.Quantity);
+                var armed = _hud.ArmedCrosshairItemId == tmpl.Id;
+                DrawPanel(sb, sprites, bx, by, slotW - 4, HotbarHeight - 12, qty == 0 ? new Color(30, 30, 34) : new Color(42, 48, 44), armed ? new Color(64, 235, 255) : new Color(150, 145, 90));
+
+                var iTex = sprites.GetItemTexture(tmpl.SpriteItemId);
+                sb.Draw(iTex, new Rectangle(bx + 5, by + 5, 32, 32), Color.White);
+                label = $"x{qty}";
+            }
+
+            if (label.Length > 10) label = label[..10];
+            font.DrawOutlined(sb, $"F{i + 1}", bx + 42, by + 6, new Color(255, 224, 140), scale: 1);
+            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, bx + 42, by + 22, waitSec > 0.05 ? new Color(255, 120, 120) : Color.White, scale: 1);
+        }
+    }
+
+    private void DrawChatAndServerLogConsole(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        var mapW = ViewCols * TilePx;
+        var topY = (ViewRows * TilePx) + HotbarHeight;
+        DrawPanel(sb, sprites, 0, topY, mapW, ChatConsoleHeight, new Color(20, 22, 28), new Color(135, 110, 62));
+
+        string[] tabs = ["LOCAL", "PARTY", "SERVER LOG"];
+        for (byte t = 0; t < 3; t++)
+        {
+            var active = _hud.ActiveChatTab == t;
+            DrawPanel(sb, sprites, 8 + (t * 98), topY + 4, 94, 20, active ? new Color(62, 54, 38) : new Color(32, 35, 44), active ? new Color(230, 195, 110) : new Color(85, 90, 105));
+            font.DrawOutlined(sb, tabs[t], 16 + (t * 98), topY + 9, active ? new Color(255, 230, 150) : new Color(185, 190, 205), scale: 1);
+        }
+
+        if (!string.IsNullOrEmpty(_hud.PartyId))
+            font.DrawOutlined(sb, $"PARTY ATIVA ({_hud.PartyId})", 320, topY + 9, new Color(130, 230, 255), scale: 1);
+
+        var filtered = _hud.ChatLines
+            .Where(l => _hud.ActiveChatTab == 2 ? l.TabChannel == 2 : l.TabChannel == _hud.ActiveChatTab || l.TabChannel == 2)
+            .TakeLast(4)
+            .ToList();
+
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            var line = filtered[i];
+            var txt = line.FormattedText.Length > 108 ? line.FormattedText[..108] : line.FormattedText;
+            font.DrawOutlined(sb, txt, 12, topY + 30 + (i * 17), line.Color, scale: 1);
+        }
+
+        // Barra de entrada de texto
+        var inputY = topY + ChatConsoleHeight - 26;
+        DrawPanel(sb, sprites, 8, inputY, mapW - 16, 20, _hud.IsTypingChat ? new Color(36, 40, 52) : new Color(26, 28, 36), _hud.IsTypingChat ? new Color(235, 200, 110) : new Color(80, 85, 100));
+        var prompt = _hud.IsTypingChat
+            ? $"> {_hud.ChatInputBuffer}_"
+            : "[ENTER] Chat (/party invite Nome | /party accept | /party leave)";
+        font.DrawOutlined(sb, prompt, 14, inputY + 5, _hud.IsTypingChat ? Color.White : new Color(150, 160, 175), scale: 1);
+    }
+
+    private void DrawTibiaRightSidebar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        var sideX = ViewCols * TilePx;
+        var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
+        DrawPanel(sb, sprites, sideX, 0, SidebarWidth, GraphicsDevice.Viewport.Height, new Color(28, 30, 36), new Color(150, 122, 68));
+
+        // 1. Minimapa Multi-Andar (114x114) no topo esquerdo da barra lateral + Status/Ouro/Cap à direita
+        DrawMinimap(sb, sprites, self, sideX + 12, 10, 114, 114);
+
+        var infoX = sideX + 134;
+        var heroName = self?.RawNameOrKey ?? "Heroi";
+        if (heroName.Length > 18) heroName = heroName[..18];
+        font.DrawOutlined(sb, heroName, infoX, 12, new Color(255, 224, 140), scale: 1);
+        font.DrawOutlined(sb, $"Nv.{_hud.SelfLevel} | Andar Z:{self?.LogicalPos.Z ?? 0}", infoX, 30, new Color(205, 215, 230), scale: 1);
+        font.DrawOutlined(sb, $"XP: {_hud.SelfXp}/{_hud.SelfNextXp}", infoX, 48, new Color(185, 220, 190), scale: 1);
+        font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoX, 68, new Color(255, 215, 90), scale: 1);
+
+        var freeCap = Math.Max(0, _hud.MaxCapacityOz - _hud.CurrentWeightOz);
+        font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz} oz", infoX, 88, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
+        if (_hud.IsCrosshairArmed)
+            font.DrawOutlined(sb, "MIRA ATIVA (Clique/ESC)", infoX, 108, new Color(64, 235, 255), scale: 1);
+
+        // 2. Barras de Vida e Energia
         var hp = self?.Hp ?? 0;
         var maxHp = Math.Max(1, self?.MaxHp ?? 1);
-        DrawBar(sb, font, sprites, mapW + 14, 64, SidebarWidth - 28, 20, (float)hp / maxHp, new Color(205, 45, 45), $"VIDA {hp}/{maxHp}");
-        DrawBar(sb, font, sprites, mapW + 14, 92, SidebarWidth - 28, 20, (float)_selfResource / Math.Max(1, _selfMaxResource), new Color(65, 130, 235), $"FLUXO {_selfResource}/{_selfMaxResource}");
+        DrawBar(sb, font, sprites, sideX + 12, 132, SidebarWidth - 24, 18, (float)hp / maxHp, new Color(205, 45, 45), $"VIDA {hp}/{maxHp}");
+        DrawBar(sb, font, sprites, sideX + 12, 154, SidebarWidth - 24, 18, (float)_hud.SelfResource / Math.Max(1, _hud.SelfMaxResource), new Color(65, 130, 235), $"FLUXO {_hud.SelfResource}/{_hud.SelfMaxResource}");
 
-        // Battle List Clicável
-        font.DrawOutlined(sb, "BATTLE LIST (Clique p/ Alvo)", mapW + 14, 162, new Color(235, 198, 112), scale: 1);
-        var battleList = GetBattleListEntities();
-        for (var i = 0; i < Math.Min(14, battleList.Count); i++)
+        // 3. Equipamentos (Paperdoll 3x3 = 9 slots) + Posturas de Luta & Perseguição ao lado
+        font.DrawOutlined(sb, "EQUIPAMENTOS & POSTURA", sideX + 12, 182, new Color(235, 198, 112), scale: 1);
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var sx = sideX + 12 + (c * 38);
+                var sy = 200 + (r * 38);
+                DrawPanel(sb, sprites, sx, sy, 35, 35, new Color(36, 39, 48), new Color(98, 104, 118));
+                var slot = PaperdollGrid[r, c];
+                if (slot.HasValue && _hud.EquippedSlots.TryGetValue(slot.Value, out var eq) &&
+                    _hud.Content.Items.TryGetValue(eq.TemplateId, out var eqTmpl))
+                {
+                    sb.Draw(sprites.GetItemTexture(eqTmpl.SpriteItemId), new Rectangle(sx + 2, sy + 2, 31, 31), Color.White);
+                }
+                else
+                {
+                    font.DrawOutlined(sb, PaperdollLabels[r, c], sx + 5, sy + 13, new Color(95, 102, 118), scale: 1);
+                }
+            }
+        }
+
+        // Botões de Luta (Ofensivo, Equilibrado, Defensivo)
+        (FightStance Mode, string Label, Color ActiveCol)[] stances =
+        [
+            (FightStance.Offensive, "OFENSIVO", new Color(135, 38, 38)),
+            (FightStance.Balanced, "EQUILIBR.", new Color(115, 95, 35)),
+            (FightStance.Defensive, "DEFENSIVO", new Color(35, 90, 125))
+        ];
+        for (var i = 0; i < 3; i++)
+        {
+            var act = _hud.Stance == stances[i].Mode;
+            var by = 200 + (i * 38);
+            DrawPanel(sb, sprites, sideX + 136, by, 94, 34, act ? stances[i].ActiveCol : new Color(36, 39, 48), act ? new Color(245, 210, 115) : new Color(85, 90, 105));
+            font.DrawOutlined(sb, stances[i].Label, sideX + 144, by + 11, Color.White, scale: 1);
+        }
+
+        // Botões de Perseguição (Ficar Parado vs Perseguir)
+        (ChaseMode Mode, string Label)[] chases = [(ChaseMode.Stand, "PARADO"), (ChaseMode.Chase, "SEGUIR")];
+        for (var i = 0; i < 2; i++)
+        {
+            var act = _hud.Chase == chases[i].Mode;
+            var by = 200 + (i * 57);
+            DrawPanel(sb, sprites, sideX + 236, by, 94, 53, act ? new Color(42, 108, 62) : new Color(36, 39, 48), act ? new Color(130, 245, 160) : new Color(85, 90, 105));
+            font.DrawOutlined(sb, chases[i].Label, sideX + 252, by + 20, Color.White, scale: 1);
+        }
+
+        // 4. Battle List Clicável
+        font.DrawOutlined(sb, "BATTLE LIST", sideX + 12, 334, new Color(235, 198, 112), scale: 1);
+        var battleList = _hud.GetBattleListEntities();
+        for (var i = 0; i < Math.Min(8, battleList.Count); i++)
         {
             var ent = battleList[i];
-            var ey = 190 + (i * 28);
-            var isLocked = ent.EntityId == _lockedTargetId;
-            DrawPanel(sb, sprites, mapW + 12, ey, SidebarWidth - 24, 24, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(80, 86, 100));
-            var label = $"{ResolveDisplayName(ent.RawNameOrKey)} ({ent.Hp}/{ent.MaxHp})";
-            font.DrawOutlined(sb, label, mapW + 18, ey + 7, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
+            var ey = 352 + (i * 24);
+            var isLocked = ent.EntityId == _hud.LockedTargetId;
+            DrawPanel(sb, sprites, sideX + 12, ey, SidebarWidth - 24, 21, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(75, 80, 95));
+            var label = $"{_hud.ResolveDisplayName(ent.RawNameOrKey)} ({ent.Hp}/{ent.MaxHp})";
+            if (label.Length > 34) label = label[..34];
+            font.DrawOutlined(sb, label, sideX + 18, ey + 5, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
         }
 
-        // Hotbar Inferior de Habilidades (1..3 / F1..F3) com VFX procedural miniatura e cooldown ao vivo
-        DrawPanel(sb, sprites, 0, mapH, mapW, 74, new Color(24, 26, 32), new Color(150, 122, 68));
-        var skills = _content.Skills.Values.Take(3).ToList();
-        for (var i = 0; i < skills.Count; i++)
+        // 5. Inventário / Mochila + Botão de Saque de Corpo Adjacente
+        font.DrawOutlined(sb, "INVENTARIO / MOCHILA", sideX + 12, 558, new Color(235, 198, 112), scale: 1);
+        var nearCorpse = _hud.FindNearestLootableCorpse();
+        if (nearCorpse is not null)
         {
-            var sk = skills[i];
-            var bx = 14 + (i * 305);
-            var by = mapH + 10;
-            var cdRem = Math.Max(0.0, _skillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
-            var exRem = Math.Max(0.0, _exhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
-            var waitSec = Math.Max(cdRem, exRem);
+            DrawPanel(sb, sprites, sideX + 190, 552, SidebarWidth - 202, 22, new Color(85, 68, 24), new Color(255, 215, 85));
+            font.DrawOutlined(sb, "SAQUEAR CORPO", sideX + 198, 557, new Color(255, 240, 160), scale: 1);
+        }
 
-            DrawPanel(sb, sprites, bx, by, 292, 54, waitSec > 0 ? new Color(34, 30, 34) : new Color(40, 45, 58), new Color(175, 145, 84));
-            var vfxSheet = sprites.GetProceduralSkillVfxSheet(sk.Visual);
-            sb.Draw(vfxSheet, new Rectangle(bx + 6, by + 5, 44, 44), new Rectangle(0, 0, 64, 64), Color.White);
+        for (var slotIdx = 0; slotIdx < 20; slotIdx++)
+        {
+            var col = slotIdx % 5;
+            var row = slotIdx / 5;
+            var ix = sideX + 12 + (col * 64);
+            var iy = 580 + (row * 44);
+            DrawPanel(sb, sprites, ix, iy, 58, 40, new Color(34, 37, 46), new Color(82, 88, 102));
 
-            var skName = _content.Glossary.Resolve(sk.NameKey);
-            if (skName.Length > 26) skName = skName[..26];
-            font.DrawOutlined(sb, $"[{i + 1}/F{i + 1}] {skName}", bx + 56, by + 10, Color.White, scale: 1);
-            var sub = waitSec > 0 ? $"RECARGA: {waitSec:F1}s" : $"Custo: {sk.ResourceCost} | Alcance: {sk.RangeSqm} sqm";
-            font.DrawOutlined(sb, sub, bx + 56, by + 30, waitSec > 0 ? new Color(255, 120, 120) : new Color(165, 225, 180), scale: 1);
+            if (slotIdx < _hud.BackpackItems.Count)
+            {
+                var item = _hud.BackpackItems[slotIdx];
+                if (_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
+                {
+                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 4, iy + 4, 32, 32), Color.White);
+                    if (item.Quantity > 1)
+                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 34, iy + 24, new Color(255, 230, 145), scale: 1);
+                }
+            }
         }
     }
 
-    private List<ClientEntityView> GetBattleListEntities()
+    private void DrawMinimap(SpriteBatch sb, GpuSpriteCache sprites, ClientEntityView? self, int x, int y, int w, int h)
     {
-        var self = _entities.GetValueOrDefault(_selfEntityId);
+        DrawPanel(sb, sprites, x, y, w, h, new Color(12, 14, 18), new Color(145, 120, 68));
         if (self is null)
-            return [];
+            return;
 
-        return _entities.Values
-            .Where(e => e.EntityId != _selfEntityId && e.LogicalPos.Z == self.LogicalPos.Z)
-            .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
-            .ThenBy(e => e.EntityId)
-            .ToList();
+        const int cellPx = 3;
+        var halfCols = (w - 8) / (cellPx * 2);
+        var halfRows = (h - 8) / (cellPx * 2);
+        var center = self.LogicalPos;
+
+        for (var dy = -halfRows; dy <= halfRows; dy++)
+        {
+            for (var dx = -halfCols; dx <= halfCols; dx++)
+            {
+                var coord = new TileCoord(center.X + dx, center.Y + dy, center.Z);
+                if (!_hud.ExploredMinimap.TryGetValue(coord, out var t))
+                    continue;
+
+                var c = t switch
+                {
+                    TerrainTileKind.Grass => new Color(46, 125, 50),
+                    TerrainTileKind.TownStone or TerrainTileKind.Road => new Color(158, 158, 158),
+                    TerrainTileKind.Sand => new Color(212, 184, 106),
+                    TerrainTileKind.Water => new Color(30, 100, 200),
+                    TerrainTileKind.StoneWall => new Color(55, 45, 45),
+                    TerrainTileKind.WoodFloor => new Color(141, 110, 75),
+                    TerrainTileKind.DungeonFloor => new Color(95, 88, 82),
+                    TerrainTileKind.StairsDown or TerrainTileKind.StairsUp => new Color(255, 235, 59),
+                    TerrainTileKind.Lava => new Color(230, 81, 0),
+                    TerrainTileKind.TreeBlocked => new Color(27, 77, 32),
+                    _ => new Color(60, 60, 60)
+                };
+
+                var px = x + (w / 2) + (dx * cellPx);
+                var py = y + (h / 2) + (dy * cellPx);
+                sb.Draw(sprites.WhitePixel, new Rectangle(px, py, cellPx, cellPx), c);
+            }
+        }
+
+        // Cruz branca central indicando a posição do jogador
+        sb.Draw(sprites.WhitePixel, new Rectangle(x + (w / 2) - 2, y + (h / 2), 5, 2), Color.White);
+        sb.Draw(sprites.WhitePixel, new Rectangle(x + (w / 2), y + (h / 2) - 2, 2, 5), Color.White);
     }
-
-    private TerrainTileKind LookupClientTerrain(int worldX, int worldY)
-    {
-        var rx = worldX - _viewportTopLeft.X;
-        var ry = worldY - _viewportTopLeft.Y;
-        if (rx < 0 || ry < 0 || rx >= _viewportW || ry >= _viewportH)
-            return TerrainTileKind.Grass;
-
-        var idx = (ry * _viewportW) + rx;
-        return idx >= 0 && idx < _viewportTiles.Length ? (TerrainTileKind)_viewportTiles[idx] : TerrainTileKind.Grass;
-    }
-
-    private string ResolveDisplayName(string rawOrKey) =>
-        _content.Glossary.ContainsKey(rawOrKey) ? _content.Glossary.Resolve(rawOrKey) : rawOrKey;
 
     private bool IsNewKeyPress(KeyboardState kb, Keys key) => kb.IsKeyDown(key) && !_prevKb.IsKeyDown(key);
 
@@ -668,10 +925,10 @@ public sealed class SlopiaRealtimeGame : Game
         sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), new Color(16, 18, 22));
         sb.Draw(sprites.WhitePixel, new Rectangle(x + 2, y + 2, (int)((w - 4) * Math.Clamp(pct, 0f, 1f)), h - 4), fill);
         DrawBorder(sb, sprites, x, y, w, h, 1, new Color(110, 115, 130));
-        font.DrawOutlined(sb, label, x + 8, y + 5, Color.White, scale: 1);
+        font.DrawOutlined(sb, label, x + 8, y + 4, Color.White, scale: 1);
     }
 
-    private static ImmutableWorldContent LoadLocalContentOrEmpty()
+    public static ImmutableWorldContent LoadLocalContentOrEmpty()
     {
         try
         {
@@ -705,11 +962,6 @@ public sealed class SlopiaRealtimeGame : Game
         }
         base.Dispose(disposing);
     }
-}
-
-internal static class EntitySpawnPacketExtensions
-{
-    public static ushort OutfitIdOrDefault(this EntitySpawnPacket p) => p.OutfitOrSpriteId == 0 ? (ushort)128 : p.OutfitOrSpriteId;
 }
 
 public static class Program
