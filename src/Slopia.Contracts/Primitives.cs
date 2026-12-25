@@ -30,7 +30,9 @@ public enum TerrainTileKind : byte
     StairsDown = 8,
     StairsUp = 9,
     Lava = 10,
-    TreeBlocked = 11
+    TreeBlocked = 11,
+    TeleportPortal = 12,
+    ShopCounter = 13
 }
 
 /// <summary>

@@ -79,9 +79,10 @@ public sealed class WorldGrid3D
     {
         TerrainTileKind.TownStone => TileCollisionFlags.Walkable | TileCollisionFlags.ProtectionZone,
         TerrainTileKind.Grass or TerrainTileKind.Road or TerrainTileKind.Sand or TerrainTileKind.WoodFloor
-            or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsDown or TerrainTileKind.StairsUp => TileCollisionFlags.Walkable,
+            or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsDown or TerrainTileKind.StairsUp
+            or TerrainTileKind.TeleportPortal => TileCollisionFlags.Walkable,
         TerrainTileKind.Water or TerrainTileKind.Lava => TileCollisionFlags.None,
-        TerrainTileKind.TreeBlocked => TileCollisionFlags.None,
+        TerrainTileKind.TreeBlocked or TerrainTileKind.ShopCounter => TileCollisionFlags.None,
         TerrainTileKind.StoneWall => TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles,
         _ => TileCollisionFlags.Walkable
     };

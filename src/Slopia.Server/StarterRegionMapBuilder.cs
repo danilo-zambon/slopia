@@ -76,6 +76,23 @@ public static class StarterRegionMapBuilder
 
         grid.SetTerrain(new TileCoord(22, 4, -2), TerrainTileKind.StairsDown);
         grid.SetTerrain(new TileCoord(22, 4, -3), TerrainTileKind.StairsUp);
+
+        // 7. Portais de Teleporte no Templo (Respawn) -> Arena de Treino e Área de Comércio
+        grid.SetTerrain(WorldZonesAndTradeLayout.TempleToTrainingPortal, TerrainTileKind.TeleportPortal);
+        grid.SetTerrain(WorldZonesAndTradeLayout.TempleToTradePortal, TerrainTileKind.TeleportPortal);
+
+        // 8. Arena de Treino (fora de PZ para permitir testar todas as skills, combos e DPS nos Bonecos de Treino!)
+        BuildRoom(grid, minX: 54, maxX: 66, minY: -6, maxY: 6, z: 0, TerrainTileKind.DungeonFloor);
+        grid.SetTerrain(WorldZonesAndTradeLayout.TrainingReturnPortal, TerrainTileKind.TeleportPortal);
+
+        // 9. Área de Comércio (Salão do Mercado em PZ seguro com 5 bancadas separadas por categoria de itens!)
+        BuildRoom(grid, minX: -72, maxX: -46, minY: -7, maxY: 7, z: 0, TerrainTileKind.TownStone);
+        grid.SetTerrain(WorldZonesAndTradeLayout.TradeReturnPortal, TerrainTileKind.TeleportPortal);
+        foreach (var stall in WorldZonesAndTradeLayout.MerchantStalls)
+        {
+            foreach (var counterTile in stall.CounterTiles)
+                grid.SetTerrain(counterTile, TerrainTileKind.ShopCounter);
+        }
     }
 
     private static void BuildRoom(WorldGrid3D grid, int minX, int maxX, int minY, int maxY, sbyte z, TerrainTileKind floor)

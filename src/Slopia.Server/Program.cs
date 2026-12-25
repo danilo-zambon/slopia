@@ -21,6 +21,7 @@ public static class Program
         if (bool.TryParse(Environment.GetEnvironmentVariable("SLOPIA_ENABLE_PVP"), out var envPvp))
             worldLoop.PvpFeatureFlagOverride = envPvp;
         StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
+        worldLoop.PopulateTrainingAndTradeWorldEntities();
 
         // Popula áreas de caça iniciais fora do Templo PZ
         worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(9, -1, 0));

@@ -1108,4 +1108,116 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         Assert.Null(hud.UpdateOutsideSkillHover(null, 12.20));
         Assert.Null(hud.ActiveOutsideSkillTooltipId);
     }
+
+    [Fact]
+    public void TrainingArenaAndTradeHall_Teleports_ImmortalDummy_AndCategoryMerchantsWorkAuthoritatively()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+
+        // 1. Round-trip do protocolo de loja de NPC
+        var intentPkt = new NpcShopActionIntentPacket("npc_shop_potions", 1, "vital_elixir_flask", 5);
+        Assert.Equal(intentPkt, PacketCodec.DecodeFrame(PacketCodec.Encode(intentPkt)));
+
+        var catalogPkt = new NpcShopCatalogSyncPacket("npc_shop_potions", "POCOES & RUNAS - Alquimista Lira", "POCOES & RUNAS",
+            [new NpcShopOfferWireEntry("vital_elixir_flask", 45, 20)]);
+        var decodedCat = Assert.IsType<NpcShopCatalogSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(catalogPkt)));
+        Assert.Equal(catalogPkt.NpcId, decodedCat.NpcId);
+        Assert.Equal(catalogPkt.ShopTitle, decodedCat.ShopTitle);
+        Assert.Equal(catalogPkt.CategoryTag, decodedCat.CategoryTag);
+        Assert.Equal(catalogPkt.Offers, decodedCat.Offers);
+
+        var grid = new WorldGrid3D();
+        StarterRegionMapBuilder.PopulateStarterRegion(grid);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), grid, rngSeed: 1234);
+        loop.PopulateTrainingAndTradeWorldEntities();
+
+        Assert.Equal(TerrainTileKind.TeleportPortal, grid.GetTerrain(WorldZonesAndTradeLayout.TempleToTrainingPortal));
+        Assert.Equal(TerrainTileKind.TeleportPortal, grid.GetTerrain(WorldZonesAndTradeLayout.TempleToTradePortal));
+
+        var hero = new LiveActorState
+        {
+            EntityId = 500,
+            CharacterId = "chr_tp_tester",
+            Name = "PortalTester",
+            Level = 10,
+            Gold = 5000,
+            Hp = 400,
+            MaxHp = 400,
+            BaseAttackPower = 80
+        };
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(-3, -1, 0)));
+        loop.SyncObserverAoi(hero, []);
+
+        // 2. Pisa no teleporte TREINO (-3, -2, 0) -> chega na Arena de Treino perto do Boneco de Treino!
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.North, 1));
+        var tpTrainOut = loop.StepSingleTick();
+        var trainPos = loop.GetActorPosition(hero.EntityId)!.Value;
+        Assert.True(trainPos.ChebyshevDistance2D(WorldZonesAndTradeLayout.TrainingArrivalTile) <= 1);
+        Assert.Contains(tpTrainOut, e => e.TargetEntityId == hero.EntityId && e.Packet is EntitySpawnPacket sp && sp.EntityId == hero.EntityId && sp.Position == trainPos);
+
+        // Boneco de treino existe, recebe dano real, não ataca de volta e não morre!
+        var dummyId = grid.GetOccupyingEntityId(WorldZonesAndTradeLayout.TrainingDummyPrimaryTile);
+        Assert.NotNull(dummyId);
+        var dummy = loop.GetActor(dummyId!.Value)!;
+        Assert.True(dummy.IsTrainingDummy);
+        Assert.True(loop.Grid.TryTeleportEntity(hero.EntityId, new TileCoord(60, 0, 0)));
+        loop.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(dummy.EntityId));
+        for (var t = 0; t < 25; t++)
+            _ = loop.StepSingleTick();
+
+        Assert.True(dummy.Hp < dummy.MaxHp, "Boneco de treino deve registrar dano dos ataques do jogador.");
+        Assert.Equal(400, hero.Hp); // Boneco nunca revida!
+        Assert.Equal(WorldZonesAndTradeLayout.TrainingDummyPrimaryTile, loop.GetActorPosition(dummy.EntityId));
+
+        // 3. Retorna ao Templo e entra no teleporte COMERCIO (3, -2, 0)
+        Assert.True(loop.Grid.TryTeleportEntity(hero.EntityId, new TileCoord(3, -1, 0)));
+        for (var w = 0; w < 6; w++) _ = loop.StepSingleTick();
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.North, 2));
+        _ = loop.StepSingleTick();
+        var tradePos = loop.GetActorPosition(hero.EntityId)!.Value;
+        Assert.True(tradePos.ChebyshevDistance2D(WorldZonesAndTradeLayout.TradeArrivalTile) <= 1);
+        Assert.True(grid.IsProtectionZone(tradePos));
+
+        // 4. Todas as 5 bancadas possuem NPC atrás de ShopCounter com vitrines visíveis e categorias distintas
+        Assert.Equal(5, WorldZonesAndTradeLayout.MerchantStalls.Count);
+        foreach (var stall in WorldZonesAndTradeLayout.MerchantStalls)
+        {
+            Assert.All(stall.CounterTiles, ct => Assert.Equal(TerrainTileKind.ShopCounter, grid.GetTerrain(ct)));
+            Assert.Equal(3, stall.CounterShowcaseSpriteIds.Count);
+            var npcOcc = grid.GetOccupyingEntityId(stall.NpcPosition);
+            Assert.NotNull(npcOcc);
+            var npcActor = loop.GetActor(npcOcc!.Value)!;
+            Assert.True(npcActor.IsNpc);
+            // NPC não pode ser travado como alvo de combate!
+            loop.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(npcActor.EntityId));
+            _ = loop.StepSingleTick();
+            Assert.Equal(0UL, hero.LockedTargetEntityId);
+        }
+
+        // 5. Abre loja de Poções e compra + vende autoritativamente respeitando anti-arbitragem (venda < compra)
+        var potionStall = WorldZonesAndTradeLayout.FindStallByNpcId("npc_shop_potions")!;
+        Assert.True(loop.Grid.TryTeleportEntity(hero.EntityId, new TileCoord(potionStall.NpcPosition.X, potionStall.NpcPosition.Y + 2, 0)));
+        loop.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket(potionStall.NpcId, 0, string.Empty, 0));
+        var openOut = loop.StepSingleTick();
+        var catalog = openOut.Select(e => e.Packet).OfType<NpcShopCatalogSyncPacket>().Single();
+        Assert.Equal("POCOES & RUNAS", catalog.CategoryTag);
+        Assert.NotEmpty(catalog.Offers);
+        Assert.All(catalog.Offers, o => Assert.Equal(EquipmentSlotKind.Consumable, content.Items[o.ItemTemplateId].Slot));
+
+        var offer = catalog.Offers.First(o => o.ItemTemplateId == "vital_elixir_flask");
+        Assert.True(offer.SellPriceGold < offer.BuyPriceGold);
+
+        var goldBeforeBuy = hero.Gold;
+        loop.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket(potionStall.NpcId, 1, offer.ItemTemplateId, 3));
+        _ = loop.StepSingleTick();
+        Assert.Equal(goldBeforeBuy - (offer.BuyPriceGold * 3), hero.Gold);
+        var boughtStack = hero.CarriedItems.First(i => i.TemplateId == offer.ItemTemplateId);
+        Assert.Equal(3, boughtStack.Quantity);
+
+        var goldBeforeSell = hero.Gold;
+        loop.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket(potionStall.NpcId, 2, boughtStack.InstanceId, 1));
+        _ = loop.StepSingleTick();
+        Assert.Equal(goldBeforeSell + offer.SellPriceGold, hero.Gold);
+        Assert.Equal(2, hero.CarriedItems.First(i => i.TemplateId == offer.ItemTemplateId).Quantity);
+    }
 }

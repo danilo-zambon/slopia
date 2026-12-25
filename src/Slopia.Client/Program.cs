@@ -10,6 +10,7 @@ using Slopia.Client.UI;
 using Slopia.Client.Vfx;
 using Slopia.Content;
 using Slopia.Contracts;
+using Slopia.Simulation;
 
 namespace Slopia.Client;
 
@@ -87,6 +88,7 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly SkillTreeModalController _skillTreeModal = new();
     private readonly HotbarSlotConfigModalController _hotbarConfigModal = new();
     private readonly AutoCombatModalController _autoCombatModal = new();
+    private readonly NpcShopModalController _npcShopModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
@@ -304,6 +306,12 @@ public sealed class SlopiaRealtimeGame : Game
             var hbPkt = _hotbarConfigModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
             if (hbPkt is not null)
                 _ = _net.SendAsync(hbPkt);
+        }
+        else if (_hud.InWorld && _hud.ActiveNpcShop is not null)
+        {
+            var shopPkt = _npcShopModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
+            if (shopPkt is not null)
+                _ = _net.SendAsync(shopPkt);
         }
         else if (_hud.InWorld && _autoCombatModal.IsOpen)
         {
@@ -639,6 +647,14 @@ public sealed class SlopiaRealtimeGame : Game
                 return;
             }
 
+            // Clique em NPC Comerciante ou em sua Bancada de Comércio -> abre a loja da categoria!
+            var clickedStall = WorldZonesAndTradeLayout.FindStallAtTile(clickedTile);
+            if (clickedStall is not null)
+            {
+                _ = _net.SendAsync(new NpcShopActionIntentPacket(clickedStall.NpcId, ActionKind: 0, string.Empty, 0));
+                return;
+            }
+
             // Clique em corpo físico adjacente no chão -> saqueia!
             var clickedCorpse = _hud.Corpses.Values.FirstOrDefault(c =>
                 c.Position == clickedTile && c.Position.ChebyshevDistance2D(self.LogicalPos) <= 1);
@@ -952,6 +968,8 @@ public sealed class SlopiaRealtimeGame : Game
                 _autoCombatModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
             if (_hotbarConfigModal.IsOpen)
                 _hotbarConfigModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+            if (_hud.ActiveNpcShop is not null)
+                _npcShopModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
 
             if (!_skillTreeModal.IsOpen && !_settingsMenuOpen && !string.IsNullOrEmpty(_hud.ActiveOutsideSkillTooltipId))
             {
@@ -1366,6 +1384,32 @@ public sealed class SlopiaRealtimeGame : Game
                     var stairH = Math.Max(1, stairTex.Height / 32) * TilePx;
                     sb.Draw(stairTex, new Rectangle(sx + TilePx - stairW, sy + TilePx - stairH, stairW, stairH), Color.White);
                 }
+                else if (terrain == TerrainTileKind.TeleportPortal)
+                {
+                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
+                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
+                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
+                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
+                    var floorKind = GpuSpriteCache.ResolveWallBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
+                    sb.Draw(sprites.GetTerrainTexture(floorKind, 0), new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+
+                    var pulse = 0.85f + (0.15f * MathF.Sin((float)(_nowSec * 5.0)));
+                    sb.Draw(tex, new Rectangle(sx, sy, TilePx, TilePx), Color.White * pulse);
+                }
+                else if (terrain == TerrainTileKind.ShopCounter)
+                {
+                    sb.Draw(sprites.GetTerrainTexture(TerrainTileKind.TownStone, 0), new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+                    var cW = Math.Max(1, tex.Width / 32) * TilePx;
+                    var cH = Math.Max(1, tex.Height / 32) * TilePx;
+                    sb.Draw(tex, new Rectangle(sx + TilePx - cW, sy + TilePx - cH, cW, cH), Color.White);
+
+                    // Vitrine: exibe o item representativo da categoria diretamente EM CIMA da bancada!
+                    if (WorldZonesAndTradeLayout.TryGetCounterShowcaseSprite(new TileCoord(tx, ty, self.LogicalPos.Z), out var showcaseSpr, out _))
+                    {
+                        var itemTex = sprites.GetItemTexture(showcaseSpr);
+                        sb.Draw(itemTex, new Rectangle(sx + 12, sy + 8, TilePx - 24, TilePx - 24), Color.White);
+                    }
+                }
                 else if (terrain == TerrainTileKind.TreeBlocked)
                 {
                     var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
@@ -1478,6 +1522,43 @@ public sealed class SlopiaRealtimeGame : Game
                     : hpColor;
             var nameW = font.MeasureWidth(displayName, 1);
             font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, nameColor, scale: 1);
+        }
+
+        // 4B. Placas Visuais de Portais de Teleporte ([TP] TREINO / COMERCIO / TEMPLO) e Placas de Categorias das Lojas!
+        foreach (var tp in WorldZonesAndTradeLayout.Teleports)
+        {
+            if (tp.Source.Z != self.LogicalPos.Z)
+                continue;
+            var sx = (tp.Source.X * TilePx) - camLeftPx;
+            var sy = (tp.Source.Y * TilePx) - camTopPx;
+            if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
+                continue;
+
+            var tpColor = NpcShopModalController.ParseHexColor(tp.AccentHex, new Color(80, 225, 255));
+            var tpLabel = $"[TP] {tp.ShortLabel}";
+            var tw = font.MeasureWidth(tpLabel, 1);
+            var bx = sx + (TilePx / 2) - (tw / 2) - 5;
+            var by = sy - 20;
+            DrawPanel(sb, sprites, bx, by, tw + 10, 18, new Color(12, 16, 26, 225), tpColor);
+            font.DrawOutlined(sb, tpLabel, bx + 5, by + 4, tpColor, scale: 1);
+        }
+
+        foreach (var stall in WorldZonesAndTradeLayout.MerchantStalls)
+        {
+            if (stall.NpcPosition.Z != self.LogicalPos.Z)
+                continue;
+            var sx = (stall.NpcPosition.X * TilePx) - camLeftPx;
+            var sy = (stall.NpcPosition.Y * TilePx) - camTopPx;
+            if (sx + (TilePx * 2) < 0 || sy + (TilePx * 2) < 0 || sx - TilePx >= mapW || sy - TilePx >= mapH)
+                continue;
+
+            var catColor = NpcShopModalController.ParseHexColor(stall.CategoryColorHex, new Color(255, 224, 140));
+            var sign = $"[ {stall.CategorySign} ]";
+            var sw = font.MeasureWidth(sign, 1);
+            var bx = sx + (TilePx / 2) - (sw / 2) - 6;
+            var by = sy - 42;
+            DrawPanel(sb, sprites, bx, by, sw + 12, 20, new Color(16, 18, 28, 238), catColor);
+            font.DrawOutlined(sb, sign, bx + 6, by + 5, catColor, scale: 1);
         }
 
         // 5. Projéteis Procedurais
@@ -1907,6 +1988,8 @@ public sealed class SlopiaRealtimeGame : Game
                     TerrainTileKind.WoodFloor => new Color(141, 110, 75),
                     TerrainTileKind.DungeonFloor => new Color(95, 88, 82),
                     TerrainTileKind.StairsDown or TerrainTileKind.StairsUp => new Color(255, 235, 59),
+                    TerrainTileKind.TeleportPortal => new Color(64, 228, 255),
+                    TerrainTileKind.ShopCounter => new Color(192, 138, 76),
                     TerrainTileKind.Lava => new Color(230, 81, 0),
                     TerrainTileKind.TreeBlocked => new Color(27, 77, 32),
                     _ => new Color(60, 60, 60)

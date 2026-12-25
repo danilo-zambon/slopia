@@ -29,6 +29,7 @@ public enum PacketOpcode : byte
     UpdateAutoCombatConfigIntent = 0x18,
     DropItemToGroundIntent = 0x19,
     PickupGroundItemIntent = 0x1A,
+    NpcShopActionIntent = 0x1B,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -60,7 +61,8 @@ public enum PacketOpcode : byte
     CharacterHotbarSync = 0x9A,
     AutoCombatConfigSync = 0x9B,
     GroundItemSpawn = 0x9C,
-    GroundItemDespawn = 0x9D
+    GroundItemDespawn = 0x9D,
+    NpcShopCatalogSync = 0x9E
 }
 
 public interface IWirePacket
@@ -546,4 +548,27 @@ public sealed record GroundItemDespawnPacket(
     string GroundItemId) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.GroundItemDespawn;
+}
+
+public sealed record NpcShopOfferWireEntry(
+    string ItemTemplateId,
+    int BuyPriceGold,
+    int SellPriceGold);
+
+public sealed record NpcShopActionIntentPacket(
+    string NpcId,
+    byte ActionKind, // 0 = Abrir catalogo, 1 = Comprar, 2 = Vender
+    string ItemTemplateOrInstanceId,
+    ushort Quantity = 1) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.NpcShopActionIntent;
+}
+
+public sealed record NpcShopCatalogSyncPacket(
+    string NpcId,
+    string ShopTitle,
+    string CategoryTag,
+    IReadOnlyList<NpcShopOfferWireEntry> Offers) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.NpcShopCatalogSync;
 }

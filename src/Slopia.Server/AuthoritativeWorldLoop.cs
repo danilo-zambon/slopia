@@ -16,6 +16,9 @@ public sealed partial class LiveActorState
     public required string Name { get; init; }
     public bool IsMonster { get; init; }
     public bool IsBoss { get; init; }
+    public bool IsTrainingDummy { get; init; }
+    public bool IsNpc { get; init; }
+    public string? NpcShopId { get; init; }
     public int LeashRadiusSqm { get; init; } = 14;
     public ushort TelegraphLeadTicks { get; init; }
     public string? TelegraphSkillId { get; init; }
@@ -454,6 +457,68 @@ public sealed partial class AuthoritativeWorldLoop
         return TrySpawnActor(mon, spawnPos, stepTicks, outbox);
     }
 
+    /// <summary>
+    /// Popula os Bonecos de Treino na Arena de Treino e os 5 NPCs Comerciantes por categoria atrás de suas bancadas na Área de Comércio.
+    /// </summary>
+    public void PopulateTrainingAndTradeWorldEntities(List<OutboundEnvelope>? outbox = null)
+    {
+        var dummies = new (string CharId, string Name, TileCoord Pos)[]
+        {
+            ("dummy_training_main", "Boneco de Treino", WorldZonesAndTradeLayout.TrainingDummyPrimaryTile),
+            ("dummy_training_aoe", "Boneco de Area", WorldZonesAndTradeLayout.TrainingDummySecondaryTile)
+        };
+
+        foreach (var (cid, name, pos) in dummies)
+        {
+            if (_actors.Values.Any(a => string.Equals(a.CharacterId, cid, StringComparison.Ordinal)))
+                continue;
+
+            var dummy = new LiveActorState
+            {
+                EntityId = AllocateEntityId(),
+                CharacterId = cid,
+                Name = name,
+                IsMonster = true,
+                IsTrainingDummy = true,
+                HomeSpawn = pos,
+                OutfitId = 67,
+                FootprintW = 1,
+                FootprintH = 1,
+                Level = 1,
+                Hp = 1_000_000,
+                MaxHp = 1_000_000,
+                BaseAttackPower = 0,
+                BaseDefense = 0,
+                AutoAttackRangeSqm = 0,
+                AggroRadiusSqm = 0
+            };
+            TrySpawnActor(dummy, pos, 20, outbox);
+        }
+
+        foreach (var stall in WorldZonesAndTradeLayout.MerchantStalls)
+        {
+            if (_actors.Values.Any(a => string.Equals(a.NpcShopId, stall.NpcId, StringComparison.Ordinal)))
+                continue;
+
+            var npc = new LiveActorState
+            {
+                EntityId = AllocateEntityId(),
+                CharacterId = stall.NpcId,
+                Name = stall.DisplayName,
+                IsNpc = true,
+                NpcShopId = stall.NpcId,
+                HomeSpawn = stall.NpcPosition,
+                OutfitId = stall.OutfitId,
+                FootprintW = 1,
+                FootprintH = 1,
+                Level = 100,
+                Hp = 10_000,
+                MaxHp = 10_000
+            };
+            TrySpawnActor(npc, stall.NpcPosition, 20, outbox);
+        }
+    }
+
     public void EnqueueIntent(ulong actorEntityId, IWirePacket intent) =>
         _inbound.Enqueue((actorEntityId, intent));
 
@@ -526,6 +591,7 @@ public sealed partial class AuthoritativeWorldLoop
                         break;
                     if (target.TargetEntityId != actor.EntityId &&
                         _actors.TryGetValue(target.TargetEntityId, out var lockedTarget) &&
+                        !lockedTarget.IsNpc &&
                         lockedTarget.Hp > 0 &&
                         _grid.GetEntity(actor.EntityId) is { } selfTargetBody &&
                         _grid.GetEntity(lockedTarget.EntityId) is { } destTargetBody &&
@@ -579,6 +645,10 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case PickupGroundItemIntentPacket pickupItem:
                     HandlePickupGroundItemIntent(actor, pickupItem, content, outbox);
+                    break;
+
+                case NpcShopActionIntentPacket shopAction:
+                    HandleNpcShopActionIntent(actor, shopAction, content, outbox);
                     break;
 
                 case PartyActionIntentPacket partyAct:
@@ -692,7 +762,7 @@ public sealed partial class AuthoritativeWorldLoop
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
 
-        // Monstros nunca pisam em escadas (evita bloqueio de transição e teleporte/sumiço acidental de inimigos)
+        // Monstros nunca pisam em escadas ou portais de teleporte (evita bloqueio e sumiço acidental de inimigos)
         if (actor.IsMonster && !actor.IsSummon)
         {
             for (var fy = 0; fy < bodyBefore.FootprintH; fy++)
@@ -700,7 +770,7 @@ public sealed partial class AuthoritativeWorldLoop
                 for (var fx = 0; fx < bodyBefore.FootprintW; fx++)
                 {
                     var footTile = _grid.GetTerrain(new TileCoord(intended.X + fx, intended.Y + fy, intended.Z));
-                    if (footTile is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp)
+                    if (footTile is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
                         return false;
                 }
             }
@@ -753,6 +823,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         var steppedTerrain = _grid.GetTerrain(to);
+        var teleportedByPortal = false;
+        string? portalAnnouncement = null;
         if (IsHumanPlayer(actor))
         {
             if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
@@ -767,20 +839,31 @@ public sealed partial class AuthoritativeWorldLoop
                 if (_grid.TryTeleportEntity(actor.EntityId, upper))
                     to = upper;
             }
+            else if (steppedTerrain == TerrainTileKind.TeleportPortal &&
+                     WorldZonesAndTradeLayout.TryGetTeleportAt(to, out var tpLink))
+            {
+                var dest = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, tpLink.Destination, actor.FootprintW, actor.FootprintH);
+                if (_grid.TryTeleportEntity(actor.EntityId, dest))
+                {
+                    to = dest;
+                    teleportedByPortal = true;
+                    portalAnnouncement = tpLink.DestinationAnnouncement;
+                }
+            }
         }
 
         _aoi.Upsert(actor.EntityId, to);
         var body = _grid.GetEntity(actor.EntityId)!;
 
-        if (from.Z == to.Z)
+        if (from.Z == to.Z && !teleportedByPortal)
         {
             BroadcastToAoiPlayers(to, new EntityStepPacket(actor.EntityId, from, to, body.Facing, stepTicks), outbox);
         }
         else
         {
-            // Ao trocar de andar: limpa o alvo travado deste ator e de qualquer entidade no andar antigo que o mirava,
+            // Ao trocar de andar ou usar portal de teleporte: limpa o alvo travado deste ator e de qualquer entidade antiga,
             // remove o ID do KnownAoiEntities de observadores anteriores (evitando entidades permanentemente invisíveis)
-            // e envia um EntitySpawnPacket atualizado para o próprio jogador sincronizar o novo Z imediatamente!
+            // e envia um EntitySpawnPacket atualizado para o próprio jogador sincronizar o novo local imediatamente!
             actor.LockedTargetEntityId = 0;
             foreach (var other in _actors.Values)
             {
@@ -796,6 +879,8 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 actor.KnownAoiEntities.Add(actor.EntityId);
                 outbox.Add(new OutboundEnvelope(actor.EntityId, BuildSpawnPacket(actor, body)));
+                if (!string.IsNullOrEmpty(portalAnnouncement))
+                    outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, portalAnnouncement)));
             }
 
             BroadcastSpawnToNearbyPlayers(actor, to, outbox);
@@ -803,7 +888,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (IsHumanPlayer(actor))
         {
-            SendViewportIfMovedFar(actor, to, force: from.Z != to.Z, outbox);
+            SendViewportIfMovedFar(actor, to, force: from.Z != to.Z || teleportedByPortal, outbox);
             SyncObserverAoi(actor, outbox);
         }
         else
@@ -2750,6 +2835,134 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    private void HandleNpcShopActionIntent(
+        LiveActorState actor,
+        NpcShopActionIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        var stall = WorldZonesAndTradeLayout.FindStallByNpcId(req.NpcId);
+        if (stall is null)
+            return;
+
+        var body = _grid.GetEntity(actor.EntityId);
+        if (body is null || !body.Position.IsSameFloor(stall.NpcPosition))
+            return;
+
+        var nearNpcOrCounter = body.Position.ChebyshevDistance2D(stall.NpcPosition) <= 3 ||
+            stall.CounterTiles.Any(ct => body.Position.IsSameFloor(ct) && body.Position.ChebyshevDistance2D(ct) <= 2);
+        if (!nearNpcOrCounter)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Chegue mais perto da bancada para negociar com este vendedor.")));
+            return;
+        }
+
+        var stallItems = WorldZonesAndTradeLayout.GetStallItems(stall, content);
+
+        if (req.ActionKind == 0)
+        {
+            var offers = stallItems
+                .Select(it =>
+                {
+                    var (buy, sell) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(it.BaseGoldValue, currentStock: 10, targetStock: 10, playerReputation: 0);
+                    return new NpcShopOfferWireEntry(it.Id, buy, sell);
+                })
+                .ToList();
+
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new NpcShopCatalogSyncPacket(stall.NpcId, $"{stall.CategorySign} - {stall.DisplayName}", stall.CategorySign, offers)));
+            return;
+        }
+
+        if (req.ActionKind == 1)
+        {
+            var tmpl = stallItems.FirstOrDefault(i => string.Equals(i.Id, req.ItemTemplateOrInstanceId, StringComparison.Ordinal));
+            if (tmpl is null)
+                return;
+
+            var qty = Math.Clamp((int)req.Quantity, 1, tmpl.Slot == EquipmentSlotKind.Consumable ? 20 : 1);
+            var (buyUnit, _) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(tmpl.BaseGoldValue, currentStock: 10, targetStock: 10, playerReputation: 0);
+            var totalCost = buyUnit * qty;
+
+            if (actor.Gold < totalCost)
+            {
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Ouro insuficiente ({actor.Gold}/{totalCost}g).")));
+                return;
+            }
+
+            var unitOz = Math.Max(1, tmpl.WeightOz);
+            var maxCapOz = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(actor.Level, actor.Might, content.CombatRules);
+            var curWeightOz = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(actor.CarriedItems, content.Items);
+            if (curWeightOz + (unitOz * qty) > maxCapOz)
+            {
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) insuficiente para comprar este item.")));
+                return;
+            }
+
+            var isStackable = tmpl.Slot == EquipmentSlotKind.Consumable;
+            var existingIdx = isStackable
+                ? actor.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == tmpl.Id)
+                : -1;
+
+            if (existingIdx < 0)
+            {
+                var backpackCount = actor.CarriedItems.Count(i => !i.EquippedSlot.HasValue);
+                if (backpackCount >= EconomyPvpAndWorldRules.MaxBackpackSlots)
+                {
+                    outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Mochila cheia ({EconomyPvpAndWorldRules.MaxBackpackSlots}/{EconomyPvpAndWorldRules.MaxBackpackSlots} slots).")));
+                    return;
+                }
+                var instId = $"shop_{AllocateObjectSequence()}";
+                var created = isStackable
+                    ? new OwnedItemStack(instId, tmpl.Id, qty, null)
+                    : EconomyPvpAndWorldRules.CreateRolledItemInstance(instId, tmpl, content.ItemSkillRules, _rng, quantity: 1);
+                actor.CarriedItems.Add(created);
+            }
+            else
+            {
+                var ex = actor.CarriedItems[existingIdx];
+                actor.CarriedItems[existingIdx] = ex with { Quantity = ex.Quantity + qty };
+            }
+
+            actor.Gold -= totalCost;
+            SendInventorySync(actor, outbox);
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Comprou {qty}x {content.Glossary.Resolve(tmpl.NameKey)} por {totalCost}g.")));
+            return;
+        }
+
+        if (req.ActionKind == 2)
+        {
+            var idx = actor.CarriedItems.FindIndex(i => string.Equals(i.InstanceId, req.ItemTemplateOrInstanceId, StringComparison.Ordinal));
+            if (idx < 0)
+                return;
+
+            var stack = actor.CarriedItems[idx];
+            if (!content.Items.TryGetValue(stack.TemplateId, out var tmpl) || !stall.AcceptedSlots.Contains(tmpl.Slot))
+            {
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Este vendedor negocia apenas itens da categoria {stall.CategorySign}.")));
+                return;
+            }
+
+            var (_, sellUnit) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(tmpl.BaseGoldValue, currentStock: 10, targetStock: 10, playerReputation: 0);
+            var sellQty = Math.Clamp((int)req.Quantity, 1, Math.Max(1, stack.Quantity));
+            var totalGold = Math.Max(1, sellUnit * sellQty);
+
+            var wasEquipped = stack.EquippedSlot.HasValue;
+            if (sellQty >= stack.Quantity)
+                actor.CarriedItems.RemoveAt(idx);
+            else
+                actor.CarriedItems[idx] = stack with { Quantity = stack.Quantity - sellQty };
+
+            if (wasEquipped)
+                RecalculateEquipmentBonuses(actor, content);
+
+            actor.Gold += totalGold;
+            SendInventorySync(actor, outbox);
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Vendeu {sellQty}x {content.Glossary.Resolve(tmpl.NameKey)} por {totalGold}g.")));
+        }
+    }
+
     private void StepScheduledGroundItemCleanup(List<OutboundEnvelope> outbox)
     {
         var interval = GroundCleanIntervalTicks;
@@ -2876,7 +3089,7 @@ public sealed partial class AuthoritativeWorldLoop
         for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
             var attacker = _tickActorBuffer[idx];
-            if (attacker.Hp <= 0 || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick ||
+            if (attacker.Hp <= 0 || attacker.IsNpc || attacker.IsTrainingDummy || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick ||
                 attacker.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(attacker) || CurrentTick < attacker.SkippedTimeActiveUntilTick ||
                 attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
                 continue;
@@ -2936,7 +3149,7 @@ public sealed partial class AuthoritativeWorldLoop
         IReadOnlyList<string>? perceptionCuttableTags = null,
         bool requireSameFloor = true)
     {
-        if (target.Hp <= 0)
+        if (target.Hp <= 0 || target.IsNpc)
             return;
 
         // Proteção absoluta contra ataques entre andares diferentes (Z distinto)
@@ -3057,6 +3270,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         target.Hp = Math.Max(0, target.Hp - finalDmg);
+        if (target.IsTrainingDummy && target.Hp < 250_000)
+            target.Hp = target.MaxHp;
 
         // Cura Guardada (P03/M026): se liberada e alvo sobreviveu ao hit atômico, regenera imediatamente do reservatório!
         if (target.Hp > 0 && finalDmg > 0 && target.BankedHealReleaseActive && target.BankedHealPool > 0 && !target.ForbidSelfHealFromVow)
@@ -3479,7 +3694,7 @@ public sealed partial class AuthoritativeWorldLoop
         for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
             var aiActor = _tickActorBuffer[idx];
-            if ((!aiActor.IsMonster && !aiActor.IsSummon) || aiActor.Hp <= 0 || !_actors.ContainsKey(aiActor.EntityId))
+            if ((!aiActor.IsMonster && !aiActor.IsSummon) || aiActor.IsTrainingDummy || aiActor.IsNpc || aiActor.Hp <= 0 || !_actors.ContainsKey(aiActor.EntityId))
                 continue;
             if (CurrentTick < aiActor.MovementLockedUntilTick || aiActor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(aiActor))
                 continue;
@@ -3804,7 +4019,7 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    private static bool IsHumanPlayer(LiveActorState actor) => !actor.IsMonster && !actor.IsSummon;
+    private static bool IsHumanPlayer(LiveActorState actor) => !actor.IsMonster && !actor.IsSummon && !actor.IsNpc;
 
     private static double GetStanceAttackMultiplier(FightStance stance, CombatRulesDefinition rules) => stance switch
     {
@@ -4012,6 +4227,9 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool CanActorOffensivelyTarget(LiveActorState attacker, LiveActorState target)
     {
+        if (attacker.IsNpc || target.IsNpc)
+            return false;
+
         var effAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var owner) ? owner : attacker;
         var effTarget = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var tOwner) ? tOwner : target;
 

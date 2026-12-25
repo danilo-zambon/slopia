@@ -458,6 +458,26 @@ public static class PacketCodec
                 WriteString(w, p.GroundItemId ?? string.Empty);
                 break;
 
+            case NpcShopActionIntentPacket p:
+                WriteString(w, p.NpcId ?? string.Empty);
+                WriteByte(w, p.ActionKind);
+                WriteString(w, p.ItemTemplateOrInstanceId ?? string.Empty);
+                WriteUInt16(w, p.Quantity);
+                break;
+
+            case NpcShopCatalogSyncPacket p:
+                WriteString(w, p.NpcId ?? string.Empty);
+                WriteString(w, p.ShopTitle ?? string.Empty);
+                WriteString(w, p.CategoryTag ?? string.Empty);
+                WriteInt32(w, p.Offers.Count);
+                foreach (var o in p.Offers)
+                {
+                    WriteString(w, o.ItemTemplateId ?? string.Empty);
+                    WriteInt32(w, o.BuyPriceGold);
+                    WriteInt32(w, o.SellPriceGold);
+                }
+                break;
+
             case CharacterAttributesSyncPacket p:
                 WriteInt32(w, p.Level);
                 WriteInt32(w, p.SpentPoints);
@@ -888,6 +908,23 @@ public static class PacketCodec
 
             case PacketOpcode.GroundItemDespawn:
                 return new GroundItemDespawnPacket(r.ReadString());
+
+            case PacketOpcode.NpcShopActionIntent:
+                return new NpcShopActionIntentPacket(r.ReadString(), r.ReadByte(), r.ReadString(), r.ReadUInt16());
+
+            case PacketOpcode.NpcShopCatalogSync:
+            {
+                var npcId = r.ReadString();
+                var title = r.ReadString();
+                var cat = r.ReadString();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 256)
+                    throw new InvalidDataException($"Quantidade inválida de ofertas NPC: {count}");
+                var offers = new List<NpcShopOfferWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                    offers.Add(new NpcShopOfferWireEntry(r.ReadString(), r.ReadInt32(), r.ReadInt32()));
+                return new NpcShopCatalogSyncPacket(npcId, title, cat, offers);
+            }
 
             case PacketOpcode.CharacterAttributesSync:
                 return new CharacterAttributesSyncPacket(

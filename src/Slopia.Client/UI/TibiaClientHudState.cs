@@ -142,6 +142,7 @@ public sealed class TibiaClientHudState
     public Dictionary<ulong, ClientEntityView> Entities { get; } = [];
     public Dictionary<string, ClientCorpseView> Corpses { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
+    public NpcShopCatalogSyncPacket? ActiveNpcShop { get; private set; }
     public string? RedScreenAlertText { get; private set; }
     public double RedScreenAlertUntilSec { get; private set; }
 
@@ -600,6 +601,8 @@ public sealed class TibiaClientHudState
         ArmedCrosshairSkillId = null;
     }
 
+    public void CloseNpcShop() => ActiveNpcShop = null;
+
     public void CancelCrosshair()
     {
         ArmedCrosshairSkillId = null;
@@ -641,6 +644,7 @@ public sealed class TibiaClientHudState
         Entities.Clear();
         Corpses.Clear();
         GroundItems.Clear();
+        ActiveNpcShop = null;
         RedScreenAlertText = null;
         RedScreenAlertUntilSec = 0;
         _hoveredOutsideSkillId = null;
@@ -707,9 +711,9 @@ public sealed class TibiaClientHudState
                 break;
 
             case EntitySpawnPacket sp:
-                var changedSelfFloor = sp.EntityId == SelfEntityId &&
+                var changedSelfFloorOrTeleported = sp.EntityId == SelfEntityId &&
                     Entities.TryGetValue(SelfEntityId, out var prevSelf) &&
-                    prevSelf.LogicalPos.Z != sp.Position.Z;
+                    (prevSelf.LogicalPos.Z != sp.Position.Z || prevSelf.LogicalPos.ChebyshevDistance2D(sp.Position) > 3);
                 Entities[sp.EntityId] = new ClientEntityView
                 {
                     EntityId = sp.EntityId,
@@ -727,9 +731,10 @@ public sealed class TibiaClientHudState
                     MaxHp = sp.MaxHp,
                     AggressorMark = sp.AggressorMark
                 };
-                if (changedSelfFloor)
+                if (changedSelfFloorOrTeleported)
                 {
                     LockedTargetId = 0;
+                    ActiveNpcShop = null;
                     ActiveVfx.Clear();
                     Projectiles.Clear();
                     Splats.Clear();
@@ -896,6 +901,10 @@ public sealed class TibiaClientHudState
 
             case GroundItemDespawnPacket gid:
                 GroundItems.Remove(gid.GroundItemId);
+                break;
+
+            case NpcShopCatalogSyncPacket shopSync:
+                ActiveNpcShop = shopSync;
                 break;
 
             case SpeechBubblePacket spk:

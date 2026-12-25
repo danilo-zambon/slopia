@@ -304,6 +304,8 @@ public sealed class GpuSpriteCache : IDisposable
                 TerrainTileKind.StairsUp => GetStairsItemIdCandidates(StairsVisualPiece.StoneUp, isFull),
                 TerrainTileKind.Lava => isFull ? [728, 727] : [2261, 159],
                 TerrainTileKind.TreeBlocked => isFull ? [3614, 3615, 2700] : [2584, 106],
+                TerrainTileKind.TeleportPortal => isFull ? [1949, 1959] : [1122, 1121],
+                TerrainTileKind.ShopCounter => isFull ? [2320, 2321, 2312] : [1104, 1189],
                 _ => [106]
             };
 
