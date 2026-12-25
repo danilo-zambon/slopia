@@ -36,6 +36,21 @@ public sealed record StoredCharacterItem(
     int Quantity,
     IReadOnlyList<string>? RolledSkillIds = null);
 
+public sealed record CharacterPersistenceSnapshot(
+    string CharacterId,
+    TileCoord Position,
+    int Level,
+    long Xp,
+    int Hp,
+    int MaxHp,
+    int Gold,
+    string VocationId,
+    ulong TreeSeed,
+    IReadOnlyList<string> IndividualityIds,
+    IReadOnlyList<string> AllocatedNodeIds,
+    int RespecCount,
+    IReadOnlyList<OwnedItemStack> CarriedItems);
+
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
 /// com migração incremental v1 -> v2 NÃO-DESTRUTIVA (ZERO DROP TABLE) e canal Write-Behind assíncrono.
@@ -885,6 +900,107 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", characterId);
             await cmd.ExecuteNonQueryAsync(ct);
+        });
+    }
+
+    /// <summary>
+    /// Enfileira checkpoint completo e atômico do personagem fora do tick de 20 Hz:
+    /// persiste posição, nível, XP, HP/MaxHP, ouro, árvore de 6 caminhos e inventário/equipamentos
+    /// sem afetar itens armazenados no Depot.
+    /// </summary>
+    public void EnqueueFullCharacterCheckpoint(CharacterPersistenceSnapshot snapshot)
+    {
+        _writeBehindQueue.Writer.TryWrite(async ct =>
+        {
+            await using var conn = new SqliteConnection(_connectionString);
+            await conn.OpenAsync(ct);
+            await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    UPDATE characters
+                    SET x = $x, y = $y, z = $z,
+                        level = $lvl, xp = $xp,
+                        hp = $hp, max_hp = $maxHp,
+                        gold = $gold,
+                        vocation_id = $voc,
+                        tree_seed = $seed,
+                        individualities_json = $inds,
+                        allocated_nodes_json = $alloc,
+                        respec_count = $respec,
+                        updated_at_utc = $now
+                    WHERE character_id = $id;
+                    """;
+                cmd.Parameters.AddWithValue("$x", snapshot.Position.X);
+                cmd.Parameters.AddWithValue("$y", snapshot.Position.Y);
+                cmd.Parameters.AddWithValue("$z", (int)snapshot.Position.Z);
+                cmd.Parameters.AddWithValue("$lvl", snapshot.Level);
+                cmd.Parameters.AddWithValue("$xp", snapshot.Xp);
+                cmd.Parameters.AddWithValue("$hp", snapshot.Hp);
+                cmd.Parameters.AddWithValue("$maxHp", snapshot.MaxHp);
+                cmd.Parameters.AddWithValue("$gold", snapshot.Gold);
+                cmd.Parameters.AddWithValue("$voc", snapshot.VocationId);
+                cmd.Parameters.AddWithValue("$seed", unchecked((long)snapshot.TreeSeed));
+                cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(snapshot.IndividualityIds));
+                cmd.Parameters.AddWithValue("$alloc", JsonSerializer.Serialize(snapshot.AllocatedNodeIds));
+                cmd.Parameters.AddWithValue("$respec", snapshot.RespecCount);
+                cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // Substitui apenas itens carregados ('inventory' e 'equipped'), preservando integralmente o 'depot'
+            await using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = """
+                    DELETE FROM character_items
+                    WHERE character_id = $chr AND storage_location IN ('inventory', 'equipped');
+                    """;
+                del.Parameters.AddWithValue("$chr", snapshot.CharacterId);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            foreach (var item in snapshot.CarriedItems)
+            {
+                var loc = item.EquippedSlot.HasValue ? "equipped" : "inventory";
+                var rolled = item.RolledSkillIds ?? [];
+
+                await using (var ins = conn.CreateCommand())
+                {
+                    ins.Transaction = tx;
+                    ins.CommandText = """
+                        INSERT OR REPLACE INTO character_items (
+                            instance_id, character_id, template_id, storage_location, equipped_slot, quantity, rolled_skills_json
+                        ) VALUES ($id, $chr, $tmpl, $loc, $slot, $qty, $rolled);
+                        """;
+                    ins.Parameters.AddWithValue("$id", item.InstanceId);
+                    ins.Parameters.AddWithValue("$chr", snapshot.CharacterId);
+                    ins.Parameters.AddWithValue("$tmpl", item.TemplateId);
+                    ins.Parameters.AddWithValue("$loc", loc);
+                    ins.Parameters.AddWithValue("$slot", item.EquippedSlot.HasValue ? (object)(int)item.EquippedSlot.Value : DBNull.Value);
+                    ins.Parameters.AddWithValue("$qty", Math.Max(1, item.Quantity));
+                    ins.Parameters.AddWithValue("$rolled", JsonSerializer.Serialize(rolled));
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+
+                foreach (var skillId in rolled)
+                {
+                    await using var link = conn.CreateCommand();
+                    link.Transaction = tx;
+                    link.CommandText = """
+                        INSERT OR IGNORE INTO character_item_skills (instance_id, skill_id)
+                        SELECT $inst, $sid WHERE EXISTS (SELECT 1 FROM skill_scope_registry WHERE skill_id = $sid AND scope = 'Item');
+                        """;
+                    link.Parameters.AddWithValue("$inst", item.InstanceId);
+                    link.Parameters.AddWithValue("$sid", skillId);
+                    await link.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            await tx.CommitAsync(ct);
         });
     }
 

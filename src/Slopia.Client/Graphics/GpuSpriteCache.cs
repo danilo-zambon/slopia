@@ -19,7 +19,7 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
-    private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1), Texture2D> _vfxCache = [];
+    private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
 
     public Texture2D WhitePixel => _whitePixel;
 
@@ -78,7 +78,18 @@ public sealed class GpuSpriteCache : IDisposable
 
     public Texture2D GetProceduralSkillVfxSheet(SkillVisualSpec spec)
     {
-        var key = (spec.Archetype, spec.Seed, spec.PrimaryColorHex);
+        var key = (
+            spec.Archetype,
+            spec.Seed,
+            spec.PrimaryColorHex,
+            spec.SecondaryColorHex,
+            spec.AccentColorHex,
+            spec.OutlineColorHex,
+            spec.FrameCount,
+            spec.Scale,
+            spec.ProjectileArchetype,
+            spec.ImpactArchetype,
+            spec.AreaArchetype);
         if (_vfxCache.TryGetValue(key, out var cached))
             return cached;
 

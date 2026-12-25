@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using Slopia.Contracts;
 using Slopia.Simulation;
 
@@ -9,23 +10,31 @@ namespace Slopia.Server;
 /// <summary>
 /// Servidor TCP concorrente em tempo real com TCP_NODELAY:
 /// Gerencia autenticação de Contas (1:N Personagens), seleção/criação de personagem,
-/// enfileiramento de intenções no loop de 20 Hz e despacho assíncrono dos deltas AOI.
+/// enfileiramento de intenções no loop de 20 Hz e despacho assíncrono não-bloqueante dos deltas AOI.
 /// </summary>
 public sealed class TcpRealtimeServer : IAsyncDisposable
 {
     private readonly TcpListener _listener;
     private readonly AuthoritativeWorldLoop _worldLoop;
     private readonly RelationalAccountStore? _accountStore;
+    private readonly ServerSecurityAndAntiBotGuard _securityGuard;
     private readonly ConcurrentDictionary<ulong, ClientSession> _activeActorSessions = new();
+    private readonly ConcurrentDictionary<string, ulong> _onlineCharacterIds = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _cts = new();
     private Task? _acceptLoopTask;
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    public TcpRealtimeServer(IPAddress bindAddress, int port, AuthoritativeWorldLoop worldLoop, RelationalAccountStore? accountStore = null)
+    public TcpRealtimeServer(
+        IPAddress bindAddress,
+        int port,
+        AuthoritativeWorldLoop worldLoop,
+        RelationalAccountStore? accountStore = null,
+        ServerSecurityAndAntiBotGuard? securityGuard = null)
     {
         _worldLoop = worldLoop;
         _accountStore = accountStore;
+        _securityGuard = securityGuard ?? new ServerSecurityAndAntiBotGuard(maxIntentsPerSecond: 60, maxInvalidPackets: 20);
         _listener = new TcpListener(bindAddress, port);
         _listener.Server.NoDelay = true;
     }
@@ -38,14 +47,19 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_cts.Token));
     }
 
-    public async Task DispatchTickOutboxAsync(IReadOnlyList<OutboundEnvelope> outbox, CancellationToken ct = default)
+    /// <summary>
+    /// Enfileira pacotes no canal assíncrono de cada sessão sem bloquear o loop de 20 Hz.
+    /// Clientes travados cuja fila de saída exceder o limite são desconectados sem afetar os demais.
+    /// </summary>
+    public Task DispatchTickOutboxAsync(IReadOnlyList<OutboundEnvelope> outbox, CancellationToken ct = default)
     {
         for (var i = 0; i < outbox.Count; i++)
         {
             var env = outbox[i];
             if (_activeActorSessions.TryGetValue(env.TargetEntityId, out var session))
-                await session.SendPacketAsync(env.Packet, ct);
+                session.TryEnqueuePacket(env.Packet);
         }
+        return Task.CompletedTask;
     }
 
     public async Task AcceptSingleHandshakeStepAsync(CancellationToken ct = default)
@@ -97,21 +111,33 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
     private async Task HandleClientLifecycleAsync(TcpClient tcpClient, CancellationToken ct)
     {
-        var session = new ClientSession(tcpClient);
+        var session = new ClientSession(tcpClient, _cts.Token);
+        var sessionKey = $"sess_{Guid.NewGuid():N}";
         string? authenticatedAccountId = null;
         ulong boundEntityId = 0;
         string? boundCharacterId = null;
 
         try
         {
+            const int maxFrameBytes = PacketCodec.HeaderSize + PacketCodec.MaxPayloadBytes;
             var buffer = new byte[16 * 1024];
             var filled = 0;
 
             while (!ct.IsCancellationRequested && tcpClient.Connected)
             {
-                while (PacketCodec.TryPeekFrameLength(buffer.AsSpan(0, filled), out var frameBytes))
+                while (TryPeekOrGrow(ref buffer, filled, maxFrameBytes, out var frameBytes))
                 {
-                    var packet = PacketCodec.DecodeFrame(buffer.AsSpan(0, frameBytes));
+                    IWirePacket packet;
+                    try
+                    {
+                        packet = PacketCodec.DecodeFrame(buffer.AsSpan(0, frameBytes));
+                    }
+                    catch (InvalidDataException)
+                    {
+                        _securityGuard.RecordInvalidPacket(sessionKey);
+                        throw;
+                    }
+
                     var remaining = filled - frameBytes;
                     if (remaining > 0)
                         buffer.AsSpan(frameBytes, remaining).CopyTo(buffer);
@@ -142,6 +168,16 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                     }
                 }
 
+                if (filled == buffer.Length)
+                {
+                    if (buffer.Length >= maxFrameBytes)
+                    {
+                        _securityGuard.RecordInvalidPacket(sessionKey);
+                        break;
+                    }
+                    Array.Resize(ref buffer, Math.Min(maxFrameBytes, buffer.Length * 2));
+                }
+
                 var read = await session.Stream.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), ct);
                 if (read == 0)
                     break;
@@ -153,24 +189,53 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         }
         finally
         {
+            _securityGuard.RemoveSession(sessionKey);
+
             if (boundEntityId != 0)
             {
                 _activeActorSessions.TryRemove(boundEntityId, out _);
-                if (_accountStore is not null && boundCharacterId is not null)
+                if (_accountStore is not null)
                 {
-                    var actor = _worldLoop.GetActor(boundEntityId);
-                    var pos = _worldLoop.Grid.GetEntity(boundEntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
-                    if (actor is not null)
-                        _accountStore.EnqueueCheckpoint(boundCharacterId, pos, actor.Hp, actor.Xp);
+                    var snapshot = _worldLoop.CaptureCharacterPersistenceSnapshot(boundEntityId);
+                    if (snapshot is not null)
+                        _accountStore.EnqueueFullCharacterCheckpoint(snapshot);
                 }
 
-                var despawnOutbox = new List<OutboundEnvelope>();
-                _worldLoop.DespawnActor(boundEntityId, despawnOutbox);
-                await DispatchTickOutboxAsync(despawnOutbox, CancellationToken.None);
+                if (_worldLoop.CanLogoutSafely(boundEntityId))
+                {
+                    if (boundCharacterId is not null)
+                        _onlineCharacterIds.TryRemove(boundCharacterId, out _);
+
+                    var despawnOutbox = new List<OutboundEnvelope>();
+                    _worldLoop.DespawnActor(boundEntityId, despawnOutbox);
+                    await DispatchTickOutboxAsync(despawnOutbox, CancellationToken.None);
+                }
+                else
+                {
+                    // Em Combat Lock ou com marca de Agressor: personagem permanece no mundo até expirar o bloqueio!
+                    _worldLoop.ScheduleCombatLogout(boundEntityId);
+                }
             }
 
             await session.DisposeAsync();
         }
+    }
+
+    private static bool TryPeekOrGrow(ref byte[] buffer, int filled, int maxFrameBytes, out int frameBytes)
+    {
+        if (filled < PacketCodec.HeaderSize)
+        {
+            frameBytes = 0;
+            return false;
+        }
+
+        if (PacketCodec.TryPeekFrameLength(buffer.AsSpan(0, filled), out frameBytes))
+            return true;
+
+        if (frameBytes > buffer.Length && frameBytes <= maxFrameBytes)
+            Array.Resize(ref buffer, Math.Min(maxFrameBytes, Math.Max(frameBytes, buffer.Length * 2)));
+
+        return false;
     }
 
     private async Task<string?> HandleAuthPacketAsync(ClientSession session, AuthenticateAccountPacket auth, CancellationToken ct)
@@ -277,7 +342,21 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
         chosen ??= new CharacterRecord(characterId, accountId, $"Hero_{_worldLoop.CurrentTick % 999}", 1, 0, "breath_cadence", "umbral_vessel", StarterRegionMapBuilder.TempleSpawn, 150, 150);
 
+        // Limpa eventual registro órfão de um combat-logout que já foi despawnado pelo tick loop
+        if (_onlineCharacterIds.TryGetValue(chosen.CharacterId, out var existingEid) &&
+            _worldLoop.GetActor(existingEid) is null)
+        {
+            _onlineCharacterIds.TryRemove(chosen.CharacterId, out _);
+        }
+
+        // Impede login simultâneo duplicado no mesmo personagem (previne duplicação de itens e corrupção de estado)
         var entityId = _worldLoop.AllocateEntityId();
+        if (!_onlineCharacterIds.TryAdd(chosen.CharacterId, entityId))
+        {
+            await session.SendPacketAsync(new AuthResultPacket(false, "auth.character_already_online", accountId, []), ct);
+            return (0UL, null);
+        }
+
         var actor = new LiveActorState
         {
             EntityId = entityId,
@@ -315,7 +394,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
         var initialOutbox = new List<OutboundEnvelope>();
         _worldLoop.TrySpawnActor(actor, chosen.Position, baseStepTicks: 4, initialOutbox);
-        var actualPos = _worldLoop.Grid.GetEntity(entityId)?.Position ?? chosen.Position;
+        var actualPos = _worldLoop.GetActorPosition(entityId) ?? chosen.Position;
 
         await session.SendPacketAsync(
             new EnterWorldPacket(entityId, _worldLoop.CurrentTick, 20, actualPos, _worldLoop.CurrentContent.ContentHash),
@@ -339,37 +418,83 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         _cts.Dispose();
     }
 
-    private sealed class ClientSession(TcpClient client) : IAsyncDisposable
+    private sealed class ClientSession : IAsyncDisposable
     {
-        private readonly SemaphoreSlim _writeLock = new(1, 1);
-        public NetworkStream Stream { get; } = client.GetStream();
+        private readonly TcpClient _client;
+        private readonly Channel<byte[]> _outbound;
+        private readonly CancellationTokenSource _sessionCts;
+        private readonly Task _writerTask;
 
-        public async Task SendPacketAsync(IWirePacket packet, CancellationToken ct)
+        public NetworkStream Stream { get; }
+
+        public ClientSession(TcpClient client, CancellationToken serverCt)
         {
-            if (!client.Connected)
+            _client = client;
+            _client.SendTimeout = 5000;
+            Stream = client.GetStream();
+            _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(serverCt);
+            _outbound = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1024)
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                FullMode = BoundedChannelFullMode.Wait
+            });
+            _writerTask = Task.Run(() => DrainOutboundAsync(_sessionCts.Token));
+        }
+
+        public void TryEnqueuePacket(IWirePacket packet)
+        {
+            if (!_client.Connected || _sessionCts.IsCancellationRequested)
                 return;
 
             var bytes = PacketCodec.Encode(packet);
-            await _writeLock.WaitAsync(ct);
+            if (!_outbound.Writer.TryWrite(bytes))
+            {
+                // Cliente lento/travado: cancela sessão sem bloquear o loop autoritativo de 20 Hz
+                try { _sessionCts.Cancel(); } catch { }
+                try { _client.Close(); } catch { }
+            }
+        }
+
+        public async Task SendPacketAsync(IWirePacket packet, CancellationToken ct)
+        {
+            if (!_client.Connected || _sessionCts.IsCancellationRequested)
+                return;
+
+            var bytes = PacketCodec.Encode(packet);
             try
             {
-                await Stream.WriteAsync(bytes, ct);
+                await _outbound.Writer.WriteAsync(bytes, ct);
             }
             catch
             {
             }
-            finally
+        }
+
+        private async Task DrainOutboundAsync(CancellationToken ct)
+        {
+            try
             {
-                _writeLock.Release();
+                await foreach (var bytes in _outbound.Reader.ReadAllAsync(ct))
+                {
+                    if (!_client.Connected)
+                        break;
+                    await Stream.WriteAsync(bytes, ct);
+                }
+            }
+            catch
+            {
             }
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
-            _writeLock.Dispose();
+            _outbound.Writer.TryComplete();
+            try { await _sessionCts.CancelAsync(); } catch { }
+            try { await _writerTask.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch { }
+            _sessionCts.Dispose();
             Stream.Dispose();
-            client.Dispose();
-            return ValueTask.CompletedTask;
+            _client.Dispose();
         }
     }
 }

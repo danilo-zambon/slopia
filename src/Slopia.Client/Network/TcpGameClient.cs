@@ -24,8 +24,9 @@ public sealed class TcpGameClient : IAsyncDisposable
     private Task? _readTask;
     private Task? _inboundDelayTask;
     private Task? _outboundDelayTask;
+    private volatile bool _connected;
 
-    public bool IsConnected => _tcp?.Connected == true;
+    public bool IsConnected => _connected && _tcp?.Connected == true;
 
     /// <summary>
     /// Latência RTT simulada opcional (ex.: 150 ms = 75 ms envio + 75 ms recepção) mantendo ordem FIFO.
@@ -41,6 +42,7 @@ public sealed class TcpGameClient : IAsyncDisposable
 
         _tcp = tcp;
         _stream = tcp.GetStream();
+        _connected = true;
         _cts = new CancellationTokenSource();
         _readTask = Task.Run(() => ReadLoopAsync(_stream, _cts.Token));
         _inboundDelayTask = Task.Run(() => DrainDelayedInboundLoopAsync(_cts.Token));
@@ -127,6 +129,7 @@ public sealed class TcpGameClient : IAsyncDisposable
 
     private async Task ReadLoopAsync(NetworkStream stream, CancellationToken ct)
     {
+        const int maxFrameBytes = PacketCodec.HeaderSize + PacketCodec.MaxPayloadBytes;
         var buffer = new byte[64 * 1024];
         var filled = 0;
 
@@ -134,7 +137,7 @@ public sealed class TcpGameClient : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                while (PacketCodec.TryPeekFrameLength(buffer.AsSpan(0, filled), out var frameBytes))
+                while (TryPeekOrGrow(ref buffer, filled, maxFrameBytes, out var frameBytes))
                 {
                     var decoded = PacketCodec.DecodeFrame(buffer.AsSpan(0, frameBytes));
                     var halfRtt = SimulatedRoundTripLatencyMs / 2;
@@ -154,6 +157,13 @@ public sealed class TcpGameClient : IAsyncDisposable
                     filled = rem;
                 }
 
+                if (filled == buffer.Length)
+                {
+                    if (buffer.Length >= maxFrameBytes)
+                        break;
+                    Array.Resize(ref buffer, Math.Min(maxFrameBytes, buffer.Length * 2));
+                }
+
                 var read = await stream.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), ct);
                 if (read == 0)
                     break;
@@ -163,10 +173,32 @@ public sealed class TcpGameClient : IAsyncDisposable
         catch
         {
         }
+        finally
+        {
+            _connected = false;
+        }
+    }
+
+    private static bool TryPeekOrGrow(ref byte[] buffer, int filled, int maxFrameBytes, out int frameBytes)
+    {
+        if (filled < PacketCodec.HeaderSize)
+        {
+            frameBytes = 0;
+            return false;
+        }
+
+        if (PacketCodec.TryPeekFrameLength(buffer.AsSpan(0, filled), out frameBytes))
+            return true;
+
+        if (frameBytes > buffer.Length && frameBytes <= maxFrameBytes)
+            Array.Resize(ref buffer, Math.Min(maxFrameBytes, Math.Max(frameBytes, buffer.Length * 2)));
+
+        return false;
     }
 
     public async Task DisconnectAsync()
     {
+        _connected = false;
         if (_cts is not null)
         {
             await _cts.CancelAsync();

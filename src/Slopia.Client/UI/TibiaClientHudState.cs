@@ -209,6 +209,7 @@ public sealed class TibiaClientHudState
             AwakeningScreen = AwakeningScreen with { IsOpen = false };
     }
     public Dictionary<string, SecondaryMeterWireEntry> SecondaryMeters { get; } = new(StringComparer.Ordinal);
+    public CharacterTreeSyncPacket? TreeState { get; private set; }
     public List<string> ActiveOverrideSkillBar { get; } = [];
     public bool IsSkillBarLockedByOverride { get; private set; }
     public Vector2 CameraShakeOffsetPx { get; private set; }
@@ -479,15 +480,25 @@ public sealed class TibiaClientHudState
                 IsSkillBarLockedByOverride = sbo.LockedUntilCondition;
                 if (ActiveOverrideSkillBar.Count > 0)
                 {
-                    Hotbar.RemoveAll(h => h.Kind == HotbarSlotKind.Skill);
+                    var preservedItems = Hotbar.Where(h => h.Kind != HotbarSlotKind.Skill).ToList();
+                    Hotbar.Clear();
                     byte idxSlot = 0;
                     foreach (var sid in ActiveOverrideSkillBar.Take(5))
-                        Hotbar.Insert(idxSlot, new HotbarSlotBinding(idxSlot++, HotbarSlotKind.Skill, sid));
+                        Hotbar.Add(new HotbarSlotBinding(idxSlot++, HotbarSlotKind.Skill, sid));
+                    foreach (var itemSlot in preservedItems)
+                    {
+                        if (idxSlot < 8)
+                            Hotbar.Add(itemSlot with { SlotIndex = idxSlot++ });
+                    }
                 }
                 else
                 {
                     RebuildDefaultHotbar();
                 }
+                break;
+
+            case CharacterTreeSyncPacket treeSync:
+                TreeState = treeSync;
                 break;
 
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:

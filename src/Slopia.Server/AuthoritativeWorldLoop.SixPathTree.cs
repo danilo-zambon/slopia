@@ -61,8 +61,8 @@ public sealed partial class AuthoritativeWorldLoop
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
         actor.MaxPrimaryResource = stats.MaxEnergy;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
-        actor.BaseAttackPower = stats.AttackPower;
-        actor.BaseDefense = stats.Defense;
+        actor.BaseAttackPower = stats.AttackPower + actor.EquippedBonusAttack;
+        actor.BaseDefense = stats.Defense + actor.EquippedBonusDefense;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
     }
@@ -94,6 +94,9 @@ public sealed partial class AuthoritativeWorldLoop
 
         ApplyAggregatedVocationAndTreeStats(actor, content);
         EmitCharacterTreeSync(actor, content, outbox);
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
     }
 
     private void HandleRespecTreeIntent(
@@ -126,6 +129,10 @@ public sealed partial class AuthoritativeWorldLoop
         ApplyAggregatedVocationAndTreeStats(actor, content);
         outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Pontos redistribuídos por {goldPaid} ouro.")));
         EmitCharacterTreeSync(actor, content, outbox);
+        SendInventorySync(actor, outbox);
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
     }
 
     private static void EmitCharacterTreeSync(

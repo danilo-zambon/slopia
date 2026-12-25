@@ -84,8 +84,10 @@ public sealed partial class AuthoritativeWorldLoop
             ? actor
             : _actors.GetValueOrDefault(targetEntityId);
 
-        // Cura Reversa JAMAIS revive alvos mortos (Hp <= 0)
+        // Cura Reversa JAMAIS revive alvos mortos (Hp <= 0) e respeita Voto que proíbe autocura
         if (target is null || target.Hp <= 0)
+            return false;
+        if (target.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow)
             return false;
 
         var hasAffinity = rules.AffinityVocationIds is not null &&

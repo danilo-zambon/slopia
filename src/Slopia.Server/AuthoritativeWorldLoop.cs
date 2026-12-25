@@ -114,7 +114,8 @@ public sealed record PendingDelayedSkillImpact(
     SpatialSkillDefinition Skill,
     bool IsOffensive,
     IReadOnlyList<TileCoord> LockedTiles,
-    ulong DetonateAtTick);
+    ulong DetonateAtTick,
+    double PotencyAmplifier = 1.0);
 
 /// <summary>
 /// Loop autoritativo determinístico de 20 Hz do mundo em tempo real com suporte completo às 14 operações
@@ -130,7 +131,7 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly WorldGrid3D _grid;
     private readonly SpatialAoiGrid _aoi = new();
     private readonly DeterministicRng _rng;
-    public LiveSkillKillSwitch SkillKillSwitch { get; } = new();
+    public LiveSkillKillSwitch SkillKillSwitch { get; }
     public RuntimeTelemetryCollector Telemetry { get; } = new();
     public ItemOwnershipLedger ItemLedger { get; } = new();
     private readonly ConcurrentQueue<(ulong ActorEntityId, IWirePacket Intent)> _inbound = new();
@@ -142,6 +143,7 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly List<PendingBossTelegraph> _bossTelegraphs = [];
     private readonly List<PendingDelayedSkillImpact> _delayedSkillImpacts = [];
     private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
+    private readonly HashSet<ulong> _pendingCombatLogoutEntities = [];
     private readonly List<LiveActorState> _tickActorBuffer = new(512);
     private readonly object _worldGate = new();
     private bool _isExecutingTick;
@@ -162,15 +164,42 @@ public sealed partial class AuthoritativeWorldLoop
     public bool? PvpFeatureFlagOverride { get; set; }
     public bool IsPvpEnabled => PvpFeatureFlagOverride ?? _contentStore.Current.PvpRules.Enabled;
 
-    public bool CanLogoutSafely(ulong actorEntityId) =>
-        !_actors.TryGetValue(actorEntityId, out var a) ||
-        (CurrentTick >= a.CombatLockUntilTick && a.AggressorMark == PvpAggressorMark.None);
+    public bool CanLogoutSafely(ulong actorEntityId)
+    {
+        lock (_worldGate)
+        {
+            return !_actors.TryGetValue(actorEntityId, out var a) ||
+                (CurrentTick >= a.CombatLockUntilTick && a.AggressorMark == PvpAggressorMark.None);
+        }
+    }
 
-    public AuthoritativeWorldLoop(HotReloadContentStore contentStore, WorldGrid3D? grid = null, ulong rngSeed = 0x510B1AUL)
+    public void ScheduleCombatLogout(ulong actorEntityId)
+    {
+        lock (_worldGate)
+        {
+            if (_actors.ContainsKey(actorEntityId))
+                _pendingCombatLogoutEntities.Add(actorEntityId);
+        }
+    }
+
+    public void CancelPendingCombatLogout(ulong actorEntityId)
+    {
+        lock (_worldGate)
+        {
+            _pendingCombatLogoutEntities.Remove(actorEntityId);
+        }
+    }
+
+    public AuthoritativeWorldLoop(
+        HotReloadContentStore contentStore,
+        WorldGrid3D? grid = null,
+        ulong rngSeed = 0x510B1AUL,
+        LiveSkillKillSwitch? skillKillSwitch = null)
     {
         _contentStore = contentStore;
         _grid = grid ?? new WorldGrid3D();
         _rng = new DeterministicRng(rngSeed);
+        SkillKillSwitch = skillKillSwitch ?? new LiveSkillKillSwitch();
         ApplyTerrainMovementRules(_contentStore.Current);
     }
 
@@ -193,7 +222,57 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    public LiveActorState? GetActor(ulong entityId) => _actors.GetValueOrDefault(entityId);
+    public LiveActorState? GetActor(ulong entityId)
+    {
+        lock (_worldGate)
+        {
+            return _actors.GetValueOrDefault(entityId);
+        }
+    }
+
+    public TileCoord? GetActorPosition(ulong entityId)
+    {
+        lock (_worldGate)
+        {
+            return _grid.GetEntity(entityId)?.Position;
+        }
+    }
+
+    public CharacterPersistenceSnapshot? CaptureCharacterPersistenceSnapshot(ulong entityId)
+    {
+        lock (_worldGate)
+        {
+            if (!_actors.TryGetValue(entityId, out var actor) || !IsHumanPlayer(actor))
+                return null;
+
+            var pos = _grid.GetEntity(entityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
+            var items = actor.CarriedItems
+                .Select(i => new OwnedItemStack(
+                    i.InstanceId,
+                    i.TemplateId,
+                    i.Quantity,
+                    i.EquippedSlot,
+                    i.RolledSkillIds is null ? null : i.RolledSkillIds.ToList()))
+                .ToList();
+            var indIds = actor.AssembledTree is not null
+                ? actor.AssembledTree.Paths.Select(p => p.IndividualityId).Distinct(StringComparer.Ordinal).ToList()
+                : [];
+            return new CharacterPersistenceSnapshot(
+                actor.CharacterId,
+                pos,
+                actor.Level,
+                actor.Xp,
+                actor.Hp,
+                actor.MaxHp,
+                actor.Gold,
+                actor.VocationId,
+                actor.AssembledTree?.TreeSeed ?? 0UL,
+                indIds,
+                actor.AllocatedTreeNodes.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+                actor.RespecCount,
+                items);
+        }
+    }
 
     public bool TrySpawnActor(LiveActorState actor, TileCoord desiredPos, ushort baseStepTicks = 4, List<OutboundEnvelope>? outbox = null)
     {
@@ -435,8 +514,36 @@ public sealed partial class AuthoritativeWorldLoop
         StepMonstersAndSummonsRealtimeAi(content, outbox);
         StepAutoAttacks(outbox);
         StepScheduledRespawns(outbox);
+        StepPendingCombatLogouts(outbox);
 
         return outbox;
+    }
+
+    private void StepPendingCombatLogouts(List<OutboundEnvelope> outbox)
+    {
+        if (_pendingCombatLogoutEntities.Count == 0)
+            return;
+
+        List<ulong>? ready = null;
+        foreach (var eid in _pendingCombatLogoutEntities)
+        {
+            if (!_actors.TryGetValue(eid, out var actor) ||
+                (CurrentTick >= actor.CombatLockUntilTick && actor.AggressorMark == PvpAggressorMark.None))
+            {
+                ready ??= [];
+                ready.Add(eid);
+            }
+        }
+
+        if (ready is null)
+            return;
+
+        foreach (var eid in ready)
+        {
+            _pendingCombatLogoutEntities.Remove(eid);
+            if (_actors.ContainsKey(eid))
+                DespawnActor(eid, outbox);
+        }
     }
 
     private bool HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
@@ -954,15 +1061,6 @@ public sealed partial class AuthoritativeWorldLoop
             if (body.Position.ChebyshevDistance2D(tb.Position) > 1)
                 BroadcastToAoiPlayers(body.Position, new ProjectileSpawnPacket(body.Position, tb.Position, 4, skill.Visual), outbox);
         }
-
-        if (isOffensive)
-        {
-            foreach (var hVictim in hitTargets.Where(v => v.EntityId != actor.EntityId).ToList())
-            {
-                if (!RegisterPvpHostileAction(actor, hVictim, outbox))
-                    hitTargets.Remove(hVictim);
-            }
-        }
         else
         {
             affectedTiles.Add(aimTile);
@@ -1179,19 +1277,7 @@ public sealed partial class AuthoritativeWorldLoop
         var targetEntityId = cast.TargetEntityId != 0 ? cast.TargetEntityId : actor.LockedTargetEntityId;
         var primaryTarget = targetEntityId != 0 ? _actors.GetValueOrDefault(targetEntityId) : null;
 
-        // Se a skill carrega um Voto Vinculativo embutido, ativa o pacto no conjurador antes de avaliar condições
-        if (skill.BindingVow is not null)
-        {
-            actor.ActiveBindingVows.Add(skill.BindingVow.Id);
-            if (skill.BindingVow.ForbidsSelfHeal)
-                actor.ForbidSelfHealFromVow = true;
-            if (skill.BindingVow.ExposesPositionOrAura)
-                actor.ExposesAuraInPvpFromVow = true;
-            if (skill.BindingVow.IncomingDamageMultiplier > actor.IncomingDamageVowMultiplier)
-                actor.IncomingDamageVowMultiplier = skill.BindingVow.IncomingDamageMultiplier;
-        }
-
-        if (!EvaluateActivationConditions(actor, body.Position, primaryTarget, skill.Conditions))
+        if (!EvaluateActivationConditions(actor, body.Position, primaryTarget, skill.Conditions, skill.BindingVow?.Id))
             return;
 
         if (!EvaluateComposableTriggerGates(actor, body, primaryTarget, skill, content))
@@ -1329,6 +1415,18 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
+        // Ativa o Voto Vinculativo embutido somente após todas as validações (condições, alcance, LoS e PZ) terem sucesso
+        if (skill.BindingVow is not null)
+        {
+            actor.ActiveBindingVows.Add(skill.BindingVow.Id);
+            if (skill.BindingVow.ForbidsSelfHeal)
+                actor.ForbidSelfHealFromVow = true;
+            if (skill.BindingVow.ExposesPositionOrAura)
+                actor.ExposesAuraInPvpFromVow = true;
+            if (skill.BindingVow.IncomingDamageMultiplier > actor.IncomingDamageVowMultiplier)
+                actor.IncomingDamageVowMultiplier = skill.BindingVow.IncomingDamageMultiplier;
+        }
+
         // Consome custos e ativa exaustão + cooldown
         actor.PrimaryResource -= skill.ResourceCost;
         actor.Hp -= hpSacrifice;
@@ -1386,12 +1484,20 @@ public sealed partial class AuthoritativeWorldLoop
                 new TileEffectVfxPacket($"{skill.Id}:warning", warnVisual, delayTicks, affectedTiles),
                 outbox);
 
+            var capturedAmp = Math.Max(1.0, actor.NextCastPotencyAmplifier);
+            actor.LastCastSkillId = skill.Id;
+            RevealTechniqueInPublicProfile(actor, skill.Id);
+            Telemetry.RecordSkillUse(skill.Id);
+            actor.NextCastPotencyAmplifier = 1.0;
+            actor.NextCastRangeBonusSqm = 0;
+
             _delayedSkillImpacts.Add(new PendingDelayedSkillImpact(
                 actor.EntityId,
                 skill,
                 isOffensive,
                 affectedTiles,
-                CurrentTick + delayTicks));
+                CurrentTick + delayTicks,
+                capturedAmp));
 
             if (actor.Innate is not null)
                 AdvancePvpInnateRevelation(actor, body.Position);
@@ -1784,7 +1890,7 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         // Pulso inicial imediato ao expandir Domínio sem disputa
                         foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
-                            ApplyDamage(actor, victim, pulseDmg, op.Element, outbox, allowParry: !domain.SureHit);
+                            ApplyDamage(actor, victim, pulseDmg, op.Element, outbox, allowParry: !domain.SureHit, isDomainSureHit: domain.SureHit);
                     }
                     break;
                 }
@@ -1853,7 +1959,8 @@ public sealed partial class AuthoritativeWorldLoop
         LiveActorState actor,
         TileCoord actorPos,
         LiveActorState? target,
-        IReadOnlyList<ActivationConditionSpec> conditions)
+        IReadOnlyList<ActivationConditionSpec> conditions,
+        string? pendingVowId = null)
     {
         foreach (var cond in conditions)
         {
@@ -1874,8 +1981,8 @@ public sealed partial class AuthoritativeWorldLoop
                     CurrentTick - actor.LastMovedAtTick >= SimClock.MsToTicks((int)Math.Max(200, cond.ThresholdValue)),
                 ActivationConditionKind.RequiresActiveBindingVow =>
                     !string.IsNullOrWhiteSpace(cond.RequiredTag)
-                        ? actor.ActiveBindingVows.Contains(cond.RequiredTag)
-                        : actor.ActiveBindingVows.Count > 0,
+                        ? (actor.ActiveBindingVows.Contains(cond.RequiredTag) || string.Equals(pendingVowId, cond.RequiredTag, StringComparison.Ordinal))
+                        : (actor.ActiveBindingVows.Count > 0 || !string.IsNullOrEmpty(pendingVowId)),
                 ActivationConditionKind.RequiresParrySuccess =>
                     CurrentTick <= actor.ParryRiposteReadyUntilTick,
                 ActivationConditionKind.InsideOwnDomain =>
@@ -1972,7 +2079,7 @@ public sealed partial class AuthoritativeWorldLoop
                 if (tBody is null || !dom.Contains(tBody.Position) || _grid.IsProtectionZone(tBody.Position))
                     continue;
 
-                ApplyDamage(owner, target, dom.PulseDamage, dom.Element, outbox, allowParry: !dom.SureHit);
+                ApplyDamage(owner, target, dom.PulseDamage, dom.Element, outbox, allowParry: !dom.SureHit, isDomainSureHit: dom.SureHit);
             }
         }
 
@@ -2048,9 +2155,18 @@ public sealed partial class AuthoritativeWorldLoop
                 CollectTargetsInTiles(caster, pending.LockedTiles, pending.IsOffensive, hitTargets);
             }
 
-            ExecuteSkillOperations(caster, cBody, pending.Skill, content, pending.LockedTiles, hitTargets, outbox);
-            var delayedIntent = new UseSkillIntentPacket(pending.Skill.Id, cBody.Facing, hitTargets.FirstOrDefault()?.EntityId ?? 0, originPos);
-            ExecuteComposablePiecesForCast(caster, cBody, pending.Skill, delayedIntent, hitTargets.FirstOrDefault(), pending.LockedTiles.ToList(), hitTargets, content, outbox);
+            var savedAmp = caster.NextCastPotencyAmplifier;
+            caster.NextCastPotencyAmplifier = Math.Max(1.0, pending.PotencyAmplifier);
+            try
+            {
+                ExecuteSkillOperations(caster, cBody, pending.Skill, content, pending.LockedTiles, hitTargets, outbox);
+                var delayedIntent = new UseSkillIntentPacket(pending.Skill.Id, cBody.Facing, hitTargets.FirstOrDefault()?.EntityId ?? 0, originPos);
+                ExecuteComposablePiecesForCast(caster, cBody, pending.Skill, delayedIntent, hitTargets.FirstOrDefault(), pending.LockedTiles.ToList(), hitTargets, content, outbox);
+            }
+            finally
+            {
+                caster.NextCastPotencyAmplifier = savedAmp;
+            }
 
             if (caster.Innate is not null && hitTargets.Count > 0)
                 TriggerCooperativePhenomenonResonance(caster, cBody.Position, hitTargets, content, outbox);
@@ -2401,7 +2517,8 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        _ = TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox, isHumanPvp);
+        if (TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox, isHumanPvp))
+            isCrit = true;
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
@@ -2712,6 +2829,7 @@ public sealed partial class AuthoritativeWorldLoop
     private static void GrantPlayerXp(LiveActorState player, int xpGain, List<OutboundEnvelope> outbox)
     {
         player.Xp += xpGain;
+        var leveledUp = false;
         while (player.Level < 100 && player.Xp >= XpForNextLevel(player.Level))
         {
             player.Xp -= XpForNextLevel(player.Level);
@@ -2722,11 +2840,28 @@ public sealed partial class AuthoritativeWorldLoop
             player.BaseDefense += 1;
             player.Hp = player.MaxHp;
             player.PrimaryResource = player.MaxPrimaryResource;
+            leveledUp = true;
         }
 
         outbox.Add(new OutboundEnvelope(
             player.EntityId,
             new ProgressDeltaPacket(player.EntityId, player.Level, player.Xp, XpForNextLevel(player.Level))));
+
+        if (leveledUp)
+        {
+            outbox.Add(new OutboundEnvelope(
+                player.EntityId,
+                new VitalsAndCooldownDeltaPacket(
+                    player.EntityId,
+                    player.Hp,
+                    player.MaxHp,
+                    player.PrimaryResource,
+                    player.MaxPrimaryResource,
+                    null,
+                    0,
+                    null,
+                    0)));
+        }
     }
 
     public static long XpForNextLevel(int level) => 50L + (level * level * 20L);
@@ -2818,11 +2953,20 @@ public sealed partial class AuthoritativeWorldLoop
             if (mBody.Position.IsSameFloor(aiActor.HomeSpawn) &&
                 mBody.Position.ChebyshevDistance2D(aiActor.HomeSpawn) > aiActor.LeashRadiusSqm)
             {
+                var oldPos = mBody.Position;
                 aiActor.LockedTargetEntityId = 0;
                 aiActor.Hp = aiActor.MaxHp;
                 var homeFree = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, aiActor.HomeSpawn, aiActor.FootprintW, aiActor.FootprintH);
                 if (_grid.TryTeleportEntity(aiActor.EntityId, homeFree))
+                {
                     _aoi.Upsert(aiActor.EntityId, homeFree);
+                    foreach (var obs in _actors.Values)
+                    {
+                        if (IsHumanPlayer(obs) && obs.KnownAoiEntities.Remove(aiActor.EntityId))
+                            outbox.Add(new OutboundEnvelope(obs.EntityId, new EntityDespawnPacket(aiActor.EntityId)));
+                    }
+                    BroadcastSpawnToNearbyPlayers(aiActor, homeFree, outbox);
+                }
                 continue;
             }
 

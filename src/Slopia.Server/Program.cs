@@ -15,7 +15,8 @@ public static class Program
             : ContentBundleCompiler.LoadFromDirectory(dataDir);
         var contentStore = new HotReloadContentStore(initialContent);
         using var liveWatcher = new LiveBundleReloadWatcher(contentStore, Path.Combine(dataDir, "bundles"));
-        var worldLoop = new AuthoritativeWorldLoop(contentStore);
+        using var killSwitch = new LiveSkillKillSwitch(Path.Combine(dataDir, "balance", "disabled_skills.json"), enableFileWatcher: true);
+        var worldLoop = new AuthoritativeWorldLoop(contentStore, skillKillSwitch: killSwitch);
         if (bool.TryParse(Environment.GetEnvironmentVariable("SLOPIA_ENABLE_PVP"), out var envPvp))
             worldLoop.PvpFeatureFlagOverride = envPvp;
         StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
@@ -35,6 +36,7 @@ public static class Program
 
         var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH") ?? Path.Combine("worlds", "realtime", "slopia.db");
         await using var accountStore = new RelationalAccountStore(dbPath);
+        await accountStore.SyncSkillScopeRegistryAsync(initialContent.Skills.Values.ToList());
 
         var port = int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_PORT"), out var envPort) ? envPort : 7171;
         await using var tcp = new TcpRealtimeServer(IPAddress.Any, port, worldLoop, accountStore);

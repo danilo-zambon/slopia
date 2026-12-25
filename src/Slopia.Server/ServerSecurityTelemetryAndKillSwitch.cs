@@ -86,6 +86,9 @@ public sealed class ServerSecurityAndAntiBotGuard
 
     public bool IsFlaggedBot(string sessionKey) =>
         _sessions.TryGetValue(sessionKey, out var st) && st.FlaggedBot;
+
+    public void RemoveSession(string sessionKey) =>
+        _sessions.TryRemove(sessionKey, out _);
 }
 
 /// <summary>

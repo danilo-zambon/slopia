@@ -511,12 +511,18 @@ public static class PacketCodec
                 var respecs = r.ReadInt32();
                 var nextCost = r.ReadInt32();
                 var vCount = r.ReadInt32();
+                if (vCount < 0 || vCount > 32)
+                    throw new InvalidDataException($"Quantidade inválida de variantes na árvore: {vCount}");
                 var variants = new List<string>(vCount);
                 for (var i = 0; i < vCount; i++) variants.Add(r.ReadString());
                 var aCount = r.ReadInt32();
+                if (aCount < 0 || aCount > 2048)
+                    throw new InvalidDataException($"Quantidade inválida de nós alocados na árvore: {aCount}");
                 var allocs = new List<string>(aCount);
                 for (var i = 0; i < aCount; i++) allocs.Add(r.ReadString());
                 var bCount = r.ReadInt32();
+                if (bCount < 0 || bCount > 512)
+                    throw new InvalidDataException($"Quantidade inválida de pontes na árvore: {bCount}");
                 var bridges = new List<string>(bCount);
                 for (var i = 0; i < bCount; i++) bridges.Add(r.ReadString());
                 return new CharacterTreeSyncPacket(voc, seed, spent, maxPts, respecs, nextCost, variants, allocs, bridges);

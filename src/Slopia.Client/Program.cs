@@ -342,7 +342,7 @@ public sealed class SlopiaRealtimeGame : Game
             var chatTop = mapH + HotbarHeight;
             if (mouse.Y <= chatTop + 24)
             {
-                var tabIdx = (mouse.X - 8) / 96;
+                var tabIdx = (mouse.X - 8) / 98;
                 if (tabIdx is >= 0 and <= 2)
                     _hud.ActiveChatTab = (byte)tabIdx;
             }
@@ -424,10 +424,10 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // 5. Grade da Mochila / Inventário (5x4 slots em y = 580..760)
-        if ((leftClick || rightClick) && mouse.Y is >= 580 and < 760 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 62))
+        // 5. Grade da Mochila / Inventário (5x4 slots em y = 580..760, passo 64px igual ao DrawTibiaRightSidebar)
+        if ((leftClick || rightClick) && mouse.Y is >= 580 and < 760 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 64))
         {
-            var col = (mouse.X - (sideX + 12)) / 62;
+            var col = (mouse.X - (sideX + 12)) / 64;
             var row = (mouse.Y - 580) / 44;
             var itemIdx = (row * 5) + col;
             if (col is >= 0 and < 5 && row is >= 0 and < 4 && itemIdx >= 0 && itemIdx < _hud.BackpackItems.Count)
@@ -498,8 +498,9 @@ public sealed class SlopiaRealtimeGame : Game
 
         var mapW = ViewCols * TilePx;
         var mapH = ViewRows * TilePx;
-        var camLeft = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f;
-        var camTop = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f;
+        var shake = _hud.CameraShakeOffsetPx;
+        var camLeft = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f + (shake.X / TilePx);
+        var camTop = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f + (shake.Y / TilePx);
         var animPhase = (int)(_nowSec * 5.0) & 3;
 
         var minTileX = (int)MathF.Floor(camLeft) - 1;
