@@ -42,6 +42,7 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, IndividualityDefinition> Individualities { get; }
     public IReadOnlyDictionary<string, TreeVariantDefinition> TreeVariants { get; }
     public CharacterTreeRulesDefinition TreeRules { get; }
+    public ItemSkillRulesDefinition ItemSkillRules { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -73,7 +74,8 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<VocationDefinition>? vocations = null,
         IReadOnlyList<IndividualityDefinition>? individualities = null,
         IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
-        CharacterTreeRulesDefinition? treeRules = null)
+        CharacterTreeRulesDefinition? treeRules = null,
+        ItemSkillRulesDefinition? itemSkillRules = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -105,6 +107,7 @@ public sealed class ImmutableWorldContent
         Individualities = (individualities ?? []).ToDictionary(i => i.Id, StringComparer.Ordinal);
         TreeVariants = (treeVariants ?? []).ToDictionary(v => v.VariantId, StringComparer.Ordinal);
         TreeRules = treeRules ?? new CharacterTreeRulesDefinition();
+        ItemSkillRules = itemSkillRules ?? new ItemSkillRulesDefinition();
     }
 }
 
@@ -137,7 +140,8 @@ public sealed record PackedBundlePayload(
     List<VocationDefinition>? Vocations = null,
     List<IndividualityDefinition>? Individualities = null,
     List<TreeVariantDefinition>? TreeVariants = null,
-    CharacterTreeRulesDefinition? TreeRules = null);
+    CharacterTreeRulesDefinition? TreeRules = null,
+    ItemSkillRulesDefinition? ItemSkillRules = null);
 
 public static class ContentBundleCompiler
 {
@@ -218,6 +222,10 @@ public static class ContentBundleCompiler
         var treeRules = File.Exists(treeRulesPath)
             ? ReadJsonRequired<CharacterTreeRulesDefinition>(treeRulesPath)
             : new CharacterTreeRulesDefinition();
+        var itemSkillRulesPath = Path.Combine(dataRootDir, "balance", "item_skill_rules.json");
+        var itemSkillRules = File.Exists(itemSkillRulesPath)
+            ? ReadJsonRequired<ItemSkillRulesDefinition>(itemSkillRulesPath)
+            : new ItemSkillRulesDefinition();
 
         return new PackedBundlePayload(
             locale,
@@ -248,7 +256,8 @@ public static class ContentBundleCompiler
             vocations,
             individualities,
             treeVariants,
-            treeRules);
+            treeRules,
+            itemSkillRules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -277,7 +286,9 @@ public static class ContentBundleCompiler
             payload.Vocations,
             payload.Individualities,
             payload.TreeVariants,
-            payload.TreeRules);
+            payload.TreeRules,
+            payload.ItemSkillRules,
+            payload.InstancedRaids);
 
         if (errors.Count > 0)
         {
@@ -361,7 +372,9 @@ public static class ContentBundleCompiler
             payload.Vocations,
             payload.Individualities,
             payload.TreeVariants,
-            payload.TreeRules);
+            payload.TreeRules,
+            payload.ItemSkillRules,
+            payload.InstancedRaids);
 
         if (errors.Count > 0)
         {
@@ -399,7 +412,8 @@ public static class ContentBundleCompiler
             payload.Vocations,
             payload.Individualities,
             payload.TreeVariants,
-            payload.TreeRules);
+            payload.TreeRules,
+            payload.ItemSkillRules);
     }
 
     private static T ReadJsonRequired<T>(string path)

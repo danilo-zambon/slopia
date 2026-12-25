@@ -39,7 +39,9 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<VocationDefinition>? vocations = null,
         IReadOnlyList<IndividualityDefinition>? individualities = null,
         IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
-        CharacterTreeRulesDefinition? treeRules = null)
+        CharacterTreeRulesDefinition? treeRules = null,
+        ItemSkillRulesDefinition? itemSkillRules = null,
+        IReadOnlyList<InstancedRaidDefinition>? instancedRaids = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -104,6 +106,7 @@ public static partial class ContentSchemaValidator
 
         // 6. Validar Skills em Tempo Real (incluindo Peças Combináveis, Unicidade Visual e Diagnóstico "missing_mechanic")
         var skillIds = new HashSet<string>(StringComparer.Ordinal);
+        var skillsById = new Dictionary<string, SpatialSkillDefinition>(StringComparer.Ordinal);
         var seenVisualFingerprints = new Dictionary<string, string>(StringComparer.Ordinal);
         var maxRangeLimit = safetyLimits?.MaxSkillRangeSqm ?? 18;
         var maxRecursionLimit = safetyLimits?.MaxTriggerRecursionDepth ?? 3;
@@ -113,6 +116,8 @@ public static partial class ContentSchemaValidator
             RequireSlug(sk.Id, "skills", errors);
             if (!skillIds.Add(sk.Id))
                 errors.Add(new("skills", sk.Id, "SkillId duplicado."));
+            else
+                skillsById[sk.Id] = sk;
             RequireI18n(glossary, sk.NameKey, "skills", sk.Id, errors);
             RequireI18n(glossary, sk.DescriptionKey, "skills", sk.Id, errors);
 
@@ -253,8 +258,13 @@ public static partial class ContentSchemaValidator
 
                 if (node.PowerSourceId is not null && !sourceIds.Contains(node.PowerSourceId))
                     errors.Add(new("constellation_nodes", node.NodeId, $"PowerSourceId '{node.PowerSourceId}' inexistente."));
-                if (node.GrantedSkillId is not null && !skillIds.Contains(node.GrantedSkillId))
-                    errors.Add(new("constellation_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                if (node.GrantedSkillId is not null)
+                {
+                    if (!skillsById.TryGetValue(node.GrantedSkillId, out var grantedSk))
+                        errors.Add(new("constellation_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                    else if (grantedSk.Scope == SkillScope.Item)
+                        errors.Add(new("item_tree_exclusivity", node.NodeId, $"Skill de item '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
+                }
                 if (node.Ring > 6 || node.RequiredLevel is < 1 or > 100 || node.PointCost > 3)
                     errors.Add(new("constellation_nodes", node.NodeId, "Ring (0..6), RequiredLevel (1..100) ou PointCost (0..3) fora de faixa."));
 
@@ -282,7 +292,51 @@ public static partial class ContentSchemaValidator
             }
         }
 
-        // 11. Validar Itens (9 slots + consumíveis + peso + runas) e Tabelas de Loot de Monstros
+        // 11. Validar Itens (9 slots + consumíveis + peso + runas + raridade/skills exclusivas + grau) e Tabelas de Loot de Monstros
+        var rarityRulesByKind = (itemSkillRules?.RarityRules ?? [])
+            .ToDictionary(r => r.Rarity);
+        if (itemSkillRules?.RarityRules is not null)
+        {
+            foreach (var rr in itemSkillRules.RarityRules)
+            {
+                RequireI18n(glossary, rr.NameKey, "item_skill_rules", rr.Rarity.ToString(), errors);
+                RequireI18n(glossary, rr.PowerTierLabelKey, "item_skill_rules", rr.Rarity.ToString(), errors);
+                if (rr.MinRolledSkills < 0 || rr.MaxRolledSkills < rr.MinRolledSkills)
+                    errors.Add(new("item_skill_rules", rr.Rarity.ToString(), "Faixa MinRolledSkills..MaxRolledSkills inválida."));
+                if (rr.Rarity is ItemRarity.Common or ItemRarity.Uncommon && (rr.MinRolledSkills != 0 || rr.MaxRolledSkills != 0))
+                    errors.Add(new("item_skill_rules", rr.Rarity.ToString(), "Itens Comuns e Incomuns devem possuir 0 skills."));
+            }
+        }
+        if (itemSkillRules?.GradeSynergies is not null)
+        {
+            foreach (var gs in itemSkillRules.GradeSynergies)
+            {
+                RequireI18n(glossary, gs.NameKey, "item_skill_rules", gs.Grade.ToString(), errors);
+                if (gs.Grade > PowerGrade.SpecialGrade)
+                    errors.Add(new("item_skill_rules", gs.Grade.ToString(), "Sinergia de item suporta graus de Grade4 até SpecialGrade."));
+                if (gs.MinEquippedPiecesForBonus < 1)
+                    errors.Add(new("item_skill_rules", gs.Grade.ToString(), "MinEquippedPiecesForBonus deve ser >= 1."));
+            }
+        }
+
+        var bossAndRaidRewardItemIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var mon in monsters)
+        {
+            if (mon.IsBoss && mon.LootTable is not null)
+            {
+                foreach (var entry in mon.LootTable)
+                    bossAndRaidRewardItemIds.Add(entry.ItemTemplateId);
+            }
+        }
+        if (instancedRaids is not null)
+        {
+            foreach (var raid in instancedRaids)
+            {
+                foreach (var rewardId in raid.RewardItemTemplateIds)
+                    bossAndRaidRewardItemIds.Add(rewardId);
+            }
+        }
+
         var itemIds = new HashSet<string>(StringComparer.Ordinal);
         if (items is not null)
         {
@@ -295,10 +349,64 @@ public static partial class ContentSchemaValidator
                 RequireI18n(glossary, item.DescriptionKey, "items", item.Id, errors);
                 if (item.BaseGoldValue <= 0 || item.RequiredLevel is < 1 or > 100 || item.WeightOz <= 0)
                     errors.Add(new("items", item.Id, "BaseGoldValue, RequiredLevel ou WeightOz inválido."));
-                if (item.GrantedSkillId is not null && !skillIds.Contains(item.GrantedSkillId))
-                    errors.Add(new("items", item.Id, $"GrantedSkillId '{item.GrantedSkillId}' inexistente."));
+                if (item.Grade > PowerGrade.SpecialGrade)
+                    errors.Add(new("items", item.Id, $"Grau de item '{item.Grade}' inválido (permitido: Grade4 até SpecialGrade)."));
+                if (item.GrantedSkillId is not null)
+                {
+                    if (!skillsById.TryGetValue(item.GrantedSkillId, out var gSk))
+                        errors.Add(new("items", item.Id, $"GrantedSkillId '{item.GrantedSkillId}' inexistente."));
+                    else if (gSk.Scope != SkillScope.Item)
+                        errors.Add(new("item_tree_exclusivity", item.Id, $"Skill de árvore '{item.GrantedSkillId}' jamais pode aparecer em item."));
+                }
                 if (item.RuneRangeSqm is < 0 or > 12)
                     errors.Add(new("items", item.Id, "RuneRangeSqm deve estar entre 0 e 12 sqm."));
+
+                // Validar pool de skills exclusivas do item conforme raridade
+                var pool = item.ItemSkillPoolIds ?? [];
+                var seenPool = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var sid in pool)
+                {
+                    if (!seenPool.Add(sid))
+                        errors.Add(new("items", item.Id, $"SkillId '{sid}' duplicado no pool do item."));
+                    if (!skillsById.TryGetValue(sid, out var pSk))
+                        errors.Add(new("items", item.Id, $"ItemSkillPoolIds referencia skill inexistente '{sid}'."));
+                    else if (pSk.Scope != SkillScope.Item)
+                        errors.Add(new("item_tree_exclusivity", item.Id, $"Skill de árvore '{sid}' jamais pode aparecer em item."));
+                }
+
+                if (item.Slot != EquipmentSlotKind.Consumable)
+                {
+                    var expectedMax = rarityRulesByKind.TryGetValue(item.Rarity, out var rRule)
+                        ? rRule.MaxRolledSkills
+                        : item.Rarity switch
+                        {
+                            ItemRarity.Rare => 1,
+                            ItemRarity.Epic => 2,
+                            ItemRarity.Legendary => 3,
+                            _ => 0
+                        };
+
+                    if (item.Rarity is ItemRarity.Common or ItemRarity.Uncommon)
+                    {
+                        if (pool.Count > 0 || !string.IsNullOrWhiteSpace(item.GrantedSkillId))
+                            errors.Add(new("items", item.Id, $"Item {item.Rarity} não deve possuir skills de item."));
+                    }
+                    else if (pool.Count < expectedMax)
+                    {
+                        errors.Add(new("items", item.Id, $"Item {item.Rarity} deve possuir ao menos {expectedMax} skill(s) exclusiva(s) no pool (possui {pool.Count})."));
+                    }
+                }
+
+                // Itens de Grau Especial são raros e ligados a Bosses/Raids
+                if (item.Grade == PowerGrade.SpecialGrade)
+                {
+                    if (!item.BossExclusive)
+                        errors.Add(new("items", item.Id, "Item de Grau Especial (SpecialGrade) deve ser marcado como BossExclusive=true."));
+                    if (item.Rarity is not (ItemRarity.Epic or ItemRarity.Legendary))
+                        errors.Add(new("items", item.Id, "Item de Grau Especial (SpecialGrade) deve possuir raridade Épico ou Lendário."));
+                    if (monsters.Any(m => m.IsBoss) && !bossAndRaidRewardItemIds.Contains(item.Id))
+                        errors.Add(new("items", item.Id, "Item de Grau Especial (SpecialGrade) deve estar vinculado ao loot de ao menos um Boss ou Raid."));
+                }
             }
 
             foreach (var mon in monsters)
@@ -503,8 +611,13 @@ public static partial class ContentSchemaValidator
 
                     if (node.RequiredLevel is < 1 or > 100 || node.PointCost is < 1 or > 3)
                         errors.Add(new("variant_nodes", node.NodeId, "RequiredLevel (1..100) ou PointCost (1..3) fora de faixa."));
-                    if (node.GrantedSkillId is not null && !skillIds.Contains(node.GrantedSkillId))
-                        errors.Add(new("variant_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                    if (node.GrantedSkillId is not null)
+                    {
+                        if (!skillsById.TryGetValue(node.GrantedSkillId, out var vnSkill))
+                            errors.Add(new("variant_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                        else if (vnSkill.Scope == SkillScope.Item)
+                            errors.Add(new("item_tree_exclusivity", node.NodeId, $"Skill de item '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
+                    }
                 }
 
                 // Conectividade BFS interna: todos os 75 nós devem ser alcançáveis a partir dos nós raiz (ParentNodeIds vazio)
@@ -582,8 +695,13 @@ public static partial class ContentSchemaValidator
                         errors.Add(new("bridge_nodes", bridge.BridgeId, "InternalCooldownMs da ponte deve ser >= 500ms para evitar laços."));
                     if (bridge.MaxChainDepth < 1 || bridge.MaxChainDepth > rules.MaxBridgeChainDepth)
                         errors.Add(new("bridge_nodes", bridge.BridgeId, $"MaxChainDepth da ponte fora de [1..{rules.MaxBridgeChainDepth}]."));
-                    if (bridge.TriggeredSkillId is not null && !skillIds.Contains(bridge.TriggeredSkillId))
-                        errors.Add(new("bridge_nodes", bridge.BridgeId, $"TriggeredSkillId '{bridge.TriggeredSkillId}' inexistente."));
+                    if (bridge.TriggeredSkillId is not null)
+                    {
+                        if (!skillsById.TryGetValue(bridge.TriggeredSkillId, out var brSkill))
+                            errors.Add(new("bridge_nodes", bridge.BridgeId, $"TriggeredSkillId '{bridge.TriggeredSkillId}' inexistente."));
+                        else if (brSkill.Scope == SkillScope.Item)
+                            errors.Add(new("item_tree_exclusivity", bridge.BridgeId, $"Skill de item '{bridge.TriggeredSkillId}' jamais pode aparecer em ponte de árvore."));
+                    }
 
                     // Proibir auto-loop direto na própria ponte (emitir o mesmo marcador que consome)
                     var leftAndRight = new HashSet<string>(bridge.RequiredLeftMarkers, StringComparer.Ordinal);

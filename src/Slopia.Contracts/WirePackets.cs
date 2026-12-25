@@ -346,7 +346,8 @@ public sealed record InventoryItemWireEntry(
     string InstanceId,
     string TemplateId,
     int Quantity,
-    byte? EquippedSlotCode);
+    byte? EquippedSlotCode,
+    IReadOnlyList<string>? RolledSkillIds = null);
 
 public sealed record InventorySyncPacket(
     int Gold,

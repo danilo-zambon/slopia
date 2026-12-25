@@ -103,6 +103,30 @@ public enum PowerGrade : byte
 }
 
 /// <summary>
+/// Raridade de itens e equipamentos (define sorteio de quantidade e faixa de poder das skills exclusivas de item).
+/// Comum/Incomum: 0 | Raro: 0..1 (moderado) | Épico: 1..2 (alto) | Lendário: 1..3 (muito alto).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ItemRarity : byte
+{
+    Common = 0,
+    Uncommon = 1,
+    Rare = 2,
+    Epic = 3,
+    Legendary = 4
+}
+
+/// <summary>
+/// Escopo estrito de uma skill: skills de árvore jamais aparecem em itens e skills de item jamais aparecem em árvores.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SkillScope : byte
+{
+    Tree = 0,
+    Item = 1
+}
+
+/// <summary>
 /// Formas geométricas de seleção de alvo no combate em tempo real estilo Tibia.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]

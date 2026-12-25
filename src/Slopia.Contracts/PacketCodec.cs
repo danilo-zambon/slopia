@@ -335,6 +335,13 @@ public static class PacketCodec
                     WriteBool(w, it.EquippedSlotCode.HasValue);
                     if (it.EquippedSlotCode.HasValue)
                         WriteByte(w, it.EquippedSlotCode.Value);
+                    var rolledCount = it.RolledSkillIds?.Count ?? 0;
+                    WriteByte(w, (byte)Math.Min(byte.MaxValue, rolledCount));
+                    if (it.RolledSkillIds is not null)
+                    {
+                        foreach (var sid in it.RolledSkillIds)
+                            WriteString(w, sid);
+                    }
                 }
                 break;
 
@@ -682,7 +689,17 @@ public static class PacketCodec
                     var tmpl = r.ReadString();
                     var qty = r.ReadInt32();
                     byte? slot = r.ReadBool() ? r.ReadByte() : null;
-                    list.Add(new InventoryItemWireEntry(inst, tmpl, qty, slot));
+                    var rolledCount = r.ReadByte();
+                    string[]? rolled = null;
+                    if (rolledCount > 0)
+                    {
+                        if (rolledCount > 16)
+                            throw new InvalidDataException($"Quantidade inválida de skills sorteadas no item: {rolledCount}");
+                        rolled = new string[rolledCount];
+                        for (var s = 0; s < rolledCount; s++)
+                            rolled[s] = r.ReadString();
+                    }
+                    list.Add(new InventoryItemWireEntry(inst, tmpl, qty, slot, rolled));
                 }
                 return new InventorySyncPacket(gold, weight, maxCap, stance, chase, string.IsNullOrEmpty(party) ? null : party, list);
             }

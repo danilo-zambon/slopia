@@ -184,7 +184,9 @@ public sealed record SpatialSkillDefinition(
     SkillVisualSpec Visual,
     int ImpactDelayMs = 0,
     IReadOnlyList<ComposableSkillPiece>? ComposablePieces = null,
-    IReadOnlyList<string>? RequestedMechanics = null);
+    IReadOnlyList<string>? RequestedMechanics = null,
+    SkillScope Scope = SkillScope.Tree,
+    ItemRarity? TargetItemRarity = null);
 
 /// <summary>
 /// Entrada declarativa de tabela de loot de monstros em dados.

@@ -35,7 +35,46 @@ public sealed record ItemTemplateDefinition(
     int BonusAgility = 0,
     ItemUsageTargetKind UsageTarget = ItemUsageTargetKind.None,
     int RuneRangeSqm = 0,
-    string DefenseMaterialTag = "metal_plate");
+    string DefenseMaterialTag = "metal_plate",
+    ItemRarity Rarity = ItemRarity.Common,
+    IReadOnlyList<string>? ItemSkillPoolIds = null,
+    bool BossExclusive = false,
+    IReadOnlyList<string>? SynergyTags = null);
+
+/// <summary>
+/// Regra declarativa de sorteio de skills por raridade de item:
+/// Comum/Incomum: 0..0 (nenhum) | Raro: 0..1 (moderado) | Épico: 1..2 (alto) | Lendário: 1..3 (muito alto).
+/// </summary>
+public sealed record ItemRaritySkillRule(
+    ItemRarity Rarity,
+    string NameKey,
+    string PowerTierLabelKey,
+    int MinRolledSkills,
+    int MaxRolledSkills,
+    double MinPowerIndex,
+    double MaxPowerIndex);
+
+/// <summary>
+/// Sinergia declarativa por Grau de Item equipado (Grau 4 até Grau Especial).
+/// Itens de Grau Especial são raros e ligados a Bosses/Raids.
+/// </summary>
+public sealed record ItemGradeSynergyRule(
+    PowerGrade Grade,
+    string NameKey,
+    int MinEquippedPiecesForBonus,
+    double AttackMultiplierBonus,
+    double DefenseMultiplierBonus,
+    double SkillPotencyBonus,
+    double CooldownReductionRatio,
+    bool RequiresBossOrigin);
+
+/// <summary>
+/// Catálogo declarativo das regras de skills exclusivas de item, sorteio por raridade e sinergias por grau.
+/// </summary>
+public sealed record ItemSkillRulesDefinition(
+    bool UnlimitedSimultaneousActiveItemSkills = true,
+    IReadOnlyList<ItemRaritySkillRule>? RarityRules = null,
+    IReadOnlyList<ItemGradeSynergyRule>? GradeSynergies = null);
 
 /// <summary>
 /// Configuração declarativa de PvP e Marcação de Agressor (atrás de feature flag).

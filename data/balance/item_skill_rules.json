@@ -1,0 +1,112 @@
+{
+  "unlimitedSimultaneousActiveItemSkills": true,
+  "rarityRules": [
+    {
+      "rarity": "Common",
+      "nameKey": "item_rarity.common.name",
+      "powerTierLabelKey": "item_rarity.power.none",
+      "minRolledSkills": 0,
+      "maxRolledSkills": 0,
+      "minPowerIndex": 0.0,
+      "maxPowerIndex": 0.0
+    },
+    {
+      "rarity": "Uncommon",
+      "nameKey": "item_rarity.uncommon.name",
+      "powerTierLabelKey": "item_rarity.power.none",
+      "minRolledSkills": 0,
+      "maxRolledSkills": 0,
+      "minPowerIndex": 0.0,
+      "maxPowerIndex": 0.0
+    },
+    {
+      "rarity": "Rare",
+      "nameKey": "item_rarity.rare.name",
+      "powerTierLabelKey": "item_rarity.power.moderate",
+      "minRolledSkills": 0,
+      "maxRolledSkills": 1,
+      "minPowerIndex": 30.0,
+      "maxPowerIndex": 170.0
+    },
+    {
+      "rarity": "Epic",
+      "nameKey": "item_rarity.epic.name",
+      "powerTierLabelKey": "item_rarity.power.high",
+      "minRolledSkills": 1,
+      "maxRolledSkills": 2,
+      "minPowerIndex": 90.0,
+      "maxPowerIndex": 420.0
+    },
+    {
+      "rarity": "Legendary",
+      "nameKey": "item_rarity.legendary.name",
+      "powerTierLabelKey": "item_rarity.power.very_high",
+      "minRolledSkills": 1,
+      "maxRolledSkills": 3,
+      "minPowerIndex": 180.0,
+      "maxPowerIndex": 1100.0
+    }
+  ],
+  "gradeSynergies": [
+    {
+      "grade": "Grade4",
+      "nameKey": "item_synergy.grade4.name",
+      "minEquippedPiecesForBonus": 2,
+      "attackMultiplierBonus": 0.02,
+      "defenseMultiplierBonus": 0.02,
+      "skillPotencyBonus": 0.02,
+      "cooldownReductionRatio": 0.00,
+      "requiresBossOrigin": false
+    },
+    {
+      "grade": "Grade3",
+      "nameKey": "item_synergy.grade3.name",
+      "minEquippedPiecesForBonus": 2,
+      "attackMultiplierBonus": 0.04,
+      "defenseMultiplierBonus": 0.04,
+      "skillPotencyBonus": 0.04,
+      "cooldownReductionRatio": 0.02,
+      "requiresBossOrigin": false
+    },
+    {
+      "grade": "Grade2",
+      "nameKey": "item_synergy.grade2.name",
+      "minEquippedPiecesForBonus": 2,
+      "attackMultiplierBonus": 0.07,
+      "defenseMultiplierBonus": 0.06,
+      "skillPotencyBonus": 0.07,
+      "cooldownReductionRatio": 0.04,
+      "requiresBossOrigin": false
+    },
+    {
+      "grade": "Grade1",
+      "nameKey": "item_synergy.grade1.name",
+      "minEquippedPiecesForBonus": 2,
+      "attackMultiplierBonus": 0.11,
+      "defenseMultiplierBonus": 0.09,
+      "skillPotencyBonus": 0.11,
+      "cooldownReductionRatio": 0.06,
+      "requiresBossOrigin": false
+    },
+    {
+      "grade": "SemiSpecial",
+      "nameKey": "item_synergy.semi_special.name",
+      "minEquippedPiecesForBonus": 2,
+      "attackMultiplierBonus": 0.16,
+      "defenseMultiplierBonus": 0.12,
+      "skillPotencyBonus": 0.16,
+      "cooldownReductionRatio": 0.08,
+      "requiresBossOrigin": false
+    },
+    {
+      "grade": "SpecialGrade",
+      "nameKey": "item_synergy.special_grade.name",
+      "minEquippedPiecesForBonus": 1,
+      "attackMultiplierBonus": 0.14,
+      "defenseMultiplierBonus": 0.12,
+      "skillPotencyBonus": 0.18,
+      "cooldownReductionRatio": 0.10,
+      "requiresBossOrigin": true
+    }
+  ]
+}
