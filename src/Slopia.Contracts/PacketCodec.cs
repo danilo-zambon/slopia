@@ -177,6 +177,10 @@ public static class PacketCodec
             case RespecTreeIntentPacket:
                 break;
 
+            case DeleteCharacterIntentPacket p:
+                WriteString(w, p.CharacterId);
+                break;
+
             case CharacterTreeSyncPacket p:
                 WriteString(w, p.VocationId);
                 WriteUInt64(w, p.TreeSeed);
@@ -501,6 +505,9 @@ public static class PacketCodec
 
             case PacketOpcode.RespecTreeIntent:
                 return new RespecTreeIntentPacket();
+
+            case PacketOpcode.DeleteCharacterIntent:
+                return new DeleteCharacterIntentPacket(r.ReadString());
 
             case PacketOpcode.CharacterTreeSync:
             {

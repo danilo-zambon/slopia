@@ -326,8 +326,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
     public async Task<string> RegisterAccountAsync(string login, string password, CancellationToken ct = default)
     {
         var normalizedLogin = login.Trim();
-        if (normalizedLogin.Length < 3 || password.Length < 6)
-            throw new ArgumentException("Login (mín. 3) ou senha (mín. 6) inválidos.");
+        if (normalizedLogin.Length < 3 || password.Length < 3)
+            throw new ArgumentException("Login (mín. 3) ou senha (mín. 3) inválidos.");
 
         var accountId = $"acc_{Guid.NewGuid():N}"[..20];
         var salt = RandomNumberGenerator.GetBytes(16);
@@ -428,6 +428,22 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await cmd.ExecuteNonQueryAsync(ct);
 
         return record;
+    }
+
+    public async Task<bool> DeleteCharacterAsync(string accountId, string characterId, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA foreign_keys=ON;";
+        await pragma.ExecuteNonQueryAsync(ct);
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM characters WHERE character_id = $id AND account_id = $acc;";
+        cmd.Parameters.AddWithValue("$id", characterId);
+        cmd.Parameters.AddWithValue("$acc", accountId);
+        var affected = await cmd.ExecuteNonQueryAsync(ct);
+        return affected > 0;
     }
 
     public async Task SaveCharacterTreeStateAsync(

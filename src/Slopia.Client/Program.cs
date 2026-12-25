@@ -288,6 +288,7 @@ public sealed class SlopiaRealtimeGame : Game
                 ViewportH,
                 onSubmitAuth: sub => _ = ConnectAndAuthenticateAsync(sub),
                 onCreateCharacter: createPkt => _ = _net.SendAsync(createPkt),
+                onDeleteCharacter: charId => _ = _net.SendAsync(new DeleteCharacterIntentPacket(charId)),
                 onSelectCharacter: charId => _ = _net.SendAsync(new SelectCharacterPacket(charId)),
                 onLogout: () => _ = LogoutToLoginScreenAsync("Desconectado da conta."));
         }

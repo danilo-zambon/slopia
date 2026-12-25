@@ -145,6 +145,25 @@ public sealed class LoginWallsAndHudFixesTests
                 Assert.Single(auth2.Characters);
                 Assert.Equal("Kaelen", auth2.Characters[0].Name);
                 Assert.Equal("guerreiro", auth2.Characters[0].VocationId);
+
+                // Exclui o personagem pela tela de seleção e confirma que a lista fica vazia
+                await client2.SendAsync(new DeleteCharacterIntentPacket(auth2.Characters[0].CharacterId));
+                var afterDelete = await WaitForPacketAsync<AuthResultPacket>(client2);
+                Assert.True(afterDelete.Success);
+                Assert.Empty(afterDelete.Characters);
+            }
+
+            // 3. Confirma senha mínima de 3 caracteres (rejeita 2, aceita 3)
+            await using (var client3 = new TcpGameClient())
+            {
+                await client3.ConnectAsync("127.0.0.1", server.Port);
+                await client3.SendAsync(new AuthenticateAccountPacket("curta", "12", content.ContentHash, RegisterIfMissing: true));
+                var tooShort = await WaitForPacketAsync<AuthResultPacket>(client3);
+                Assert.False(tooShort.Success);
+
+                await client3.SendAsync(new AuthenticateAccountPacket("curta", "123", content.ContentHash, RegisterIfMissing: true));
+                var ok3 = await WaitForPacketAsync<AuthResultPacket>(client3);
+                Assert.True(ok3.Success);
             }
         }
         finally

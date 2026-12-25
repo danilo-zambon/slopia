@@ -21,6 +21,7 @@ public enum PacketOpcode : byte
     TriggerRemoteSkillActionIntent = 0x10,
     AllocateTreeNodeIntent = 0x11,
     RespecTreeIntent = 0x12,
+    DeleteCharacterIntent = 0x13,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -82,6 +83,11 @@ public sealed record CreateCharacterIntentPacket(
 public sealed record SelectCharacterPacket(string CharacterId) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SelectCharacter;
+}
+
+public sealed record DeleteCharacterIntentPacket(string CharacterId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.DeleteCharacterIntent;
 }
 
 public sealed record MoveStepIntentPacket(GridDirection Direction, uint Sequence) : IWirePacket

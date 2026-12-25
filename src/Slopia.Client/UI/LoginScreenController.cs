@@ -57,6 +57,7 @@ public sealed class LoginScreenController
     private int _secondarySourceIndex = 1;
     private double _lastCharClickSec;
     private int _lastClickedCharIdx = -1;
+    private string? _pendingDeleteCharacterId;
 
     // Retângulos clicáveis calculados pelo layout atual (usados tanto no Draw quanto no HandleInput)
     private Rectangle _tabLoginRect;
@@ -70,6 +71,7 @@ public sealed class LoginScreenController
     private readonly List<Rectangle> _charRowRects = [];
     private Rectangle _enterWorldBtnRect;
     private Rectangle _openCreateCharBtnRect;
+    private Rectangle _deleteCharBtnRect;
     private Rectangle _logoutBtnRect;
 
     private Rectangle _charNameFieldRect;
@@ -111,6 +113,7 @@ public sealed class LoginScreenController
         AuthenticatedAccountId = string.Empty;
         Characters.Clear();
         SelectedCharacterIndex = 0;
+        _pendingDeleteCharacterId = null;
         PasswordInput = string.Empty;
         ConfirmPasswordInput = string.Empty;
         StatusIsError = isError;
@@ -154,11 +157,14 @@ public sealed class LoginScreenController
         }
 
         SelectedCharacterIndex = Math.Clamp(SelectedCharacterIndex, 0, Math.Max(0, Characters.Count - 1));
+        _pendingDeleteCharacterId = null;
         Stage = LoginScreenStage.CharacterSelect;
         StatusIsError = false;
         StatusMessage = Characters.Count == 0
             ? "Conta conectada! Crie seu primeiro personagem para jogar."
-            : (previousCount == 0 ? "Selecione um personagem e clique em ENTRAR NO MUNDO." : "Lista de personagens atualizada.");
+            : (previousCount > Characters.Count
+                ? "Personagem excluido com sucesso."
+                : (previousCount == 0 ? "Selecione um personagem e clique em ENTRAR NO MUNDO." : "Lista de personagens atualizada."));
     }
 
     public void HandleTextInput(char ch)
@@ -202,6 +208,7 @@ public sealed class LoginScreenController
         int viewportH,
         Action<LoginAuthSubmission> onSubmitAuth,
         Action<CreateCharacterIntentPacket> onCreateCharacter,
+        Action<string> onDeleteCharacter,
         Action<string> onSelectCharacter,
         Action onLogout)
     {
@@ -219,7 +226,7 @@ public sealed class LoginScreenController
                 break;
 
             case LoginScreenStage.CharacterSelect:
-                HandleCharacterSelectInput(kb, prevKb, mouse, leftClick, nowSec, content, onSelectCharacter, onLogout);
+                HandleCharacterSelectInput(kb, prevKb, mouse, leftClick, nowSec, content, onDeleteCharacter, onSelectCharacter, onLogout);
                 break;
 
             case LoginScreenStage.CreateCharacter:
@@ -261,7 +268,7 @@ public sealed class LoginScreenController
             {
                 IsRegisterMode = true;
                 StatusIsError = false;
-                StatusMessage = "Crie um usuario (min. 3 letras) e senha (min. 6 caracteres).";
+                StatusMessage = "Crie um usuario (min. 3 letras) e senha (min. 3 caracteres).";
                 return;
             }
             if (_fieldLoginRect.Contains(mouse.X, mouse.Y))
@@ -304,9 +311,9 @@ public sealed class LoginScreenController
             _focusedAuthField = AuthField.Login;
             return;
         }
-        if (PasswordInput.Length < 6)
+        if (PasswordInput.Length < 3)
         {
-            SetError("Senha deve ter pelo menos 6 caracteres.");
+            SetError("Senha deve ter pelo menos 3 caracteres.");
             _focusedAuthField = AuthField.Password;
             return;
         }
@@ -334,15 +341,22 @@ public sealed class LoginScreenController
         bool leftClick,
         double nowSec,
         ImmutableWorldContent content,
+        Action<string> onDeleteCharacter,
         Action<string> onSelectCharacter,
         Action onLogout)
     {
         if (Characters.Count > 0)
         {
             if (IsNewKeyPress(kb, prevKb, Keys.Up))
+            {
                 SelectedCharacterIndex = (SelectedCharacterIndex - 1 + Characters.Count) % Characters.Count;
+                _pendingDeleteCharacterId = null;
+            }
             if (IsNewKeyPress(kb, prevKb, Keys.Down))
+            {
                 SelectedCharacterIndex = (SelectedCharacterIndex + 1) % Characters.Count;
+                _pendingDeleteCharacterId = null;
+            }
         }
 
         if (IsNewKeyPress(kb, prevKb, Keys.Enter) && Characters.Count > 0)
@@ -362,6 +376,7 @@ public sealed class LoginScreenController
             {
                 var isDoubleClick = _lastClickedCharIdx == i && (nowSec - _lastCharClickSec) < 0.40;
                 SelectedCharacterIndex = i;
+                _pendingDeleteCharacterId = null;
                 _lastClickedCharIdx = i;
                 _lastCharClickSec = nowSec;
                 if (isDoubleClick)
@@ -386,14 +401,34 @@ public sealed class LoginScreenController
         {
             EnsureCreationIndicesValid(content);
             CharacterNameInput = string.Empty;
+            _pendingDeleteCharacterId = null;
             Stage = LoginScreenStage.CreateCharacter;
             StatusIsError = false;
             StatusMessage = "Escolha o nome, vocacao e fontes de poder do novo personagem.";
             return;
         }
 
+        if (_deleteCharBtnRect.Contains(mouse.X, mouse.Y) && Characters.Count > 0)
+        {
+            var chosen = Characters[Math.Clamp(SelectedCharacterIndex, 0, Characters.Count - 1)];
+            if (string.Equals(_pendingDeleteCharacterId, chosen.CharacterId, StringComparison.Ordinal))
+            {
+                _pendingDeleteCharacterId = null;
+                SetBusy($"Excluindo personagem {chosen.Name}...");
+                onDeleteCharacter(chosen.CharacterId);
+            }
+            else
+            {
+                _pendingDeleteCharacterId = chosen.CharacterId;
+                StatusIsError = true;
+                StatusMessage = $"Clique novamente em CONFIRMAR para excluir {chosen.Name}!";
+            }
+            return;
+        }
+
         if (_logoutBtnRect.Contains(mouse.X, mouse.Y))
         {
+            _pendingDeleteCharacterId = null;
             onLogout();
         }
     }
@@ -605,8 +640,11 @@ public sealed class LoginScreenController
         }
 
         DrawActionButton(sb, font, sprites, _enterWorldBtnRect, "ENTRAR NO MUNDO", primary: true, disabled: IsBusy || Characters.Count == 0, mouse);
-        DrawActionButton(sb, font, sprites, _openCreateCharBtnRect, "+ NOVO PERSONAGEM", primary: false, disabled: IsBusy, mouse);
-        DrawActionButton(sb, font, sprites, _logoutBtnRect, "TROCAR CONTA", primary: false, disabled: IsBusy, mouse);
+        DrawActionButton(sb, font, sprites, _openCreateCharBtnRect, "+ CRIAR", primary: false, disabled: IsBusy, mouse);
+        var selectedCharId = Characters.Count > 0 ? Characters[Math.Clamp(SelectedCharacterIndex, 0, Characters.Count - 1)].CharacterId : null;
+        var confirmingDelete = selectedCharId is not null && string.Equals(_pendingDeleteCharacterId, selectedCharId, StringComparison.Ordinal);
+        DrawActionButton(sb, font, sprites, _deleteCharBtnRect, confirmingDelete ? "CONFIRMAR?" : "EXCLUIR", primary: false, disabled: IsBusy || Characters.Count == 0, mouse, danger: true);
+        DrawActionButton(sb, font, sprites, _logoutBtnRect, "SAIR", primary: false, disabled: IsBusy, mouse);
     }
 
     private void DrawCreateCharacter(
@@ -665,9 +703,13 @@ public sealed class LoginScreenController
             _charRowRects.Add(new Rectangle(listX, listY + (i * 44), listW, 40));
 
         _enterWorldBtnRect = new Rectangle(innerX, py + 334, innerW, 40);
-        var halfBtnW = (innerW - 12) / 2;
-        _openCreateCharBtnRect = new Rectangle(innerX, py + 384, halfBtnW, 38);
-        _logoutBtnRect = new Rectangle(innerX + halfBtnW + 12, py + 384, halfBtnW, 38);
+        const int btnGap = 10;
+        var createW = 166;
+        var deleteW = 176;
+        var logoutW = innerW - createW - deleteW - (btnGap * 2);
+        _openCreateCharBtnRect = new Rectangle(innerX, py + 384, createW, 38);
+        _deleteCharBtnRect = new Rectangle(innerX + createW + btnGap, py + 384, deleteW, 38);
+        _logoutBtnRect = new Rectangle(innerX + createW + deleteW + (btnGap * 2), py + 384, logoutW, 38);
 
         // CreateCharacter
         _charNameFieldRect = new Rectangle(innerX, py + 96, innerW, 34);
@@ -780,11 +822,12 @@ public sealed class LoginScreenController
 
     private static string TranslateAuthError(string code) => code switch
     {
-        "auth.invalid_credentials" => "Usuario ou senha invalidos (min. 3 letras / 6 caracteres).",
+        "auth.invalid_credentials" => "Usuario ou senha invalidos (min. 3 caracteres).",
         "auth.login_already_exists" => "Este usuario ja existe. Escolha outro ou entre na aba ENTRAR.",
         "auth.invalid_character_name" => "Nome de personagem invalido (use 3 a 20 caracteres).",
         "auth.character_name_taken" => "Ja existe um personagem com esse nome. Escolha outro.",
         "auth.character_already_online" => "Este personagem ja esta conectado no servidor.",
+        "auth.character_not_found" => "Personagem nao encontrado nesta conta.",
         _ => $"Erro de autenticacao: {code}"
     };
 
@@ -864,20 +907,25 @@ public sealed class LoginScreenController
         string label,
         bool primary,
         bool disabled,
-        MouseState mouse)
+        MouseState mouse,
+        bool danger = false)
     {
         var hovered = !disabled && rect.Contains(mouse.X, mouse.Y);
         var bg = disabled
             ? new Color(30, 32, 40)
-            : primary
-                ? (hovered ? new Color(56, 118, 72) : new Color(40, 92, 56))
-                : (hovered ? new Color(56, 62, 82) : new Color(38, 42, 56));
+            : danger
+                ? (hovered ? new Color(132, 42, 48) : new Color(92, 32, 38))
+                : primary
+                    ? (hovered ? new Color(56, 118, 72) : new Color(40, 92, 56))
+                    : (hovered ? new Color(56, 62, 82) : new Color(38, 42, 56));
         var border = disabled
             ? new Color(68, 72, 84)
-            : primary
-                ? new Color(125, 240, 155)
-                : (hovered ? new Color(235, 200, 115) : new Color(108, 116, 136));
-        var textColor = disabled ? new Color(115, 122, 138) : Color.White;
+            : danger
+                ? new Color(235, 110, 110)
+                : primary
+                    ? new Color(125, 240, 155)
+                    : (hovered ? new Color(235, 200, 115) : new Color(108, 116, 136));
+        var textColor = disabled ? new Color(115, 122, 138) : (danger ? new Color(255, 205, 205) : Color.White);
 
         DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
         var tw = font.MeasureWidth(label, 2);

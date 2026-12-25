@@ -157,6 +157,10 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                             await HandleCreateCharacterAsync(session, authenticatedAccountId, createChar, ct);
                             break;
 
+                        case DeleteCharacterIntentPacket deleteChar when authenticatedAccountId is not null && boundEntityId == 0:
+                            await HandleDeleteCharacterAsync(session, authenticatedAccountId, deleteChar.CharacterId, ct);
+                            break;
+
                         case SelectCharacterPacket selectChar when authenticatedAccountId is not null && boundEntityId == 0:
                             (boundEntityId, boundCharacterId) = await HandleSelectCharacterAsync(session, authenticatedAccountId, selectChar.CharacterId, ct);
                             break;
@@ -248,7 +252,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         }
 
         var normalizedLogin = auth.Login.Trim();
-        if (normalizedLogin.Length < 3 || auth.Password.Length < 6)
+        if (normalizedLogin.Length < 3 || auth.Password.Length < 3)
         {
             await session.SendPacketAsync(new AuthResultPacket(false, "auth.invalid_credentials", string.Empty, []), ct);
             return null;
@@ -365,6 +369,28 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
         var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accountId, entries), ct);
+    }
+
+    private async Task HandleDeleteCharacterAsync(ClientSession session, string accountId, string characterId, CancellationToken ct)
+    {
+        if (_accountStore is null)
+            return;
+
+        if (_onlineCharacterIds.TryGetValue(characterId, out var existingEid) && _worldLoop.GetActor(existingEid) is not null)
+        {
+            var cur = await _accountStore.ListAccountCharactersAsync(accountId, ct);
+            var curEntries = cur.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+            await session.SendPacketAsync(new AuthResultPacket(false, "auth.character_already_online", accountId, curEntries), ct);
+            return;
+        }
+
+        _onlineCharacterIds.TryRemove(characterId, out _);
+        var deleted = await _accountStore.DeleteCharacterAsync(accountId, characterId, ct);
+        var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
+        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+        await session.SendPacketAsync(
+            new AuthResultPacket(deleted, deleted ? string.Empty : "auth.character_not_found", accountId, entries),
+            ct);
     }
 
     private async Task<(ulong EntityId, string? CharacterId)> HandleSelectCharacterAsync(
