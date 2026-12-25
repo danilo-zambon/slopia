@@ -84,7 +84,14 @@ public sealed record PvpRulesDefinition(
     int AggressorMarkDurationMs = 60000,
     int SerialAggressorKillThreshold = 3,
     int SerialAggressorDurationMs = 300000,
-    bool BlockProtectionZoneWhileMarked = true);
+    bool BlockProtectionZoneWhileMarked = true,
+    bool PvpNormalizationEnabled = true,
+    double PvpDamageMultiplier = 0.72,
+    double PvpHealMultiplier = 0.80,
+    double PvpShieldMultiplier = 0.85,
+    double PvpCritDamageCapMultiplier = 1.65,
+    double PvpGradeGapCompressionRatio = 0.30,
+    double PvpItemSynergyMultiplier = 0.65);
 
 /// <summary>
 /// Zona declarativa de Hunt / Fronteira PvP em qualquer andar vertical Z = -3..+2.

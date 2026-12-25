@@ -170,7 +170,8 @@ public sealed partial class AuthoritativeWorldLoop
         LiveActorState attacker,
         ImmutableWorldContent content,
         ref int damage,
-        List<OutboundEnvelope>? outbox)
+        List<OutboundEnvelope>? outbox,
+        bool isHumanPvp = false)
     {
         if (attacker.IsMonster || damage <= 0)
             return false;
@@ -188,7 +189,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (_rng.NextDouble01() >= chance)
             return false;
 
-        damage = Math.Max(1, (int)Math.Round(damage * sc.DamageMultiplier));
+        var critMult = isHumanPvp && content.PvpRules.PvpNormalizationEnabled
+            ? Math.Min(sc.DamageMultiplier, content.PvpRules.PvpCritDamageCapMultiplier)
+            : sc.DamageMultiplier;
+        damage = Math.Max(1, (int)Math.Round(damage * critMult));
         attacker.SpecialCritStreak = CurrentTick <= attacker.SpecialCritChainUntilTick ? attacker.SpecialCritStreak + 1 : 1;
         attacker.SpecialCritChainUntilTick = CurrentTick + SimClock.MsToTicks((int)Math.Round(sc.ChainWindowSeconds * 1000.0));
         attacker.ZoneStateUntilTick = Math.Max(

@@ -480,6 +480,15 @@ public static partial class ContentSchemaValidator
             {
                 errors.Add(new("pvp_rules", "marks", "Parâmetros de duração ou limiar de Marcação de Agressor inválidos."));
             }
+            if (pvpRules.PvpDamageMultiplier is < 0.25 or > 1.50 ||
+                pvpRules.PvpHealMultiplier is < 0.25 or > 1.50 ||
+                pvpRules.PvpShieldMultiplier is < 0.25 or > 1.50 ||
+                pvpRules.PvpCritDamageCapMultiplier is < 1.10 or > 3.00 ||
+                pvpRules.PvpGradeGapCompressionRatio is < 0.0 or > 1.0 ||
+                pvpRules.PvpItemSynergyMultiplier is < 0.0 or > 1.50)
+            {
+                errors.Add(new("pvp_rules", "normalization", "Parâmetros de normalização PvP fora das faixas seguras."));
+            }
         }
 
         // 14. Validar Prioridades de Resolução, Políticas PvP/Boss/Raid, Limites de Segurança e Reações de Terreno

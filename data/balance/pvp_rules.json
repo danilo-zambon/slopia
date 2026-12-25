@@ -3,5 +3,12 @@
   "aggressorMarkDurationMs": 60000,
   "serialAggressorKillThreshold": 3,
   "serialAggressorDurationMs": 300000,
-  "blockProtectionZoneWhileMarked": true
+  "blockProtectionZoneWhileMarked": true,
+  "pvpNormalizationEnabled": true,
+  "pvpDamageMultiplier": 0.72,
+  "pvpHealMultiplier": 0.80,
+  "pvpShieldMultiplier": 0.85,
+  "pvpCritDamageCapMultiplier": 1.65,
+  "pvpGradeGapCompressionRatio": 0.30,
+  "pvpItemSynergyMultiplier": 0.65
 }
