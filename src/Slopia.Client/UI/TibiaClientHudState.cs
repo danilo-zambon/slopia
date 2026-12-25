@@ -497,14 +497,14 @@ public sealed class TibiaClientHudState
 
     public UpdateAutoCombatConfigIntentPacket AdjustHpPotionThreshold(int delta)
     {
-        var next = (byte)Math.Clamp(AutoCombatConfig.HpPotionThresholdPercent + delta, 10, 95);
+        var next = (byte)Math.Clamp(AutoCombatConfig.HpPotionThresholdPercent + delta, 10, 99);
         AutoCombatConfig = AutoCombatConfig with { HpPotionThresholdPercent = next };
         return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
     }
 
     public UpdateAutoCombatConfigIntentPacket AdjustMpPotionThreshold(int delta)
     {
-        var next = (byte)Math.Clamp(AutoCombatConfig.MpPotionThresholdPercent + delta, 10, 95);
+        var next = (byte)Math.Clamp(AutoCombatConfig.MpPotionThresholdPercent + delta, 10, 99);
         AutoCombatConfig = AutoCombatConfig with { MpPotionThresholdPercent = next };
         return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
     }
@@ -538,8 +538,8 @@ public sealed class TibiaClientHudState
     }
 
     /// <summary>
-    /// TAB: marca o inimigo não-jogador (monstro) vivo mais próximo no mesmo andar como alvo travado,
-    /// idêntico a clicar com o botão direito sobre ele.
+    /// TAB: marca o inimigo não-jogador (monstro) vivo mais próximo no mesmo andar;
+    /// ao apertar TAB novamente, alterna para o próximo inimigo mais próximo da lista (ciclando).
     /// </summary>
     public ulong SelectNearestNonPlayerEnemyTarget()
     {
@@ -547,7 +547,7 @@ public sealed class TibiaClientHudState
         if (self is null)
             return 0UL;
 
-        var nearest = Entities.Values
+        var candidates = Entities.Values
             .Where(e => e.EntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && e.LogicalPos.Z == self.LogicalPos.Z)
             .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
             .ThenBy(e =>
@@ -557,13 +557,18 @@ public sealed class TibiaClientHudState
                 return (dx * dx) + (dy * dy);
             })
             .ThenBy(e => e.EntityId)
-            .FirstOrDefault();
+            .ToList();
 
-        if (nearest is null)
+        if (candidates.Count == 0)
             return 0UL;
 
-        LockedTargetId = nearest.EntityId;
-        return nearest.EntityId;
+        var currentIdx = candidates.FindIndex(e => e.EntityId == LockedTargetId);
+        var chosen = currentIdx >= 0
+            ? candidates[(currentIdx + 1) % candidates.Count]
+            : candidates[0];
+
+        LockedTargetId = chosen.EntityId;
+        return chosen.EntityId;
     }
 
     public void ArmCrosshairForSkill(string skillId)

@@ -130,8 +130,8 @@ public sealed class AutoCombatModalController
         _availRowHits.Clear();
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 175));
 
-        var pw = Math.Min(820, Math.Max(680, viewportW - 80));
-        var ph = Math.Min(560, Math.Max(460, viewportH - 80));
+        var pw = Math.Min(940, Math.Max(760, viewportW - 60));
+        var ph = Math.Min(610, Math.Max(500, viewportH - 60));
         var px = (viewportW - pw) / 2;
         var py = (viewportH - ph) / 2;
         _panelRect = new Rectangle(px, py, pw, ph);
@@ -143,58 +143,58 @@ public sealed class AutoCombatModalController
 
         font.DrawOutlined(sb, "COMBATE AUTOMATICO E AUTO-POCOES", px + 16, py + 14, new Color(255, 224, 140), scale: 2);
 
-        _closeBtnRect = new Rectangle(px + pw - 108, py + 10, 94, 28);
+        _closeBtnRect = new Rectangle(px + pw - 134, py + 10, 118, 30);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
             closeHover ? new Color(115, 38, 44) : new Color(72, 28, 34), new Color(225, 105, 105));
-        font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 12, _closeBtnRect.Y + 9, Color.White, scale: 1);
+        font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 14, _closeBtnRect.Y + 9, Color.White, scale: 1);
 
         // Linha 1: Switches independentes (Combate Auto, Auto-HP, Auto-MP)
-        var topY = py + 50;
-        _toggleCombatRect = new Rectangle(px + 16, topY, pw - 32, 36);
+        var topY = py + 52;
+        _toggleCombatRect = new Rectangle(px + 16, topY, pw - 32, 38);
         DrawToggleButton(sb, font, sprites, _toggleCombatRect,
             cfg.AutoCombatEnabled ? "COMBATE AUTOMATICO: LIGADO (Lanca skills na ordem abaixo)" : "COMBATE AUTOMATICO: DESLIGADO (Clique para ligar)",
             cfg.AutoCombatEnabled, new Color(36, 98, 56), new Color(130, 245, 160), mouse);
 
-        var potY = topY + 44;
+        var potY = topY + 46;
         var halfW = (pw - 42) / 2;
 
         // Bloco Auto-Poção de Vida
-        _toggleHpRect = new Rectangle(px + 16, potY, halfW - 108, 34);
+        _toggleHpRect = new Rectangle(px + 16, potY, halfW - 116, 36);
         DrawToggleButton(sb, font, sprites, _toggleHpRect,
             cfg.AutoHpPotionEnabled ? $"AUTO VIDA: ON ({cfg.HpPotionThresholdPercent}%)" : $"AUTO VIDA: OFF ({cfg.HpPotionThresholdPercent}%)",
             cfg.AutoHpPotionEnabled, new Color(118, 38, 42), new Color(255, 130, 130), mouse);
 
-        _hpMinusRect = new Rectangle(_toggleHpRect.Right + 6, potY, 48, 34);
-        _hpPlusRect = new Rectangle(_hpMinusRect.Right + 6, potY, 48, 34);
+        _hpMinusRect = new Rectangle(_toggleHpRect.Right + 6, potY, 52, 36);
+        _hpPlusRect = new Rectangle(_hpMinusRect.Right + 6, potY, 52, 36);
         DrawSmallButton(sb, font, sprites, _hpMinusRect, "-5%", mouse);
         DrawSmallButton(sb, font, sprites, _hpPlusRect, "+5%", mouse);
 
         // Bloco Auto-Poção de Mana/Energia
         var mpStartX = px + 16 + halfW + 10;
-        _toggleMpRect = new Rectangle(mpStartX, potY, halfW - 108, 34);
+        _toggleMpRect = new Rectangle(mpStartX, potY, halfW - 116, 36);
         DrawToggleButton(sb, font, sprites, _toggleMpRect,
             cfg.AutoMpPotionEnabled ? $"AUTO MANA: ON ({cfg.MpPotionThresholdPercent}%)" : $"AUTO MANA: OFF ({cfg.MpPotionThresholdPercent}%)",
             cfg.AutoMpPotionEnabled, new Color(38, 72, 128), new Color(130, 205, 255), mouse);
 
-        _mpMinusRect = new Rectangle(_toggleMpRect.Right + 6, potY, 48, 34);
-        _mpPlusRect = new Rectangle(_mpMinusRect.Right + 6, potY, 48, 34);
+        _mpMinusRect = new Rectangle(_toggleMpRect.Right + 6, potY, 52, 36);
+        _mpPlusRect = new Rectangle(_mpMinusRect.Right + 6, potY, 52, 36);
         DrawSmallButton(sb, font, sprites, _mpMinusRect, "-5%", mouse);
         DrawSmallButton(sb, font, sprites, _mpPlusRect, "+5%", mouse);
 
         // Colunas de Fila de Prioridade vs Skills Disponíveis
-        var listTop = potY + 52;
-        var listH = ph - (listTop - py) - 32;
+        var listTop = potY + 58;
+        var listH = ph - (listTop - py) - 34;
         _leftListRect = new Rectangle(px + 16, listTop, halfW, listH);
         _rightListRect = new Rectangle(mpStartX, listTop, halfW, listH);
 
-        font.DrawOutlined(sb, "ORDEM DE LANCAMENTO (PRIORIDADE)", _leftListRect.X, listTop - 15, new Color(255, 224, 140), scale: 1);
-        font.DrawOutlined(sb, "SKILLS DISPONIVEIS (CLIQUE + P/ ADICIONAR)", _rightListRect.X, listTop - 15, new Color(150, 230, 255), scale: 1);
+        font.DrawOutlined(sb, "ORDEM DE LANCAMENTO (PRIORIDADE)", _leftListRect.X, listTop - 18, new Color(255, 224, 140), scale: 1);
+        font.DrawOutlined(sb, "SKILLS DISPONIVEIS (+ADD)", _rightListRect.X, listTop - 18, new Color(150, 230, 255), scale: 1);
 
         DrawPanel(sb, sprites, _leftListRect.X, _leftListRect.Y, _leftListRect.Width, _leftListRect.Height, new Color(14, 16, 22), new Color(145, 120, 68));
         DrawPanel(sb, sprites, _rightListRect.X, _rightListRect.Y, _rightListRect.Width, _rightListRect.Height, new Color(14, 16, 22), new Color(85, 118, 165));
 
-        const int rowH = 38;
+        const int rowH = 44;
         var maxRows = Math.Max(1, (listH - 12) / rowH);
 
         // Esquerda: Fila ordenada de skills
@@ -259,7 +259,7 @@ public sealed class AutoCombatModalController
                 if (name.Length > 26) name = name[..26];
                 font.DrawOutlined(sb, name, rowRect.X + 38, rowRect.Y + 11, new Color(210, 225, 245), scale: 1);
 
-                var addRect = new Rectangle(rowRect.Right - 44, rowRect.Y + 4, 40, 26);
+                var addRect = new Rectangle(rowRect.Right - 58, rowRect.Y + 6, 52, 28);
                 _availRowHits.Add((addRect, sid));
                 DrawSmallButton(sb, font, sprites, addRect, "+ADD", mouse, positive: true);
             }

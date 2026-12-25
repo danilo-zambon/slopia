@@ -340,7 +340,7 @@ public sealed class SkillTreeModalController
         var treePtsAvail = hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
         var attrPtsAvail = hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
 
-        _tabTreeRect = new Rectangle(mx + 16, my + 10, 232, 32);
+        _tabTreeRect = new Rectangle(mx + 16, my + 10, 268, 34);
         var tabTreeHover = _tabTreeRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _tabTreeRect.X, _tabTreeRect.Y, _tabTreeRect.Width, _tabTreeRect.Height,
             ActiveTab == 0 ? new Color(62, 54, 32) : (tabTreeHover ? new Color(46, 50, 66) : new Color(28, 31, 42)),
@@ -349,7 +349,7 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, treeTabText, _tabTreeRect.X + 12, _tabTreeRect.Y + 11,
             ActiveTab == 0 ? new Color(255, 232, 145) : new Color(195, 205, 225), scale: 1);
 
-        _tabAttrRect = new Rectangle(_tabTreeRect.Right + 8, my + 10, 196, 32);
+        _tabAttrRect = new Rectangle(_tabTreeRect.Right + 8, my + 10, 218, 34);
         var tabAttrHover = _tabAttrRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _tabAttrRect.X, _tabAttrRect.Y, _tabAttrRect.Width, _tabAttrRect.Height,
             ActiveTab == 1 ? new Color(36, 64, 78) : (tabAttrHover ? new Color(46, 50, 66) : new Color(28, 31, 42)),
@@ -358,11 +358,11 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, attrTabText, _tabAttrRect.X + 12, _tabAttrRect.Y + 11,
             ActiveTab == 1 ? new Color(150, 242, 255) : new Color(195, 205, 225), scale: 1);
 
-        _closeBtnRect = new Rectangle(mx + mw - 122, my + 10, 108, 30);
+        _closeBtnRect = new Rectangle(mx + mw - 134, my + 10, 120, 34);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
             closeHover ? new Color(115, 38, 44) : new Color(70, 28, 34), new Color(225, 105, 105));
-        font.DrawOutlined(sb, "FECHAR [K]", _closeBtnRect.X + 18, _closeBtnRect.Y + 10, Color.White, scale: 1);
+        font.DrawOutlined(sb, "FECHAR [K]", _closeBtnRect.X + 14, _closeBtnRect.Y + 11, Color.White, scale: 1);
 
         if (ActiveTab == 1)
         {
@@ -372,11 +372,11 @@ public sealed class SkillTreeModalController
             return;
         }
 
-        _recenterBtnRect = new Rectangle(_closeBtnRect.X - 134, my + 10, 126, 30);
+        _recenterBtnRect = new Rectangle(_closeBtnRect.X - 156, my + 10, 148, 34);
         var recenterHover = _recenterBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _recenterBtnRect.X, _recenterBtnRect.Y, _recenterBtnRect.Width, _recenterBtnRect.Height,
             recenterHover ? new Color(56, 64, 86) : new Color(36, 40, 54), new Color(130, 175, 225));
-        font.DrawOutlined(sb, $"CENTRO ({(int)MathF.Round(Zoom * 100f)}%)", _recenterBtnRect.X + 12, _recenterBtnRect.Y + 10, new Color(205, 228, 255), scale: 1);
+        font.DrawOutlined(sb, $"CENTRO ({(int)MathF.Round(Zoom * 100f)}%)", _recenterBtnRect.X + 12, _recenterBtnRect.Y + 11, new Color(205, 228, 255), scale: 1);
 
         var tree = hud.TreeState;
         if (tree is null)
@@ -395,13 +395,13 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, subLine, mx + 16, my + 48, availPts > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
 
         // Botão de Respec
-        _respecBtnRect = new Rectangle(_recenterBtnRect.X - 160, my + 10, 152, 30);
+        _respecBtnRect = new Rectangle(_recenterBtnRect.X - 182, my + 10, 174, 34);
         var canRespec = tree.AllocatedNodeOrBridgeIds.Count > 0 && hud.Gold >= tree.NextRespecGoldCost;
         var respecHover = _respecBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _respecBtnRect.X, _respecBtnRect.Y, _respecBtnRect.Width, _respecBtnRect.Height,
             canRespec ? (respecHover ? new Color(115, 86, 30) : new Color(78, 58, 24)) : new Color(36, 38, 46),
             canRespec ? new Color(245, 205, 95) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 10,
+        font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 11,
             canRespec ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
 
         // Área principal da Árvore Radial

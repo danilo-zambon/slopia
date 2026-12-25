@@ -34,7 +34,9 @@ public sealed record CharacterRecord(
     byte DisplayMode = 0,
     CharacterAttributeAllocation? AllocatedAttributes = null,
     IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
-    AutoCombatConfigWireData? AutoCombatConfig = null);
+    AutoCombatConfigWireData? AutoCombatConfig = null,
+    int HighestLevelReached = 1,
+    byte FontSize = 1);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -67,7 +69,9 @@ public sealed record CharacterPersistenceSnapshot(
     byte DisplayMode = 0,
     CharacterAttributeAllocation? AllocatedAttributes = null,
     IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
-    AutoCombatConfigWireData? AutoCombatConfig = null);
+    AutoCombatConfigWireData? AutoCombatConfig = null,
+    int HighestLevelReached = 1,
+    byte FontSize = 1);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -76,7 +80,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 7;
+    private const int CurrentSchemaVersion = 8;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -349,7 +353,23 @@ public sealed class RelationalAccountStore : IAsyncDisposable
 
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+            cmd.CommandText = "PRAGMA user_version = 7;";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 7;
+        }
+
+        if (version < 8)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "highest_level_reached", "INTEGER NOT NULL DEFAULT 1");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"""
+                UPDATE characters SET highest_level_reached = level WHERE highest_level_reached < level;
+                PRAGMA user_version = {CurrentSchemaVersion};
+                """;
             cmd.ExecuteNonQuery();
             tx.Commit();
         }
@@ -542,7 +562,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
                    fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json,
-                   allocated_attributes_json, hotbar_json, auto_combat_json
+                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -552,15 +572,19 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         {
             var inds = JsonSerializer.Deserialize<List<string>>(r.GetString(16)) ?? [];
             var allocs = JsonSerializer.Deserialize<List<string>>(r.GetString(17)) ?? [];
-            var displayMode = ParseDisplayModeFromSettingsJson(r.IsDBNull(24) ? "{}" : r.GetString(24));
+            var settingsRaw = r.IsDBNull(24) ? "{}" : r.GetString(24);
+            var displayMode = ParseDisplayModeFromSettingsJson(settingsRaw);
+            var fontSize = ParseFontSizeFromSettingsJson(settingsRaw);
             var attrs = ParseAllocatedAttributesJson(r.IsDBNull(25) ? "{}" : r.GetString(25));
             var hotbar = ParseHotbarJson(r.IsDBNull(26) ? "[]" : r.GetString(26));
             var autoCombat = ParseAutoCombatJson(r.IsDBNull(27) ? "{}" : r.GetString(27));
+            var lvl = r.GetInt32(3);
+            var highestLvl = r.IsDBNull(28) ? lvl : Math.Max(lvl, r.GetInt32(28));
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
-                r.GetInt32(3),
+                lvl,
                 r.GetInt64(4),
                 r.GetString(5),
                 r.GetString(6),
@@ -582,7 +606,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 displayMode,
                 attrs,
                 hotbar,
-                autoCombat));
+                autoCombat,
+                highestLvl,
+                fontSize));
         }
 
         return list;
@@ -990,20 +1016,27 @@ public sealed class RelationalAccountStore : IAsyncDisposable
     /// persiste posição, nível, XP, HP/MaxHP, ouro, árvore de 6 caminhos e inventário/equipamentos
     /// sem afetar itens armazenados no Depot.
     /// </summary>
-    public async Task SaveCharacterDisplayModeAsync(string characterId, byte displayMode, CancellationToken ct = default)
+    public async Task SaveCharacterDisplayModeAsync(string characterId, byte displayMode, CancellationToken ct = default) =>
+        await SaveCharacterSettingsAsync(characterId, displayMode, fontSize: 1, ct);
+
+    public async Task SaveCharacterSettingsAsync(string characterId, byte displayMode, byte fontSize, CancellationToken ct = default)
     {
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE characters SET settings_json = $settings, updated_at_utc = $now WHERE character_id = $id;";
-        cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(displayMode));
+        cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(displayMode, fontSize));
         cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
         cmd.Parameters.AddWithValue("$id", characterId);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public static string SerializeSettingsJson(byte displayMode) =>
-        JsonSerializer.Serialize(new Dictionary<string, int> { ["displayMode"] = displayMode });
+    public static string SerializeSettingsJson(byte displayMode, byte fontSize = 1) =>
+        JsonSerializer.Serialize(new Dictionary<string, int>
+        {
+            ["displayMode"] = Math.Clamp((int)displayMode, 0, 2),
+            ["fontSize"] = Math.Clamp((int)fontSize, 0, 2)
+        });
 
     public static byte ParseDisplayModeFromSettingsJson(string json)
     {
@@ -1017,6 +1050,20 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         {
         }
         return 0;
+    }
+
+    public static byte ParseFontSizeFromSettingsJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+            if (doc.RootElement.TryGetProperty("fontSize", out var prop) && prop.TryGetInt32(out var val))
+                return (byte)Math.Clamp(val, 0, 2);
+        }
+        catch
+        {
+        }
+        return 1;
     }
 
     public async Task SaveCharacterHotbarAsync(string characterId, IReadOnlyList<HotbarSlotWireEntry> slots, CancellationToken ct = default)
@@ -1083,8 +1130,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             return parsed with
             {
                 SkillPriorityOrder = parsed.SkillPriorityOrder ?? [],
-                HpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.HpPotionThresholdPercent, 10, 95),
-                MpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.MpPotionThresholdPercent, 10, 95)
+                HpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.HpPotionThresholdPercent, 10, 99),
+                MpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.MpPotionThresholdPercent, 10, 99)
             };
         }
         catch
@@ -1127,6 +1174,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     allocated_attributes_json = $attrs,
                     hotbar_json = $hotbar,
                     auto_combat_json = $autoCombat,
+                    highest_level_reached = $highestLvl,
                     updated_at_utc = $now
                 WHERE character_id = $id;
                 """;
@@ -1148,10 +1196,11 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$res", snapshot.PrimaryResource);
             cmd.Parameters.AddWithValue("$maxRes", snapshot.MaxPrimaryResource);
             cmd.Parameters.AddWithValue("$outfit", (int)snapshot.OutfitId);
-            cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(snapshot.DisplayMode));
+            cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(snapshot.DisplayMode, snapshot.FontSize));
             cmd.Parameters.AddWithValue("$attrs", JsonSerializer.Serialize(snapshot.AllocatedAttributes ?? new CharacterAttributeAllocation()));
             cmd.Parameters.AddWithValue("$hotbar", JsonSerializer.Serialize(snapshot.HotbarSlots ?? []));
             cmd.Parameters.AddWithValue("$autoCombat", JsonSerializer.Serialize(snapshot.AutoCombatConfig ?? new AutoCombatConfigWireData(false, [], false, 65, false, 50)));
+            cmd.Parameters.AddWithValue("$highestLvl", Math.Max(snapshot.Level, snapshot.HighestLevelReached));
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
             await cmd.ExecuteNonQueryAsync(ct);

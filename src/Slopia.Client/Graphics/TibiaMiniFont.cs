@@ -47,10 +47,35 @@ public sealed class TibiaMiniFont : IDisposable
         _atlas.SetData(pixels);
     }
 
-    public int MeasureWidth(string text, int scale = 2) =>
-        string.IsNullOrEmpty(text) ? 0 : NormalizeText(text).Length * (GlyphW + 1) * scale;
+    /// <summary>
+    /// Tamanho de fonte da interface: 0 = Pequeno, 1 = Médio (padrão), 2 = Grande.
+    /// </summary>
+    public static byte FontSizePreset { get; set; } = 1;
 
-    public int LineHeight(int scale = 2) => (GlyphH + 2) * scale;
+    public static (int DrawW, int DrawH, int StepX, int LineH, int Outline) GetEffectiveMetrics(int scale, byte? presetOverride = null)
+    {
+        var preset = Math.Clamp((int)(presetOverride ?? FontSizePreset), 0, 2);
+        return (preset, scale) switch
+        {
+            (0, <= 1) => (6, 8, 7, 11, 1),
+            (0, 2) => (9, 12, 11, 16, 1),
+            (1, <= 1) => (8, 11, 9, 14, 1),
+            (1, 2) => (11, 15, 13, 19, 1),
+            (2, <= 1) => (9, 13, 10, 16, 1),
+            (2, 2) => (13, 18, 15, 22, 1),
+            _ => (GlyphW * scale, GlyphH * scale, (GlyphW + 1) * scale, (GlyphH + 2) * scale, Math.Max(1, scale / 2))
+        };
+    }
+
+    public int MeasureWidth(string text, int scale = 2)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+        var (_, _, stepX, _, _) = GetEffectiveMetrics(scale);
+        return NormalizeText(text).Length * stepX;
+    }
+
+    public int LineHeight(int scale = 2) => GetEffectiveMetrics(scale).LineH;
 
     public void DrawOutlined(SpriteBatch sb, string text, int x, int y, Color color, int scale = 2)
     {
@@ -59,10 +84,7 @@ public sealed class TibiaMiniFont : IDisposable
 
         var clean = NormalizeText(text);
         var outline = new Color(8, 10, 14, 240);
-        var stepX = (GlyphW + 1) * scale;
-        var drawW = GlyphW * scale;
-        var drawH = GlyphH * scale;
-        var off = Math.Max(1, scale / 2);
+        var (drawW, drawH, stepX, _, off) = GetEffectiveMetrics(scale);
 
         for (var i = 0; i < clean.Length; i++)
         {

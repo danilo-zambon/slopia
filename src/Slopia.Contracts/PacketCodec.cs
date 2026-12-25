@@ -183,10 +183,12 @@ public static class PacketCodec
 
             case UpdateCharacterSettingsIntentPacket p:
                 WriteByte(w, p.DisplayMode);
+                WriteByte(w, p.FontSize);
                 break;
 
             case CharacterSettingsSyncPacket p:
                 WriteByte(w, p.DisplayMode);
+                WriteByte(w, p.FontSize);
                 break;
 
             case CharacterTreeSyncPacket p:
@@ -559,10 +561,10 @@ public static class PacketCodec
                 return new DeleteCharacterIntentPacket(r.ReadString());
 
             case PacketOpcode.UpdateCharacterSettingsIntent:
-                return new UpdateCharacterSettingsIntentPacket(r.ReadByte());
+                return new UpdateCharacterSettingsIntentPacket(r.ReadByte(), r.Remaining > 0 ? r.ReadByte() : (byte)1);
 
             case PacketOpcode.CharacterSettingsSync:
-                return new CharacterSettingsSyncPacket(r.ReadByte());
+                return new CharacterSettingsSyncPacket(r.ReadByte(), r.Remaining > 0 ? r.ReadByte() : (byte)1);
 
             case PacketOpcode.CharacterTreeSync:
             {
@@ -1119,6 +1121,8 @@ public static class PacketCodec
             _pos += count;
             return arr;
         }
+
+        public readonly int Remaining => _span.Length - _pos;
 
         public bool ReadBool() => ReadByte() != 0;
 

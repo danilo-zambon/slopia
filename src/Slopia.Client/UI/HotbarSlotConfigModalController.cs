@@ -154,8 +154,8 @@ public sealed class HotbarSlotConfigModalController
         _optionHits.Clear();
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 170));
 
-        const int pw = 560;
-        const int ph = 490;
+        var pw = Math.Min(700, Math.Max(600, viewportW - 80));
+        var ph = Math.Min(540, Math.Max(460, viewportH - 80));
         var px = (viewportW - pw) / 2;
         var py = (viewportH - ph) / 2;
         _panelRect = new Rectangle(px, py, pw, ph);
@@ -165,11 +165,11 @@ public sealed class HotbarSlotConfigModalController
         var mouse = Mouse.GetState();
         font.DrawOutlined(sb, $"CONFIGURAR HOTBAR - SLOT {EditingSlotIndex + 1}", px + 16, py + 14, new Color(255, 224, 140), scale: 2);
 
-        _closeBtnRect = new Rectangle(px + pw - 96, py + 10, 82, 28);
+        _closeBtnRect = new Rectangle(px + pw - 114, py + 10, 98, 30);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
             closeHover ? new Color(115, 38, 44) : new Color(72, 28, 34), new Color(225, 105, 105));
-        font.DrawOutlined(sb, "FECHAR", _closeBtnRect.X + 18, _closeBtnRect.Y + 9, Color.White, scale: 1);
+        font.DrawOutlined(sb, "FECHAR", _closeBtnRect.X + 20, _closeBtnRect.Y + 9, Color.White, scale: 1);
 
         // Seção de Atalho de Teclado
         var slot = EditingSlotIndex < hud.Hotbar.Count
@@ -178,44 +178,45 @@ public sealed class HotbarSlotConfigModalController
         var effectiveKey = slot.BoundKey == Keys.None ? TibiaClientHudState.GetDefaultHotbarKey(EditingSlotIndex) : slot.BoundKey;
         var keyLbl = TibiaClientHudState.FormatKeyLabel(effectiveKey);
 
-        _keybindBtnRect = new Rectangle(px + 16, py + 48, 370, 36);
+        _keybindBtnRect = new Rectangle(px + 16, py + 50, pw - 196, 38);
         var keyHover = _keybindBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _keybindBtnRect.X, _keybindBtnRect.Y, _keybindBtnRect.Width, _keybindBtnRect.Height,
             IsCapturingKey ? new Color(92, 74, 24) : (keyHover ? new Color(52, 62, 84) : new Color(34, 39, 52)),
             IsCapturingKey ? new Color(255, 224, 110) : new Color(135, 175, 225));
         var keyBtnText = IsCapturingKey
             ? "PRESSIONE A NOVA TECLA... [ESC CANCELA]"
-            : $"ATALHO: [{keyLbl}]  (CLIQUE PARA ALTERAR)";
-        font.DrawOutlined(sb, keyBtnText, _keybindBtnRect.X + 12, _keybindBtnRect.Y + 12,
+            : $"ATALHO: [{keyLbl}] (CLIQUE P/ ALTERAR)";
+        font.DrawOutlined(sb, keyBtnText, _keybindBtnRect.X + 12, _keybindBtnRect.Y + 13,
             IsCapturingKey ? new Color(255, 238, 150) : Color.White, scale: 1);
 
-        _clearBtnRect = new Rectangle(_keybindBtnRect.Right + 10, py + 48, 148, 36);
+        _clearBtnRect = new Rectangle(_keybindBtnRect.Right + 10, py + 50, 154, 38);
         var clearHover = _clearBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _clearBtnRect.X, _clearBtnRect.Y, _clearBtnRect.Width, _clearBtnRect.Height,
             clearHover ? new Color(96, 42, 46) : new Color(58, 30, 34), new Color(210, 110, 110));
-        font.DrawOutlined(sb, "LIMPAR SLOT", _clearBtnRect.X + 30, _clearBtnRect.Y + 12, new Color(255, 200, 200), scale: 1);
+        font.DrawOutlined(sb, "LIMPAR SLOT", _clearBtnRect.X + 26, _clearBtnRect.Y + 13, new Color(255, 200, 200), scale: 1);
 
         // Abas: Skills Disponiveis vs Itens Consumiveis
-        _tabSkillsRect = new Rectangle(px + 16, py + 94, 260, 28);
-        _tabItemsRect = new Rectangle(_tabSkillsRect.Right + 8, py + 94, 260, 28);
+        var tabW = (pw - 40) / 2;
+        _tabSkillsRect = new Rectangle(px + 16, py + 98, tabW, 30);
+        _tabItemsRect = new Rectangle(_tabSkillsRect.Right + 8, py + 98, tabW, 30);
         DrawPanel(sb, sprites, _tabSkillsRect.X, _tabSkillsRect.Y, _tabSkillsRect.Width, _tabSkillsRect.Height,
             _activeCategory == 0 ? new Color(56, 52, 34) : new Color(30, 33, 44),
             _activeCategory == 0 ? new Color(240, 200, 105) : new Color(90, 96, 114));
-        font.DrawOutlined(sb, "SKILLS DESBLOQUEADAS", _tabSkillsRect.X + 52, _tabSkillsRect.Y + 9,
+        font.DrawOutlined(sb, "SKILLS DESBLOQUEADAS", _tabSkillsRect.X + 24, _tabSkillsRect.Y + 9,
             _activeCategory == 0 ? new Color(255, 230, 145) : new Color(185, 195, 215), scale: 1);
 
         DrawPanel(sb, sprites, _tabItemsRect.X, _tabItemsRect.Y, _tabItemsRect.Width, _tabItemsRect.Height,
             _activeCategory == 1 ? new Color(36, 62, 48) : new Color(30, 33, 44),
             _activeCategory == 1 ? new Color(125, 240, 160) : new Color(90, 96, 114));
-        font.DrawOutlined(sb, "POCOES E RUNAS", _tabItemsRect.X + 74, _tabItemsRect.Y + 9,
+        font.DrawOutlined(sb, "POCOES E RUNAS", _tabItemsRect.X + 46, _tabItemsRect.Y + 9,
             _activeCategory == 1 ? new Color(155, 252, 180) : new Color(185, 195, 215), scale: 1);
 
         // Lista rolável de opções
-        var listRect = new Rectangle(px + 16, py + 130, pw - 32, ph - 166);
+        var listRect = new Rectangle(px + 16, py + 136, pw - 32, ph - 174);
         DrawPanel(sb, sprites, listRect.X, listRect.Y, listRect.Width, listRect.Height, new Color(14, 16, 22), new Color(80, 88, 108));
 
         var entries = BuildEntries(hud);
-        const int rowH = 42;
+        const int rowH = 48;
         var maxVisible = Math.Max(1, (listRect.Height - 12) / rowH);
         _scrollOffset = Math.Clamp(_scrollOffset, 0, Math.Max(0, entries.Count - maxVisible));
 
@@ -251,8 +252,8 @@ public sealed class HotbarSlotConfigModalController
                     sb.Draw(sprites.GetItemTexture(it.SpriteItemId), new Rectangle(rowRect.X + 4, rowRect.Y + 3, 32, 32), Color.White);
                 }
 
-                font.DrawOutlined(sb, entry.Label, rowRect.X + 44, rowRect.Y + 6, isCurrent ? new Color(160, 255, 185) : Color.White, scale: 1);
-                font.DrawOutlined(sb, entry.SubLabel, rowRect.X + 44, rowRect.Y + 21, new Color(170, 185, 210), scale: 1);
+                font.DrawOutlined(sb, entry.Label, rowRect.X + 46, rowRect.Y + 6, isCurrent ? new Color(160, 255, 185) : Color.White, scale: 1);
+                font.DrawOutlined(sb, entry.SubLabel, rowRect.X + 46, rowRect.Y + 24, new Color(170, 185, 210), scale: 1);
             }
         }
 

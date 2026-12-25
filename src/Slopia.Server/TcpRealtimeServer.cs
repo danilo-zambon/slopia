@@ -167,9 +167,10 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
                         case UpdateCharacterSettingsIntentPacket settings when boundEntityId != 0:
                             var safeMode = (byte)Math.Clamp((int)settings.DisplayMode, 0, 2);
-                            _worldLoop.EnqueueIntent(boundEntityId, new UpdateCharacterSettingsIntentPacket(safeMode));
+                            var safeFont = (byte)Math.Clamp((int)settings.FontSize, 0, 2);
+                            _worldLoop.EnqueueIntent(boundEntityId, new UpdateCharacterSettingsIntentPacket(safeMode, safeFont));
                             if (_accountStore is not null && boundCharacterId is not null)
-                                await _accountStore.SaveCharacterDisplayModeAsync(boundCharacterId, safeMode, ct);
+                                await _accountStore.SaveCharacterSettingsAsync(boundCharacterId, safeMode, safeFont, ct);
                             break;
 
                         case UpdateHotbarIntentPacket hotbarUpd when boundEntityId != 0:
@@ -457,6 +458,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             CharacterId = chosen.CharacterId,
             Name = chosen.Name,
             Level = chosen.Level,
+            HighestLevelReached = Math.Max(chosen.Level, Math.Max(1, chosen.HighestLevelReached)),
             Xp = chosen.Xp,
             Gold = chosen.Gold,
             Hp = Math.Max(1, chosen.Hp),
@@ -467,6 +469,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             Stance = Enum.IsDefined(chosen.Stance) ? chosen.Stance : FightStance.Balanced,
             Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand,
             DisplayMode = (byte)Math.Clamp((int)chosen.DisplayMode, 0, 2),
+            FontSize = (byte)Math.Clamp((int)chosen.FontSize, 0, 2),
             AllocatedAttributes = chosen.AllocatedAttributes ?? new CharacterAttributeAllocation()
         };
 
@@ -515,7 +518,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         await session.SendPacketAsync(
             new EnterWorldPacket(entityId, _worldLoop.CurrentTick, 20, actualPos, _worldLoop.CurrentContent.ContentHash),
             ct);
-        await session.SendPacketAsync(new CharacterSettingsSyncPacket(actor.DisplayMode), ct);
+        await session.SendPacketAsync(new CharacterSettingsSyncPacket(actor.DisplayMode, actor.FontSize), ct);
         await session.SendPacketAsync(_worldLoop.BuildAttributesSyncPacket(actor), ct);
         await session.SendPacketAsync(new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList()), ct);
         await session.SendPacketAsync(new AutoCombatConfigSyncPacket(actor.AutoCombatConfig), ct);

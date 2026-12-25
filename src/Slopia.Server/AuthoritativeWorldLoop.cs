@@ -28,6 +28,7 @@ public sealed partial class LiveActorState
     public byte FootprintW { get; set; } = 1;
     public byte FootprintH { get; set; } = 1;
     public int Level { get; set; } = 1;
+    public int HighestLevelReached { get; set; } = 1;
     public long Xp { get; set; }
     public int Gold { get; set; } = 100;
     public List<OwnedItemStack> CarriedItems { get; } = [];
@@ -63,6 +64,7 @@ public sealed partial class LiveActorState
     public FightStance Stance { get; set; } = FightStance.Balanced;
     public ChaseMode Chase { get; set; } = ChaseMode.Stand;
     public byte DisplayMode { get; set; }
+    public byte FontSize { get; set; } = 1;
     public ulong ManualMoveOverrideUntilTick { get; set; }
     public GridDirection? BufferedMoveDirection { get; set; }
     public ulong BufferedMoveExpiresAtTick { get; set; }
@@ -96,6 +98,8 @@ public sealed partial class LiveActorState
     public CharacterAttributeAllocation AllocatedAttributes { get; set; } = new();
     public List<HotbarSlotWireEntry> SavedHotbarSlots { get; } = [];
     public AutoCombatConfigWireData AutoCombatConfig { get; set; } = new(false, [], false, 65, false, 50);
+    public bool LastAutoPotionWasHp { get; set; }
+    public ulong LastAutoPotionEmptyNoticeTick { get; set; }
     public HashSet<string> UnlockedTreeSkillIds { get; } = new(StringComparer.Ordinal);
     public double TreeDamageMultiplierBonus { get; set; }
     public int TreeCooldownReductionMs { get; set; }
@@ -299,7 +303,9 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.DisplayMode,
                 actor.AllocatedAttributes,
                 actor.SavedHotbarSlots.ToList(),
-                actor.AutoCombatConfig);
+                actor.AutoCombatConfig,
+                Math.Max(actor.Level, actor.HighestLevelReached),
+                actor.FontSize);
         }
     }
 
@@ -359,6 +365,9 @@ public sealed partial class AuthoritativeWorldLoop
                     SyncObserverAoi(actor, outbox);
                     SendInventorySync(actor, outbox);
                     EmitCharacterTreeSync(actor, _contentStore.Current, outbox);
+                    outbox.Add(new OutboundEnvelope(
+                        actor.EntityId,
+                        new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
                 }
                 BroadcastSpawnToNearbyPlayers(actor, freePos, outbox);
             }
@@ -522,6 +531,7 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case UpdateCharacterSettingsIntentPacket settings:
                     actor.DisplayMode = (byte)Math.Clamp((int)settings.DisplayMode, 0, 2);
+                    actor.FontSize = (byte)Math.Clamp((int)settings.FontSize, 0, 2);
                     break;
 
                 case UseSkillIntentPacket cast:
@@ -1056,7 +1066,7 @@ public sealed partial class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick || CurrentTick < actor.NextItemUseAllowedTick)
+        if (CurrentTick < actor.NextItemUseAllowedTick)
             return;
 
         var idx = actor.CarriedItems.FindIndex(i => i.InstanceId == req.InstanceOrTemplateId);
@@ -1075,6 +1085,10 @@ public sealed partial class AuthoritativeWorldLoop
         var hasPotionEffect = tmpl.RestoreHpAmount > 0 || tmpl.RestoreResourceAmount > 0;
         var hasRuneSkill = !string.IsNullOrWhiteSpace(tmpl.GrantedSkillId) && content.Skills.ContainsKey(tmpl.GrantedSkillId);
         if (!hasPotionEffect && !hasRuneSkill)
+            return;
+
+        // Poções puras podem ser bebidas mesmo sob controle de movimento (stun/root); apenas runas ofensivas/táticas ficam bloqueadas
+        if (hasRuneSkill && CurrentTick < actor.MovementLockedUntilTick)
             return;
 
         var casterBody = _grid.GetEntity(actor.EntityId);
@@ -1121,6 +1135,13 @@ public sealed partial class AuthoritativeWorldLoop
         {
             var recipient = resolvedActorTarget ?? actor;
             var rPos = _grid.GetEntity(recipient.EntityId)?.Position ?? casterBody.Position;
+
+            // Se a poção só cura vida mas o Voto Vinculativo proíbe autocura, não desperdiça o frasco
+            if (!hasRuneSkill && tmpl.RestoreHpAmount > 0 && tmpl.RestoreResourceAmount <= 0 &&
+                recipient.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow)
+            {
+                return;
+            }
 
             if (tmpl.RestoreHpAmount > 0 && !(recipient.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow))
             {
@@ -2972,6 +2993,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         var xpLossPct = isPvpDeath ? rulesOnDeath.PvpDeathXpLossPercent : rulesOnDeath.PveDeathXpLossPercent;
         var oldLevel = victim.Level;
+        victim.HighestLevelReached = Math.Max(victim.HighestLevelReached, oldLevel);
         var (newLevel, newXp, _) = EconomyPvpAndWorldRules.ApplyDeathExperiencePenalty(
             victim.Level,
             victim.Xp,
@@ -2989,7 +3011,9 @@ public sealed partial class AuthoritativeWorldLoop
         }
         victim.Level = newLevel;
         victim.Xp = newXp;
+        victim.ForbidSelfHealFromVow = false;
         RecalculateEquipmentBonuses(victim, contentOnDeath);
+        ApplyAggregatedVocationAndTreeStats(victim, contentOnDeath);
 
         if (!dropResult.AmuletConsumedAndProtectedAll && (dropResult.DroppedGold > 0 || dropResult.DroppedItems.Count > 0))
         {
@@ -3036,6 +3060,8 @@ public sealed partial class AuthoritativeWorldLoop
             victim.EntityId,
             new VitalsAndCooldownDeltaPacket(victim.EntityId, victim.Hp, victim.MaxHp, victim.PrimaryResource, victim.MaxPrimaryResource, null, 0, null, 0)));
         SendInventorySync(victim, outbox);
+        EmitCharacterTreeSync(victim, contentOnDeath, outbox);
+        EmitCharacterAttributesSync(victim, outbox);
 
         BroadcastToAoiPlayers(oldPos, new EntityDespawnPacket(victim.EntityId), outbox, excludeEntityId: victim.EntityId);
         SendViewportIfMovedFar(victim, respawnPos, force: true, outbox);
@@ -3051,6 +3077,8 @@ public sealed partial class AuthoritativeWorldLoop
         {
             player.Xp -= XpForNextLevel(player.Level);
             player.Level++;
+            if (player.Level > player.HighestLevelReached)
+                player.HighestLevelReached = player.Level;
             player.MaxHp += 18;
             player.MaxPrimaryResource += 8;
             player.BaseAttackPower += 3;

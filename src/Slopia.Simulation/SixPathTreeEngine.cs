@@ -629,7 +629,8 @@ public static class SixPathTreeEngine
         ISet<string> allocatedIds,
         CharacterTreeRulesDefinition rules,
         out int pointsSpent,
-        out string? failureReason)
+        out string? failureReason,
+        int? highestLevelReached = null)
     {
         pointsSpent = 0;
         failureReason = null;
@@ -646,7 +647,8 @@ public static class SixPathTreeEngine
             return false;
         }
 
-        var maxPoints = ComputeMaxSkillPointsForLevel(characterLevel, rules);
+        var earnedLevel = Math.Max(characterLevel, highestLevelReached ?? characterLevel);
+        var maxPoints = ComputeMaxSkillPointsForLevel(earnedLevel, rules);
         var currentSpent = ComputeSpentPoints(tree, allocatedIds);
 
         if (tree.NodesById.TryGetValue(targetId, out var node))

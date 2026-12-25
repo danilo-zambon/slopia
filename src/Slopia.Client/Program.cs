@@ -22,6 +22,13 @@ public sealed class SlopiaRealtimeGame : Game
         Fullscreen
     }
 
+    private enum UiFontSizePreset : byte
+    {
+        Small = 0,
+        Medium = 1,
+        Large = 2
+    }
+
     private const int SwMaximize = 3;
     private const int SwRestore = 9;
 
@@ -33,9 +40,9 @@ public sealed class SlopiaRealtimeGame : Game
     private const int TilePx = BaseTilePx * IntegerZoom; // 64px (ampliação inteira 2× de 32×32, sem suavização)
     private const int DefaultViewCols = 15;
     private const int DefaultViewRows = 11;
-    private const int HotbarHeight = 56;
-    private const int ChatConsoleHeight = 130;
-    private const int SidebarWidth = 342;
+    private const int HotbarHeight = 66;
+    private const int ChatConsoleHeight = 154;
+    private const int SidebarWidth = 404;
     private const int DefaultWindowWidth = (DefaultViewCols * TilePx) + SidebarWidth;
     private const int DefaultWindowHeight = (DefaultViewRows * TilePx) + HotbarHeight + ChatConsoleHeight;
 
@@ -69,9 +76,11 @@ public sealed class SlopiaRealtimeGame : Game
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
     private WindowDisplayMode _displayMode = WindowDisplayMode.MaximizedWindow;
+    private UiFontSizePreset _fontSizePreset = UiFontSizePreset.Medium;
     private bool _applyingDisplayMode;
     private bool _settingsMenuOpen;
     private bool _displayModeDropdownOpen;
+    private bool _fontSizeDropdownOpen;
 
     private double _nowSec;
 
@@ -193,7 +202,15 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         if (syncToServer && _hud.InWorld)
-            _ = _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)mode));
+            _ = _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)mode, (byte)_fontSizePreset));
+    }
+
+    private void ApplyFontSizePreset(UiFontSizePreset preset, bool syncToServer = true)
+    {
+        _fontSizePreset = preset;
+        TibiaMiniFont.FontSizePreset = (byte)preset;
+        if (syncToServer && _hud.InWorld)
+            _ = _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode, (byte)preset));
     }
 
     private void ToggleFullscreen()
@@ -252,6 +269,7 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 _settingsMenuOpen = false;
                 _displayModeDropdownOpen = false;
+                _fontSizeDropdownOpen = false;
             }
             else
             {
@@ -291,6 +309,7 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 _settingsMenuOpen = true;
                 _displayModeDropdownOpen = false;
+                _fontSizeDropdownOpen = false;
             }
         }
         else if (!_hud.InWorld)
@@ -341,6 +360,7 @@ public sealed class SlopiaRealtimeGame : Game
     {
         _settingsMenuOpen = false;
         _displayModeDropdownOpen = false;
+        _fontSizeDropdownOpen = false;
         _skillTreeModal.Close();
         _hotbarConfigModal.Close();
         _autoCombatModal.Close();
@@ -366,6 +386,8 @@ public sealed class SlopiaRealtimeGame : Game
                 case CharacterSettingsSyncPacket settingsSync:
                     if (Enum.IsDefined((WindowDisplayMode)settingsSync.DisplayMode))
                         ApplyDisplayMode((WindowDisplayMode)settingsSync.DisplayMode, syncToServer: false);
+                    if (Enum.IsDefined((UiFontSizePreset)settingsSync.FontSize))
+                        ApplyFontSizePreset((UiFontSizePreset)settingsSync.FontSize, syncToServer: false);
                     break;
 
                 default:
@@ -565,13 +587,13 @@ public sealed class SlopiaRealtimeGame : Game
         if (leftClick && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= mapH + HotbarHeight)
         {
             var chatTop = mapH + HotbarHeight;
-            if (mouse.Y <= chatTop + 24)
+            if (mouse.Y <= chatTop + 28)
             {
-                var tabIdx = (mouse.X - 8) / 98;
+                var tabIdx = (mouse.X - 8) / 122;
                 if (tabIdx is >= 0 and <= 2)
                     _hud.ActiveChatTab = (byte)tabIdx;
             }
-            else if (mouse.Y >= chatTop + ChatConsoleHeight - 28)
+            else if (mouse.Y >= chatTop + ChatConsoleHeight - 30)
             {
                 _hud.IsTypingChat = true;
             }
@@ -622,11 +644,11 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 1. Grade 3x3 de Equipamentos (y = 200..314, x = sideX + 12 .. sideX + 126) -> Desequipar
-        if ((leftClick || rightClick) && mouse.Y is >= 200 and < 314 && mouse.X >= sideX + 12 && mouse.X < sideX + 126)
+        // 1. Grade 3x3 de Equipamentos (y = 204..318, x = sideX + 12 .. sideX + 126) -> Desequipar
+        if ((leftClick || rightClick) && mouse.Y is >= 204 and < 318 && mouse.X >= sideX + 12 && mouse.X < sideX + 126)
         {
             var col = (mouse.X - (sideX + 12)) / 38;
-            var row = (mouse.Y - 200) / 38;
+            var row = (mouse.Y - 204) / 38;
             if (row is >= 0 and < 3 && col is >= 0 and < 3 && PaperdollGrid[row, col] is { } slot &&
                 _hud.EquippedSlots.TryGetValue(slot, out var eqItem))
             {
@@ -659,11 +681,11 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 3. Battle List (y = 362..530) -> Target Lock ou disparo direto com Crosshair armado!
-        if (leftClick && mouse.Y is >= 362 and < 530 && mouse.X >= sideX + 12 && mouse.X <= sideX + SidebarWidth - 12)
+        // 3. Battle List (y = 374..556) -> Target Lock ou disparo direto com Crosshair armado!
+        if (leftClick && mouse.Y is >= 374 and < 556 && mouse.X >= sideX + 12 && mouse.X <= sideX + SidebarWidth - 12)
         {
             var battleList = _hud.GetBattleListEntities();
-            var idx = (mouse.Y - 362) / 24;
+            var idx = (mouse.Y - 374) / 26;
             if (idx >= 0 && idx < Math.Min(7, battleList.Count))
             {
                 var chosen = battleList[idx];
@@ -682,8 +704,8 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // 4. Botão Rápido de Saquear Corpo Adjacente (y = 552..574)
-        if (leftClick && mouse.Y is >= 552 and < 576 && mouse.X >= sideX + 190 && mouse.X <= sideX + SidebarWidth - 12)
+        // 4. Botão Rápido de Saquear Corpo Adjacente (y = 562..588)
+        if (leftClick && mouse.Y is >= 562 and < 588 && mouse.X >= sideX + 218 && mouse.X <= sideX + SidebarWidth - 12)
         {
             var corpse = _hud.FindNearestLootableCorpse();
             if (corpse is not null)
@@ -691,11 +713,11 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // 5. Grade da Mochila / Inventário (5x4 slots em y = 580..760, passo 64px igual ao DrawTibiaRightSidebar)
-        if ((leftClick || rightClick) && mouse.Y is >= 580 and < 760 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 64))
+        // 5. Grade da Mochila / Inventário (5x4 slots em y = 594..778, passo 76px igual ao DrawTibiaRightSidebar)
+        if ((leftClick || rightClick) && mouse.Y is >= 594 and < 778 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 76))
         {
-            var col = (mouse.X - (sideX + 12)) / 64;
-            var row = (mouse.Y - 580) / 44;
+            var col = (mouse.X - (sideX + 12)) / 76;
+            var row = (mouse.Y - 594) / 46;
             var itemIdx = (row * 5) + col;
             if (col is >= 0 and < 5 && row is >= 0 and < 4 && itemIdx >= 0 && itemIdx < _hud.BackpackItems.Count)
             {
@@ -760,43 +782,45 @@ public sealed class SlopiaRealtimeGame : Game
         base.Draw(gameTime);
     }
 
-    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 134, 104, 96, 22);
-    private static Rectangle GetAttributesBtnRect(int sideX) => new(sideX + 234, 104, 96, 22);
-    private static Rectangle GetAutoToggleBtnRect(int sideX) => new(sideX + 12, 318, 90, 22);
-    private static Rectangle GetAutoHpBtnRect(int sideX) => new(sideX + 106, 318, 56, 22);
-    private static Rectangle GetAutoMpBtnRect(int sideX) => new(sideX + 166, 318, 56, 22);
-    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 226, 318, 104, 22);
+    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 134, 102, 126, 26);
+    private static Rectangle GetAttributesBtnRect(int sideX) => new(sideX + 264, 102, 128, 26);
+    private static Rectangle GetAutoToggleBtnRect(int sideX) => new(sideX + 12, 322, 98, 26);
+    private static Rectangle GetAutoHpBtnRect(int sideX) => new(sideX + 114, 322, 74, 26);
+    private static Rectangle GetAutoMpBtnRect(int sideX) => new(sideX + 192, 322, 74, 26);
+    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 270, 322, 122, 26);
 
     private static Rectangle GetStanceButtonRect(int sideX, int index) =>
-        new(sideX + 136, 200 + (index * 38), 94, 34);
+        new(sideX + 136, 204 + (index * 38), 124, 34);
 
     private static Rectangle GetChaseButtonRect(int sideX, int index) =>
-        new(sideX + 236, 200 + (index * 57), 94, 53);
+        new(sideX + 266, 204 + (index * 57), 126, 53);
 
     private readonly record struct EscMenuLayout(
         Rectangle Panel,
         Rectangle DisplayModeSelector,
         Rectangle[] DisplayModeDropdownOptions,
+        Rectangle FontSizeSelector,
+        Rectangle[] FontSizeDropdownOptions,
         Rectangle ContinueButton,
         Rectangle? LogoutButton,
         Rectangle ExitButton);
 
     private EscMenuLayout ComputeEscMenuLayout()
     {
-        const int panelW = 440;
+        const int panelW = 480;
         var hasLogout = _hud.InWorld;
-        var panelH = hasLogout ? 336 : 284;
+        var panelH = hasLogout ? 430 : 376;
         var px = (ViewportW - panelW) / 2;
         var py = (ViewportH - panelH) / 2;
         var panelRect = new Rectangle(px, py, panelW, panelH);
 
-        const int btnW = 380;
-        const int btnH = 42;
+        const int btnW = 416;
+        const int btnH = 44;
         const int gap = 12;
+        const int optH = 38;
         var bx = px + ((panelW - btnW) / 2);
-        var selectorRect = new Rectangle(bx, py + 84, btnW, btnH);
 
-        const int optH = 36;
+        var selectorRect = new Rectangle(bx, py + 88, btnW, btnH);
         Rectangle[] dropdownOpts =
         [
             new Rectangle(bx, selectorRect.Bottom + 2, btnW, optH),
@@ -804,7 +828,15 @@ public sealed class SlopiaRealtimeGame : Game
             new Rectangle(bx, selectorRect.Bottom + 2 + (optH * 2), btnW, optH)
         ];
 
-        var nextY = selectorRect.Bottom + gap + 12;
+        var fontSelectorRect = new Rectangle(bx, selectorRect.Bottom + 32, btnW, btnH);
+        Rectangle[] fontDropdownOpts =
+        [
+            new Rectangle(bx, fontSelectorRect.Bottom + 2, btnW, optH),
+            new Rectangle(bx, fontSelectorRect.Bottom + 2 + optH, btnW, optH),
+            new Rectangle(bx, fontSelectorRect.Bottom + 2 + (optH * 2), btnW, optH)
+        ];
+
+        var nextY = fontSelectorRect.Bottom + gap + 14;
         var continueBtn = new Rectangle(bx, nextY, btnW, btnH);
         nextY += btnH + gap;
 
@@ -816,7 +848,7 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         var exitBtn = new Rectangle(bx, nextY, btnW, btnH);
-        return new EscMenuLayout(panelRect, selectorRect, dropdownOpts, continueBtn, logoutBtn, exitBtn);
+        return new EscMenuLayout(panelRect, selectorRect, dropdownOpts, fontSelectorRect, fontDropdownOpts, continueBtn, logoutBtn, exitBtn);
     }
 
     private void HandleEscMenuInput(MouseState mouse)
@@ -830,6 +862,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             _settingsMenuOpen = false;
             _displayModeDropdownOpen = false;
+            _fontSizeDropdownOpen = false;
             return;
         }
 
@@ -851,19 +884,47 @@ public sealed class SlopiaRealtimeGame : Game
                 }
             }
 
-            if (layout.DisplayModeSelector.Contains(mouse.X, mouse.Y))
+            _displayModeDropdownOpen = false;
+            if (layout.FontSizeSelector.Contains(mouse.X, mouse.Y))
+                _fontSizeDropdownOpen = true;
+            return;
+        }
+
+        if (_fontSizeDropdownOpen)
+        {
+            UiFontSizePreset[] sizes =
+            [
+                UiFontSizePreset.Small,
+                UiFontSizePreset.Medium,
+                UiFontSizePreset.Large
+            ];
+            for (var i = 0; i < layout.FontSizeDropdownOptions.Length; i++)
             {
-                _displayModeDropdownOpen = false;
-                return;
+                if (layout.FontSizeDropdownOptions[i].Contains(mouse.X, mouse.Y))
+                {
+                    ApplyFontSizePreset(sizes[i]);
+                    _fontSizeDropdownOpen = false;
+                    return;
+                }
             }
 
-            _displayModeDropdownOpen = false;
+            _fontSizeDropdownOpen = false;
+            if (layout.DisplayModeSelector.Contains(mouse.X, mouse.Y))
+                _displayModeDropdownOpen = true;
             return;
         }
 
         if (layout.DisplayModeSelector.Contains(mouse.X, mouse.Y))
         {
             _displayModeDropdownOpen = true;
+            _fontSizeDropdownOpen = false;
+            return;
+        }
+
+        if (layout.FontSizeSelector.Contains(mouse.X, mouse.Y))
+        {
+            _fontSizeDropdownOpen = true;
+            _displayModeDropdownOpen = false;
             return;
         }
 
@@ -871,6 +932,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             _settingsMenuOpen = false;
             _displayModeDropdownOpen = false;
+            _fontSizeDropdownOpen = false;
             return;
         }
 
@@ -890,7 +952,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             if (_hud.InWorld && _net.IsConnected)
             {
-                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode))
+                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode, (byte)_fontSizePreset))
                     .Wait(TimeSpan.FromMilliseconds(300));
             }
             if (_net.IsConnected)
@@ -911,6 +973,13 @@ public sealed class SlopiaRealtimeGame : Game
         _ => "Tela Cheia"
     };
 
+    private static string GetFontSizeLabel(UiFontSizePreset preset) => preset switch
+    {
+        UiFontSizePreset.Small => "Pequeno",
+        UiFontSizePreset.Large => "Grande",
+        _ => "Medio (Padrao)"
+    };
+
     private void DrawEscSettingsMenu(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         // Fundo escuro semitransparente cobrindo toda a tela
@@ -920,40 +989,31 @@ public sealed class SlopiaRealtimeGame : Game
         var panel = layout.Panel;
         DrawPanel(sb, sprites, panel.X, panel.Y, panel.Width, panel.Height, new Color(24, 27, 36), new Color(214, 176, 94));
 
-        var title = "CONFIGURACOES DE TELA";
+        var title = "CONFIGURACOES";
         var titleW = font.MeasureWidth(title, 2);
-        font.DrawOutlined(sb, title, panel.X + ((panel.Width - titleW) / 2), panel.Y + 18, new Color(255, 224, 140), scale: 2);
+        font.DrawOutlined(sb, title, panel.X + ((panel.Width - titleW) / 2), panel.Y + 16, new Color(255, 224, 140), scale: 2);
 
         var modeLabel = GetDisplayModeLabel(_displayMode);
+        var fontLabel = GetFontSizeLabel(_fontSizePreset);
         var subtitle = $"Resolucao: {ViewportW}x{ViewportH}";
         var subW = font.MeasureWidth(subtitle, 1);
         font.DrawOutlined(sb, subtitle, panel.X + ((panel.Width - subW) / 2), panel.Y + 46, new Color(175, 195, 220), scale: 1);
 
         var mouse = Mouse.GetState();
 
-        // Botões inferiores (desenhados antes do dropdown para que o dropdown fique por cima)
+        // Botões inferiores (desenhados antes dos dropdowns para que os dropdowns fiquem por cima)
         DrawMenuButton(sb, font, sprites, layout.ContinueButton, "Continuar (ESC)", active: false, danger: false, mouse);
         if (layout.LogoutButton is { } logoutRect)
             DrawMenuButton(sb, font, sprites, logoutRect, "Voltar ao Login (Salvar)", active: false, danger: false, mouse);
         DrawMenuButton(sb, font, sprites, layout.ExitButton, "Sair do Jogo", active: false, danger: true, mouse);
 
-        // Seletor unificado de Modo de Tela com setinha
-        font.DrawOutlined(sb, "MODO DE TELA", layout.DisplayModeSelector.X, layout.DisplayModeSelector.Y - 16, new Color(220, 200, 130), scale: 1);
-        var selRect = layout.DisplayModeSelector;
-        var selHover = selRect.Contains(mouse.X, mouse.Y);
-        DrawPanel(sb, sprites, selRect.X, selRect.Y, selRect.Width, selRect.Height,
-            _displayModeDropdownOpen ? new Color(52, 62, 82) : (selHover ? new Color(50, 56, 74) : new Color(36, 40, 52)),
-            _displayModeDropdownOpen || selHover ? new Color(242, 205, 118) : new Color(120, 128, 148));
+        // Seletor 1: Modo de Tela
+        DrawDropdownHeader(sb, font, sprites, "MODO DE TELA", modeLabel, layout.DisplayModeSelector, _displayModeDropdownOpen, mouse);
 
-        font.DrawOutlined(sb, modeLabel, selRect.X + 14, selRect.Y + 13, new Color(145, 250, 175), scale: 2);
+        // Seletor 2: Tamanho da Letra (igual ao de Modo de Tela)
+        DrawDropdownHeader(sb, font, sprites, "TAMANHO DA LETRA", fontLabel, layout.FontSizeSelector, _fontSizeDropdownOpen, mouse);
 
-        // Setinha lateral para alternar entre as opções
-        var arrowBox = new Rectangle(selRect.Right - 42, selRect.Y + 4, 36, selRect.Height - 8);
-        DrawPanel(sb, sprites, arrowBox.X, arrowBox.Y, arrowBox.Width, arrowBox.Height, new Color(46, 52, 68), new Color(190, 160, 92));
-        var arrowGlyph = _displayModeDropdownOpen ? "^" : "v";
-        var arrowW = font.MeasureWidth(arrowGlyph, 2);
-        font.DrawOutlined(sb, arrowGlyph, arrowBox.X + ((arrowBox.Width - arrowW) / 2), arrowBox.Y + 9, new Color(255, 226, 140), scale: 2);
-
+        // Dropdown aberto (desenhado por último para sobrepor os elementos abaixo)
         if (_displayModeDropdownOpen)
         {
             WindowDisplayMode[] modes =
@@ -962,28 +1022,67 @@ public sealed class SlopiaRealtimeGame : Game
                 WindowDisplayMode.BorderlessWindow,
                 WindowDisplayMode.Fullscreen
             ];
-
             for (var i = 0; i < layout.DisplayModeDropdownOptions.Length; i++)
             {
                 var optRect = layout.DisplayModeDropdownOptions[i];
                 var optMode = modes[i];
-                var isCurrent = optMode == _displayMode;
-                var optHover = optRect.Contains(mouse.X, mouse.Y);
-                var bg = isCurrent
-                    ? new Color(52, 78, 56)
-                    : (optHover ? new Color(58, 66, 86) : new Color(28, 32, 44));
-                var border = isCurrent
-                    ? new Color(120, 240, 150)
-                    : (optHover ? new Color(235, 200, 115) : new Color(105, 112, 132));
-                DrawPanel(sb, sprites, optRect.X, optRect.Y, optRect.Width, optRect.Height, bg, border);
-                var optText = isCurrent ? $"* {GetDisplayModeLabel(optMode)}" : GetDisplayModeLabel(optMode);
-                font.DrawOutlined(sb, optText, optRect.X + 14, optRect.Y + 10, isCurrent ? new Color(150, 252, 178) : Color.White, scale: 2);
+                DrawDropdownOption(sb, font, sprites, optRect, GetDisplayModeLabel(optMode), optMode == _displayMode, mouse);
+            }
+        }
+        else if (_fontSizeDropdownOpen)
+        {
+            UiFontSizePreset[] sizes =
+            [
+                UiFontSizePreset.Small,
+                UiFontSizePreset.Medium,
+                UiFontSizePreset.Large
+            ];
+            for (var i = 0; i < layout.FontSizeDropdownOptions.Length; i++)
+            {
+                var optRect = layout.FontSizeDropdownOptions[i];
+                var optSize = sizes[i];
+                DrawDropdownOption(sb, font, sprites, optRect, GetFontSizeLabel(optSize), optSize == _fontSizePreset, mouse);
             }
         }
 
         var footer = "F11 ou Alt+Enter alterna Tela Cheia rapidamente";
         var footerW = font.MeasureWidth(footer, 1);
-        font.DrawOutlined(sb, footer, panel.X + ((panel.Width - footerW) / 2), panel.Bottom - 20, new Color(145, 155, 175), scale: 1);
+        font.DrawOutlined(sb, footer, panel.X + ((panel.Width - footerW) / 2), panel.Bottom - 22, new Color(145, 155, 175), scale: 1);
+    }
+
+    private static void DrawDropdownHeader(
+        SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, string caption, string currentValue, Rectangle selRect, bool isOpen, MouseState mouse)
+    {
+        font.DrawOutlined(sb, caption, selRect.X, selRect.Y - 18, new Color(220, 200, 130), scale: 1);
+        var selHover = selRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, selRect.X, selRect.Y, selRect.Width, selRect.Height,
+            isOpen ? new Color(52, 62, 82) : (selHover ? new Color(50, 56, 74) : new Color(36, 40, 52)),
+            isOpen || selHover ? new Color(242, 205, 118) : new Color(120, 128, 148));
+
+        var valH = font.LineHeight(2);
+        font.DrawOutlined(sb, currentValue, selRect.X + 14, selRect.Y + Math.Max(6, (selRect.Height - valH) / 2 + 2), new Color(145, 250, 175), scale: 2);
+
+        var arrowBox = new Rectangle(selRect.Right - 42, selRect.Y + 4, 36, selRect.Height - 8);
+        DrawPanel(sb, sprites, arrowBox.X, arrowBox.Y, arrowBox.Width, arrowBox.Height, new Color(46, 52, 68), new Color(190, 160, 92));
+        var arrowGlyph = isOpen ? "^" : "v";
+        var arrowW = font.MeasureWidth(arrowGlyph, 2);
+        font.DrawOutlined(sb, arrowGlyph, arrowBox.X + ((arrowBox.Width - arrowW) / 2), arrowBox.Y + Math.Max(4, (arrowBox.Height - valH) / 2 + 2), new Color(255, 226, 140), scale: 2);
+    }
+
+    private static void DrawDropdownOption(
+        SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, Rectangle optRect, string label, bool isCurrent, MouseState mouse)
+    {
+        var optHover = optRect.Contains(mouse.X, mouse.Y);
+        var bg = isCurrent
+            ? new Color(52, 78, 56)
+            : (optHover ? new Color(58, 66, 86) : new Color(28, 32, 44));
+        var border = isCurrent
+            ? new Color(120, 240, 150)
+            : (optHover ? new Color(235, 200, 115) : new Color(105, 112, 132));
+        DrawPanel(sb, sprites, optRect.X, optRect.Y, optRect.Width, optRect.Height, bg, border);
+        var optText = isCurrent ? $"* {label}" : label;
+        var valH = font.LineHeight(2);
+        font.DrawOutlined(sb, optText, optRect.X + 14, optRect.Y + Math.Max(4, (optRect.Height - valH) / 2 + 2), isCurrent ? new Color(150, 252, 178) : Color.White, scale: 2);
     }
 
     private static void DrawMenuButton(
@@ -1263,9 +1362,9 @@ public sealed class SlopiaRealtimeGame : Game
             }
 
             if (label.Length > 10) label = label[..10];
-            var textX = b.Kind == HotbarSlotKind.Empty ? bx + 8 : bx + 42;
-            font.DrawOutlined(sb, $"[{keyLabel}]", textX, by + 6, new Color(255, 224, 140), scale: 1);
-            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, textX, by + 22, waitSec > 0.05 ? new Color(255, 120, 120) : (b.Kind == HotbarSlotKind.Empty ? new Color(135, 145, 165) : Color.White), scale: 1);
+            var textX = b.Kind == HotbarSlotKind.Empty ? bx + 8 : bx + 44;
+            font.DrawOutlined(sb, $"[{keyLabel}]", textX, by + 8, new Color(255, 224, 140), scale: 1);
+            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, textX, by + 28, waitSec > 0.05 ? new Color(255, 120, 120) : (b.Kind == HotbarSlotKind.Empty ? new Color(135, 145, 165) : Color.White), scale: 1);
         }
     }
 
@@ -1279,12 +1378,12 @@ public sealed class SlopiaRealtimeGame : Game
         for (byte t = 0; t < 3; t++)
         {
             var active = _hud.ActiveChatTab == t;
-            DrawPanel(sb, sprites, 8 + (t * 98), topY + 4, 94, 20, active ? new Color(62, 54, 38) : new Color(32, 35, 44), active ? new Color(230, 195, 110) : new Color(85, 90, 105));
-            font.DrawOutlined(sb, tabs[t], 16 + (t * 98), topY + 9, active ? new Color(255, 230, 150) : new Color(185, 190, 205), scale: 1);
+            DrawPanel(sb, sprites, 8 + (t * 122), topY + 4, 118, 24, active ? new Color(62, 54, 38) : new Color(32, 35, 44), active ? new Color(230, 195, 110) : new Color(85, 90, 105));
+            font.DrawOutlined(sb, tabs[t], 16 + (t * 122), topY + 10, active ? new Color(255, 230, 150) : new Color(185, 190, 205), scale: 1);
         }
 
         if (!string.IsNullOrEmpty(_hud.PartyId))
-            font.DrawOutlined(sb, $"PARTY ATIVA ({_hud.PartyId})", 320, topY + 9, new Color(130, 230, 255), scale: 1);
+            font.DrawOutlined(sb, $"PARTY ATIVA ({_hud.PartyId})", 386, topY + 10, new Color(130, 230, 255), scale: 1);
 
         var filtered = _hud.ChatLines
             .Where(l => _hud.ActiveChatTab == 2 ? l.TabChannel == 2 : l.TabChannel == _hud.ActiveChatTab || l.TabChannel == 2)
@@ -1294,13 +1393,14 @@ public sealed class SlopiaRealtimeGame : Game
         for (var i = 0; i < filtered.Count; i++)
         {
             var line = filtered[i];
-            var txt = line.FormattedText.Length > 108 ? line.FormattedText[..108] : line.FormattedText;
-            font.DrawOutlined(sb, txt, 12, topY + 30 + (i * 17), line.Color, scale: 1);
+            var maxChars = Math.Max(40, (mapW - 28) / 9);
+            var txt = line.FormattedText.Length > maxChars ? line.FormattedText[..maxChars] : line.FormattedText;
+            font.DrawOutlined(sb, txt, 12, topY + 34 + (i * 22), line.Color, scale: 1);
         }
 
         // Barra de entrada de texto
-        var inputY = topY + ChatConsoleHeight - 26;
-        DrawPanel(sb, sprites, 8, inputY, mapW - 16, 20, _hud.IsTypingChat ? new Color(36, 40, 52) : new Color(26, 28, 36), _hud.IsTypingChat ? new Color(235, 200, 110) : new Color(80, 85, 100));
+        var inputY = topY + ChatConsoleHeight - 28;
+        DrawPanel(sb, sprites, 8, inputY, mapW - 16, 22, _hud.IsTypingChat ? new Color(36, 40, 52) : new Color(26, 28, 36), _hud.IsTypingChat ? new Color(235, 200, 110) : new Color(80, 85, 100));
         var prompt = _hud.IsTypingChat
             ? $"> {_hud.ChatInputBuffer}_"
             : "[ENTER] Chat (/party invite Nome | /party accept | /party leave)";
@@ -1319,13 +1419,13 @@ public sealed class SlopiaRealtimeGame : Game
         var infoX = sideX + 134;
         var heroName = self?.RawNameOrKey ?? "Heroi";
         if (heroName.Length > 18) heroName = heroName[..18];
-        font.DrawOutlined(sb, heroName, infoX, 12, new Color(255, 224, 140), scale: 1);
-        font.DrawOutlined(sb, $"Nv.{_hud.SelfLevel} | Andar Z:{self?.LogicalPos.Z ?? 0}", infoX, 30, new Color(205, 215, 230), scale: 1);
-        font.DrawOutlined(sb, $"XP: {_hud.SelfXp}/{_hud.SelfNextXp}", infoX, 48, new Color(185, 220, 190), scale: 1);
-        font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoX, 68, new Color(255, 215, 90), scale: 1);
+        font.DrawOutlined(sb, heroName, infoX, 10, new Color(255, 224, 140), scale: 1);
+        font.DrawOutlined(sb, $"Nv.{_hud.SelfLevel} | Z:{self?.LogicalPos.Z ?? 0}", infoX, 28, new Color(205, 215, 230), scale: 1);
+        font.DrawOutlined(sb, $"XP: {_hud.SelfXp}/{_hud.SelfNextXp}", infoX, 46, new Color(185, 220, 190), scale: 1);
+        font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoX, 64, new Color(255, 215, 90), scale: 1);
 
         var freeCap = Math.Max(0, _hud.MaxCapacityOz - _hud.CurrentWeightOz);
-        font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz} oz", infoX, 86, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
+        font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz}oz", infoX, 82, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
 
         var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
         var availAttrPts = _hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
@@ -1339,7 +1439,7 @@ public sealed class SlopiaRealtimeGame : Game
         var treeBorder = availTreePts > 0 ? new Color(245, 210, 95) : new Color(125, 145, 185);
         DrawPanel(sb, sprites, treeBtnRect.X, treeBtnRect.Y, treeBtnRect.Width, treeBtnRect.Height, treeBg, treeBorder);
         var treeBtnLabel = availTreePts > 0 ? $"SKILLS +{availTreePts}" : "SKILLS [K]";
-        font.DrawOutlined(sb, treeBtnLabel, treeBtnRect.X + 8, treeBtnRect.Y + 6, availTreePts > 0 ? new Color(255, 234, 150) : Color.White, scale: 1);
+        font.DrawOutlined(sb, treeBtnLabel, treeBtnRect.X + 8, treeBtnRect.Y + 7, availTreePts > 0 ? new Color(255, 234, 150) : Color.White, scale: 1);
 
         var attrBtnRect = GetAttributesBtnRect(sideX);
         var attrHover = attrBtnRect.Contains(curMouse.X, curMouse.Y);
@@ -1349,22 +1449,22 @@ public sealed class SlopiaRealtimeGame : Game
         var attrBorder = availAttrPts > 0 ? new Color(115, 235, 255) : new Color(125, 145, 185);
         DrawPanel(sb, sprites, attrBtnRect.X, attrBtnRect.Y, attrBtnRect.Width, attrBtnRect.Height, attrBg, attrBorder);
         var attrBtnLabel = availAttrPts > 0 ? $"ATRIB +{availAttrPts}" : "ATRIB [P]";
-        font.DrawOutlined(sb, attrBtnLabel, attrBtnRect.X + 8, attrBtnRect.Y + 6, availAttrPts > 0 ? new Color(150, 245, 255) : Color.White, scale: 1);
+        font.DrawOutlined(sb, attrBtnLabel, attrBtnRect.X + 8, attrBtnRect.Y + 7, availAttrPts > 0 ? new Color(150, 245, 255) : Color.White, scale: 1);
 
         // 2. Barras de Vida e Energia
         var hp = self?.Hp ?? 0;
         var maxHp = Math.Max(1, self?.MaxHp ?? 1);
-        DrawBar(sb, font, sprites, sideX + 12, 132, SidebarWidth - 24, 18, (float)hp / maxHp, new Color(205, 45, 45), $"VIDA {hp}/{maxHp}");
-        DrawBar(sb, font, sprites, sideX + 12, 154, SidebarWidth - 24, 18, (float)_hud.SelfResource / Math.Max(1, _hud.SelfMaxResource), new Color(65, 130, 235), $"FLUXO {_hud.SelfResource}/{_hud.SelfMaxResource}");
+        DrawBar(sb, font, sprites, sideX + 12, 134, SidebarWidth - 24, 22, (float)hp / maxHp, new Color(205, 45, 45), $"VIDA {hp}/{maxHp}");
+        DrawBar(sb, font, sprites, sideX + 12, 160, SidebarWidth - 24, 22, (float)_hud.SelfResource / Math.Max(1, _hud.SelfMaxResource), new Color(65, 130, 235), $"FLUXO {_hud.SelfResource}/{_hud.SelfMaxResource}");
 
         // 3. Equipamentos (Paperdoll 3x3 = 9 slots) + Posturas de Luta & Perseguição ao lado
-        font.DrawOutlined(sb, "EQUIPAMENTOS & POSTURA", sideX + 12, 182, new Color(235, 198, 112), scale: 1);
+        font.DrawOutlined(sb, "EQUIPAMENTOS & POSTURA", sideX + 12, 186, new Color(235, 198, 112), scale: 1);
         for (var r = 0; r < 3; r++)
         {
             for (var c = 0; c < 3; c++)
             {
                 var sx = sideX + 12 + (c * 38);
-                var sy = 200 + (r * 38);
+                var sy = 204 + (r * 38);
                 DrawPanel(sb, sprites, sx, sy, 35, 35, new Color(36, 39, 48), new Color(98, 104, 118));
                 var slot = PaperdollGrid[r, c];
                 if (slot.HasValue && _hud.EquippedSlots.TryGetValue(slot.Value, out var eq) &&
@@ -1374,7 +1474,7 @@ public sealed class SlopiaRealtimeGame : Game
                 }
                 else
                 {
-                    font.DrawOutlined(sb, PaperdollLabels[r, c], sx + 5, sy + 13, new Color(95, 102, 118), scale: 1);
+                    font.DrawOutlined(sb, PaperdollLabels[r, c], sx + 4, sy + 12, new Color(95, 102, 118), scale: 1);
                 }
             }
         }
@@ -1417,67 +1517,67 @@ public sealed class SlopiaRealtimeGame : Game
         DrawPanel(sb, sprites, autoToggleRect.X, autoToggleRect.Y, autoToggleRect.Width, autoToggleRect.Height,
             autoCfg.AutoCombatEnabled ? new Color(38, 96, 56) : new Color(36, 39, 48),
             autoCfg.AutoCombatEnabled ? new Color(130, 245, 160) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoCombatEnabled ? "AUTO: ON" : "AUTO: OFF", autoToggleRect.X + 10, autoToggleRect.Y + 6, Color.White, scale: 1);
+        font.DrawOutlined(sb, autoCfg.AutoCombatEnabled ? "AUTO: ON" : "AUTO:OFF", autoToggleRect.X + 8, autoToggleRect.Y + 7, Color.White, scale: 1);
 
         var autoHpRect = GetAutoHpBtnRect(sideX);
         DrawPanel(sb, sprites, autoHpRect.X, autoHpRect.Y, autoHpRect.Width, autoHpRect.Height,
             autoCfg.AutoHpPotionEnabled ? new Color(116, 36, 40) : new Color(36, 39, 48),
             autoCfg.AutoHpPotionEnabled ? new Color(255, 130, 130) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoHpPotionEnabled ? "HP:ON" : "HP:--", autoHpRect.X + 8, autoHpRect.Y + 6, Color.White, scale: 1);
+        font.DrawOutlined(sb, autoCfg.AutoHpPotionEnabled ? $"HP:{autoCfg.HpPotionThresholdPercent}%" : "HP:OFF", autoHpRect.X + 6, autoHpRect.Y + 7, Color.White, scale: 1);
 
         var autoMpRect = GetAutoMpBtnRect(sideX);
         DrawPanel(sb, sprites, autoMpRect.X, autoMpRect.Y, autoMpRect.Width, autoMpRect.Height,
             autoCfg.AutoMpPotionEnabled ? new Color(36, 70, 124) : new Color(36, 39, 48),
             autoCfg.AutoMpPotionEnabled ? new Color(130, 205, 255) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoMpPotionEnabled ? "MP:ON" : "MP:--", autoMpRect.X + 8, autoMpRect.Y + 6, Color.White, scale: 1);
+        font.DrawOutlined(sb, autoCfg.AutoMpPotionEnabled ? $"MP:{autoCfg.MpPotionThresholdPercent}%" : "MP:OFF", autoMpRect.X + 6, autoMpRect.Y + 7, Color.White, scale: 1);
 
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         var autoCfgHover = autoCfgRect.Contains(sidebarMouse.X, sidebarMouse.Y);
         DrawPanel(sb, sprites, autoCfgRect.X, autoCfgRect.Y, autoCfgRect.Width, autoCfgRect.Height,
             autoCfgHover ? new Color(64, 58, 40) : new Color(42, 44, 56),
             autoCfgHover ? new Color(245, 210, 115) : new Color(145, 130, 88));
-        font.DrawOutlined(sb, "AUTO CFG [O]", autoCfgRect.X + 8, autoCfgRect.Y + 6, new Color(255, 232, 150), scale: 1);
+        font.DrawOutlined(sb, "AUTO CFG [O]", autoCfgRect.X + 8, autoCfgRect.Y + 7, new Color(255, 232, 150), scale: 1);
 
-        // 4. Battle List Clicável (TAB trava o inimigo mais próximo)
-        font.DrawOutlined(sb, "BATTLE LIST [TAB: ALVO]", sideX + 12, 346, new Color(235, 198, 112), scale: 1);
+        // 4. Battle List Clicável (TAB alterna entre inimigos próximos)
+        font.DrawOutlined(sb, "BATTLE LIST [TAB: ALVO]", sideX + 12, 354, new Color(235, 198, 112), scale: 1);
         var battleList = _hud.GetBattleListEntities();
         for (var i = 0; i < Math.Min(7, battleList.Count); i++)
         {
             var ent = battleList[i];
-            var ey = 362 + (i * 24);
+            var ey = 374 + (i * 26);
             var isLocked = ent.EntityId == _hud.LockedTargetId;
-            DrawPanel(sb, sprites, sideX + 12, ey, SidebarWidth - 24, 21, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(75, 80, 95));
+            DrawPanel(sb, sprites, sideX + 12, ey, SidebarWidth - 24, 24, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(75, 80, 95));
             var markTag = ent.AggressorMark == PvpAggressorMark.SerialAggressor ? "[!!] " : (ent.AggressorMark == PvpAggressorMark.Aggressor ? "[!] " : string.Empty);
             var label = $"{markTag}{_hud.ResolveDisplayName(ent.RawNameOrKey)} ({ent.Hp}/{ent.MaxHp})";
             if (label.Length > 34) label = label[..34];
-            font.DrawOutlined(sb, label, sideX + 18, ey + 5, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
+            font.DrawOutlined(sb, label, sideX + 18, ey + 6, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
         }
 
         // 5. Inventário / Mochila + Botão de Saque de Corpo Adjacente
-        font.DrawOutlined(sb, "INVENTARIO / MOCHILA", sideX + 12, 558, new Color(235, 198, 112), scale: 1);
+        font.DrawOutlined(sb, "INVENTARIO / MOCHILA", sideX + 12, 568, new Color(235, 198, 112), scale: 1);
         var nearCorpse = _hud.FindNearestLootableCorpse();
         if (nearCorpse is not null)
         {
-            DrawPanel(sb, sprites, sideX + 190, 552, SidebarWidth - 202, 22, new Color(85, 68, 24), new Color(255, 215, 85));
-            font.DrawOutlined(sb, "SAQUEAR CORPO", sideX + 198, 557, new Color(255, 240, 160), scale: 1);
+            DrawPanel(sb, sprites, sideX + 218, 562, SidebarWidth - 230, 26, new Color(85, 68, 24), new Color(255, 215, 85));
+            font.DrawOutlined(sb, "SAQUEAR CORPO", sideX + 228, 569, new Color(255, 240, 160), scale: 1);
         }
 
         for (var slotIdx = 0; slotIdx < 20; slotIdx++)
         {
             var col = slotIdx % 5;
             var row = slotIdx / 5;
-            var ix = sideX + 12 + (col * 64);
-            var iy = 580 + (row * 44);
-            DrawPanel(sb, sprites, ix, iy, 58, 40, new Color(34, 37, 46), new Color(82, 88, 102));
+            var ix = sideX + 12 + (col * 76);
+            var iy = 594 + (row * 46);
+            DrawPanel(sb, sprites, ix, iy, 70, 42, new Color(34, 37, 46), new Color(82, 88, 102));
 
             if (slotIdx < _hud.BackpackItems.Count)
             {
                 var item = _hud.BackpackItems[slotIdx];
                 if (_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
                 {
-                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 4, iy + 4, 32, 32), Color.White);
+                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 4, iy + 5, 32, 32), Color.White);
                     if (item.Quantity > 1)
-                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 34, iy + 24, new Color(255, 230, 145), scale: 1);
+                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 38, iy + 24, new Color(255, 230, 145), scale: 1);
                 }
             }
         }
@@ -1549,7 +1649,7 @@ public sealed class SlopiaRealtimeGame : Game
         sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), new Color(16, 18, 22));
         sb.Draw(sprites.WhitePixel, new Rectangle(x + 2, y + 2, (int)((w - 4) * Math.Clamp(pct, 0f, 1f)), h - 4), fill);
         DrawBorder(sb, sprites, x, y, w, h, 1, new Color(110, 115, 130));
-        font.DrawOutlined(sb, label, x + 8, y + 4, Color.White, scale: 1);
+        font.DrawOutlined(sb, label, x + 8, y + Math.Max(3, (h - 11) / 2), Color.White, scale: 1);
     }
 
     public static ImmutableWorldContent LoadLocalContentOrEmpty()
@@ -1581,7 +1681,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             if (_hud.InWorld && _net.IsConnected)
             {
-                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode))
+                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode, (byte)_fontSizePreset))
                     .Wait(TimeSpan.FromMilliseconds(250));
             }
             if (_net.IsConnected)

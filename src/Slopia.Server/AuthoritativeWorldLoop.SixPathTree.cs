@@ -30,6 +30,7 @@ public sealed partial class AuthoritativeWorldLoop
         actor.EnergyBehavior = voc.EnergyBehavior;
         actor.EnergyGainOnHit = voc.EnergyGainOnHit;
         actor.AssembledTree = tree;
+        actor.HighestLevelReached = Math.Max(actor.HighestLevelReached, Math.Max(actor.Level, 1));
         actor.RespecCount = Math.Max(0, respecCount);
         actor.AllocatedTreeNodes.Clear();
 
@@ -100,7 +101,8 @@ public sealed partial class AuthoritativeWorldLoop
     public CharacterAttributesSyncPacket BuildAttributesSyncPacket(LiveActorState actor)
     {
         var attrs = actor.AllocatedAttributes;
-        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(actor.Level, _contentStore.Current.TreeRules);
+        var earnedLevel = Math.Max(actor.Level, actor.HighestLevelReached);
+        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(earnedLevel, _contentStore.Current.TreeRules);
         var totalCritPermille = (int)Math.Round(Math.Clamp(0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.0, 0.90) * 1000.0);
         var totalCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
         var totalRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
@@ -138,7 +140,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         var attr = (StatAttribute)intent.AttributeCode;
         var amount = Math.Max(1, (int)intent.Amount);
-        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(actor.Level, content.TreeRules);
+        var earnedLevel = Math.Max(actor.Level, actor.HighestLevelReached);
+        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(earnedLevel, content.TreeRules);
         var available = maxPts - actor.AllocatedAttributes.TotalSpent;
         if (available <= 0)
         {
@@ -235,9 +238,9 @@ public sealed partial class AuthoritativeWorldLoop
             cfg.AutoCombatEnabled,
             cleanOrder,
             cfg.AutoHpPotionEnabled,
-            (byte)Math.Clamp((int)cfg.HpPotionThresholdPercent, 10, 95),
+            (byte)Math.Clamp((int)cfg.HpPotionThresholdPercent, 10, 99),
             cfg.AutoMpPotionEnabled,
-            (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 95));
+            (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 99));
 
         if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled)
             _autoCombatActorIds.Add(actor.EntityId);
@@ -270,30 +273,73 @@ public sealed partial class AuthoritativeWorldLoop
             if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled)
                 continue;
 
-            if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
+            if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
                 continue;
 
-            // 1. Auto-Poção de Vida (independente do combate automático)
-            if (cfg.AutoHpPotionEnabled &&
-                CurrentTick >= actor.NextItemUseAllowedTick &&
+            // 1 & 2. Auto-Poção de Vida e Auto-Poção de Mana (independentes, funcionam fora/em combate e mesmo sob stun/root!)
+            var needHp = cfg.AutoHpPotionEnabled &&
+                !actor.ForbidSelfHealFromVow &&
                 actor.MaxHp > 0 &&
-                (actor.Hp * 100L) <= (actor.MaxHp * (long)cfg.HpPotionThresholdPercent))
+                actor.Hp < actor.MaxHp &&
+                (actor.Hp * 100L) <= (actor.MaxHp * (long)cfg.HpPotionThresholdPercent);
+            var needMp = cfg.AutoMpPotionEnabled &&
+                actor.MaxPrimaryResource > 0 &&
+                actor.PrimaryResource < actor.MaxPrimaryResource &&
+                (actor.PrimaryResource * 100L) <= (actor.MaxPrimaryResource * (long)cfg.MpPotionThresholdPercent);
+
+            if ((needHp || needMp) && CurrentTick >= actor.NextItemUseAllowedTick)
             {
-                var hpPotion = FindBestCarriedConsumable(actor, content, requireHp: true, requireResource: false);
-                if (hpPotion is not null)
-                    HandleUseItemIntent(actor, new UseItemIntentPacket(hpPotion.InstanceId, actor.EntityId, null), content, outbox);
+                var hpCritical = needHp && (actor.Hp * 100L) <= (actor.MaxHp * 25L);
+                // Alterna entre HP e MP quando ambos estão abaixo do limiar (exceto se HP estiver crítico <= 25%)
+                var tryHpFirst = needHp && (!needMp || hpCritical || !actor.LastAutoPotionWasHp);
+
+                var drank = false;
+                if (tryHpFirst)
+                {
+                    var hpPotion = FindBestCarriedConsumable(actor, content, requireHp: true, requireResource: false);
+                    if (hpPotion is not null)
+                    {
+                        HandleUseItemIntent(actor, new UseItemIntentPacket(hpPotion.InstanceId, actor.EntityId, null), content, outbox);
+                        actor.LastAutoPotionWasHp = true;
+                        drank = true;
+                    }
+                    else if (CurrentTick >= actor.LastAutoPotionEmptyNoticeTick)
+                    {
+                        actor.LastAutoPotionEmptyNoticeTick = CurrentTick + 200;
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Auto-Pocao: sem pocao de Vida utilizavel na mochila.")));
+                    }
+                }
+
+                if (!drank && needMp && CurrentTick >= actor.NextItemUseAllowedTick)
+                {
+                    var mpPotion = FindBestCarriedConsumable(actor, content, requireHp: false, requireResource: true);
+                    if (mpPotion is not null)
+                    {
+                        HandleUseItemIntent(actor, new UseItemIntentPacket(mpPotion.InstanceId, actor.EntityId, null), content, outbox);
+                        actor.LastAutoPotionWasHp = false;
+                        drank = true;
+                    }
+                    else if (CurrentTick >= actor.LastAutoPotionEmptyNoticeTick)
+                    {
+                        actor.LastAutoPotionEmptyNoticeTick = CurrentTick + 200;
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Auto-Pocao: sem pocao de Mana utilizavel na mochila.")));
+                    }
+                }
+
+                // Se tentou MP primeiro e estava sem MP, mas precisa de HP -> tenta HP imediatamente!
+                if (!drank && !tryHpFirst && needHp && CurrentTick >= actor.NextItemUseAllowedTick)
+                {
+                    var hpPotion = FindBestCarriedConsumable(actor, content, requireHp: true, requireResource: false);
+                    if (hpPotion is not null)
+                    {
+                        HandleUseItemIntent(actor, new UseItemIntentPacket(hpPotion.InstanceId, actor.EntityId, null), content, outbox);
+                        actor.LastAutoPotionWasHp = true;
+                    }
+                }
             }
 
-            // 2. Auto-Poção de Mana/Energia (independente do combate automático e da poção de vida)
-            if (cfg.AutoMpPotionEnabled &&
-                CurrentTick >= actor.NextItemUseAllowedTick &&
-                actor.MaxPrimaryResource > 0 &&
-                (actor.PrimaryResource * 100L) <= (actor.MaxPrimaryResource * (long)cfg.MpPotionThresholdPercent))
-            {
-                var mpPotion = FindBestCarriedConsumable(actor, content, requireHp: false, requireResource: true);
-                if (mpPotion is not null)
-                    HandleUseItemIntent(actor, new UseItemIntentPacket(mpPotion.InstanceId, actor.EntityId, null), content, outbox);
-            }
+            if (CurrentTick < actor.MovementLockedUntilTick)
+                continue;
 
             // 3. Combate Automático com Fila Prioritária de Skills
             if (!cfg.AutoCombatEnabled || cfg.SkillPriorityOrder.Count == 0)
@@ -360,8 +406,11 @@ public sealed partial class AuthoritativeWorldLoop
         bool requireHp,
         bool requireResource)
     {
-        OwnedItemStack? best = null;
-        var bestScore = 0;
+        OwnedItemStack? bestSelf = null;
+        var bestSelfScore = 0;
+        OwnedItemStack? bestFallback = null;
+        var bestFallbackScore = 0;
+
         for (var i = 0; i < actor.CarriedItems.Count; i++)
         {
             var item = actor.CarriedItems[i];
@@ -369,19 +418,31 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
             if (!content.Items.TryGetValue(item.TemplateId, out var tmpl) || tmpl.Slot != EquipmentSlotKind.Consumable)
                 continue;
+            if (actor.Level < tmpl.RequiredLevel)
+                continue;
+            if (!string.IsNullOrWhiteSpace(tmpl.GrantedSkillId))
+                continue;
             if (requireHp && tmpl.RestoreHpAmount <= 0)
                 continue;
             if (requireResource && tmpl.RestoreResourceAmount <= 0)
                 continue;
 
             var score = requireHp ? tmpl.RestoreHpAmount : tmpl.RestoreResourceAmount;
-            if (score > bestScore)
+            if (tmpl.UsageTarget == ItemUsageTargetKind.Self)
             {
-                bestScore = score;
-                best = item;
+                if (score > bestSelfScore)
+                {
+                    bestSelfScore = score;
+                    bestSelf = item;
+                }
+            }
+            else if (tmpl.UsageTarget == ItemUsageTargetKind.TargetActor && score > bestFallbackScore)
+            {
+                bestFallbackScore = score;
+                bestFallback = item;
             }
         }
-        return best;
+        return bestSelf ?? bestFallback;
     }
 
     private bool IsSkillAllowedForHumanCast(LiveActorState actor, SpatialSkillDefinition skill)
@@ -421,7 +482,8 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.AllocatedTreeNodes,
                 content.TreeRules,
                 out _,
-                out var failureReason))
+                out var failureReason,
+                highestLevelReached: actor.HighestLevelReached))
         {
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, failureReason ?? "Não foi possível alocar o nó.")));
             return;
@@ -482,7 +544,8 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var spent = SixPathTreeEngine.ComputeSpentPoints(tree, actor.AllocatedTreeNodes);
-        var maxPts = SixPathTreeEngine.ComputeMaxSkillPointsForLevel(actor.Level, content.TreeRules);
+        var earnedLevel = Math.Max(actor.Level, actor.HighestLevelReached);
+        var maxPts = SixPathTreeEngine.ComputeMaxSkillPointsForLevel(earnedLevel, content.TreeRules);
         var nextCost = SixPathTreeEngine.ComputeRespecGoldCost(actor.AllocatedTreeNodes.Count, actor.RespecCount, content.TreeRules);
 
         outbox.Add(new OutboundEnvelope(

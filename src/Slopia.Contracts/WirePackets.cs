@@ -99,7 +99,7 @@ public sealed record DeleteCharacterIntentPacket(string CharacterId) : IWirePack
     public PacketOpcode Opcode => PacketOpcode.DeleteCharacterIntent;
 }
 
-public sealed record UpdateCharacterSettingsIntentPacket(byte DisplayMode) : IWirePacket
+public sealed record UpdateCharacterSettingsIntentPacket(byte DisplayMode, byte FontSize = 1) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.UpdateCharacterSettingsIntent;
 }
@@ -217,7 +217,7 @@ public sealed record CharacterTreeSyncPacket(
     public PacketOpcode Opcode => PacketOpcode.CharacterTreeSync;
 }
 
-public sealed record CharacterSettingsSyncPacket(byte DisplayMode) : IWirePacket
+public sealed record CharacterSettingsSyncPacket(byte DisplayMode, byte FontSize = 1) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CharacterSettingsSync;
 }
