@@ -42,8 +42,55 @@ public sealed class SevenStagePipelinePilotAndBatchTests(ITestOutputHelper outpu
     private static List<CharacterDossierSheet> LoadPrivateDossiers(string repoRoot)
     {
         var path = Path.Combine(repoRoot, "tools", "ApprovalStudio", "private-references", "all_18_character_dossiers.json");
-        var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<List<CharacterDossierSheet>>(json, ContentBundleCompiler.JsonOptions)!;
+        if (File.Exists(path))
+        {
+            var json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<List<CharacterDossierSheet>>(json, ContentBundleCompiler.JsonOptions)!;
+        }
+
+        // Em CI (checkout limpo sem private-references/ ignorado pelo .gitignore), gera dossiês sintéticos determinísticos para validar as 7 etapas.
+        string[] works =
+        [
+            "jjk", "hxh", "bleach", "black_clover", "jjk_modulo", "one_piece", "frieren", "demon_slayer", "naruto",
+            "jojo", "chainsaw_man", "mha", "mashle", "berserk", "akashic_records", "tower_of_god", "tensura", "solo_leveling"
+        ];
+        var list = new List<CharacterDossierSheet>
+        {
+            new(
+                DossierId: "dossier_pilot_jjk_ratio",
+                WorkCode: "jjk",
+                OriginalWorkTitle: "SyntheticPilot",
+                CharacterName: "PilotSubject",
+                CharacterRole: "Secundario",
+                PowerSystemFantasy: "Corte preciso por proporcao geometrica com marca e ruptura.",
+                CorePowers: ["Marca de proporcao", "Ruptura no ponto critico", "Colapso estrutural"],
+                ActivationRulesAndCosts: ["Exige leitura de alvo e janela de recarga"],
+                HardLimitsAndWeaknesses: ["Alcance curto e custo de energia"],
+                EvolutionEarlyMidLate: "Inicial: marcacao -> Medio: ruptura -> Final: veredito",
+                VisualIdentityNotes: "Fio geometrico brilhante com impacto medido.",
+                ExpectedMechanicTags: ["marcado", "lamina", "voto"],
+                Sources: ["ci-synthetic-fixture"],
+                Uncertainties: [])
+        };
+        foreach (var w in works)
+        {
+            list.Add(new CharacterDossierSheet(
+                DossierId: $"dossier_ci_{w}",
+                WorkCode: w,
+                OriginalWorkTitle: $"Synthetic_{w}",
+                CharacterName: $"Subject_{w}",
+                CharacterRole: "Principal",
+                PowerSystemFantasy: $"Fantasia sintetica de validacao para {w}.",
+                CorePowers: ["Tecnica base", "Evolucao tatica", "Tecnica suprema"],
+                ActivationRulesAndCosts: ["Custo de energia e recarga em segundos"],
+                HardLimitsAndWeaknesses: ["Janela de recarga e posicionamento"],
+                EvolutionEarlyMidLate: "Early -> Mid -> Late",
+                VisualIdentityNotes: "VFX procedural unico em pixel art.",
+                ExpectedMechanicTags: ["marcado", "impacto"],
+                Sources: ["ci-synthetic-fixture"],
+                Uncertainties: []));
+        }
+        return list;
     }
 
     [Fact]

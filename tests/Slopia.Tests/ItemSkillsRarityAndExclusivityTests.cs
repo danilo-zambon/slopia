@@ -287,11 +287,22 @@ public sealed class ItemSkillsRarityAndExclusivityTests
     public void ApprovalStudioWeb_ShowsItemRarity_EnforcesOneByOneReview_AndPrivateRefs()
     {
         var tempDb = Path.Combine(Path.GetTempPath(), $"studio_itemskills_{Guid.NewGuid():N}.db");
+        var tempRefsDir = Path.Combine(Path.GetTempPath(), $"studio_itemrefs_{Guid.NewGuid():N}");
         try
         {
             var payload = ContentBundleCompiler.ReadDirectoryPayload(ResolveDataDir());
+            var refsDir = ResolvePrivateRefsDir();
+            if (!File.Exists(Path.Combine(refsDir, "item_skills_references.json")))
+            {
+                Directory.CreateDirectory(tempRefsDir);
+                File.WriteAllText(
+                    Path.Combine(tempRefsDir, "item_skills_references.json"),
+                    """[{"skillId":"itm_null_edge_pierce","workCode":"jjk","animeTitle":"RefCI","characterName":"RefChar","characterRole":"Secundario","techniqueName":"RefRelic","notes":"Synthetic CI ref"}]""");
+                refsDir = tempRefsDir;
+            }
+
             var studioStore = new StudioStateStore(tempDb);
-            studioStore.SyncInitialContent(payload, ResolvePrivateRefsDir());
+            studioStore.SyncInitialContent(payload, refsDir);
 
             var inspector = new SkillInspectionService(studioStore, payload);
             var legendaryItems = inspector.ListSkills(new SkillFilterQuery(Origin: "Item", ItemRarityTier: ItemRarity.Legendary));
@@ -319,6 +330,7 @@ public sealed class ItemSkillsRarityAndExclusivityTests
         {
             SqliteConnection.ClearAllPools();
             try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
+            try { if (Directory.Exists(tempRefsDir)) Directory.Delete(tempRefsDir, recursive: true); } catch { }
         }
     }
 }

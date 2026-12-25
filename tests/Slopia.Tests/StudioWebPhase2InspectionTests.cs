@@ -18,9 +18,25 @@ public sealed class StudioWebPhase2InspectionTests
         try
         {
             var repoRoot = FindRepoRoot();
+            var privRefsDir = Path.Combine(repoRoot, "tools", "ApprovalStudio", "private-references");
+            if (!File.Exists(Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json")))
+            {
+                privRefsDir = Path.Combine(tempRoot, "synthetic-private-refs");
+                Directory.CreateDirectory(privRefsDir);
+                var syntheticJson = """
+                    [
+                      { "publicSkillId": "reaper_roulette_arsenal", "workCode": "hxh", "characterRole": "Secundario", "originalReference": "Kaito — Roleta Sintetica CI" },
+                      { "publicSkillId": "crimson_wave_slash", "workCode": "jjk", "characterRole": "Principal", "originalReference": "RefA — Tecnica CI 1" },
+                      { "publicSkillId": "umbral_lance_bolt", "workCode": "jjk", "characterRole": "Secundario", "originalReference": "RefB — Tecnica CI 2" },
+                      { "publicSkillId": "sovereign_abyss_horizon", "workCode": "jjk", "characterRole": "Principal", "originalReference": "RefC — Tecnica CI 3" }
+                    ]
+                    """;
+                File.WriteAllText(Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json"), syntheticJson);
+            }
+
             var options = new StudioWebOptions(
                 DataDirectory: Path.Combine(repoRoot, "data"),
-                PrivateReferencesDirectory: Path.Combine(repoRoot, "tools", "ApprovalStudio", "private-references"),
+                PrivateReferencesDirectory: privRefsDir,
                 PrivateStateDirectory: Path.Combine(tempRoot, "state"),
                 BundleOutputPath: Path.Combine(tempRoot, "world_v1.pak"),
                 ReleasesDirectory: Path.Combine(tempRoot, "releases"),
