@@ -28,7 +28,7 @@ public readonly record struct RadialTreeNodePlacement(
 /// </summary>
 public sealed class SkillTreeModalController
 {
-    public const float MinZoom = 0.22f;
+    public const float MinZoom = 0.16f;
     public const float MaxZoom = 2.50f;
     public const float DefaultZoom = 0.75f;
 
@@ -112,7 +112,7 @@ public sealed class SkillTreeModalController
     public void ApplyPanDelta(Vector2 screenDelta)
     {
         PanOffset += screenDelta;
-        var limit = 2400f * Zoom;
+        var limit = 3400f * Zoom;
         PanOffset = new Vector2(
             Math.Clamp(PanOffset.X, -limit, limit),
             Math.Clamp(PanOffset.Y, -limit, limit));
@@ -430,13 +430,34 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, footer, mx + 16, my + mh - 22, new Color(165, 178, 200), scale: 1);
     }
 
+    private sealed class LayoutTreeItem
+    {
+        public required string Id { get; init; }
+        public required bool IsBridge { get; init; }
+        public required SkillTreeNodeKind Kind { get; init; }
+        public required float Radius { get; init; }
+        public required SkillVisualSpec Visual { get; init; }
+        public required SkillFocusCategory Category { get; init; }
+        public required bool IsSubUpgrade { get; init; }
+        public string? ParentId { get; set; }
+        public int Depth { get; set; }
+        public float X { get; set; }
+        public List<LayoutTreeItem> Children { get; } = [];
+    }
+
+    private sealed class SubtreeContours
+    {
+        public required Dictionary<int, float> Left { get; init; }
+        public required Dictionary<int, float> Right { get; init; }
+    }
+
     /// <summary>
-    /// Calcula o layout radial unificado (estilo Path of Exile 2):
-    /// - Cada caminho parte do centro (ORIGEM) em um setor angular dedicado;
-    /// - Os nós são organizados por profundidade topológica real no grafo (distância a partir da raiz),
-    ///   e não pelo número de Tier, eliminando aglomeração perto do centro;
-    /// - Em cada nível de profundidade, os nós herdam a posição lateral (lane) dos seus pais para que
-    ///   as ligações pai -> filho fiquem retas, paralelas e sem cruzamentos confusos.
+    /// Calcula o layout radial unificado 100% planar (Reingold–Tilford por contornos em setores angulares):
+    /// - Cada caminho (incluindo suas pontes visíveis ancoradas) é montado como árvore enraizada limpa;
+    /// - Subárvores irmãs têm contornos rigorosamente disjuntos em todas as profundidades (0 cruzamentos de arestas);
+    /// - Os raios de cada camada garantem: (1) permanência estrita dentro do setor angular sem invadir vizinhos,
+    ///   (2) fluxo estritamente radial para fora (||filho|| > ||pai||), e (3) fórmula exata de folga entre toda aresta
+    ///   e qualquer outro nó da árvore (nenhuma linha jamais corta outra skill ou melhoria).
     /// </summary>
     public static Dictionary<string, RadialTreeNodePlacement> ComputeRadialLayout(
         CharacterTreeSyncPacket tree,
@@ -447,9 +468,31 @@ public sealed class SkillTreeModalController
         var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
         var sectorAngle = (MathF.PI * 2f) / pathCount;
 
-        const float rootRadius = 138f;
-        const float firstBranchRadius = 210f;
-        const float depthStep = 58f;
+        const float rootRadius = 145f;
+        const float firstDepthStep = 74f;
+        const float normalDepthStep = 64f;
+        const float minNodeSpacing = 54f;
+        const float sectorBoundaryMargin = 22f;
+        const float edgeNodeClearance = 14f;
+
+        var bridgeLookup = variantLookup.Values
+            .SelectMany(v => v.Variant.Bridges)
+            .GroupBy(b => b.BridgeId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        var placedBridges = new HashSet<string>(StringComparer.Ordinal);
+        var bridgesByAnchor = new Dictionary<string, List<BridgeNodeDefinition>>(StringComparer.Ordinal);
+        foreach (var bid in tree.VisibleBridgeIds)
+        {
+            if (!bridgeLookup.TryGetValue(bid, out var bDef))
+                continue;
+            if (!bridgesByAnchor.TryGetValue(bDef.AnchorNodeId, out var list))
+            {
+                list = [];
+                bridgesByAnchor[bDef.AnchorNodeId] = list;
+            }
+            list.Add(bDef);
+        }
 
         for (var pathIdx = 0; pathIdx < tree.AssignedVariantIds.Count; pathIdx++)
         {
@@ -461,134 +504,346 @@ public sealed class SkillTreeModalController
             var dir = new Vector2(MathF.Cos(centerAngle), MathF.Sin(centerAngle));
             var perp = new Vector2(-dir.Y, dir.X);
 
-            var nodesById = entry.Variant.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
-
-            // 1. Profundidade topológica real (BFS/memoização): raiz = 0, filho = 1 + max(profundidade dos pais)
-            var depthById = new Dictionary<string, int>(StringComparer.Ordinal);
-            var visiting = new HashSet<string>(StringComparer.Ordinal);
-            int ResolveDepth(string nid)
+            var itemsById = new Dictionary<string, LayoutTreeItem>(StringComparer.Ordinal);
+            foreach (var node in entry.Variant.Nodes)
             {
-                if (depthById.TryGetValue(nid, out var cached))
-                    return cached;
-                if (!visiting.Add(nid) || !nodesById.TryGetValue(nid, out var n))
-                    return 0;
-
-                var d = 0;
-                foreach (var pid in n.ParentNodeIds)
+                var binding = SkillTreePresentationHelper.ParseUpgradeBinding(node.TargetModifierTag);
+                itemsById[node.NodeId] = new LayoutTreeItem
                 {
-                    if (nodesById.ContainsKey(pid))
-                        d = Math.Max(d, ResolveDepth(pid) + 1);
-                }
-
-                visiting.Remove(nid);
-                depthById[nid] = d;
-                return d;
+                    Id = node.NodeId,
+                    IsBridge = false,
+                    Kind = node.Kind,
+                    Radius = GetNodeBaseRadius(node.Kind, binding.IsSubUpgrade),
+                    Visual = ResolveNodeVisual(node, entry.Individuality.Id, pathIdx, content),
+                    Category = SkillTreePresentationHelper.ClassifyNode(node, content),
+                    IsSubUpgrade = binding.IsSubUpgrade
+                };
             }
 
-            foreach (var n in entry.Variant.Nodes)
-                ResolveDepth(n.NodeId);
-
-            // 2. Posiciona cada camada de profundidade herdando a coordenada lateral (lane) média dos pais
-            // e expandindo o raio automaticamente quando necessário para garantir 0 sobreposições!
-            var laneById = new Dictionary<string, float>(StringComparer.Ordinal);
-            var layers = entry.Variant.Nodes
-                .GroupBy(n => depthById[n.NodeId])
-                .OrderBy(g => g.Key)
-                .ToList();
-
-            var prevRadius = rootRadius - depthStep;
-            var sinHalfSector = MathF.Sin(sectorAngle * 0.5f);
-
-            foreach (var layer in layers)
+            // Conecta cada nó ao seu pai primário dentro da variante
+            var roots = new List<LayoutTreeItem>();
+            foreach (var node in entry.Variant.Nodes)
             {
-                var depth = layer.Key;
-                var nodesInLayer = layer
-                    .Select(n =>
+                var item = itemsById[node.NodeId];
+                var primaryParentId = node.ParentNodeIds.FirstOrDefault(itemsById.ContainsKey);
+                if (primaryParentId is not null)
+                {
+                    item.ParentId = primaryParentId;
+                    itemsById[primaryParentId].Children.Add(item);
+                }
+                else
+                {
+                    roots.Add(item);
+                }
+            }
+
+            // Incorpora pontes visíveis diretamente como folhas filhas de seu AnchorNodeId
+            // para evitar linhas longas atravessando a árvore
+            foreach (var node in entry.Variant.Nodes)
+            {
+                if (!bridgesByAnchor.TryGetValue(node.NodeId, out var anchorBridges))
+                    continue;
+
+                var anchorItem = itemsById[node.NodeId];
+                foreach (var bDef in anchorBridges.OrderBy(b => b.BridgeId, StringComparer.Ordinal))
+                {
+                    if (!placedBridges.Add(bDef.BridgeId))
+                        continue;
+
+                    var bridgeItem = new LayoutTreeItem
                     {
-                        var parentLanes = n.ParentNodeIds
-                            .Where(laneById.ContainsKey)
-                            .Select(pid => laneById[pid])
-                            .ToList();
-                        var inheritedLane = parentLanes.Count > 0 ? parentLanes.Average() : 0f;
-                        // Agrupa skill -> suas melhorias lado a lado na mesma faixa angular
-                        var kindOrder = n.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme ? 0 : 1;
-                        return (Node: n, InheritedLane: inheritedLane, KindOrder: kindOrder);
-                    })
-                    .OrderBy(x => x.InheritedLane)
-                    .ThenBy(x => x.KindOrder)
-                    .ThenBy(x => x.Node.NodeId, StringComparer.Ordinal)
-                    .ToList();
-
-                var count = nodesInLayer.Count;
-                var minRequiredSpacing = count <= 1 ? 0f : 44f;
-                var minRadiusForNonOverlap = count <= 1
-                    ? rootRadius
-                    : (((count - 1) * minRequiredSpacing) + 64f) / MathF.Max(0.25f, 2f * sinHalfSector);
-
-                var radius = depth == 0
-                    ? rootRadius
-                    : MathF.Max(MathF.Max(firstBranchRadius, prevRadius + depthStep), minRadiusForNonOverlap);
-                prevRadius = radius;
-
-                var maxHalfSectorChord = (radius * sinHalfSector) - 28f;
-                var desiredSpacing = count <= 1 ? 0f : Math.Clamp(56f + (depth * 1.2f), 44f, 78f);
-                var totalSpan = (count - 1) * desiredSpacing;
-                if (totalSpan > maxHalfSectorChord * 2f && count > 1)
-                    desiredSpacing = Math.Max(42f, (maxHalfSectorChord * 2f) / (count - 1));
-
-                for (var j = 0; j < count; j++)
-                {
-                    var (node, _, _) = nodesInLayer[j];
-                    var centeredIndex = count == 1 ? 0f : j - ((count - 1) * 0.5f);
-                    var lateralOffset = centeredIndex * desiredSpacing;
-                    laneById[node.NodeId] = centeredIndex;
-
-                    var pos = (dir * radius) + (perp * lateralOffset);
-                    var binding = SkillTreePresentationHelper.ParseUpgradeBinding(node.TargetModifierTag);
-                    var nodeRadius = GetNodeBaseRadius(node.Kind, binding.IsSubUpgrade);
-                    var category = SkillTreePresentationHelper.ClassifyNode(node, content);
-                    var visual = ResolveNodeVisual(node, entry.Individuality.Id, pathIdx, content);
-
-                    result[node.NodeId] = new RadialTreeNodePlacement(
-                        node.NodeId, pos, nodeRadius, IsBridge: false, pathIdx, node.Kind, visual, category, binding.IsSubUpgrade);
+                        Id = bDef.BridgeId,
+                        IsBridge = true,
+                        Kind = SkillTreeNodeKind.Keystone,
+                        Radius = 17f,
+                        Visual = ResolveBridgeVisual(bDef),
+                        Category = SkillFocusCategory.SummonDomainUtility,
+                        IsSubUpgrade = false,
+                        ParentId = anchorItem.Id
+                    };
+                    itemsById[bDef.BridgeId] = bridgeItem;
+                    anchorItem.Children.Add(bridgeItem);
                 }
             }
-        }
 
-        // Posiciona pontes visíveis na lateral do setor próximo ao nó âncora (sem atravessar as trilhas internas)
-        var bridgeLookup = variantLookup.Values
-            .SelectMany(v => v.Variant.Bridges)
-            .GroupBy(b => b.BridgeId, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-
-        for (var bIdx = 0; bIdx < tree.VisibleBridgeIds.Count; bIdx++)
-        {
-            var bid = tree.VisibleBridgeIds[bIdx];
-            if (!bridgeLookup.TryGetValue(bid, out var bridge))
+            if (roots.Count == 0)
                 continue;
 
-            Vector2 bridgePos;
-            var pathIdx = 0;
-            if (result.TryGetValue(bridge.AnchorNodeId, out var anchor))
+            // Ordena os filhos de cada nó com simetria visual:
+            // - Raiz com 2 braços de skill + melhorias: [BraçoEsq, Melhorias..., BraçoDir]
+            // - Skill de braço com próxima skill + melhorias: [MelhoriaEsq, ProxSkill, MelhoriaDir]
+            static void OrderChildrenAndSetDepth(LayoutTreeItem u, int depth)
             {
-                pathIdx = anchor.PathIndex;
-                var centerAngle = (pathIdx * sectorAngle) - (MathF.PI * 0.5f);
-                var dir = new Vector2(MathF.Cos(centerAngle), MathF.Sin(centerAngle));
-                var perp = new Vector2(-dir.Y, dir.X);
-                var side = (bIdx & 1) == 0 ? 1f : -1f;
-                var anchorDist = anchor.WorldPosition.Length();
-                var edgeOffset = MathF.Max(110f, (anchorDist * MathF.Sin(sectorAngle * 0.5f)) - 12f);
-                bridgePos = (dir * (anchorDist + 16f)) + (perp * (side * edgeOffset));
+                u.Depth = depth;
+                if (u.Children.Count > 1)
+                {
+                    var skillKids = u.Children
+                        .Where(c => !c.IsBridge && c.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme)
+                        .OrderBy(c => c.Id, StringComparer.Ordinal)
+                        .ToList();
+                    var otherKids = u.Children
+                        .Where(c => c.IsBridge || c.Kind is not (SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme))
+                        .OrderBy(c => c.IsBridge ? 1 : 0)
+                        .ThenBy(c => c.Id, StringComparer.Ordinal)
+                        .ToList();
+
+                    u.Children.Clear();
+                    if (skillKids.Count >= 2)
+                    {
+                        var leftHalf = skillKids.Count / 2;
+                        for (var i = 0; i < leftHalf; i++) u.Children.Add(skillKids[i]);
+                        u.Children.AddRange(otherKids);
+                        for (var i = leftHalf; i < skillKids.Count; i++) u.Children.Add(skillKids[i]);
+                    }
+                    else if (skillKids.Count == 1)
+                    {
+                        var leftOther = otherKids.Count / 2;
+                        for (var i = 0; i < leftOther; i++) u.Children.Add(otherKids[i]);
+                        u.Children.Add(skillKids[0]);
+                        for (var i = leftOther; i < otherKids.Count; i++) u.Children.Add(otherKids[i]);
+                    }
+                    else
+                    {
+                        u.Children.AddRange(otherKids);
+                    }
+                }
+
+                foreach (var child in u.Children)
+                    OrderChildrenAndSetDepth(child, depth + 1);
+            }
+
+            // Reingold–Tilford por contornos exatos (sem sobreposição horizontal em nenhuma profundidade)
+            static SubtreeContours LayoutSubtree(LayoutTreeItem u, float spacing)
+            {
+                if (u.Children.Count == 0)
+                {
+                    u.X = 0f;
+                    return new SubtreeContours
+                    {
+                        Left = new Dictionary<int, float> { [u.Depth] = 0f },
+                        Right = new Dictionary<int, float> { [u.Depth] = 0f }
+                    };
+                }
+
+                var childContours = new SubtreeContours[u.Children.Count];
+                for (var i = 0; i < u.Children.Count; i++)
+                    childContours[i] = LayoutSubtree(u.Children[i], spacing);
+
+                var offsets = new float[u.Children.Count];
+                var mergedLeft = new Dictionary<int, float>(childContours[0].Left);
+                var mergedRight = new Dictionary<int, float>(childContours[0].Right);
+
+                for (var i = 1; i < u.Children.Count; i++)
+                {
+                    var shift = 0f;
+                    foreach (var (d, childLeftX) in childContours[i].Left)
+                    {
+                        if (mergedRight.TryGetValue(d, out var prevRightX))
+                        {
+                            var needed = (prevRightX + spacing) - childLeftX;
+                            if (needed > shift)
+                                shift = needed;
+                        }
+                    }
+
+                    offsets[i] = shift;
+
+                    foreach (var (d, childLeftX) in childContours[i].Left)
+                    {
+                        var shifted = childLeftX + shift;
+                        if (!mergedLeft.TryGetValue(d, out var cur) || shifted < cur)
+                            mergedLeft[d] = shifted;
+                    }
+                    foreach (var (d, childRightX) in childContours[i].Right)
+                    {
+                        var shifted = childRightX + shift;
+                        if (!mergedRight.TryGetValue(d, out var cur) || shifted > cur)
+                            mergedRight[d] = shifted;
+                    }
+                }
+
+                var mid = 0.5f * (offsets[0] + offsets[u.Children.Count - 1]);
+                for (var i = 0; i < u.Children.Count; i++)
+                {
+                    var delta = offsets[i] - mid;
+                    ShiftSubtreeX(u.Children[i], delta);
+                }
+
+                var shiftedLeft = new Dictionary<int, float>(mergedLeft.Count + 1) { [u.Depth] = 0f };
+                var shiftedRight = new Dictionary<int, float>(mergedRight.Count + 1) { [u.Depth] = 0f };
+                foreach (var (d, lx) in mergedLeft)
+                    shiftedLeft[d] = lx - mid;
+                foreach (var (d, rx) in mergedRight)
+                    shiftedRight[d] = rx - mid;
+
+                u.X = 0f;
+                return new SubtreeContours { Left = shiftedLeft, Right = shiftedRight };
+            }
+
+            static void ShiftSubtreeX(LayoutTreeItem u, float delta)
+            {
+                if (MathF.Abs(delta) < 0.0001f)
+                    return;
+                u.X += delta;
+                foreach (var c in u.Children)
+                    ShiftSubtreeX(c, delta);
+            }
+
+            if (roots.Count == 1)
+            {
+                OrderChildrenAndSetDepth(roots[0], 0);
+                _ = LayoutSubtree(roots[0], minNodeSpacing);
             }
             else
             {
-                var ang = (bIdx * 0.7f);
-                bridgePos = new Vector2(MathF.Cos(ang) * 210f, MathF.Sin(ang) * 210f);
+                var virtualRoot = new LayoutTreeItem
+                {
+                    Id = "__virtual_root__",
+                    IsBridge = false,
+                    Kind = SkillTreeNodeKind.Active,
+                    Radius = 17f,
+                    Visual = roots[0].Visual,
+                    Category = roots[0].Category,
+                    IsSubUpgrade = false
+                };
+                virtualRoot.Children.AddRange(roots.OrderBy(r => r.Id, StringComparer.Ordinal));
+                OrderChildrenAndSetDepth(virtualRoot, -1);
+                _ = LayoutSubtree(virtualRoot, minNodeSpacing);
             }
 
-            var visual = ResolveBridgeVisual(bridge);
+            // Calcula o raio exato de cada camada d = 0..maxDepth garantindo:
+            // 1. Permanência estrita dentro do setor angular (sem encostar nas divisórias ou setores vizinhos)
+            // 2. Fluxo estritamente para fora (||filho|| > ||pai||)
+            // 3. Folga geométrica exata entre TODA aresta (u -> v) e QUALQUER outro nó w das camadas d-1 e d
+            var allItems = itemsById.Values.ToList();
+            var maxDepth = allItems.Max(i => i.Depth);
+            var byDepth = new List<LayoutTreeItem>[maxDepth + 1];
+            for (var d = 0; d <= maxDepth; d++)
+                byDepth[d] = [];
+            foreach (var item in allItems)
+                byDepth[item.Depth].Add(item);
+
+            var layerR = new float[maxDepth + 1];
+            layerR[0] = rootRadius;
+
+            var enforceSectorCone = pathCount >= 3;
+            var halfSector = sectorAngle * 0.5f;
+            var sinHalf = MathF.Sin(halfSector);
+            var cosHalf = MathF.Cos(halfSector);
+
+            for (var d = 1; d <= maxDepth; d++)
+            {
+                var prevR = layerR[d - 1];
+                var r = prevR + (d == 1 ? firstDepthStep : normalDepthStep);
+
+                // 1. Contenção estrita no cone do setor
+                if (enforceSectorCone)
+                {
+                    foreach (var v in byDepth[d])
+                    {
+                        var neededR = ((MathF.Abs(v.X) * cosHalf) + v.Radius + sectorBoundaryMargin) / sinHalf;
+                        if (neededR > r)
+                            r = neededR;
+                    }
+                }
+
+                // 2. Fluxo radial estritamente crescente (||v|| > ||u||)
+                foreach (var v in byDepth[d])
+                {
+                    if (v.ParentId is null || !itemsById.TryGetValue(v.ParentId, out var u))
+                        continue;
+
+                    var diffSq = (u.X * u.X) - (v.X * v.X);
+                    if (diffSq > 0f)
+                    {
+                        var neededOutward = MathF.Sqrt((prevR * prevR) + diffSq) + 10f;
+                        if (neededOutward > r)
+                            r = neededOutward;
+                    }
+                }
+
+                // 3. Garantia exata: nenhuma aresta (u -> v) passa perto de qualquer outro nó w em d-1 ou d
+                foreach (var v in byDepth[d])
+                {
+                    if (v.ParentId is null || !itemsById.TryGetValue(v.ParentId, out var u))
+                        continue;
+
+                    var dxEdge = v.X - u.X;
+                    var absEdge = MathF.Abs(dxEdge);
+                    if (absEdge < 0.001f)
+                        continue;
+
+                    foreach (var w in byDepth[d - 1])
+                    {
+                        if (ReferenceEquals(w, u))
+                            continue;
+                        var dxW = w.X - u.X;
+                        if (dxW * dxEdge <= 0f)
+                            continue;
+
+                        var clearance = w.Radius + edgeNodeClearance;
+                        var absW = MathF.Abs(dxW);
+                        if (absW > clearance + 0.5f)
+                        {
+                            var minDeltaR = (clearance * absEdge) / MathF.Sqrt((absW * absW) - (clearance * clearance));
+                            var neededR = prevR + minDeltaR + 2f;
+                            if (neededR > r)
+                                r = neededR;
+                        }
+                    }
+
+                    foreach (var w in byDepth[d])
+                    {
+                        if (ReferenceEquals(w, v))
+                            continue;
+                        var dxW = w.X - v.X;
+                        if (dxW * (-dxEdge) <= 0f)
+                            continue;
+
+                        var clearance = w.Radius + edgeNodeClearance;
+                        var absW = MathF.Abs(dxW);
+                        if (absW > clearance + 0.5f)
+                        {
+                            var minDeltaR = (clearance * absEdge) / MathF.Sqrt((absW * absW) - (clearance * clearance));
+                            var neededR = prevR + minDeltaR + 2f;
+                            if (neededR > r)
+                                r = neededR;
+                        }
+                    }
+                }
+
+                layerR[d] = r;
+            }
+
+            foreach (var item in allItems)
+            {
+                var pos = (dir * layerR[item.Depth]) + (perp * item.X);
+                result[item.Id] = new RadialTreeNodePlacement(
+                    item.Id,
+                    pos,
+                    item.Radius,
+                    item.IsBridge,
+                    pathIdx,
+                    item.Kind,
+                    item.Visual,
+                    item.Category,
+                    item.IsSubUpgrade);
+            }
+        }
+
+        // Fallback defensivo para pontes cuja âncora não pertença às variantes atribuídas
+        var maxPlacedRadius = result.Count > 0 ? result.Values.Max(p => p.WorldPosition.Length()) : 240f;
+        var orphanIdx = 0;
+        foreach (var bid in tree.VisibleBridgeIds)
+        {
+            if (placedBridges.Contains(bid) || !bridgeLookup.TryGetValue(bid, out var bridge))
+                continue;
+
+            var ang = orphanIdx * 0.55f;
+            orphanIdx++;
+            var bridgePos = new Vector2(MathF.Cos(ang) * (maxPlacedRadius + 90f), MathF.Sin(ang) * (maxPlacedRadius + 90f));
             result[bid] = new RadialTreeNodePlacement(
-                bid, bridgePos, BaseRadius: 17f, IsBridge: true, pathIdx, SkillTreeNodeKind.Keystone, visual, SkillFocusCategory.SummonDomainUtility, IsSubUpgrade: false);
+                bid, bridgePos, BaseRadius: 17f, IsBridge: true, 0, SkillTreeNodeKind.Keystone, ResolveBridgeVisual(bridge), SkillFocusCategory.SummonDomainUtility, IsSubUpgrade: false);
         }
 
         return result;
@@ -610,14 +865,20 @@ public sealed class SkillTreeModalController
         var placements = ComputeRadialLayout(tree, hud.Content);
         var hubScreen = ToScreen(Vector2.Zero);
 
-        // 1. Anéis e divisórias sutis de fundo para dar leitura espacial da constelação radial
+        // 1. Divisórias sutis de fundo entre setores (apenas quando há 2+ caminhos)
         var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
         var sectorAngle = (MathF.PI * 2f) / pathCount;
-        for (var i = 0; i < pathCount; i++)
+        if (pathCount >= 2)
         {
-            var dividerAngle = ((i + 0.5f) * sectorAngle) - (MathF.PI * 0.5f);
-            var endWorld = new Vector2(MathF.Cos(dividerAngle) * 1800f, MathF.Sin(dividerAngle) * 1800f);
-            DrawClippedLine(sb, sprites, hubScreen, ToScreen(endWorld), new Color(26, 30, 44), 1, _canvasRect);
+            var maxWorldR = placements.Count > 0
+                ? placements.Values.Max(p => p.WorldPosition.Length()) + 160f
+                : 1800f;
+            for (var i = 0; i < pathCount; i++)
+            {
+                var dividerAngle = ((i + 0.5f) * sectorAngle) - (MathF.PI * 0.5f);
+                var endWorld = new Vector2(MathF.Cos(dividerAngle) * maxWorldR, MathF.Sin(dividerAngle) * maxWorldR);
+                DrawClippedLine(sb, sprites, hubScreen, ToScreen(endWorld), new Color(26, 30, 44), 1, _canvasRect);
+            }
         }
 
         // 2. Conexões (arestas) entre Centro -> Raízes e Pai -> Filho

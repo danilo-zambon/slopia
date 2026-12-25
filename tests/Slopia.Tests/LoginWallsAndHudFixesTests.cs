@@ -300,6 +300,159 @@ public sealed class LoginWallsAndHudFixesTests
         Assert.Equal(Microsoft.Xna.Framework.Vector2.Zero, modal.PanOffset);
     }
 
+    [Fact]
+    public void SkillTreeRadialLayout_ShouldHaveZeroEdgeNodeClip_AndZeroEdgeCrossings_AcrossAllVariantsAndBridges()
+    {
+        var content = LoadTestContent();
+        var allVariants = content.TreeVariants.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        Assert.True(allVariants.Count >= 57);
+
+        // Testa cenários com 1, 2, 3, 4, 5 e 6 caminhos (incluindo TODAS as 57 variantes em blocos de 6) + pontes visíveis
+        var scenarios = new List<List<string>>
+        {
+            allVariants.Take(1).ToList(),
+            allVariants.Take(2).ToList(),
+            allVariants.Take(3).ToList(),
+            allVariants.Take(4).ToList(),
+            allVariants.Take(5).ToList()
+        };
+        for (var i = 0; i < allVariants.Count; i += 6)
+            scenarios.Add(allVariants.Skip(i).Take(6).ToList());
+
+        foreach (var variantGroup in scenarios)
+        {
+            var visibleBridges = variantGroup
+                .SelectMany(vid => content.TreeVariants[vid].Bridges.Select(b => b.BridgeId))
+                .ToList();
+
+            var tree = new CharacterTreeSyncPacket(
+                "guerreiro",
+                77777UL,
+                0,
+                150,
+                0,
+                250,
+                variantGroup,
+                [],
+                visibleBridges);
+
+            var placements = SkillTreeModalController.ComputeRadialLayout(tree, content);
+            var nodes = placements.Values.ToList();
+
+            // 1. Nenhum par de nós (incluindo pontes) pode se sobrepor
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                for (var j = i + 1; j < nodes.Count; j++)
+                {
+                    var dist = Microsoft.Xna.Framework.Vector2.Distance(nodes[i].WorldPosition, nodes[j].WorldPosition);
+                    var minAllowed = nodes[i].BaseRadius + nodes[j].BaseRadius + 6f;
+                    Assert.True(
+                        dist >= minAllowed,
+                        $"Sobreposicao em cenario {variantGroup.Count} caminhos: {nodes[i].Id} e {nodes[j].Id} ({dist:F1}px < {minAllowed:F1}px)");
+                }
+            }
+
+            // Monta TODAS as arestas desenhadas no canvas (Origem -> Raiz, Pai -> Filho, Ancora -> Ponte)
+            var edges = new List<(string FromId, string ToId, Microsoft.Xna.Framework.Vector2 A, Microsoft.Xna.Framework.Vector2 B)>();
+            foreach (var vid in variantGroup)
+            {
+                var variant = content.TreeVariants[vid];
+                foreach (var n in variant.Nodes)
+                {
+                    var childPos = placements[n.NodeId].WorldPosition;
+                    if (n.ParentNodeIds.Count == 0)
+                    {
+                        edges.Add(("__ORIGIN__", n.NodeId, Microsoft.Xna.Framework.Vector2.Zero, childPos));
+                    }
+                    else
+                    {
+                        foreach (var pid in n.ParentNodeIds)
+                        {
+                            if (placements.TryGetValue(pid, out var pPl))
+                            {
+                                Assert.True(childPos.Length() > pPl.WorldPosition.Length(), $"Aresta {pid} -> {n.NodeId} nao flui para fora.");
+                                edges.Add((pid, n.NodeId, pPl.WorldPosition, childPos));
+                            }
+                        }
+                    }
+                }
+
+                foreach (var br in variant.Bridges)
+                {
+                    if (placements.TryGetValue(br.BridgeId, out var brPl) && placements.TryGetValue(br.AnchorNodeId, out var anPl))
+                    {
+                        Assert.True(brPl.WorldPosition.Length() > anPl.WorldPosition.Length(), $"Ponte {br.BridgeId} nao flui para fora da ancora {br.AnchorNodeId}.");
+                        edges.Add((br.AnchorNodeId, br.BridgeId, anPl.WorldPosition, brPl.WorldPosition));
+                    }
+                }
+            }
+
+            // 2. NENHUMA linha pode cortar ou encostar em outra skill/melhoria/ponte!
+            foreach (var edge in edges)
+            {
+                foreach (var w in nodes)
+                {
+                    if (string.Equals(w.Id, edge.FromId, StringComparison.Ordinal) ||
+                        string.Equals(w.Id, edge.ToId, StringComparison.Ordinal))
+                        continue;
+
+                    var distToSeg = DistancePointToSegment(w.WorldPosition, edge.A, edge.B);
+                    var minClear = w.BaseRadius + 10f;
+                    Assert.True(
+                        distToSeg >= minClear,
+                        $"Linha ({edge.FromId} -> {edge.ToId}) cortou o no {w.Id} (dist={distToSeg:F1}px < {minClear:F1}px) em cenario de {variantGroup.Count} caminhos!");
+                }
+            }
+
+            // 3. NENHUM par de arestas não-adjacentes pode se cruzar!
+            for (var i = 0; i < edges.Count; i++)
+            {
+                var e1 = edges[i];
+                for (var j = i + 1; j < edges.Count; j++)
+                {
+                    var e2 = edges[j];
+                    if (e1.FromId == e2.FromId || e1.FromId == e2.ToId || e1.ToId == e2.FromId || e1.ToId == e2.ToId)
+                        continue;
+
+                    Assert.False(
+                        SegmentsIntersect(e1.A, e1.B, e2.A, e2.B),
+                        $"Arestas cruzadas em cenario {variantGroup.Count} caminhos: ({e1.FromId}->{e1.ToId}) x ({e2.FromId}->{e2.ToId})");
+                }
+            }
+        }
+    }
+
+    private static float DistancePointToSegment(
+        Microsoft.Xna.Framework.Vector2 p,
+        Microsoft.Xna.Framework.Vector2 a,
+        Microsoft.Xna.Framework.Vector2 b)
+    {
+        var ab = b - a;
+        var lenSq = ab.LengthSquared();
+        if (lenSq < 0.0001f)
+            return Microsoft.Xna.Framework.Vector2.Distance(p, a);
+        var t = Math.Clamp(Microsoft.Xna.Framework.Vector2.Dot(p - a, ab) / lenSq, 0f, 1f);
+        return Microsoft.Xna.Framework.Vector2.Distance(p, a + (ab * t));
+    }
+
+    private static bool SegmentsIntersect(
+        Microsoft.Xna.Framework.Vector2 p1,
+        Microsoft.Xna.Framework.Vector2 p2,
+        Microsoft.Xna.Framework.Vector2 q1,
+        Microsoft.Xna.Framework.Vector2 q2)
+    {
+        static float Cross(Microsoft.Xna.Framework.Vector2 o, Microsoft.Xna.Framework.Vector2 a, Microsoft.Xna.Framework.Vector2 b)
+            => ((a.X - o.X) * (b.Y - o.Y)) - ((a.Y - o.Y) * (b.X - o.X));
+
+        var d1 = Cross(q1, q2, p1);
+        var d2 = Cross(q1, q2, p2);
+        var d3 = Cross(p1, p2, q1);
+        var d4 = Cross(p1, p2, q2);
+
+        return ((d1 > 0.01f && d2 < -0.01f) || (d1 < -0.01f && d2 > 0.01f)) &&
+               ((d3 > 0.01f && d4 < -0.01f) || (d3 < -0.01f && d4 > 0.01f));
+    }
+
     private static async Task<T> WaitForPacketAsync<T>(TcpGameClient client, int timeoutMs = 4000) where T : class, IWirePacket
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
