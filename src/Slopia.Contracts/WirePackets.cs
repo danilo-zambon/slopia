@@ -27,6 +27,8 @@ public enum PacketOpcode : byte
     RespecAttributesIntent = 0x16,
     UpdateHotbarIntent = 0x17,
     UpdateAutoCombatConfigIntent = 0x18,
+    DropItemToGroundIntent = 0x19,
+    PickupGroundItemIntent = 0x1A,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -56,7 +58,9 @@ public enum PacketOpcode : byte
     CharacterSettingsSync = 0x98,
     CharacterAttributesSync = 0x99,
     CharacterHotbarSync = 0x9A,
-    AutoCombatConfigSync = 0x9B
+    AutoCombatConfigSync = 0x9B,
+    GroundItemSpawn = 0x9C,
+    GroundItemDespawn = 0x9D
 }
 
 public interface IWirePacket
@@ -513,4 +517,33 @@ public sealed record AutoCombatConfigSyncPacket(
     AutoCombatConfigWireData Config) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.AutoCombatConfigSync;
+}
+
+public sealed record DropItemToGroundIntentPacket(
+    string InstanceId,
+    TileCoord TargetTile) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.DropItemToGroundIntent;
+}
+
+public sealed record PickupGroundItemIntentPacket(
+    string GroundItemId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.PickupGroundItemIntent;
+}
+
+public sealed record GroundItemSpawnPacket(
+    string GroundItemId,
+    TileCoord Position,
+    string TemplateId,
+    ushort SpriteItemId,
+    int Quantity) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.GroundItemSpawn;
+}
+
+public sealed record GroundItemDespawnPacket(
+    string GroundItemId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.GroundItemDespawn;
 }

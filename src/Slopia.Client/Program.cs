@@ -29,6 +29,22 @@ public sealed class SlopiaRealtimeGame : Game
         Large = 2
     }
 
+    private enum DragSourceKind : byte
+    {
+        None = 0,
+        InventoryItem = 1,
+        GroundItem = 2
+    }
+
+    private const int BackpackCols = 8;
+    private const int BackpackRows = 5;
+    private const int BackpackSlotCount = BackpackCols * BackpackRows; // 40 slots
+    private const int BackpackOriginY = 590;
+    private const int BackpackCellStepX = 47;
+    private const int BackpackCellStepY = 44;
+    private const int BackpackCellW = 44;
+    private const int BackpackCellH = 41;
+
     private const int SwMaximize = 3;
     private const int SwRestore = 9;
 
@@ -83,6 +99,13 @@ public sealed class SlopiaRealtimeGame : Game
     private bool _fontSizeDropdownOpen;
 
     private double _nowSec;
+    private DragSourceKind _dragKind;
+    private string? _dragId;
+    private ushort _dragSpriteItemId;
+    private int _dragQuantity;
+    private int _dragInventorySlotIndex = -1;
+    private Point _dragStartMouse;
+    private bool _dragActive;
 
     private KeyboardState _prevKb;
     private MouseState _prevMouse;
@@ -509,27 +532,75 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 4. Interações de Mouse no Viewport, Hotbar, Chat e Painel Lateral Estilo Tibia
+        // 4. Interações de Mouse (incluindo Arrastar e Soltar Inventário <-> Chão)
         var leftClick = mouse.LeftButton == ButtonState.Pressed && _prevMouse.LeftButton == ButtonState.Released;
+        var leftReleased = mouse.LeftButton == ButtonState.Released && _prevMouse.LeftButton == ButtonState.Pressed;
         var rightClick = mouse.RightButton == ButtonState.Pressed && _prevMouse.RightButton == ButtonState.Released;
-        if (!leftClick && !rightClick)
-            return;
 
         var mapW = CurrentMapWidth;
         var mapH = CurrentMapHeight;
         var viewColsF = mapW / (float)TilePx;
         var viewRowsF = mapH / (float)TilePx;
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
+        var sideXForDrag = mapW;
+
+        // 4.0 Atualização de Arrastar e Soltar (Inventário <-> Chão)
+        if (_dragKind != DragSourceKind.None)
+        {
+            if (mouse.LeftButton == ButtonState.Pressed)
+            {
+                if (!_dragActive &&
+                    (Math.Abs(mouse.X - _dragStartMouse.X) >= 6 || Math.Abs(mouse.Y - _dragStartMouse.Y) >= 6))
+                {
+                    _dragActive = true;
+                }
+                return;
+            }
+
+            if (leftReleased)
+            {
+                var dragKind = _dragKind;
+                var dragId = _dragId;
+                var wasDragged = _dragActive;
+                var slotIndex = _dragInventorySlotIndex;
+                ClearItemDragState();
+
+                if (wasDragged && !string.IsNullOrWhiteSpace(dragId))
+                {
+                    if (dragKind == DragSourceKind.InventoryItem &&
+                        self is not null &&
+                        mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
+                    {
+                        var dropTile = ScreenToWorldTile(mouse.X, mouse.Y, self, viewColsF, viewRowsF);
+                        _ = _net.SendAsync(new DropItemToGroundIntentPacket(dragId, dropTile));
+                    }
+                    else if (dragKind == DragSourceKind.GroundItem &&
+                             mouse.X >= sideXForDrag && mouse.Y >= 560)
+                    {
+                        _ = _net.SendAsync(new PickupGroundItemIntentPacket(dragId));
+                    }
+                    return;
+                }
+
+                // Clique curto sem arrastar no inventário -> mantém comportamento normal (equipar / usar)
+                if (!wasDragged && dragKind == DragSourceKind.InventoryItem &&
+                    slotIndex >= 0 && slotIndex < _hud.BackpackItems.Count)
+                {
+                    TriggerBackpackSlotInteraction(_hud.BackpackItems[slotIndex], rightClick: false);
+                }
+                return;
+            }
+
+            ClearItemDragState();
+        }
+
+        if (!leftClick && !rightClick)
+            return;
 
         // 4A. Clique no Mapa
         if (self is not null && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
-            var camX = self.RenderPos.X - (viewColsF * 0.5f) + 0.5f;
-            var camY = self.RenderPos.Y - (viewRowsF * 0.5f) + 0.5f;
-            var clickedTile = new TileCoord(
-                (int)MathF.Floor(camX + ((float)mouse.X / TilePx)),
-                (int)MathF.Floor(camY + ((float)mouse.Y / TilePx)),
-                self.LogicalPos.Z);
+            var clickedTile = ScreenToWorldTile(mouse.X, mouse.Y, self, viewColsF, viewRowsF);
 
             var clickedActor = _hud.Entities.Values.FirstOrDefault(e =>
                 e.LogicalPos.Z == self.LogicalPos.Z &&
@@ -557,6 +628,28 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 _ = _net.SendAsync(new LootCorpseIntentPacket(clickedCorpse.CorpseId));
                 return;
+            }
+
+            // Item solto no chão: clicar e arrastar com botão esquerdo para a mochila pega o item (ou clique direito rápido se sem ator)
+            var clickedGroundItem = _hud.GroundItems.Values.LastOrDefault(g => g.Position == clickedTile);
+            if (clickedGroundItem is not null)
+            {
+                if (leftClick)
+                {
+                    _dragKind = DragSourceKind.GroundItem;
+                    _dragId = clickedGroundItem.GroundItemId;
+                    _dragSpriteItemId = clickedGroundItem.SpriteItemId;
+                    _dragQuantity = clickedGroundItem.Quantity;
+                    _dragInventorySlotIndex = -1;
+                    _dragStartMouse = new Point(mouse.X, mouse.Y);
+                    _dragActive = false;
+                    return;
+                }
+                if (rightClick && clickedActor is null && clickedGroundItem.Position.ChebyshevDistance2D(self.LogicalPos) <= 2)
+                {
+                    _ = _net.SendAsync(new PickupGroundItemIntentPacket(clickedGroundItem.GroundItemId));
+                    return;
+                }
             }
 
             if (rightClick)
@@ -721,35 +814,94 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // 5. Grade da Mochila / Inventário (5x4 slots em y = 594..778, passo 76px igual ao DrawTibiaRightSidebar)
-        if ((leftClick || rightClick) && mouse.Y is >= 594 and < 778 && mouse.X >= sideX + 12 && mouse.X < sideX + 12 + (5 * 76))
+        // 5. Grade da Mochila / Inventário (8x5 = 40 slots; esquerdo inicia arraste para o chão ou clica p/ usar/equipar)
+        if ((leftClick || rightClick) && TryGetBackpackSlotAt(mouse.X, mouse.Y, sideX, out var itemIdx))
         {
-            var col = (mouse.X - (sideX + 12)) / 76;
-            var row = (mouse.Y - 594) / 46;
-            var itemIdx = (row * 5) + col;
-            if (col is >= 0 and < 5 && row is >= 0 and < 4 && itemIdx >= 0 && itemIdx < _hud.BackpackItems.Count)
+            if (itemIdx >= 0 && itemIdx < _hud.BackpackItems.Count)
             {
                 var item = _hud.BackpackItems[itemIdx];
-                if (!_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
-                    return;
-
-                if (tmpl.Slot != EquipmentSlotKind.Consumable)
+                if (leftClick)
                 {
-                    _ = _net.SendAsync(new EquipItemIntentPacket(item.InstanceId, Equip: true));
-                }
-                else if (tmpl.UsageTarget == ItemUsageTargetKind.Self)
-                {
-                    _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.SelfEntityId, null));
-                }
-                else if (rightClick && _hud.LockedTargetId != 0 && _hud.Entities.TryGetValue(_hud.LockedTargetId, out var lockedEnt))
-                {
-                    _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.LockedTargetId, lockedEnt.LogicalPos));
+                    var sprId = _hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl) ? tmpl.SpriteItemId : (ushort)2886;
+                    _dragKind = DragSourceKind.InventoryItem;
+                    _dragId = item.InstanceId;
+                    _dragSpriteItemId = sprId;
+                    _dragQuantity = item.Quantity;
+                    _dragInventorySlotIndex = itemIdx;
+                    _dragStartMouse = new Point(mouse.X, mouse.Y);
+                    _dragActive = false;
                 }
                 else
                 {
-                    _hud.ArmCrosshairForItem(item.InstanceId);
+                    TriggerBackpackSlotInteraction(item, rightClick: true);
                 }
             }
+        }
+    }
+
+    private void ClearItemDragState()
+    {
+        _dragKind = DragSourceKind.None;
+        _dragId = null;
+        _dragSpriteItemId = 0;
+        _dragQuantity = 0;
+        _dragInventorySlotIndex = -1;
+        _dragActive = false;
+    }
+
+    private static TileCoord ScreenToWorldTile(int screenX, int screenY, ClientEntityView self, float viewColsF, float viewRowsF)
+    {
+        var camX = self.RenderPos.X - (viewColsF * 0.5f) + 0.5f;
+        var camY = self.RenderPos.Y - (viewRowsF * 0.5f) + 0.5f;
+        return new TileCoord(
+            (int)MathF.Floor(camX + ((float)screenX / TilePx)),
+            (int)MathF.Floor(camY + ((float)screenY / TilePx)),
+            self.LogicalPos.Z);
+    }
+
+    private static bool TryGetBackpackSlotAt(int mouseX, int mouseY, int sideX, out int slotIndex)
+    {
+        var startX = sideX + 14;
+        var relX = mouseX - startX;
+        var relY = mouseY - BackpackOriginY;
+        if (relX < 0 || relY < 0)
+        {
+            slotIndex = -1;
+            return false;
+        }
+        var col = relX / BackpackCellStepX;
+        var row = relY / BackpackCellStepY;
+        if (col is >= 0 and < BackpackCols && row is >= 0 and < BackpackRows &&
+            (relX % BackpackCellStepX) < BackpackCellW &&
+            (relY % BackpackCellStepY) < BackpackCellH)
+        {
+            slotIndex = (row * BackpackCols) + col;
+            return true;
+        }
+        slotIndex = -1;
+        return false;
+    }
+
+    private void TriggerBackpackSlotInteraction(InventoryItemWireEntry item, bool rightClick)
+    {
+        if (!_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
+            return;
+
+        if (tmpl.Slot != EquipmentSlotKind.Consumable)
+        {
+            _ = _net.SendAsync(new EquipItemIntentPacket(item.InstanceId, Equip: true));
+        }
+        else if (tmpl.UsageTarget == ItemUsageTargetKind.Self)
+        {
+            _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.SelfEntityId, null));
+        }
+        else if (rightClick && _hud.LockedTargetId != 0 && _hud.Entities.TryGetValue(_hud.LockedTargetId, out var lockedEnt))
+        {
+            _ = _net.SendAsync(new UseItemIntentPacket(item.InstanceId, _hud.LockedTargetId, lockedEnt.LogicalPos));
+        }
+        else
+        {
+            _hud.ArmCrosshairForItem(item.InstanceId);
         }
     }
 
@@ -773,6 +925,8 @@ public sealed class SlopiaRealtimeGame : Game
             DrawHotbarStrip(_sb, _font, _sprites);
             DrawChatAndServerLogConsole(_sb, _font, _sprites);
             DrawTibiaRightSidebar(_sb, _font, _sprites);
+            DrawRedScreenAlertBanner(_sb, _font, _sprites);
+            DrawDraggedItemGhost(_sb, _font, _sprites);
 
             if (_skillTreeModal.IsOpen)
                 _skillTreeModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
@@ -1203,7 +1357,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 2. Corpos Físicos com Loot no Chão
+        // 2. Corpos Físicos com Loot e Itens Soltos no Chão
         foreach (var corpse in _hud.Corpses.Values)
         {
             if (corpse.Position.Z != self.LogicalPos.Z)
@@ -1217,6 +1371,23 @@ public sealed class SlopiaRealtimeGame : Game
             sb.Draw(cTex, new Rectangle(sx + 4, sy + 4, TilePx - 8, TilePx - 8), Color.White);
             if (corpse.Position.ChebyshevDistance2D(self.LogicalPos) <= 1)
                 DrawBorder(sb, sprites, sx + 2, sy + 2, TilePx - 4, TilePx - 4, 1, new Color(255, 215, 80));
+        }
+
+        foreach (var gItem in _hud.GroundItems.Values)
+        {
+            if (gItem.Position.Z != self.LogicalPos.Z)
+                continue;
+            var sx = (gItem.Position.X * TilePx) - camLeftPx;
+            var sy = (gItem.Position.Y * TilePx) - camTopPx;
+            if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
+                continue;
+
+            var gTex = sprites.GetItemTexture(gItem.SpriteItemId);
+            sb.Draw(gTex, new Rectangle(sx + 8, sy + 8, TilePx - 16, TilePx - 16), Color.White);
+            if (gItem.Quantity > 1)
+                font.DrawOutlined(sb, $"x{gItem.Quantity}", sx + 6, sy + TilePx - 18, new Color(255, 232, 145), scale: 1);
+            if (gItem.Position.ChebyshevDistance2D(self.LogicalPos) <= 2)
+                DrawBorder(sb, sprites, sx + 4, sy + 4, TilePx - 8, TilePx - 8, 1, new Color(135, 230, 165, 180));
         }
 
         // 3. VFX Procedurais de Skills e Alertas de Impacto Atrasado
@@ -1325,9 +1496,20 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, label, sx, sy, new Color(255, 240, 120), scale: 1);
         }
 
-        // 7. Destaque de Mira Crosshair no sqm sob o cursor
+        // 7. Destaque de Mira Crosshair ou Destino de Arraste no sqm sob o cursor
         var mouse = Mouse.GetState();
-        if (_hud.IsCrosshairArmed && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
+        if (_dragActive && _dragKind == DragSourceKind.InventoryItem &&
+            mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
+        {
+            var dropX = (int)MathF.Floor(camLeft + ((float)mouse.X / TilePx));
+            var dropY = (int)MathF.Floor(camTop + ((float)mouse.Y / TilePx));
+            var dropTile = new TileCoord(dropX, dropY, self.LogicalPos.Z);
+            var inReach = dropTile.ChebyshevDistance2D(self.LogicalPos) <= 3;
+            var sx = (dropX * TilePx) - camLeftPx;
+            var sy = (dropY * TilePx) - camTopPx;
+            DrawBorder(sb, sprites, sx, sy, TilePx, TilePx, 3, inReach ? new Color(95, 245, 130) : new Color(245, 85, 85));
+        }
+        else if (_hud.IsCrosshairArmed && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
             var aimX = (int)MathF.Floor(camLeft + ((float)mouse.X / TilePx));
             var aimY = (int)MathF.Floor(camTop + ((float)mouse.Y / TilePx));
@@ -1336,6 +1518,41 @@ public sealed class SlopiaRealtimeGame : Game
             DrawBorder(sb, sprites, sx, sy, TilePx, TilePx, 3, new Color(64, 235, 255));
             font.DrawOutlined(sb, "+", sx + (TilePx / 2) - 4, sy + (TilePx / 2) - 6, new Color(64, 235, 255), scale: 2);
         }
+    }
+
+    private void DrawRedScreenAlertBanner(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        if (string.IsNullOrWhiteSpace(_hud.RedScreenAlertText) || _nowSec >= _hud.RedScreenAlertUntilSec)
+            return;
+
+        var mapW = CurrentMapWidth;
+        var msg = _hud.RedScreenAlertText;
+        var textScale = font.MeasureWidth(msg, 2) <= mapW - 44 ? 2 : 1;
+        var textW = font.MeasureWidth(msg, textScale);
+        var textH = font.LineHeight(textScale);
+        var boxW = Math.Min(mapW - 20, textW + 32);
+        var boxH = textH + 18;
+        var boxX = Math.Max(10, (mapW - boxW) / 2);
+        var boxY = 22;
+
+        DrawPanel(sb, sprites, boxX, boxY, boxW, boxH, new Color(54, 10, 12, 232), new Color(255, 58, 58));
+        DrawBorder(sb, sprites, boxX + 1, boxY + 1, boxW - 2, boxH - 2, 1, new Color(255, 110, 110));
+        font.DrawOutlined(sb, msg, boxX + Math.Max(8, (boxW - textW) / 2), boxY + Math.Max(6, (boxH - textH) / 2), new Color(255, 72, 72), scale: textScale);
+    }
+
+    private void DrawDraggedItemGhost(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        if (!_dragActive || _dragKind == DragSourceKind.None || _dragSpriteItemId == 0)
+            return;
+
+        var mouse = Mouse.GetState();
+        var tex = sprites.GetItemTexture(_dragSpriteItemId);
+        var gx = mouse.X - 18;
+        var gy = mouse.Y - 18;
+        DrawPanel(sb, sprites, gx - 2, gy - 2, 40, 40, new Color(24, 28, 38, 210), new Color(255, 224, 120));
+        sb.Draw(tex, new Rectangle(gx + 2, gy + 2, 32, 32), Color.White);
+        if (_dragQuantity > 1)
+            font.DrawOutlined(sb, $"x{_dragQuantity}", gx + 16, gy + 22, new Color(255, 234, 150), scale: 1);
     }
 
     private void DrawHotbarStrip(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
@@ -1578,31 +1795,60 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, label, sideX + 18, ey + 6, ent.IsMonster ? new Color(255, 185, 160) : new Color(160, 230, 255), scale: 1);
         }
 
-        // 5. Inventário / Mochila + Botão de Saque de Corpo Adjacente
-        font.DrawOutlined(sb, "INVENTARIO / MOCHILA", sideX + 12, 568, new Color(235, 198, 112), scale: 1);
+        // 5. Inventário / Mochila (8x5 = 40 slots + Arrastar <-> Chão) + Botão de Saque de Corpo Adjacente
+        var isDropTargetHighlight = _dragActive && _dragKind == DragSourceKind.GroundItem;
+        font.DrawOutlined(
+            sb,
+            $"MOCHILA ({_hud.BackpackItems.Count}/{BackpackSlotCount})",
+            sideX + 12,
+            566,
+            isDropTargetHighlight ? new Color(110, 250, 150) : new Color(235, 198, 112),
+            scale: 1);
         var nearCorpse = _hud.FindNearestLootableCorpse();
         if (nearCorpse is not null)
         {
-            DrawPanel(sb, sprites, sideX + 218, 562, SidebarWidth - 230, 26, new Color(85, 68, 24), new Color(255, 215, 85));
-            font.DrawOutlined(sb, "SAQUEAR CORPO", sideX + 228, 569, new Color(255, 240, 160), scale: 1);
+            DrawPanel(sb, sprites, sideX + 218, 560, SidebarWidth - 230, 26, new Color(85, 68, 24), new Color(255, 215, 85));
+            font.DrawOutlined(sb, "SAQUEAR CORPO", sideX + 228, 567, new Color(255, 240, 160), scale: 1);
         }
 
-        for (var slotIdx = 0; slotIdx < 20; slotIdx++)
+        if (isDropTargetHighlight)
         {
-            var col = slotIdx % 5;
-            var row = slotIdx / 5;
-            var ix = sideX + 12 + (col * 76);
-            var iy = 594 + (row * 46);
-            DrawPanel(sb, sprites, ix, iy, 70, 42, new Color(34, 37, 46), new Color(82, 88, 102));
+            DrawBorder(
+                sb,
+                sprites,
+                sideX + 10,
+                BackpackOriginY - 3,
+                (BackpackCols * BackpackCellStepX) + 4,
+                (BackpackRows * BackpackCellStepY) + 4,
+                2,
+                new Color(100, 250, 145));
+        }
+
+        for (var slotIdx = 0; slotIdx < BackpackSlotCount; slotIdx++)
+        {
+            var col = slotIdx % BackpackCols;
+            var row = slotIdx / BackpackCols;
+            var ix = sideX + 14 + (col * BackpackCellStepX);
+            var iy = BackpackOriginY + (row * BackpackCellStepY);
+            var isBeingDragged = _dragActive && _dragKind == DragSourceKind.InventoryItem && _dragInventorySlotIndex == slotIdx;
+            DrawPanel(
+                sb,
+                sprites,
+                ix,
+                iy,
+                BackpackCellW,
+                BackpackCellH,
+                isBeingDragged ? new Color(56, 52, 34) : new Color(34, 37, 46),
+                isBeingDragged ? new Color(245, 210, 115) : new Color(82, 88, 102));
 
             if (slotIdx < _hud.BackpackItems.Count)
             {
                 var item = _hud.BackpackItems[slotIdx];
                 if (_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
                 {
-                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 4, iy + 5, 32, 32), Color.White);
+                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 6, iy + 4, 32, 32), isBeingDragged ? new Color(255, 255, 255, 120) : Color.White);
                     if (item.Quantity > 1)
-                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 38, iy + 24, new Color(255, 230, 145), scale: 1);
+                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 18, iy + 24, new Color(255, 230, 145), scale: 1);
                 }
             }
         }

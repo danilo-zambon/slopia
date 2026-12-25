@@ -61,6 +61,7 @@ public sealed partial class LiveActorState
     public ulong NextItemUseAllowedTick { get; set; }
     public HashSet<string> PendingPartyInvites { get; } = new(StringComparer.Ordinal);
     public HashSet<string> KnownAoiCorpses { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> KnownAoiGroundItems { get; } = new(StringComparer.Ordinal);
     public FightStance Stance { get; set; } = FightStance.Balanced;
     public ChaseMode Chase { get; set; } = ChaseMode.Stand;
     public byte DisplayMode { get; set; }
@@ -147,6 +148,8 @@ public sealed partial class AuthoritativeWorldLoop
     public const byte ViewportHeight = 35;
     public const int AoiHalfWidthSqm = 29;
     public const int AoiHalfHeightSqm = 19;
+    public const ulong DefaultGroundCleanIntervalTicks = 2UL * 60UL * 60UL * SimClock.TickRateHz; // 2 horas (144.000 ticks)
+    public const ulong DefaultGroundCleanWarningLeadTicks = 5UL * 60UL * SimClock.TickRateHz; // 5 minutos antes (6.000 ticks)
 
     private readonly HotReloadContentStore _contentStore;
     private readonly WorldGrid3D _grid;
@@ -166,6 +169,9 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly List<PendingBossTelegraph> _bossTelegraphs = [];
     private readonly List<PendingDelayedSkillImpact> _delayedSkillImpacts = [];
     private readonly Dictionary<string, WorldCorpseContainer> _worldCorpses = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WorldGroundItem> _worldGroundItems = new(StringComparer.Ordinal);
+    private ulong _nextGroundCleanTick;
+    private bool _groundCleanWarningSentForCycle;
     private readonly HashSet<ulong> _pendingCombatLogoutEntities = [];
     private readonly List<LiveActorState> _tickActorBuffer = new(512);
     private readonly object _worldGate = new();
@@ -185,6 +191,9 @@ public sealed partial class AuthoritativeWorldLoop
     public IReadOnlyList<PendingBossTelegraph> BossTelegraphs => _bossTelegraphs;
     public IReadOnlyList<PendingDelayedSkillImpact> DelayedSkillImpacts => _delayedSkillImpacts;
     public IReadOnlyDictionary<string, WorldCorpseContainer> WorldCorpses => _worldCorpses;
+    public IReadOnlyDictionary<string, WorldGroundItem> WorldGroundItems => _worldGroundItems;
+    public ulong GroundCleanIntervalTicks { get; set; } = DefaultGroundCleanIntervalTicks;
+    public ulong GroundCleanWarningLeadTicks { get; set; } = DefaultGroundCleanWarningLeadTicks;
     public bool? PvpFeatureFlagOverride { get; set; }
     public bool IsPvpEnabled => PvpFeatureFlagOverride ?? _contentStore.Current.PvpRules.Enabled;
 
@@ -564,6 +573,14 @@ public sealed partial class AuthoritativeWorldLoop
                     _ = TryLootWorldCorpse(lootCorpse.CorpseId, actor, out _, out _, outbox);
                     break;
 
+                case DropItemToGroundIntentPacket dropItem:
+                    HandleDropItemToGroundIntent(actor, dropItem, content, outbox);
+                    break;
+
+                case PickupGroundItemIntentPacket pickupItem:
+                    HandlePickupGroundItemIntent(actor, pickupItem, content, outbox);
+                    break;
+
                 case PartyActionIntentPacket partyAct:
                     HandlePartyActionIntent(actor, partyAct, content, outbox);
                     break;
@@ -628,6 +645,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepPlayerAutoCombatAndPotions(content, outbox);
         StepAutoAttacks(outbox);
         StepScheduledRespawns(outbox);
+        StepScheduledGroundItemCleanup(outbox);
         StepPendingCombatLogouts(outbox);
 
         return outbox;
@@ -2529,6 +2547,14 @@ public sealed partial class AuthoritativeWorldLoop
             }
             else
             {
+                var backpackCount = looter.CarriedItems.Count(i => !i.EquippedSlot.HasValue);
+                if (backpackCount >= EconomyPvpAndWorldRules.MaxBackpackSlots)
+                {
+                    freeCapOz += takeQty * unitOz;
+                    itemsLooted--;
+                    unlootedDueToWeight.Add(stack);
+                    continue;
+                }
                 looter.CarriedItems.Add(stack with { Quantity = takeQty, EquippedSlot = null });
             }
 
@@ -2587,6 +2613,189 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (obs.KnownAoiCorpses.Remove(corpseId))
                 outbox?.Add(new OutboundEnvelope(obs.EntityId, new CorpseDespawnPacket(corpseId)));
+        }
+    }
+
+    private void HandleDropItemToGroundIntent(
+        LiveActorState actor,
+        DropItemToGroundIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (string.IsNullOrWhiteSpace(req.InstanceId))
+            return;
+
+        var idx = actor.CarriedItems.FindIndex(i => string.Equals(i.InstanceId, req.InstanceId, StringComparison.Ordinal));
+        if (idx < 0)
+            return;
+
+        var body = _grid.GetEntity(actor.EntityId);
+        if (body is null)
+            return;
+
+        var targetTile = req.TargetTile;
+        if (!body.Position.IsSameFloor(targetTile) ||
+            body.Position.ChebyshevDistance2D(targetTile) > 3 ||
+            !_grid.IsWalkableTerrain(targetTile) ||
+            !HasEffectiveLineOfSight(actor.EntityId, body.Position, targetTile))
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Nao e possivel jogar o item nesse local.")));
+            return;
+        }
+
+        var stack = actor.CarriedItems[idx];
+        var wasEquipped = stack.EquippedSlot.HasValue;
+        actor.CarriedItems.RemoveAt(idx);
+        if (wasEquipped)
+            RecalculateEquipmentBonuses(actor, content);
+
+        var spriteId = content.Items.TryGetValue(stack.TemplateId, out var tmpl) ? tmpl.SpriteItemId : (ushort)2886;
+        var groundId = $"gitem_{AllocateObjectSequence()}";
+        var groundItem = new WorldGroundItem(
+            groundId,
+            targetTile,
+            stack with { EquippedSlot = null },
+            spriteId,
+            CurrentTick,
+            actor.CharacterId);
+
+        SpawnWorldGroundItem(groundItem, outbox);
+        SendInventorySync(actor, outbox);
+    }
+
+    private void HandlePickupGroundItemIntent(
+        LiveActorState actor,
+        PickupGroundItemIntentPacket req,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (string.IsNullOrWhiteSpace(req.GroundItemId) || !_worldGroundItems.TryGetValue(req.GroundItemId, out var groundItem))
+            return;
+
+        var body = _grid.GetEntity(actor.EntityId);
+        if (body is null || !body.Position.IsSameFloor(groundItem.Position) || body.Position.ChebyshevDistance2D(groundItem.Position) > 2)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Chegue mais perto para pegar este item.")));
+            return;
+        }
+
+        var stack = groundItem.Item;
+        var tmpl = content.Items.GetValueOrDefault(stack.TemplateId);
+        var unitOz = tmpl is not null ? Math.Max(1, tmpl.WeightOz) : 10;
+        var neededOz = unitOz * Math.Max(1, stack.Quantity);
+        var maxCapOz = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(actor.Level, actor.Might, content.CombatRules);
+        var curWeightOz = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(actor.CarriedItems, content.Items);
+
+        if (curWeightOz + neededOz > maxCapOz)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) insuficiente para carregar este item.")));
+            return;
+        }
+
+        var isStackable = tmpl is not null && tmpl.Slot == EquipmentSlotKind.Consumable;
+        var existingIdx = isStackable
+            ? actor.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == stack.TemplateId)
+            : -1;
+
+        if (existingIdx < 0)
+        {
+            var backpackCount = actor.CarriedItems.Count(i => !i.EquippedSlot.HasValue);
+            if (backpackCount >= EconomyPvpAndWorldRules.MaxBackpackSlots)
+            {
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Mochila cheia ({EconomyPvpAndWorldRules.MaxBackpackSlots}/{EconomyPvpAndWorldRules.MaxBackpackSlots} slots).")));
+                return;
+            }
+            actor.CarriedItems.Add(stack with { EquippedSlot = null });
+        }
+        else
+        {
+            var ex = actor.CarriedItems[existingIdx];
+            actor.CarriedItems[existingIdx] = ex with { Quantity = ex.Quantity + Math.Max(1, stack.Quantity) };
+        }
+
+        RemoveWorldGroundItem(groundItem.GroundItemId, outbox);
+        SendInventorySync(actor, outbox);
+    }
+
+    private void SpawnWorldGroundItem(WorldGroundItem groundItem, List<OutboundEnvelope> outbox)
+    {
+        _worldGroundItems[groundItem.GroundItemId] = groundItem;
+        var pkt = new GroundItemSpawnPacket(
+            groundItem.GroundItemId,
+            groundItem.Position,
+            groundItem.Item.TemplateId,
+            groundItem.SpriteItemId,
+            Math.Max(1, groundItem.Item.Quantity));
+
+        foreach (var observerId in _aoi.QueryViewport(groundItem.Position, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
+        {
+            if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiGroundItems.Add(groundItem.GroundItemId))
+                outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
+        }
+    }
+
+    private void RemoveWorldGroundItem(string groundItemId, List<OutboundEnvelope>? outbox)
+    {
+        if (!_worldGroundItems.Remove(groundItemId))
+            return;
+
+        foreach (var obs in _actors.Values.Where(IsHumanPlayer))
+        {
+            if (obs.KnownAoiGroundItems.Remove(groundItemId))
+                outbox?.Add(new OutboundEnvelope(obs.EntityId, new GroundItemDespawnPacket(groundItemId)));
+        }
+    }
+
+    private void StepScheduledGroundItemCleanup(List<OutboundEnvelope> outbox)
+    {
+        var interval = GroundCleanIntervalTicks;
+        if (interval == 0)
+            return;
+
+        if (_nextGroundCleanTick == 0)
+            _nextGroundCleanTick = CurrentTick + interval - 1;
+
+        var warningLead = Math.Min(GroundCleanWarningLeadTicks, interval > 1 ? interval - 1 : 0);
+        var warningTick = _nextGroundCleanTick > warningLead ? _nextGroundCleanTick - warningLead : 1UL;
+
+        if (!_groundCleanWarningSentForCycle && CurrentTick >= warningTick && CurrentTick < _nextGroundCleanTick)
+        {
+            _groundCleanWarningSentForCycle = true;
+            var warnPkt = new SystemLogMessagePacket(3, "AVISO: Limpeza de itens no chao em 5 minutos! Recolha seus itens.");
+            foreach (var obs in _actors.Values)
+            {
+                if (IsHumanPlayer(obs))
+                    outbox.Add(new OutboundEnvelope(obs.EntityId, warnPkt));
+            }
+        }
+
+        if (CurrentTick >= _nextGroundCleanTick)
+        {
+            var removedCount = _worldGroundItems.Count;
+            _worldGroundItems.Clear();
+
+            var doneMsg = removedCount > 0
+                ? $"LIMPEZA DO CHAO: {removedCount} item(ns) no chao foram removidos."
+                : "LIMPEZA DO CHAO concluida.";
+            var donePkt = new SystemLogMessagePacket(3, doneMsg);
+
+            foreach (var obs in _actors.Values)
+            {
+                if (!IsHumanPlayer(obs))
+                    continue;
+
+                if (obs.KnownAoiGroundItems.Count > 0)
+                {
+                    foreach (var gid in obs.KnownAoiGroundItems)
+                        outbox.Add(new OutboundEnvelope(obs.EntityId, new GroundItemDespawnPacket(gid)));
+                    obs.KnownAoiGroundItems.Clear();
+                }
+
+                outbox.Add(new OutboundEnvelope(obs.EntityId, donePkt));
+            }
+
+            _nextGroundCleanTick = CurrentTick + interval;
+            _groundCleanWarningSentForCycle = false;
         }
     }
 
@@ -3692,27 +3901,62 @@ public sealed partial class AuthoritativeWorldLoop
                     outbox.Add(new OutboundEnvelope(observer.EntityId, new CorpseDespawnPacket(gone)));
                 observer.KnownAoiCorpses.Clear();
             }
+        }
+        else
+        {
+            var nearbyCorpseIds = _worldCorpses.Values
+                .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= AoiHalfWidthSqm)
+                .Select(c => c.CorpseId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var goneCorpse in observer.KnownAoiCorpses.Where(id => !nearbyCorpseIds.Contains(id)).ToList())
+            {
+                observer.KnownAoiCorpses.Remove(goneCorpse);
+                outbox.Add(new OutboundEnvelope(observer.EntityId, new CorpseDespawnPacket(goneCorpse)));
+            }
+
+            foreach (var cid in nearbyCorpseIds)
+            {
+                if (!observer.KnownAoiCorpses.Add(cid))
+                    continue;
+                var c = _worldCorpses[cid];
+                outbox.Add(new OutboundEnvelope(
+                    observer.EntityId,
+                    new CorpseSpawnPacket(c.CorpseId, c.Position, c.SpriteItemId, c.OwnerNameOrKey, c.DroppedGold, c.DroppedItems.Count)));
+            }
+        }
+
+        // Sincroniza itens soltos no chão visíveis no andar Z atual
+        if (_worldGroundItems.Count == 0)
+        {
+            if (observer.KnownAoiGroundItems.Count > 0)
+            {
+                foreach (var goneG in observer.KnownAoiGroundItems)
+                    outbox.Add(new OutboundEnvelope(observer.EntityId, new GroundItemDespawnPacket(goneG)));
+                observer.KnownAoiGroundItems.Clear();
+            }
             return;
         }
-        var nearbyCorpseIds = _worldCorpses.Values
-            .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= AoiHalfWidthSqm)
-            .Select(c => c.CorpseId)
+
+        var nearbyGroundIds = _worldGroundItems.Values
+            .Where(g => g.Position.IsSameFloor(oBody.Position) && g.Position.ChebyshevDistance2D(oBody.Position) <= AoiHalfWidthSqm)
+            .Select(g => g.GroundItemId)
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var goneCorpse in observer.KnownAoiCorpses.Where(id => !nearbyCorpseIds.Contains(id)).ToList())
+        foreach (var goneG in observer.KnownAoiGroundItems.Where(id => !nearbyGroundIds.Contains(id)).ToList())
         {
-            observer.KnownAoiCorpses.Remove(goneCorpse);
-            outbox.Add(new OutboundEnvelope(observer.EntityId, new CorpseDespawnPacket(goneCorpse)));
+            observer.KnownAoiGroundItems.Remove(goneG);
+            outbox.Add(new OutboundEnvelope(observer.EntityId, new GroundItemDespawnPacket(goneG)));
         }
 
-        foreach (var cid in nearbyCorpseIds)
+        foreach (var gid in nearbyGroundIds)
         {
-            if (!observer.KnownAoiCorpses.Add(cid))
+            if (!observer.KnownAoiGroundItems.Add(gid))
                 continue;
-            var c = _worldCorpses[cid];
+            var g = _worldGroundItems[gid];
             outbox.Add(new OutboundEnvelope(
                 observer.EntityId,
-                new CorpseSpawnPacket(c.CorpseId, c.Position, c.SpriteItemId, c.OwnerNameOrKey, c.DroppedGold, c.DroppedItems.Count)));
+                new GroundItemSpawnPacket(g.GroundItemId, g.Position, g.Item.TemplateId, g.SpriteItemId, Math.Max(1, g.Item.Quantity))));
         }
     }
 

@@ -30,6 +30,14 @@ public sealed record WorldCorpseContainer(
     string OwnerNameOrKey = "",
     string? KillerPartyId = null);
 
+public sealed record WorldGroundItem(
+    string GroundItemId,
+    TileCoord Position,
+    OwnedItemStack Item,
+    ushort SpriteItemId,
+    ulong DroppedAtTick,
+    string? DroppedByCharacterId = null);
+
 public sealed record PvpDeathDropResult(
     bool AmuletConsumedAndProtectedAll,
     string? ConsumedAmuletInstanceId,
@@ -46,6 +54,7 @@ public static class EconomyPvpAndWorldRules
     public const ushort PvpCombatLockTicks = 600; // 30 segundos a 20 Hz
     public const ushort KillerLootPriorityTicks = 200; // 10 segundos de prioridade
     public const ushort CorpseExpirationTicks = 6000; // 5 minutos
+    public const int MaxBackpackSlots = 40; // 8x5 slots na mochila do inventário
 
     public static (int BuyPrice, int SellPrice) QuoteNpcItemPrices(
         int baseGoldValue,

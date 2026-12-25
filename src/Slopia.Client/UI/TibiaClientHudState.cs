@@ -34,6 +34,13 @@ public sealed record ClientCorpseView(
     int GoldAmount,
     int ItemCount);
 
+public sealed record ClientGroundItemView(
+    string GroundItemId,
+    TileCoord Position,
+    string TemplateId,
+    ushort SpriteItemId,
+    int Quantity);
+
 public sealed record ActiveVfxView(
     SkillVisualSpec Visual,
     IReadOnlyList<TileCoord> Tiles,
@@ -122,7 +129,7 @@ public sealed class TibiaClientHudState
     public long SelfNextXp { get; private set; } = 70;
     public int Gold { get; private set; }
     public int CurrentWeightOz { get; private set; }
-    public int MaxCapacityOz { get; private set; } = 400;
+    public int MaxCapacityOz { get; private set; } = 1200;
     public FightStance Stance { get; private set; } = FightStance.Balanced;
     public ChaseMode Chase { get; private set; } = ChaseMode.Stand;
     public string? PartyId { get; private set; }
@@ -134,6 +141,9 @@ public sealed class TibiaClientHudState
 
     public Dictionary<ulong, ClientEntityView> Entities { get; } = [];
     public Dictionary<string, ClientCorpseView> Corpses { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
+    public string? RedScreenAlertText { get; private set; }
+    public double RedScreenAlertUntilSec { get; private set; }
     public Dictionary<TileCoord, TerrainTileKind> ExploredMinimap { get; } = [];
     public Dictionary<EquipmentSlotKind, InventoryItemWireEntry> EquippedSlots { get; } = [];
     public List<InventoryItemWireEntry> BackpackItems { get; } = [];
@@ -598,6 +608,9 @@ public sealed class TibiaClientHudState
         LockedTargetId = 0;
         Entities.Clear();
         Corpses.Clear();
+        GroundItems.Clear();
+        RedScreenAlertText = null;
+        RedScreenAlertUntilSec = 0;
         ExploredMinimap.Clear();
         EquippedSlots.Clear();
         BackpackItems.Clear();
@@ -842,6 +855,14 @@ public sealed class TibiaClientHudState
                 Corpses.Remove(cd.CorpseId);
                 break;
 
+            case GroundItemSpawnPacket gis:
+                GroundItems[gis.GroundItemId] = new ClientGroundItemView(gis.GroundItemId, gis.Position, gis.TemplateId, gis.SpriteItemId, Math.Max(1, gis.Quantity));
+                break;
+
+            case GroundItemDespawnPacket gid:
+                GroundItems.Remove(gid.GroundItemId);
+                break;
+
             case SpeechBubblePacket spk:
                 SpeechBubbles.RemoveAll(b => b.SpeakerEntityId == spk.SpeakerEntityId);
                 SpeechBubbles.Add(new SpeechBubbleView(spk.SpeakerEntityId, spk.SpeakerName, spk.Origin, spk.Channel, spk.Text, nowSec));
@@ -851,8 +872,17 @@ public sealed class TibiaClientHudState
                 break;
 
             case SystemLogMessagePacket sys:
-                var sysTab = sys.Category == 2 ? (byte)1 : (byte)2;
-                PushLog(sysTab, sys.Message, sys.Category == 2 ? new Color(130, 225, 255) : new Color(165, 240, 175));
+                if (sys.Category == 3)
+                {
+                    RedScreenAlertText = sys.Message;
+                    RedScreenAlertUntilSec = nowSec + 15.0;
+                    PushLog(2, sys.Message, new Color(255, 72, 72));
+                }
+                else
+                {
+                    var sysTab = sys.Category == 2 ? (byte)1 : (byte)2;
+                    PushLog(sysTab, sys.Message, sys.Category == 2 ? new Color(130, 225, 255) : new Color(165, 240, 175));
+                }
                 break;
 
             case PvpMarkChangedPacket pmk:

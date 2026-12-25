@@ -437,6 +437,27 @@ public static class PacketCodec
                 WriteAutoCombatConfig(w, p.Config);
                 break;
 
+            case DropItemToGroundIntentPacket p:
+                WriteString(w, p.InstanceId ?? string.Empty);
+                WriteCoord(w, p.TargetTile);
+                break;
+
+            case PickupGroundItemIntentPacket p:
+                WriteString(w, p.GroundItemId ?? string.Empty);
+                break;
+
+            case GroundItemSpawnPacket p:
+                WriteString(w, p.GroundItemId ?? string.Empty);
+                WriteCoord(w, p.Position);
+                WriteString(w, p.TemplateId ?? string.Empty);
+                WriteUInt16(w, p.SpriteItemId);
+                WriteInt32(w, p.Quantity);
+                break;
+
+            case GroundItemDespawnPacket p:
+                WriteString(w, p.GroundItemId ?? string.Empty);
+                break;
+
             case CharacterAttributesSyncPacket p:
                 WriteInt32(w, p.Level);
                 WriteInt32(w, p.SpentPoints);
@@ -850,6 +871,23 @@ public static class PacketCodec
 
             case PacketOpcode.AutoCombatConfigSync:
                 return new AutoCombatConfigSyncPacket(ReadAutoCombatConfig(ref r));
+
+            case PacketOpcode.DropItemToGroundIntent:
+                return new DropItemToGroundIntentPacket(r.ReadString(), r.ReadCoord());
+
+            case PacketOpcode.PickupGroundItemIntent:
+                return new PickupGroundItemIntentPacket(r.ReadString());
+
+            case PacketOpcode.GroundItemSpawn:
+                return new GroundItemSpawnPacket(
+                    r.ReadString(),
+                    r.ReadCoord(),
+                    r.ReadString(),
+                    r.ReadUInt16(),
+                    r.ReadInt32());
+
+            case PacketOpcode.GroundItemDespawn:
+                return new GroundItemDespawnPacket(r.ReadString());
 
             case PacketOpcode.CharacterAttributesSync:
                 return new CharacterAttributesSyncPacket(

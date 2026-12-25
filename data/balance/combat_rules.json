@@ -8,5 +8,8 @@
   "balancedAttackMultiplier": 1.00,
   "balancedDefenseMultiplier": 1.00,
   "defensiveAttackMultiplier": 0.75,
-  "defensiveDefenseMultiplier": 1.30
+  "defensiveDefenseMultiplier": 1.30,
+  "baseCapacityOz": 1200,
+  "capacityPerLevelOz": 50,
+  "capacityPerMightOz": 30
 }

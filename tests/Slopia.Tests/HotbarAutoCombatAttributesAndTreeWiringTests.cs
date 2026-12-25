@@ -880,4 +880,140 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         }
         Assert.Equal(countAtRelease, continuousCount);
     }
+
+    [Fact]
+    public void CapacityBackpackSlots_GroundDropPickup_AndTwoHourCleanupWithFiveMinuteRedWarning()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+
+        // 1. Capacidade (Cap) aumentada e 40 slots de mochila
+        Assert.Equal(1200, content.CombatRules.BaseCapacityOz);
+        Assert.Equal(50, content.CombatRules.CapacityPerLevelOz);
+        Assert.Equal(30, content.CombatRules.CapacityPerMightOz);
+        Assert.Equal(40, EconomyPvpAndWorldRules.MaxBackpackSlots);
+        Assert.Equal(1200, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(1, 0, content.CombatRules));
+        Assert.Equal(1800, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(10, 5, content.CombatRules));
+
+        // 2. Codec round-trip dos novos pacotes de item no chão
+        IWirePacket[] groundPackets =
+        [
+            new DropItemToGroundIntentPacket("inst_1", new TileCoord(11, 10, 0)),
+            new PickupGroundItemIntentPacket("gitem_1"),
+            new GroundItemSpawnPacket("gitem_1", new TileCoord(11, 10, 0), "vital_elixir_flask", 2874, 3),
+            new GroundItemDespawnPacket("gitem_1")
+        ];
+        foreach (var pkt in groundPackets)
+        {
+            var decoded = PacketCodec.DecodeFrame(PacketCodec.Encode(pkt));
+            Assert.Equal(pkt, decoded);
+        }
+
+        // 3. Constantes exatas: limpeza de 2 em 2h (144.000 ticks) e aviso 5 min antes (6.000 ticks)
+        Assert.Equal(144_000UL, AuthoritativeWorldLoop.DefaultGroundCleanIntervalTicks);
+        Assert.Equal(6_000UL, AuthoritativeWorldLoop.DefaultGroundCleanWarningLeadTicks);
+
+        var grid = new WorldGrid3D();
+        grid.SetTerrain(new TileCoord(12, 10, 0), TerrainTileKind.StoneWall);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), grid, rngSeed: 909)
+        {
+            GroundCleanIntervalTicks = 20,
+            GroundCleanWarningLeadTicks = 5
+        };
+
+        var heroA = new LiveActorState { EntityId = 400, CharacterId = "chr_drop_a", Name = "Dropper", Level = 5, Hp = 300, MaxHp = 300 };
+        var heroB = new LiveActorState { EntityId = 401, CharacterId = "chr_drop_b", Name = "Watcher", Level = 5, Hp = 300, MaxHp = 300 };
+        heroA.CarriedItems.Add(new OwnedItemStack("pot_drop_1", "vital_elixir_flask", 3, null));
+        heroA.CarriedItems.Add(new OwnedItemStack("helm_drop_1", "iron_vanguard_helm", 1, null));
+
+        Assert.True(loop.TrySpawnActor(heroA, new TileCoord(10, 10, 0)));
+        Assert.True(loop.TrySpawnActor(heroB, new TileCoord(11, 11, 0)));
+        loop.SyncObserverAoi(heroA, []);
+        loop.SyncObserverAoi(heroB, []);
+
+        var hudA = new TibiaClientHudState(content);
+        var hudB = new TibiaClientHudState(content);
+        hudA.ApplyServerPacket(new EnterWorldPacket(heroA.EntityId, 1, 20, new TileCoord(10, 10, 0), content.ContentHash), 0.0);
+        hudB.ApplyServerPacket(new EnterWorldPacket(heroB.EntityId, 1, 20, new TileCoord(11, 11, 0), content.ContentHash), 0.0);
+
+        // Jogar item em parede sólida é bloqueado autoritativamente
+        loop.EnqueueIntent(heroA.EntityId, new DropItemToGroundIntentPacket("pot_drop_1", new TileCoord(12, 10, 0)));
+        _ = loop.StepSingleTick(); // tick 1
+        Assert.Empty(loop.WorldGroundItems);
+        Assert.Contains(heroA.CarriedItems, i => i.InstanceId == "pot_drop_1");
+
+        // Arrastar item do inventário para tile livre (11, 10, 0) -> aparece no chão e replica via AOI!
+        loop.EnqueueIntent(heroA.EntityId, new DropItemToGroundIntentPacket("pot_drop_1", new TileCoord(11, 10, 0)));
+        var dropOut = loop.StepSingleTick(); // tick 2
+        Assert.Single(loop.WorldGroundItems);
+        Assert.DoesNotContain(heroA.CarriedItems, i => i.InstanceId == "pot_drop_1");
+        foreach (var e in dropOut)
+        {
+            if (e.TargetEntityId == heroA.EntityId) hudA.ApplyServerPacket(e.Packet, 0.1);
+            if (e.TargetEntityId == heroB.EntityId) hudB.ApplyServerPacket(e.Packet, 0.1);
+        }
+        Assert.Single(hudA.GroundItems);
+        Assert.Single(hudB.GroundItems);
+        var droppedId = loop.WorldGroundItems.Keys.Single();
+
+        // Arrastar item do chão de volta para a mochila -> remove do chão e devolve ao inventário!
+        loop.EnqueueIntent(heroA.EntityId, new PickupGroundItemIntentPacket(droppedId));
+        var pickupOut = loop.StepSingleTick(); // tick 3
+        Assert.Empty(loop.WorldGroundItems);
+        Assert.Contains(heroA.CarriedItems, i => i.TemplateId == "vital_elixir_flask" && i.Quantity == 3);
+        foreach (var e in pickupOut)
+        {
+            if (e.TargetEntityId == heroA.EntityId) hudA.ApplyServerPacket(e.Packet, 0.15);
+            if (e.TargetEntityId == heroB.EntityId) hudB.ApplyServerPacket(e.Packet, 0.15);
+        }
+        Assert.Empty(hudA.GroundItems);
+        Assert.Empty(hudB.GroundItems);
+
+        // Joga o elmo no chão para testar aviso vermelho 5 min antes e limpeza automática no fim do ciclo!
+        loop.EnqueueIntent(heroA.EntityId, new DropItemToGroundIntentPacket("helm_drop_1", new TileCoord(11, 10, 0)));
+        var dropHelmOut = loop.StepSingleTick(); // tick 4
+        foreach (var e in dropHelmOut)
+        {
+            if (e.TargetEntityId == heroA.EntityId) hudA.ApplyServerPacket(e.Packet, 0.2);
+            if (e.TargetEntityId == heroB.EntityId) hudB.ApplyServerPacket(e.Packet, 0.2);
+        }
+        Assert.Single(loop.WorldGroundItems);
+
+        // Avança até o tick do aviso (tick 15 = 20 - 5): ambos jogadores recebem aviso em vermelho na tela (Category == 3) e item ainda permanece no chão!
+        var gotWarningA = false;
+        var gotWarningB = false;
+        while (loop.CurrentTick < 19)
+        {
+            var ob = loop.StepSingleTick();
+            foreach (var e in ob)
+            {
+                if (e.TargetEntityId == heroA.EntityId)
+                {
+                    hudA.ApplyServerPacket(e.Packet, loop.CurrentTick * 0.05);
+                    if (e.Packet is SystemLogMessagePacket s && s.Category == 3 && s.Message.Contains("5 minutos"))
+                        gotWarningA = true;
+                }
+                if (e.TargetEntityId == heroB.EntityId)
+                {
+                    hudB.ApplyServerPacket(e.Packet, loop.CurrentTick * 0.05);
+                    if (e.Packet is SystemLogMessagePacket s && s.Category == 3 && s.Message.Contains("5 minutos"))
+                        gotWarningB = true;
+                }
+            }
+        }
+        Assert.True(gotWarningA && gotWarningB, "Todos os jogadores online devem receber o aviso em vermelho 5 minutos antes da limpeza.");
+        Assert.NotNull(hudA.RedScreenAlertText);
+        Assert.Contains("5 minutos", hudA.RedScreenAlertText!);
+        Assert.Single(loop.WorldGroundItems);
+
+        // Tick 20: limpeza executa e remove todos os itens do chão!
+        var cleanOut = loop.StepSingleTick();
+        foreach (var e in cleanOut)
+        {
+            if (e.TargetEntityId == heroA.EntityId) hudA.ApplyServerPacket(e.Packet, 1.0);
+            if (e.TargetEntityId == heroB.EntityId) hudB.ApplyServerPacket(e.Packet, 1.0);
+        }
+        Assert.Empty(loop.WorldGroundItems);
+        Assert.Empty(hudA.GroundItems);
+        Assert.Empty(hudB.GroundItems);
+    }
 }
