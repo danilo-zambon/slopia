@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -14,16 +15,34 @@ namespace Slopia.Client;
 
 public sealed class SlopiaRealtimeGame : Game
 {
+    private enum WindowDisplayMode
+    {
+        MaximizedWindow,
+        BorderlessWindow,
+        Fullscreen
+    }
+
+    private const int SwMaximize = 3;
+    private const int SwRestore = 9;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
     private const int BaseTilePx = 32;
     private const int IntegerZoom = 2;
     private const int TilePx = BaseTilePx * IntegerZoom; // 64px (ampliação inteira 2× de 32×32, sem suavização)
-    private const int ViewCols = 15;
-    private const int ViewRows = 11;
+    private const int DefaultViewCols = 15;
+    private const int DefaultViewRows = 11;
     private const int HotbarHeight = 56;
     private const int ChatConsoleHeight = 130;
     private const int SidebarWidth = 342;
-    private const int LogicalWidth = (ViewCols * TilePx) + SidebarWidth;
-    private const int LogicalHeight = (ViewRows * TilePx) + HotbarHeight + ChatConsoleHeight;
+    private const int DefaultWindowWidth = (DefaultViewCols * TilePx) + SidebarWidth;
+    private const int DefaultWindowHeight = (DefaultViewRows * TilePx) + HotbarHeight + ChatConsoleHeight;
+
+    private int ViewportW => Math.Max(640, GraphicsDevice.Viewport.Width);
+    private int ViewportH => Math.Max(480, GraphicsDevice.Viewport.Height);
+    private int CurrentMapWidth => Math.Max(TilePx * 6, ViewportW - SidebarWidth);
+    private int CurrentMapHeight => Math.Max(TilePx * 5, ViewportH - HotbarHeight - ChatConsoleHeight);
 
     private static readonly EquipmentSlotKind?[,] PaperdollGrid =
     {
@@ -43,13 +62,14 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly TcpGameClient _net = new();
     private readonly TibiaClientHudState _hud;
     private SpriteBatch? _sb;
-    private RenderTarget2D? _logicalTarget;
-    private Rectangle _presentDestRect = new(0, 0, LogicalWidth, LogicalHeight);
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
+    private WindowDisplayMode _displayMode = WindowDisplayMode.MaximizedWindow;
+    private bool _applyingDisplayMode;
+    private bool _settingsMenuOpen;
 
     private bool _connecting;
-    private string _statusMessage = "Pressione [ENTER] para conectar em 127.0.0.1:7171";
+    private string _statusMessage = "Pressione [ENTER] para conectar em 127.0.0.1:7171 | [ESC] Configuracoes";
     private double _nowSec;
 
     private KeyboardState _prevKb;
@@ -57,14 +77,12 @@ public sealed class SlopiaRealtimeGame : Game
 
     public SlopiaRealtimeGame()
     {
-        var startWindowed = string.Equals(Environment.GetEnvironmentVariable("SLOPIA_WINDOWED"), "1", StringComparison.OrdinalIgnoreCase);
-        var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
         _graphics = new GraphicsDeviceManager(this)
         {
-            PreferredBackBufferWidth = startWindowed ? LogicalWidth : display.Width,
-            PreferredBackBufferHeight = startWindowed ? LogicalHeight : display.Height,
-            HardwareModeSwitch = false, // Tela cheia sem borda (borderless) instantânea
-            IsFullScreen = !startWindowed,
+            PreferredBackBufferWidth = DefaultWindowWidth,
+            PreferredBackBufferHeight = DefaultWindowHeight,
+            HardwareModeSwitch = false,
+            IsFullScreen = false,
             SynchronizeWithVerticalRetrace = true
         };
         IsMouseVisible = true;
@@ -80,54 +98,103 @@ public sealed class SlopiaRealtimeGame : Game
     protected override void LoadContent()
     {
         _sb = new SpriteBatch(GraphicsDevice);
-        _logicalTarget = new RenderTarget2D(GraphicsDevice, LogicalWidth, LogicalHeight);
-        UpdatePresentDestinationRect();
         _font = new TibiaMiniFont(GraphicsDevice);
         _sprites = new GpuSpriteCache(GraphicsDevice);
         Window.TextInput += OnWindowTextInput;
-        Window.ClientSizeChanged += (_, _) => UpdatePresentDestinationRect();
+        Window.ClientSizeChanged += OnClientSizeChanged;
+        ApplyDisplayMode(WindowDisplayMode.MaximizedWindow);
     }
 
-    private void UpdatePresentDestinationRect()
+    private void OnClientSizeChanged(object? sender, EventArgs e)
     {
-        var bbW = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
-        var bbH = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
-        var scale = Math.Min((float)bbW / LogicalWidth, (float)bbH / LogicalHeight);
-        var destW = Math.Max(1, (int)MathF.Round(LogicalWidth * scale));
-        var destH = Math.Max(1, (int)MathF.Round(LogicalHeight * scale));
-        var offX = (bbW - destW) / 2;
-        var offY = (bbH - destH) / 2;
-        _presentDestRect = new Rectangle(offX, offY, destW, destH);
+        if (_applyingDisplayMode || _graphics.IsFullScreen)
+            return;
+
+        var bounds = Window.ClientBounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return;
+
+        if (_graphics.PreferredBackBufferWidth == bounds.Width &&
+            _graphics.PreferredBackBufferHeight == bounds.Height)
+            return;
+
+        _applyingDisplayMode = true;
+        try
+        {
+            _graphics.PreferredBackBufferWidth = bounds.Width;
+            _graphics.PreferredBackBufferHeight = bounds.Height;
+            _graphics.ApplyChanges();
+        }
+        finally
+        {
+            _applyingDisplayMode = false;
+        }
+    }
+
+    private void ApplyDisplayMode(WindowDisplayMode mode)
+    {
+        _displayMode = mode;
+        _applyingDisplayMode = true;
+        try
+        {
+            var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
+            switch (mode)
+            {
+                case WindowDisplayMode.Fullscreen:
+                    Window.IsBorderless = false;
+                    if (OperatingSystem.IsWindows())
+                        ShowWindow(Window.Handle, SwRestore);
+                    _graphics.HardwareModeSwitch = false;
+                    _graphics.PreferredBackBufferWidth = display.Width;
+                    _graphics.PreferredBackBufferHeight = display.Height;
+                    _graphics.IsFullScreen = true;
+                    _graphics.ApplyChanges();
+                    break;
+
+                case WindowDisplayMode.BorderlessWindow:
+                    _graphics.IsFullScreen = false;
+                    _graphics.ApplyChanges();
+                    if (OperatingSystem.IsWindows())
+                        ShowWindow(Window.Handle, SwRestore);
+                    Window.IsBorderless = true;
+                    Window.Position = Point.Zero;
+                    _graphics.PreferredBackBufferWidth = display.Width;
+                    _graphics.PreferredBackBufferHeight = display.Height;
+                    _graphics.ApplyChanges();
+                    break;
+
+                case WindowDisplayMode.MaximizedWindow:
+                default:
+                    _graphics.IsFullScreen = false;
+                    Window.IsBorderless = false;
+                    _graphics.PreferredBackBufferWidth = DefaultWindowWidth;
+                    _graphics.PreferredBackBufferHeight = DefaultWindowHeight;
+                    _graphics.ApplyChanges();
+                    if (OperatingSystem.IsWindows())
+                        ShowWindow(Window.Handle, SwMaximize);
+                    var bounds = Window.ClientBounds;
+                    if (bounds.Width > 0 && bounds.Height > 0 &&
+                        (_graphics.PreferredBackBufferWidth != bounds.Width || _graphics.PreferredBackBufferHeight != bounds.Height))
+                    {
+                        _graphics.PreferredBackBufferWidth = bounds.Width;
+                        _graphics.PreferredBackBufferHeight = bounds.Height;
+                        _graphics.ApplyChanges();
+                    }
+                    break;
+            }
+        }
+        finally
+        {
+            _applyingDisplayMode = false;
+        }
     }
 
     private void ToggleFullscreen()
     {
-        var nextFullscreen = !_graphics.IsFullScreen;
-        if (nextFullscreen)
-        {
-            var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
-            _graphics.PreferredBackBufferWidth = display.Width;
-            _graphics.PreferredBackBufferHeight = display.Height;
-        }
-        else
-        {
-            _graphics.PreferredBackBufferWidth = LogicalWidth;
-            _graphics.PreferredBackBufferHeight = LogicalHeight;
-        }
-        _graphics.IsFullScreen = nextFullscreen;
-        _graphics.ApplyChanges();
-        UpdatePresentDestinationRect();
-    }
-
-    private MouseState ToLogicalMouse(MouseState raw)
-    {
-        var lx = _presentDestRect.Width > 0
-            ? (int)MathF.Floor(((raw.X - _presentDestRect.X) / (float)_presentDestRect.Width) * LogicalWidth)
-            : raw.X;
-        var ly = _presentDestRect.Height > 0
-            ? (int)MathF.Floor(((raw.Y - _presentDestRect.Y) / (float)_presentDestRect.Height) * LogicalHeight)
-            : raw.Y;
-        return new MouseState(lx, ly, raw.ScrollWheelValue, raw.LeftButton, raw.MiddleButton, raw.RightButton, raw.XButton1, raw.XButton2, raw.HorizontalScrollWheelValue);
+        var nextMode = _displayMode == WindowDisplayMode.Fullscreen
+            ? WindowDisplayMode.MaximizedWindow
+            : WindowDisplayMode.Fullscreen;
+        ApplyDisplayMode(nextMode);
     }
 
     private void OnWindowTextInput(object? sender, TextInputEventArgs e)
@@ -155,14 +222,36 @@ public sealed class SlopiaRealtimeGame : Game
         _hud.TickAnimations(_nowSec, dt);
 
         var kb = Keyboard.GetState();
-        var rawMouse = Mouse.GetState();
-        var mouse = ToLogicalMouse(rawMouse);
+        var mouse = Mouse.GetState();
 
-        // F11 ou Alt+Enter alterna Tela Cheia <-> Janela
+        // F11 ou Alt+Enter alterna Tela Cheia <-> Janela Maximizada
         var altDown = kb.IsKeyDown(Keys.LeftAlt) || kb.IsKeyDown(Keys.RightAlt);
         if (IsNewKeyPress(kb, Keys.F11) || (altDown && IsNewKeyPress(kb, Keys.Enter)))
         {
             ToggleFullscreen();
+        }
+        else if (_settingsMenuOpen)
+        {
+            if (IsNewKeyPress(kb, Keys.Escape))
+                _settingsMenuOpen = false;
+            else
+                HandleEscMenuInput(mouse);
+        }
+        else if (IsNewKeyPress(kb, Keys.Escape))
+        {
+            if (_hud.InWorld && _hud.IsTypingChat)
+            {
+                _hud.ChatInputBuffer = string.Empty;
+                _hud.IsTypingChat = false;
+            }
+            else if (_hud.InWorld && _hud.IsCrosshairArmed)
+            {
+                _hud.CancelCrosshair();
+            }
+            else
+            {
+                _settingsMenuOpen = true;
+            }
         }
         else if (!_hud.InWorld)
         {
@@ -300,21 +389,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. ESC cancela Crosshair armado ou limpa Target Lock
-        if (IsNewKeyPress(kb, Keys.Escape))
-        {
-            if (_hud.IsCrosshairArmed)
-            {
-                _hud.CancelCrosshair();
-            }
-            else
-            {
-                _hud.LockedTargetId = 0;
-                _ = _net.SendAsync(new SetTargetIntentPacket(0));
-            }
-        }
-
-        // 3. Hotkeys 1..8 e F1..F8 (skills, poções e runas)
+        // 2. Hotkeys 1..8 e F1..F8 (skills, poções e runas)
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
         Keys[] fnKeys = [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8];
         for (var i = 0; i < 8; i++)
@@ -333,15 +408,17 @@ public sealed class SlopiaRealtimeGame : Game
         if (!leftClick && !rightClick)
             return;
 
-        var mapW = ViewCols * TilePx;
-        var mapH = ViewRows * TilePx;
+        var mapW = CurrentMapWidth;
+        var mapH = CurrentMapHeight;
+        var viewColsF = mapW / (float)TilePx;
+        var viewRowsF = mapH / (float)TilePx;
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
 
         // 4A. Clique no Mapa
         if (self is not null && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
-            var camX = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f;
-            var camY = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f;
+            var camX = self.RenderPos.X - (viewColsF * 0.5f) + 0.5f;
+            var camY = self.RenderPos.Y - (viewRowsF * 0.5f) + 0.5f;
             var clickedTile = new TileCoord(
                 (int)MathF.Floor(camX + ((float)mouse.X / TilePx)),
                 (int)MathF.Floor(camY + ((float)mouse.Y / TilePx)),
@@ -519,11 +596,10 @@ public sealed class SlopiaRealtimeGame : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        if (_sb is null || _font is null || _sprites is null || _logicalTarget is null)
+        if (_sb is null || _font is null || _sprites is null)
             return;
 
-        // 1. Renderiza cena lógica 1302×890 em pixel art nítido
-        GraphicsDevice.SetRenderTarget(_logicalTarget);
+        // Renderiza diretamente no backbuffer inteiro (100% sem tarjas pretas em qualquer resolução)
         GraphicsDevice.Clear(new Color(18, 20, 26));
 
         _sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
@@ -540,26 +616,133 @@ public sealed class SlopiaRealtimeGame : Game
             DrawTibiaRightSidebar(_sb, _font, _sprites);
         }
 
-        _sb.End();
+        if (_settingsMenuOpen)
+            DrawEscSettingsMenu(_sb, _font, _sprites);
 
-        // 2. Apresenta em Tela Cheia com PointClamp (sem borrão) preservando proporção e clique exato
-        GraphicsDevice.SetRenderTarget(null);
-        GraphicsDevice.Clear(Color.Black);
-        _sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp);
-        _sb.Draw(_logicalTarget, _presentDestRect, Color.White);
         _sb.End();
 
         base.Draw(gameTime);
     }
 
+    private Rectangle[] GetEscMenuButtonRects(out Rectangle panelRect)
+    {
+        const int panelW = 440;
+        const int panelH = 356;
+        var px = (ViewportW - panelW) / 2;
+        var py = (ViewportH - panelH) / 2;
+        panelRect = new Rectangle(px, py, panelW, panelH);
+
+        const int btnW = 380;
+        const int btnH = 42;
+        const int gap = 10;
+        var bx = px + ((panelW - btnW) / 2);
+        var startY = py + 76;
+
+        return
+        [
+            new Rectangle(bx, startY + ((btnH + gap) * 0), btnW, btnH),
+            new Rectangle(bx, startY + ((btnH + gap) * 1), btnW, btnH),
+            new Rectangle(bx, startY + ((btnH + gap) * 2), btnW, btnH),
+            new Rectangle(bx, startY + ((btnH + gap) * 3) + 6, btnW, btnH),
+            new Rectangle(bx, startY + ((btnH + gap) * 4) + 6, btnW, btnH)
+        ];
+    }
+
+    private void HandleEscMenuInput(MouseState mouse)
+    {
+        var leftClick = mouse.LeftButton == ButtonState.Pressed && _prevMouse.LeftButton == ButtonState.Released;
+        if (!leftClick)
+            return;
+
+        var buttons = GetEscMenuButtonRects(out var panelRect);
+        if (!panelRect.Contains(mouse.X, mouse.Y))
+        {
+            _settingsMenuOpen = false;
+            return;
+        }
+
+        if (buttons[0].Contains(mouse.X, mouse.Y))
+            ApplyDisplayMode(WindowDisplayMode.MaximizedWindow);
+        else if (buttons[1].Contains(mouse.X, mouse.Y))
+            ApplyDisplayMode(WindowDisplayMode.BorderlessWindow);
+        else if (buttons[2].Contains(mouse.X, mouse.Y))
+            ApplyDisplayMode(WindowDisplayMode.Fullscreen);
+        else if (buttons[3].Contains(mouse.X, mouse.Y))
+            _settingsMenuOpen = false;
+        else if (buttons[4].Contains(mouse.X, mouse.Y))
+            Exit();
+    }
+
+    private void DrawEscSettingsMenu(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        // Fundo escuro semitransparente cobrindo toda a tela
+        sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, ViewportW, ViewportH), new Color(0, 0, 0, 175));
+
+        var buttons = GetEscMenuButtonRects(out var panel);
+        DrawPanel(sb, sprites, panel.X, panel.Y, panel.Width, panel.Height, new Color(24, 27, 36), new Color(214, 176, 94));
+
+        var title = "CONFIGURACOES DE TELA";
+        var titleW = font.MeasureWidth(title, 2);
+        font.DrawOutlined(sb, title, panel.X + ((panel.Width - titleW) / 2), panel.Y + 18, new Color(255, 224, 140), scale: 2);
+
+        var modeLabel = _displayMode switch
+        {
+            WindowDisplayMode.MaximizedWindow => "Janela Maximizada",
+            WindowDisplayMode.BorderlessWindow => "Janela Sem Borda",
+            _ => "Tela Cheia"
+        };
+        var subtitle = $"Atual: {modeLabel} ({ViewportW}x{ViewportH})";
+        var subW = font.MeasureWidth(subtitle, 1);
+        font.DrawOutlined(sb, subtitle, panel.X + ((panel.Width - subW) / 2), panel.Y + 48, new Color(175, 195, 220), scale: 1);
+
+        var mouse = Mouse.GetState();
+        (string Label, bool Active, bool Danger)[] items =
+        [
+            ("Janela Maximizada (Padrao)", _displayMode == WindowDisplayMode.MaximizedWindow, false),
+            ("Janela Sem Borda", _displayMode == WindowDisplayMode.BorderlessWindow, false),
+            ("Tela Cheia", _displayMode == WindowDisplayMode.Fullscreen, false),
+            ("Continuar (ESC)", false, false),
+            ("Sair do Jogo", false, true)
+        ];
+
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var rect = buttons[i];
+            var hovered = rect.Contains(mouse.X, mouse.Y);
+            var (label, active, danger) = items[i];
+
+            var bg = danger
+                ? (hovered ? new Color(110, 38, 44) : new Color(76, 28, 34))
+                : active
+                    ? new Color(52, 74, 54)
+                    : (hovered ? new Color(54, 60, 78) : new Color(36, 40, 52));
+            var border = danger
+                ? new Color(220, 95, 95)
+                : active
+                    ? new Color(110, 235, 145)
+                    : (hovered ? new Color(235, 200, 115) : new Color(115, 122, 140));
+
+            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
+            var text = active ? $"[ATIVO] {label}" : label;
+            var textW = font.MeasureWidth(text, 2);
+            var textColor = active ? new Color(145, 250, 175) : (danger ? new Color(255, 185, 185) : Color.White);
+            font.DrawOutlined(sb, text, rect.X + ((rect.Width - textW) / 2), rect.Y + 13, textColor, scale: 2);
+        }
+
+        var footer = "F11 ou Alt+Enter alterna Tela Cheia rapidamente";
+        var footerW = font.MeasureWidth(footer, 1);
+        font.DrawOutlined(sb, footer, panel.X + ((panel.Width - footerW) / 2), panel.Bottom - 20, new Color(145, 155, 175), scale: 1);
+    }
+
     private void DrawLoginScreen(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var cx = LogicalWidth / 2;
-        var cy = LogicalHeight / 2;
-        DrawPanel(sb, sprites, cx - 300, cy - 110, 600, 220, new Color(30, 33, 42), new Color(184, 148, 76));
+        var cx = ViewportW / 2;
+        var cy = ViewportH / 2;
+        DrawPanel(sb, sprites, cx - 320, cy - 110, 640, 220, new Color(30, 33, 42), new Color(184, 148, 76));
         font.DrawOutlined(sb, "SLOPIA - MMORPG 2D TEMPO REAL", cx - 220, cy - 72, new Color(255, 220, 128), scale: 3);
         font.DrawOutlined(sb, "Grid Estilo Tibia + Poderes Assimetricos", cx - 200, cy - 26, new Color(210, 218, 230), scale: 2);
-        font.DrawOutlined(sb, _statusMessage, cx - 250, cy + 28, new Color(130, 240, 160), scale: 2);
+        var msgW = font.MeasureWidth(_statusMessage, 2);
+        font.DrawOutlined(sb, _statusMessage, cx - (msgW / 2), cy + 28, new Color(130, 240, 160), scale: 2);
     }
 
     private void DrawWorldViewport(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
@@ -568,17 +751,19 @@ public sealed class SlopiaRealtimeGame : Game
         if (self is null)
             return;
 
-        var mapW = ViewCols * TilePx;
-        var mapH = ViewRows * TilePx;
+        var mapW = CurrentMapWidth;
+        var mapH = CurrentMapHeight;
+        var viewColsF = mapW / (float)TilePx;
+        var viewRowsF = mapH / (float)TilePx;
         var shake = _hud.CameraShakeOffsetPx;
-        var camLeft = self.RenderPos.X - (ViewCols * 0.5f) + 0.5f + (shake.X / TilePx);
-        var camTop = self.RenderPos.Y - (ViewRows * 0.5f) + 0.5f + (shake.Y / TilePx);
+        var camLeft = self.RenderPos.X - (viewColsF * 0.5f) + 0.5f + (shake.X / TilePx);
+        var camTop = self.RenderPos.Y - (viewRowsF * 0.5f) + 0.5f + (shake.Y / TilePx);
         var animPhase = (int)(_nowSec * 5.0) & 3;
 
         var minTileX = (int)MathF.Floor(camLeft) - 1;
-        var maxTileX = minTileX + ViewCols + 2;
+        var maxTileX = (int)MathF.Ceiling(camLeft + viewColsF) + 1;
         var minTileY = (int)MathF.Floor(camTop) - 1;
-        var maxTileY = minTileY + ViewRows + 2;
+        var maxTileY = (int)MathF.Ceiling(camTop + viewRowsF) + 1;
 
         // 1. Terrenos e Paredes
         for (var ty = minTileY; ty <= maxTileY; ty++)
@@ -744,8 +929,8 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void DrawHotbarStrip(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var mapW = ViewCols * TilePx;
-        var mapH = ViewRows * TilePx;
+        var mapW = CurrentMapWidth;
+        var mapH = CurrentMapHeight;
         DrawPanel(sb, sprites, 0, mapH, mapW, HotbarHeight, new Color(24, 26, 32), new Color(150, 122, 68));
 
         var slotW = (mapW - 16) / 8;
@@ -790,8 +975,8 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void DrawChatAndServerLogConsole(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var mapW = ViewCols * TilePx;
-        var topY = (ViewRows * TilePx) + HotbarHeight;
+        var mapW = CurrentMapWidth;
+        var topY = CurrentMapHeight + HotbarHeight;
         DrawPanel(sb, sprites, 0, topY, mapW, ChatConsoleHeight, new Color(20, 22, 28), new Color(135, 110, 62));
 
         string[] tabs = ["LOCAL", "PARTY", "SERVER LOG"];
@@ -828,9 +1013,9 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void DrawTibiaRightSidebar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var sideX = ViewCols * TilePx;
+        var sideX = CurrentMapWidth;
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
-        DrawPanel(sb, sprites, sideX, 0, SidebarWidth, GraphicsDevice.Viewport.Height, new Color(28, 30, 36), new Color(150, 122, 68));
+        DrawPanel(sb, sprites, sideX, 0, SidebarWidth, ViewportH, new Color(28, 30, 36), new Color(150, 122, 68));
 
         // 1. Minimapa Multi-Andar (114x114) no topo esquerdo da barra lateral + Status/Ouro/Cap à direita
         DrawMinimap(sb, sprites, self, sideX + 12, 10, 114, 114);
