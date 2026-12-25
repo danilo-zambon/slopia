@@ -250,5 +250,19 @@
                            "monarca_garra_invisivel",
                            "monarca_manto_predador"
                        ]
+    },
+    {
+        "id":  "ind_proporcao_corte",
+        "nameKey":  "ind.ind_proporcao_corte.name",
+        "fantasySummaryKey":  "ind.ind_proporcao_corte.summary",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade1",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "proporcao_cirurgica",
+                           "proporcao_colapso",
+                           "proporcao_sobrecarga"
+                       ]
     }
 ]
