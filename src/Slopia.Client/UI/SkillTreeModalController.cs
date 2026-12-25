@@ -26,9 +26,9 @@ public readonly record struct RadialTreeNodePlacement(
 /// </summary>
 public sealed class SkillTreeModalController
 {
-    public const float MinZoom = 0.35f;
+    public const float MinZoom = 0.22f;
     public const float MaxZoom = 2.50f;
-    public const float DefaultZoom = 0.85f;
+    public const float DefaultZoom = 0.75f;
 
     public bool IsOpen { get; set; }
     public float Zoom { get; private set; } = DefaultZoom;
@@ -334,7 +334,12 @@ public sealed class SkillTreeModalController
     }
 
     /// <summary>
-    /// Calcula o layout radial unificado (estilo Path of Exile 2): todos os caminhos partem de (0, 0) para fora.
+    /// Calcula o layout radial unificado (estilo Path of Exile 2):
+    /// - Cada caminho parte do centro (ORIGEM) em um setor angular dedicado;
+    /// - Os nós são organizados por profundidade topológica real no grafo (distância a partir da raiz),
+    ///   e não pelo número de Tier, eliminando aglomeração perto do centro;
+    /// - Em cada nível de profundidade, os nós herdam a posição lateral (lane) dos seus pais para que
+    ///   as ligações pai -> filho fiquem retas, paralelas e sem cruzamentos confusos.
     /// </summary>
     public static Dictionary<string, RadialTreeNodePlacement> ComputeRadialLayout(
         CharacterTreeSyncPacket tree,
@@ -345,8 +350,9 @@ public sealed class SkillTreeModalController
         var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
         var sectorAngle = (MathF.PI * 2f) / pathCount;
 
-        const float baseRadius = 104f;
-        const float tierStep = 76f;
+        const float rootRadius = 138f;
+        const float firstBranchRadius = 210f;
+        const float depthStep = 58f;
 
         for (var pathIdx = 0; pathIdx < tree.AssignedVariantIds.Count; pathIdx++)
         {
@@ -355,32 +361,80 @@ public sealed class SkillTreeModalController
                 continue;
 
             var centerAngle = (pathIdx * sectorAngle) - (MathF.PI * 0.5f);
-            var usableArc = sectorAngle * 0.80f;
+            var dir = new Vector2(MathF.Cos(centerAngle), MathF.Sin(centerAngle));
+            var perp = new Vector2(-dir.Y, dir.X);
 
-            var tiers = entry.Variant.Nodes
-                .GroupBy(n => n.Tier)
+            var nodesById = entry.Variant.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+
+            // 1. Profundidade topológica real (BFS/memoização): raiz = 0, filho = 1 + max(profundidade dos pais)
+            var depthById = new Dictionary<string, int>(StringComparer.Ordinal);
+            var visiting = new HashSet<string>(StringComparer.Ordinal);
+            int ResolveDepth(string nid)
+            {
+                if (depthById.TryGetValue(nid, out var cached))
+                    return cached;
+                if (!visiting.Add(nid) || !nodesById.TryGetValue(nid, out var n))
+                    return 0;
+
+                var d = 0;
+                foreach (var pid in n.ParentNodeIds)
+                {
+                    if (nodesById.ContainsKey(pid))
+                        d = Math.Max(d, ResolveDepth(pid) + 1);
+                }
+
+                visiting.Remove(nid);
+                depthById[nid] = d;
+                return d;
+            }
+
+            foreach (var n in entry.Variant.Nodes)
+                ResolveDepth(n.NodeId);
+
+            // 2. Posiciona cada camada de profundidade herdando a coordenada lateral (lane) média dos pais
+            var laneById = new Dictionary<string, float>(StringComparer.Ordinal);
+            var layers = entry.Variant.Nodes
+                .GroupBy(n => depthById[n.NodeId])
                 .OrderBy(g => g.Key)
                 .ToList();
 
-            for (var tierIdx = 0; tierIdx < tiers.Count; tierIdx++)
+            foreach (var layer in layers)
             {
-                var nodesInTier = tiers[tierIdx]
-                    .OrderBy(n => n.Kind)
-                    .ThenBy(n => n.NodeId, StringComparer.Ordinal)
+                var depth = layer.Key;
+                var nodesInLayer = layer
+                    .Select(n =>
+                    {
+                        var parentLanes = n.ParentNodeIds
+                            .Where(laneById.ContainsKey)
+                            .Select(pid => laneById[pid])
+                            .ToList();
+                        var inheritedLane = parentLanes.Count > 0 ? parentLanes.Average() : 0f;
+                        return (Node: n, InheritedLane: inheritedLane);
+                    })
+                    .OrderBy(x => x.InheritedLane)
+                    .ThenBy(x => x.Node.NodeId, StringComparer.Ordinal)
                     .ToList();
 
-                var radius = baseRadius + (tierIdx * tierStep);
-                var count = nodesInTier.Count;
+                var radius = depth == 0
+                    ? rootRadius
+                    : firstBranchRadius + ((depth - 1) * depthStep);
+
+                var count = nodesInLayer.Count;
+                // Largura lateral disponível dentro do setor (mantém folga garantida entre caminhos vizinhos)
+                var maxHalfSectorChord = (radius * MathF.Sin(sectorAngle * 0.5f)) - 34f;
+                var desiredSpacing = count <= 1 ? 0f : Math.Clamp(58f + (depth * 1.4f), 54f, 82f);
+                var totalSpan = (count - 1) * desiredSpacing;
+                if (totalSpan > maxHalfSectorChord * 2f && count > 1)
+                    desiredSpacing = Math.Max(40f, (maxHalfSectorChord * 2f) / (count - 1));
 
                 for (var j = 0; j < count; j++)
                 {
-                    var node = nodesInTier[j];
-                    var t = count == 1 ? 0f : ((j / (float)(count - 1)) - 0.5f);
-                    var angle = centerAngle + (t * usableArc);
-                    // Pequeno deslocamento radial alternado evita sobreposição quando um tier tem muitos nós
-                    var stagger = (count >= 5 && (j & 1) == 1) ? 20f : 0f;
-                    var r = radius + stagger;
-                    var pos = new Vector2(MathF.Cos(angle) * r, MathF.Sin(angle) * r);
+                    var (node, _) = nodesInLayer[j];
+                    var centeredIndex = count == 1 ? 0f : j - ((count - 1) * 0.5f);
+                    var lateralOffset = centeredIndex * desiredSpacing;
+                    laneById[node.NodeId] = centeredIndex;
+
+                    var pos = (dir * radius) + (perp * lateralOffset);
                     var nodeRadius = GetNodeBaseRadius(node.Kind);
                     var visual = ResolveNodeVisual(node, entry.Individuality.Id, content);
 
@@ -390,7 +444,7 @@ public sealed class SkillTreeModalController
             }
         }
 
-        // Posiciona pontes visíveis entre o nó âncora e o setor vizinho
+        // Posiciona pontes visíveis na lateral do setor próximo ao nó âncora (sem atravessar as trilhas internas)
         var bridgeLookup = variantLookup.Values
             .SelectMany(v => v.Variant.Bridges)
             .GroupBy(b => b.BridgeId, StringComparer.Ordinal)
@@ -407,15 +461,18 @@ public sealed class SkillTreeModalController
             if (result.TryGetValue(bridge.AnchorNodeId, out var anchor))
             {
                 pathIdx = anchor.PathIndex;
-                var anchorAngle = MathF.Atan2(anchor.WorldPosition.Y, anchor.WorldPosition.X);
+                var centerAngle = (pathIdx * sectorAngle) - (MathF.PI * 0.5f);
+                var dir = new Vector2(MathF.Cos(centerAngle), MathF.Sin(centerAngle));
+                var perp = new Vector2(-dir.Y, dir.X);
+                var side = (bIdx & 1) == 0 ? 1f : -1f;
                 var anchorDist = anchor.WorldPosition.Length();
-                var offsetAngle = anchorAngle + (sectorAngle * 0.42f * ((bIdx & 1) == 0 ? 1f : -1f));
-                bridgePos = new Vector2(MathF.Cos(offsetAngle) * (anchorDist + 28f), MathF.Sin(offsetAngle) * (anchorDist + 28f));
+                var edgeOffset = MathF.Max(110f, (anchorDist * MathF.Sin(sectorAngle * 0.5f)) - 12f);
+                bridgePos = (dir * (anchorDist + 16f)) + (perp * (side * edgeOffset));
             }
             else
             {
                 var ang = (bIdx * 0.7f);
-                bridgePos = new Vector2(MathF.Cos(ang) * 180f, MathF.Sin(ang) * 180f);
+                bridgePos = new Vector2(MathF.Cos(ang) * 210f, MathF.Sin(ang) * 210f);
             }
 
             var visual = ResolveBridgeVisual(bridge);
@@ -442,13 +499,13 @@ public sealed class SkillTreeModalController
         var placements = ComputeRadialLayout(tree, hud.Content);
         var hubScreen = ToScreen(Vector2.Zero);
 
-        // 1. Anéis sutis de fundo para dar leitura espacial da constelação radial
+        // 1. Anéis e divisórias sutis de fundo para dar leitura espacial da constelação radial
         var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
         var sectorAngle = (MathF.PI * 2f) / pathCount;
         for (var i = 0; i < pathCount; i++)
         {
             var dividerAngle = ((i + 0.5f) * sectorAngle) - (MathF.PI * 0.5f);
-            var endWorld = new Vector2(MathF.Cos(dividerAngle) * 780f, MathF.Sin(dividerAngle) * 780f);
+            var endWorld = new Vector2(MathF.Cos(dividerAngle) * 1800f, MathF.Sin(dividerAngle) * 1800f);
             DrawClippedLine(sb, sprites, hubScreen, ToScreen(endWorld), new Color(26, 30, 44), 1, _canvasRect);
         }
 
@@ -533,7 +590,7 @@ public sealed class SkillTreeModalController
                 continue;
 
             var centerAngle = (i * sectorAngle) - (MathF.PI * 0.5f);
-            var labelPos = ToScreen(new Vector2(MathF.Cos(centerAngle) * 62f, MathF.Sin(centerAngle) * 62f));
+            var labelPos = ToScreen(new Vector2(MathF.Cos(centerAngle) * 84f, MathF.Sin(centerAngle) * 84f));
             var indName = hud.Content.Glossary.Resolve(entry.Individuality.NameKey);
             if (indName.Length > 14) indName = indName[..14];
             var lw = font.MeasureWidth(indName, 1);

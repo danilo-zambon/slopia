@@ -224,7 +224,33 @@ public sealed class LoginWallsAndHudFixesTests
         // Todos os 6 caminhos devem estar presentes no mesmo canvas radial, partindo do centro para fora
         var distinctPaths = placements.Values.Select(p => p.PathIndex).Distinct().OrderBy(i => i).ToList();
         Assert.Equal([0, 1, 2, 3, 4, 5], distinctPaths);
-        Assert.All(placements.Values, p => Assert.True(p.WorldPosition.Length() >= 90f));
+        Assert.All(placements.Values, p => Assert.True(p.WorldPosition.Length() >= 130f));
+
+        // Garante que nenhum par de nós se sobreponha (folga visual limpa desde os nós iniciais)
+        var nonBridgeNodes = placements.Values.Where(p => !p.IsBridge).ToList();
+        for (var i = 0; i < nonBridgeNodes.Count; i++)
+        {
+            for (var j = i + 1; j < nonBridgeNodes.Count; j++)
+            {
+                var dist = Microsoft.Xna.Framework.Vector2.Distance(nonBridgeNodes[i].WorldPosition, nonBridgeNodes[j].WorldPosition);
+                var minAllowed = nonBridgeNodes[i].BaseRadius + nonBridgeNodes[j].BaseRadius + 6f;
+                Assert.True(dist >= minAllowed, $"Nos {nonBridgeNodes[i].Id} e {nonBridgeNodes[j].Id} muito proximos: {dist:F1}px < {minAllowed:F1}px");
+            }
+        }
+
+        // Garante que todas as ligações pai -> filho fluam estritamente do centro para fora
+        foreach (var vid in variantIds)
+        {
+            foreach (var node in content.TreeVariants[vid].Nodes)
+            {
+                var childDist = placements[node.NodeId].WorldPosition.Length();
+                foreach (var pid in node.ParentNodeIds)
+                {
+                    if (placements.TryGetValue(pid, out var parentPl))
+                        Assert.True(childDist > parentPl.WorldPosition.Length(), $"Ligacao {pid} -> {node.NodeId} nao flui para fora.");
+                }
+            }
+        }
 
         // Zoom com Ctrl+Scroll (mantendo ponto sob cursor) e pan com arrasto do botão do meio
         var modal = new SkillTreeModalController();
