@@ -124,8 +124,10 @@ public sealed record PendingDelayedSkillImpact(
 /// </summary>
 public sealed partial class AuthoritativeWorldLoop
 {
-    public const byte ViewportWidth = 21;
-    public const byte ViewportHeight = 17;
+    public const byte ViewportWidth = 57;
+    public const byte ViewportHeight = 35;
+    public const int AoiHalfWidthSqm = 29;
+    public const int AoiHalfHeightSqm = 19;
 
     private readonly HotReloadContentStore _contentStore;
     private readonly WorldGrid3D _grid;
@@ -1545,7 +1547,7 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void AdvancePvpInnateRevelation(LiveActorState caster, TileCoord pos)
     {
-        foreach (var obsId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var obsId in _aoi.QueryViewport(pos, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (obsId == caster.EntityId || !_actors.TryGetValue(obsId, out var obs) || !IsHumanPlayer(obs))
                 continue;
@@ -2286,7 +2288,7 @@ public sealed partial class AuthoritativeWorldLoop
             corpse.DroppedGold,
             corpse.DroppedItems.Count);
 
-        foreach (var observerId in _aoi.QueryViewport(corpse.Position, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var observerId in _aoi.QueryViewport(corpse.Position, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && obs.KnownAoiCorpses.Add(corpse.CorpseId))
                 outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
@@ -3218,7 +3220,7 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void RefreshViewportForNearbyPlayers(TileCoord changedCoord, List<OutboundEnvelope> outbox)
     {
-        foreach (var observerId in _aoi.QueryViewport(changedCoord, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var observerId in _aoi.QueryViewport(changedCoord, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && _grid.GetEntity(observerId) is { } ob)
                 SendViewportIfMovedFar(obs, ob.Position, force: true, outbox);
@@ -3242,7 +3244,7 @@ public sealed partial class AuthoritativeWorldLoop
         if (oBody is null)
             return;
 
-        var nearbyList = _aoi.QueryViewport(oBody.Position, halfWidthSqm: 12, halfHeightSqm: 10);
+        var nearbyList = _aoi.QueryViewport(oBody.Position, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm);
         var nearbyIds = new HashSet<ulong>(nearbyList.Count);
         for (var i = 0; i < nearbyList.Count; i++)
         {
@@ -3290,7 +3292,7 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
         var nearbyCorpseIds = _worldCorpses.Values
-            .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= 12)
+            .Where(c => CurrentTick < c.ExpiresAtTick && c.Position.IsSameFloor(oBody.Position) && c.Position.ChebyshevDistance2D(oBody.Position) <= AoiHalfWidthSqm)
             .Select(c => c.CorpseId)
             .ToHashSet(StringComparer.Ordinal);
 
@@ -3318,7 +3320,7 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var pkt = BuildSpawnPacket(spawned, body);
-        foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (_actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs) && CanObserverPerceiveActor(obs, spawned) && obs.KnownAoiEntities.Add(spawned.EntityId))
                 outbox.Add(new OutboundEnvelope(obs.EntityId, pkt));
@@ -3332,7 +3334,7 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var spawnPkt = BuildSpawnPacket(entity, body);
-        foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var observerId in _aoi.QueryViewport(pos, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (!_actors.TryGetValue(observerId, out var obs) || !IsHumanPlayer(obs))
                 continue;
@@ -3350,7 +3352,7 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void BroadcastToAoiPlayers(TileCoord origin, IWirePacket packet, List<OutboundEnvelope> outbox, ulong excludeEntityId = 0)
     {
-        foreach (var observerId in _aoi.QueryViewport(origin, halfWidthSqm: 12, halfHeightSqm: 10))
+        foreach (var observerId in _aoi.QueryViewport(origin, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (observerId != excludeEntityId && _actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs))
                 outbox.Add(new OutboundEnvelope(observerId, packet));
