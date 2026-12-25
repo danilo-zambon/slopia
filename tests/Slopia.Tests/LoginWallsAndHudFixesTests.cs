@@ -1,0 +1,256 @@
+using System.Net;
+using Slopia.Client.Graphics;
+using Slopia.Client.Network;
+using Slopia.Client.UI;
+using Slopia.Content;
+using Slopia.Contracts;
+using Slopia.Server;
+using Xunit;
+
+namespace Slopia.Tests;
+
+public sealed class LoginWallsAndHudFixesTests
+{
+    [Fact]
+    public void SetCombatModesIntent_ImmediatelyEmitsInventorySync_UpdatingClientHudStanceAndChase()
+    {
+        var content = LoadTestContent();
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
+        StarterRegionMapBuilder.PopulateStarterRegion(loop.Grid);
+
+        var hero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "chr_stance_test",
+            Name = "StanceTester",
+            Hp = 150,
+            MaxHp = 150
+        };
+        var spawnOutbox = new List<OutboundEnvelope>();
+        Assert.True(loop.TrySpawnActor(hero, StarterRegionMapBuilder.TempleSpawn, outbox: spawnOutbox));
+
+        var hud = new TibiaClientHudState(content);
+        foreach (var env in spawnOutbox.Where(e => e.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(env.Packet, 0.0);
+
+        Assert.Equal(FightStance.Balanced, hud.Stance);
+        Assert.Equal(ChaseMode.Stand, hud.Chase);
+
+        // Clica em OFENSIVO + SEGUIR -> servidor deve responder InventorySyncPacket imediatamente no próximo tick
+        loop.EnqueueIntent(hero.EntityId, new SetCombatModesIntentPacket(FightStance.Offensive, ChaseMode.Chase));
+        var tickOutbox = loop.StepSingleTick();
+
+        var invSync = tickOutbox
+            .Where(e => e.TargetEntityId == hero.EntityId)
+            .Select(e => e.Packet)
+            .OfType<InventorySyncPacket>()
+            .FirstOrDefault();
+
+        Assert.NotNull(invSync);
+        Assert.Equal(FightStance.Offensive, invSync!.Stance);
+        Assert.Equal(ChaseMode.Chase, invSync.Chase);
+
+        hud.ApplyServerPacket(invSync, 0.05);
+        Assert.Equal(FightStance.Offensive, hud.Stance);
+        Assert.Equal(ChaseMode.Chase, hud.Chase);
+
+        // Alterna para DEFENSIVO + PARADO
+        loop.EnqueueIntent(hero.EntityId, new SetCombatModesIntentPacket(FightStance.Defensive, ChaseMode.Stand));
+        var tickOutbox2 = loop.StepSingleTick();
+        var invSync2 = tickOutbox2
+            .Where(e => e.TargetEntityId == hero.EntityId)
+            .Select(e => e.Packet)
+            .OfType<InventorySyncPacket>()
+            .FirstOrDefault();
+
+        Assert.NotNull(invSync2);
+        hud.ApplyServerPacket(invSync2!, 0.10);
+        Assert.Equal(FightStance.Defensive, hud.Stance);
+        Assert.Equal(ChaseMode.Stand, hud.Chase);
+    }
+
+    [Fact]
+    public void StoneWallAutoTiling_AndBaseFloorResolution_MatchTibia25DRules()
+    {
+        // Canto inferior direito (Norte + Oeste) => Corner
+        Assert.Equal(StoneWallPiece.Corner, GpuSpriteCache.ResolveStoneWallPiece(hasNorth: true, hasSouth: false, hasWest: true, hasEast: false));
+        // Parede vertical (Norte) => Vertical
+        Assert.Equal(StoneWallPiece.Vertical, GpuSpriteCache.ResolveStoneWallPiece(hasNorth: true, hasSouth: true, hasWest: false, hasEast: false));
+        // Parede horizontal (Oeste) => Horizontal
+        Assert.Equal(StoneWallPiece.Horizontal, GpuSpriteCache.ResolveStoneWallPiece(hasNorth: false, hasSouth: false, hasWest: true, hasEast: true));
+        // Canto superior esquerdo (Sul + Leste) e pilar isolado => Pillar
+        Assert.Equal(StoneWallPiece.Pillar, GpuSpriteCache.ResolveStoneWallPiece(hasNorth: false, hasSouth: true, hasWest: false, hasEast: true));
+        Assert.Equal(StoneWallPiece.Pillar, GpuSpriteCache.ResolveStoneWallPiece(hasNorth: false, hasSouth: false, hasWest: false, hasEast: false));
+
+        // Piso base sob parede acompanha o ambiente
+        Assert.Equal(TerrainTileKind.TownStone, GpuSpriteCache.ResolveWallBaseFloor(0, TerrainTileKind.StoneWall, TerrainTileKind.TownStone, TerrainTileKind.Grass, TerrainTileKind.Grass));
+        Assert.Equal(TerrainTileKind.DungeonFloor, GpuSpriteCache.ResolveWallBaseFloor(-1, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall));
+        Assert.Equal(TerrainTileKind.WoodFloor, GpuSpriteCache.ResolveWallBaseFloor(1, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall, TerrainTileKind.StoneWall));
+        Assert.Equal(TerrainTileKind.Grass, GpuSpriteCache.ResolveWallBaseFloor(0, TerrainTileKind.StoneWall, TerrainTileKind.Grass, TerrainTileKind.Grass, TerrainTileKind.Grass));
+    }
+
+    [Fact]
+    public async Task Login_CreateCharacter_RejectDuplicateName_AndPersistPlayerDataAcrossSessions()
+    {
+        var content = LoadTestContent();
+        var dbPath = Path.Combine(Path.GetTempPath(), $"slopia_login_fix_{Guid.NewGuid():N}.db");
+        try
+        {
+            var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
+            StarterRegionMapBuilder.PopulateStarterRegion(loop.Grid);
+
+            await using var store = new RelationalAccountStore(dbPath);
+            await store.SyncSkillScopeRegistryAsync(content.Skills.Values.ToList());
+            await using var server = new TcpRealtimeServer(IPAddress.Loopback, 0, loop, store);
+            server.StartAcceptLoop();
+
+            // 1. Cria conta e personagem
+            await using (var client = new TcpGameClient())
+            {
+                await client.ConnectAsync("127.0.0.1", server.Port);
+                await client.SendAsync(new AuthenticateAccountPacket("danilo_login", "SenhaSegura#1", content.ContentHash, RegisterIfMissing: true));
+                var auth1 = await WaitForPacketAsync<AuthResultPacket>(client);
+                Assert.True(auth1.Success);
+                Assert.Empty(auth1.Characters);
+
+                await client.SendAsync(new CreateCharacterIntentPacket("Kaelen", "breath_cadence", "umbral_vessel", "guerreiro"));
+                var afterCreate = await WaitForPacketAsync<AuthResultPacket>(client);
+                Assert.True(afterCreate.Success);
+                Assert.Single(afterCreate.Characters);
+                Assert.Equal("Kaelen", afterCreate.Characters[0].Name);
+
+                // Tentar criar outro personagem com nome duplicado retorna erro sem derrubar a sessão
+                await client.SendAsync(new CreateCharacterIntentPacket("Kaelen", "breath_cadence", "umbral_vessel", "guerreiro"));
+                var dupErr = await WaitForPacketAsync<AuthResultPacket>(client);
+                Assert.False(dupErr.Success);
+                Assert.Equal("auth.character_name_taken", dupErr.ErrorCodeI18nKey);
+                Assert.Single(dupErr.Characters);
+
+                // Entra no mundo com o personagem criado
+                await client.SendAsync(new SelectCharacterPacket(afterCreate.Characters[0].CharacterId));
+                var enter = await WaitForPacketAsync<EnterWorldPacket>(client);
+                Assert.True(enter.SelfEntityId > 0);
+            }
+
+            // Aguarda checkpoint assíncrono de desconexão ser gravado no SQLite
+            await Task.Delay(200);
+
+            // 2. Reconecta apenas com Login (RegisterIfMissing: false) e confirma que o personagem salvo é retornado
+            await using (var client2 = new TcpGameClient())
+            {
+                await client2.ConnectAsync("127.0.0.1", server.Port);
+                await client2.SendAsync(new AuthenticateAccountPacket("danilo_login", "SenhaSegura#1", content.ContentHash, RegisterIfMissing: false));
+                var auth2 = await WaitForPacketAsync<AuthResultPacket>(client2);
+                Assert.True(auth2.Success);
+                Assert.Single(auth2.Characters);
+                Assert.Equal("Kaelen", auth2.Characters[0].Name);
+                Assert.Equal("guerreiro", auth2.Characters[0].VocationId);
+            }
+        }
+        finally
+        {
+            if (File.Exists(dbPath))
+                try { File.Delete(dbPath); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LoginScreenController_TransitionsAndAddressParsing_WorkCorrectly()
+    {
+        Assert.True(LoginScreenController.TryParseServerAddress("127.0.0.1:7171", out var h1, out var p1));
+        Assert.Equal("127.0.0.1", h1);
+        Assert.Equal(7171, p1);
+
+        Assert.True(LoginScreenController.TryParseServerAddress("localhost", out var h2, out var p2));
+        Assert.Equal("localhost", h2);
+        Assert.Equal(7171, p2);
+
+        Assert.False(LoginScreenController.TryParseServerAddress("127.0.0.1:99999", out _, out _));
+
+        var ctrl = new LoginScreenController();
+        Assert.Equal(LoginScreenStage.AuthForm, ctrl.Stage);
+
+        ctrl.HandleAuthResult(new AuthResultPacket(false, "auth.invalid_credentials", string.Empty, []));
+        Assert.True(ctrl.StatusIsError);
+        Assert.Equal(LoginScreenStage.AuthForm, ctrl.Stage);
+
+        var ch = new AccountCharacterEntry("chr_1", "Aurelio", 5, "breath_cadence", "umbral_vessel", "guerreiro");
+        ctrl.HandleAuthResult(new AuthResultPacket(true, string.Empty, "acc_1", [ch]));
+        Assert.False(ctrl.StatusIsError);
+        Assert.Equal(LoginScreenStage.CharacterSelect, ctrl.Stage);
+        Assert.Single(ctrl.Characters);
+    }
+
+    [Fact]
+    public void RadialSkillTree_ComputesSingleUnifiedLayout_AndSupportsCtrlZoomAndMiddleDragPan()
+    {
+        var content = LoadTestContent();
+        var variantIds = content.TreeVariants.Keys.OrderBy(k => k, StringComparer.Ordinal).Take(6).ToList();
+        Assert.Equal(6, variantIds.Count);
+
+        var tree = new CharacterTreeSyncPacket(
+            "guerreiro",
+            12345UL,
+            0,
+            150,
+            0,
+            250,
+            variantIds,
+            [],
+            []);
+
+        var placements = SkillTreeModalController.ComputeRadialLayout(tree, content);
+        Assert.NotEmpty(placements);
+
+        // Todos os 6 caminhos devem estar presentes no mesmo canvas radial, partindo do centro para fora
+        var distinctPaths = placements.Values.Select(p => p.PathIndex).Distinct().OrderBy(i => i).ToList();
+        Assert.Equal([0, 1, 2, 3, 4, 5], distinctPaths);
+        Assert.All(placements.Values, p => Assert.True(p.WorldPosition.Length() >= 90f));
+
+        // Zoom com Ctrl+Scroll (mantendo ponto sob cursor) e pan com arrasto do botão do meio
+        var modal = new SkillTreeModalController();
+        var initialZoom = modal.Zoom;
+        var canvasCenter = new Microsoft.Xna.Framework.Vector2(400f, 300f);
+        var mousePt = new Microsoft.Xna.Framework.Vector2(520f, 240f);
+        modal.ApplyZoomAtScreenPoint(120, mousePt, canvasCenter);
+        Assert.True(modal.Zoom > initialZoom);
+
+        var panBeforeDrag = modal.PanOffset;
+        modal.ApplyPanDelta(new Microsoft.Xna.Framework.Vector2(35f, -80f));
+        Assert.Equal(panBeforeDrag.X + 35f, modal.PanOffset.X, precision: 2);
+        Assert.Equal(panBeforeDrag.Y - 80f, modal.PanOffset.Y, precision: 2);
+
+        modal.ResetCamera();
+        Assert.Equal(SkillTreeModalController.DefaultZoom, modal.Zoom);
+        Assert.Equal(Microsoft.Xna.Framework.Vector2.Zero, modal.PanOffset);
+    }
+
+    private static async Task<T> WaitForPacketAsync<T>(TcpGameClient client, int timeoutMs = 4000) where T : class, IWirePacket
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            while (client.TryDequeuePacket(out var pkt) && pkt is not null)
+            {
+                if (pkt is T typed)
+                    return typed;
+            }
+            await Task.Delay(15);
+        }
+
+        throw new TimeoutException($"Timeout aguardando pacote {typeof(T).Name}.");
+    }
+
+    private static ImmutableWorldContent LoadTestContent()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
+        {
+            var dataDir = Path.Combine(dir.FullName, "data");
+            if (File.Exists(Path.Combine(dataDir, "i18n", "pt-BR.json")))
+                return ContentBundleCompiler.LoadFromDirectory(dataDir);
+        }
+
+        throw new DirectoryNotFoundException("Diretório 'data/' não encontrado.");
+    }
+}

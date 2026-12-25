@@ -247,17 +247,37 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             return "acc_guest";
         }
 
-        var accId = await _accountStore.TryAuthenticateAsync(auth.Login, auth.Password, ct);
-        if (accId is null && auth.RegisterIfMissing)
+        var normalizedLogin = auth.Login.Trim();
+        if (normalizedLogin.Length < 3 || auth.Password.Length < 6)
         {
-            try
+            await session.SendPacketAsync(new AuthResultPacket(false, "auth.invalid_credentials", string.Empty, []), ct);
+            return null;
+        }
+
+        string? accId;
+        if (auth.RegisterIfMissing)
+        {
+            accId = await _accountStore.TryAuthenticateAsync(normalizedLogin, auth.Password, ct);
+            if (accId is null)
             {
-                accId = await _accountStore.RegisterAccountAsync(auth.Login, auth.Password, ct);
+                try
+                {
+                    accId = await _accountStore.RegisterAccountAsync(normalizedLogin, auth.Password, ct);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    await session.SendPacketAsync(new AuthResultPacket(false, "auth.login_already_exists", string.Empty, []), ct);
+                    return null;
+                }
+                catch
+                {
+                    accId = null;
+                }
             }
-            catch
-            {
-                accId = null;
-            }
+        }
+        else
+        {
+            accId = await _accountStore.TryAuthenticateAsync(normalizedLogin, auth.Password, ct);
         }
 
         if (accId is null)
@@ -277,6 +297,15 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         if (_accountStore is null)
             return;
 
+        var trimmedName = req.Name.Trim();
+        if (trimmedName.Length < 3 || trimmedName.Length > 20)
+        {
+            var existing = await _accountStore.ListAccountCharactersAsync(accountId, ct);
+            var existingEntries = existing.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+            await session.SendPacketAsync(new AuthResultPacket(false, "auth.invalid_character_name", accountId, existingEntries), ct);
+            return;
+        }
+
         var content = _worldLoop.CurrentContent;
         var vocId = content.Vocations.ContainsKey(req.VocationId)
             ? req.VocationId
@@ -293,7 +322,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         ulong treeSeed = 0;
         if (content.Individualities.Count >= content.TreeRules.MinIndividualities)
         {
-            var baseSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(req.Name, vocId, [src1, src2], (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var baseSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(trimmedName, vocId, [src1, src2], (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             var rng = new DeterministicRng(baseSeed);
             var indCount = rng.NextInt(content.TreeRules.MinIndividualities, Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count) + 1);
             var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
@@ -303,12 +332,23 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                 rolledInds.Add(pool[idx].Id);
                 pool.RemoveAt(idx);
             }
-            treeSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(req.Name, vocId, rolledInds, baseSeed);
+            treeSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(trimmedName, vocId, rolledInds, baseSeed);
         }
 
-        var created = await _accountStore.CreateCharacterAsync(
-            accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn,
-            ct: ct, vocationId: vocId, treeSeed: treeSeed, individualityIds: rolledInds);
+        CharacterRecord created;
+        try
+        {
+            created = await _accountStore.CreateCharacterAsync(
+                accountId, trimmedName, src1, src2, StarterRegionMapBuilder.TempleSpawn,
+                ct: ct, vocationId: vocId, treeSeed: treeSeed, individualityIds: rolledInds);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            var existing = await _accountStore.ListAccountCharactersAsync(accountId, ct);
+            var existingEntries = existing.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+            await session.SendPacketAsync(new AuthResultPacket(false, "auth.character_name_taken", accountId, existingEntries), ct);
+            return;
+        }
 
         // Concede kit inicial estilo Tibia (arma básica, poções e runas) caso presentes no catálogo declarativo
         if (content.Items.ContainsKey("crimson_katana_1h"))

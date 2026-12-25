@@ -7,25 +7,42 @@ using Slopia.Contracts;
 
 namespace Slopia.Client.UI;
 
+public readonly record struct RadialTreeNodePlacement(
+    string Id,
+    Vector2 WorldPosition,
+    float BaseRadius,
+    bool IsBridge,
+    int PathIndex,
+    SkillTreeNodeKind Kind,
+    SkillVisualSpec VisualSpec);
+
 /// <summary>
-/// Controlador e renderizador da janela modal interativa da Skill Tree (6 Caminhos + Pontes).
-/// Abre com a tecla [K] ou pelo botão na barra lateral; envia apenas intenções autoritativas
-/// (AllocateTreeNodeIntentPacket / RespecTreeIntentPacket) para o servidor.
+/// Controlador e renderizador da janela modal interativa da Skill Tree Radial Unificada (estilo Path of Exile 2):
+/// - Aba única radial: todos os caminhos partem do centro para fora em setores angulares;
+/// - Zoom suave com Ctrl + Scroll (ancorado no cursor);
+/// - Arrasto livre (cima/baixo/esquerda/direita) segurando o clique do scroll (botão do meio do mouse);
+/// - Nós em formato de pequena bolinha exibindo apenas a imagem do efeito da skill;
+/// - Painel lateral com fonte ampliada (escala 2x) para leitura confortável das descrições.
 /// </summary>
 public sealed class SkillTreeModalController
 {
+    public const float MinZoom = 0.35f;
+    public const float MaxZoom = 2.50f;
+    public const float DefaultZoom = 0.85f;
+
     public bool IsOpen { get; set; }
+    public float Zoom { get; private set; } = DefaultZoom;
+    public Vector2 PanOffset { get; private set; } = Vector2.Zero;
 
-    private int _activeTab; // 0..5 = Caminhos, 6 = Pontes
     private string? _selectedId;
-    private int _scrollY;
     private int _prevScrollWheelValue;
+    private bool _isMiddleDragging;
 
-    private readonly List<(string Id, Rectangle Rect, bool IsBridge)> _renderedNodeRects = [];
-    private readonly List<Rectangle> _tabRects = [];
+    private readonly List<(string Id, Vector2 ScreenCenter, float ScreenRadius, bool IsBridge)> _renderedNodes = [];
     private Rectangle _modalRect;
     private Rectangle _closeBtnRect;
     private Rectangle _respecBtnRect;
+    private Rectangle _recenterBtnRect;
     private Rectangle _allocateBtnRect;
     private Rectangle _canvasRect;
 
@@ -34,12 +51,56 @@ public sealed class SkillTreeModalController
         IsOpen = !IsOpen;
         if (IsOpen)
         {
-            _scrollY = 0;
+            _isMiddleDragging = false;
             _prevScrollWheelValue = Mouse.GetState().ScrollWheelValue;
         }
     }
 
-    public void Close() => IsOpen = false;
+    public void Close()
+    {
+        IsOpen = false;
+        _isMiddleDragging = false;
+    }
+
+    public void ResetCamera()
+    {
+        Zoom = DefaultZoom;
+        PanOffset = Vector2.Zero;
+    }
+
+    /// <summary>
+    /// Aplica zoom mantendo o ponto sob o cursor fixo na tela (Ctrl + Scroll).
+    /// </summary>
+    public void ApplyZoomAtScreenPoint(int wheelDelta, Vector2 mouseScreenPos, Vector2 canvasCenter)
+    {
+        if (wheelDelta == 0)
+            return;
+
+        var steps = wheelDelta / 120f;
+        var factor = MathF.Pow(1.14f, steps);
+        var oldZoom = Zoom;
+        var newZoom = Math.Clamp(oldZoom * factor, MinZoom, MaxZoom);
+        if (MathF.Abs(newZoom - oldZoom) < 0.0001f)
+            return;
+
+        // Mantém o ponto do mundo sob o cursor no mesmo pixel da tela
+        var relToCenter = mouseScreenPos - canvasCenter;
+        var worldUnderCursor = (relToCenter - PanOffset) / oldZoom;
+        Zoom = newZoom;
+        PanOffset = relToCenter - (worldUnderCursor * newZoom);
+    }
+
+    /// <summary>
+    /// Aplica deslocamento de câmera ao arrastar com o botão do meio (clique do scroll).
+    /// </summary>
+    public void ApplyPanDelta(Vector2 screenDelta)
+    {
+        PanOffset += screenDelta;
+        var limit = 2400f * Zoom;
+        PanOffset = new Vector2(
+            Math.Clamp(PanOffset.X, -limit, limit),
+            Math.Clamp(PanOffset.Y, -limit, limit));
+    }
 
     public IWirePacket? HandleInput(
         KeyboardState kb,
@@ -53,32 +114,60 @@ public sealed class SkillTreeModalController
 
         if (IsNewKeyPress(kb, prevKb, Keys.Escape) || IsNewKeyPress(kb, prevKb, Keys.K))
         {
-            IsOpen = false;
+            Close();
             return null;
         }
 
-        // Scroll com roda do mouse ou setas cima/baixo
+        if (IsNewKeyPress(kb, prevKb, Keys.Home) || IsNewKeyPress(kb, prevKb, Keys.R))
+            ResetCamera();
+
+        // 1. Zoom com Ctrl + Scroll e rolagem vertical com Scroll simples
         var wheelDelta = mouse.ScrollWheelValue - _prevScrollWheelValue;
         _prevScrollWheelValue = mouse.ScrollWheelValue;
+        var ctrlDown = kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
+
         if (wheelDelta != 0 && _canvasRect.Contains(mouse.X, mouse.Y))
-            _scrollY = Math.Max(0, _scrollY - (wheelDelta / 3));
-
-        if (kb.IsKeyDown(Keys.Up) || kb.IsKeyDown(Keys.W))
-            _scrollY = Math.Max(0, _scrollY - 8);
-        if (kb.IsKeyDown(Keys.Down) || kb.IsKeyDown(Keys.S))
-            _scrollY += 8;
-
-        // Troca rápida de abas pelas teclas 1..7
-        Keys[] tabKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7];
-        for (var i = 0; i < tabKeys.Length; i++)
         {
-            if (IsNewKeyPress(kb, prevKb, tabKeys[i]))
+            if (ctrlDown)
             {
-                _activeTab = i;
-                _scrollY = 0;
-                _selectedId = null;
+                var canvasCenter = new Vector2(_canvasRect.Center.X, _canvasRect.Center.Y);
+                ApplyZoomAtScreenPoint(wheelDelta, new Vector2(mouse.X, mouse.Y), canvasCenter);
+            }
+            else
+            {
+                ApplyPanDelta(new Vector2(0f, wheelDelta * 0.45f));
             }
         }
+
+        // 2. Arrasto livre da tela com o clique do scroll (botão do meio do mouse)
+        if (mouse.MiddleButton == ButtonState.Pressed)
+        {
+            if (prevMouse.MiddleButton == ButtonState.Released && _canvasRect.Contains(mouse.X, mouse.Y))
+                _isMiddleDragging = true;
+
+            if (_isMiddleDragging)
+            {
+                var dx = mouse.X - prevMouse.X;
+                var dy = mouse.Y - prevMouse.Y;
+                if (dx != 0 || dy != 0)
+                    ApplyPanDelta(new Vector2(dx, dy));
+            }
+        }
+        else
+        {
+            _isMiddleDragging = false;
+        }
+
+        // Pan auxiliar por teclado (WASD / Setas)
+        const float keyPanSpeed = 12f;
+        var panDx = 0f;
+        var panDy = 0f;
+        if (kb.IsKeyDown(Keys.Up) || kb.IsKeyDown(Keys.W)) panDy += keyPanSpeed;
+        if (kb.IsKeyDown(Keys.Down) || kb.IsKeyDown(Keys.S)) panDy -= keyPanSpeed;
+        if (kb.IsKeyDown(Keys.Left) || kb.IsKeyDown(Keys.A)) panDx += keyPanSpeed;
+        if (kb.IsKeyDown(Keys.Right) || kb.IsKeyDown(Keys.D)) panDx -= keyPanSpeed;
+        if (panDx != 0f || panDy != 0f)
+            ApplyPanDelta(new Vector2(panDx, panDy));
 
         var leftClick = mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released;
         var rightClick = mouse.RightButton == ButtonState.Pressed && prevMouse.RightButton == ButtonState.Released;
@@ -87,13 +176,19 @@ public sealed class SkillTreeModalController
 
         if (leftClick && !_modalRect.Contains(mouse.X, mouse.Y))
         {
-            IsOpen = false;
+            Close();
             return null;
         }
 
         if (leftClick && _closeBtnRect.Contains(mouse.X, mouse.Y))
         {
-            IsOpen = false;
+            Close();
+            return null;
+        }
+
+        if (leftClick && _recenterBtnRect.Contains(mouse.X, mouse.Y))
+        {
+            ResetCamera();
             return null;
         }
 
@@ -104,20 +199,6 @@ public sealed class SkillTreeModalController
         if (leftClick && _respecBtnRect.Contains(mouse.X, mouse.Y) && tree.AllocatedNodeOrBridgeIds.Count > 0)
             return new RespecTreeIntentPacket();
 
-        if (leftClick)
-        {
-            for (var i = 0; i < _tabRects.Count; i++)
-            {
-                if (_tabRects[i].Contains(mouse.X, mouse.Y))
-                {
-                    _activeTab = i;
-                    _scrollY = 0;
-                    _selectedId = null;
-                    return null;
-                }
-            }
-        }
-
         if (leftClick && _selectedId is not null && _allocateBtnRect.Contains(mouse.X, mouse.Y))
         {
             if (CanAllocate(hud, _selectedId, out _))
@@ -125,12 +206,15 @@ public sealed class SkillTreeModalController
             return null;
         }
 
-        // Clique nos nós / pontes desenhados
+        // Clique nas bolinhas (hit-test circular preciso)
         if (_canvasRect.Contains(mouse.X, mouse.Y))
         {
-            foreach (var (id, rect, _) in _renderedNodeRects)
+            var clickPt = new Vector2(mouse.X, mouse.Y);
+            for (var i = _renderedNodes.Count - 1; i >= 0; i--)
             {
-                if (!rect.Contains(mouse.X, mouse.Y))
+                var (id, center, radius, _) = _renderedNodes[i];
+                var hitR = MathF.Max(10f, radius + 3f);
+                if (Vector2.DistanceSquared(clickPt, center) > hitR * hitR)
                     continue;
 
                 if (rightClick)
@@ -169,32 +253,37 @@ public sealed class SkillTreeModalController
         if (!IsOpen)
             return;
 
-        _renderedNodeRects.Clear();
-        _tabRects.Clear();
+        _renderedNodes.Clear();
         _allocateBtnRect = Rectangle.Empty;
 
         // Fundo escurecido
-        sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 185));
+        sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 195));
 
-        var marginX = Math.Max(20, viewportW / 18);
-        var marginY = Math.Max(18, viewportH / 18);
-        var mw = Math.Max(760, viewportW - (marginX * 2));
-        var mh = Math.Max(500, viewportH - (marginY * 2));
+        var marginX = Math.Max(16, viewportW / 24);
+        var marginY = Math.Max(14, viewportH / 24);
+        var mw = Math.Max(820, viewportW - (marginX * 2));
+        var mh = Math.Max(540, viewportH - (marginY * 2));
         var mx = (viewportW - mw) / 2;
         var my = (viewportH - mh) / 2;
         _modalRect = new Rectangle(mx, my, mw, mh);
 
-        DrawPanel(sb, sprites, mx, my, mw, mh, new Color(20, 23, 31), new Color(214, 176, 94));
+        DrawPanel(sb, sprites, mx, my, mw, mh, new Color(18, 20, 28), new Color(214, 176, 94));
 
         // Cabeçalho
-        font.DrawOutlined(sb, "ARVORE DE HABILIDADES - 6 CAMINHOS", mx + 16, my + 14, new Color(255, 224, 140), scale: 2);
+        font.DrawOutlined(sb, "ARVORE DE HABILIDADES RADIAL", mx + 16, my + 12, new Color(255, 224, 140), scale: 2);
 
-        _closeBtnRect = new Rectangle(mx + mw - 110, my + 10, 96, 28);
         var mouse = Mouse.GetState();
+        _closeBtnRect = new Rectangle(mx + mw - 122, my + 10, 108, 30);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
-            closeHover ? new Color(110, 38, 44) : new Color(68, 28, 34), new Color(220, 105, 105));
-        font.DrawOutlined(sb, "FECHAR [K]", _closeBtnRect.X + 12, _closeBtnRect.Y + 8, Color.White, scale: 1);
+            closeHover ? new Color(115, 38, 44) : new Color(70, 28, 34), new Color(225, 105, 105));
+        font.DrawOutlined(sb, "FECHAR [K]", _closeBtnRect.X + 18, _closeBtnRect.Y + 10, Color.White, scale: 1);
+
+        _recenterBtnRect = new Rectangle(_closeBtnRect.X - 134, my + 10, 126, 30);
+        var recenterHover = _recenterBtnRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, _recenterBtnRect.X, _recenterBtnRect.Y, _recenterBtnRect.Width, _recenterBtnRect.Height,
+            recenterHover ? new Color(56, 64, 86) : new Color(36, 40, 54), new Color(130, 175, 225));
+        font.DrawOutlined(sb, $"CENTRO ({(int)MathF.Round(Zoom * 100f)}%)", _recenterBtnRect.X + 12, _recenterBtnRect.Y + 10, new Color(205, 228, 255), scale: 1);
 
         var tree = hud.TreeState;
         if (tree is null)
@@ -209,221 +298,135 @@ public sealed class SkillTreeModalController
             ? hud.Content.Glossary.Resolve(vocDef.NameKey)
             : tree.VocationId;
         var availPts = Math.Max(0, tree.MaxSkillPoints - tree.SpentPoints);
-        var subLine = $"Vocacao: {vocName}  |  Pontos: {tree.SpentPoints}/{tree.MaxSkillPoints} (Disponiveis: {availPts})  |  Respecs: {tree.RespecCount}";
-        font.DrawOutlined(sb, subLine, mx + 16, my + 42, availPts > 0 ? new Color(130, 245, 165) : new Color(190, 205, 225), scale: 1);
+        var subLine = $"Vocacao: {vocName}  |  Pontos: {tree.SpentPoints}/{tree.MaxSkillPoints} (Livres: {availPts})";
+        font.DrawOutlined(sb, subLine, mx + 16, my + 40, availPts > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 2);
 
         // Botão de Respec
-        _respecBtnRect = new Rectangle(mx + mw - 270, my + 10, 150, 28);
+        _respecBtnRect = new Rectangle(_recenterBtnRect.X - 160, my + 10, 152, 30);
         var canRespec = tree.AllocatedNodeOrBridgeIds.Count > 0 && hud.Gold >= tree.NextRespecGoldCost;
         var respecHover = _respecBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _respecBtnRect.X, _respecBtnRect.Y, _respecBtnRect.Width, _respecBtnRect.Height,
             canRespec ? (respecHover ? new Color(115, 86, 30) : new Color(78, 58, 24)) : new Color(36, 38, 46),
             canRespec ? new Color(245, 205, 95) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 8,
+        font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 10,
             canRespec ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
 
-        // Lookup de variantes
-        var variantLookup = BuildVariantLookup(hud.Content);
-        var allocatedSet = new HashSet<string>(tree.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
-
-        // Barra de Abas (6 Caminhos + Pontes)
-        var tabY = my + 64;
-        var tabCount = tree.AssignedVariantIds.Count + 1;
-        var totalTabW = mw - 32;
-        var tabW = Math.Max(92, (totalTabW - ((tabCount - 1) * 6)) / Math.Max(1, tabCount));
-        for (var i = 0; i < tabCount; i++)
-        {
-            var tx = mx + 16 + (i * (tabW + 6));
-            var rect = new Rectangle(tx, tabY, tabW, 28);
-            _tabRects.Add(rect);
-
-            var active = _activeTab == i;
-            var hovered = rect.Contains(mouse.X, mouse.Y);
-            string label;
-            if (i < tree.AssignedVariantIds.Count)
-            {
-                var vid = tree.AssignedVariantIds[i];
-                if (variantLookup.TryGetValue(vid, out var entry))
-                {
-                    var allocInPath = entry.Variant.Nodes.Count(n => allocatedSet.Contains(n.NodeId));
-                    var shortName = hud.Content.Glossary.Resolve(entry.Individuality.NameKey);
-                    if (shortName.Length > 10) shortName = shortName[..10];
-                    label = $"{i + 1}.{shortName} ({allocInPath})";
-                }
-                else
-                {
-                    label = $"Caminho {i + 1}";
-                }
-            }
-            else
-            {
-                var allocBridges = tree.VisibleBridgeIds.Count(allocatedSet.Contains);
-                label = $"PONTES ({allocBridges}/{tree.VisibleBridgeIds.Count})";
-            }
-
-            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height,
-                active ? new Color(56, 52, 34) : (hovered ? new Color(42, 46, 58) : new Color(30, 33, 42)),
-                active ? new Color(245, 205, 95) : new Color(90, 96, 112));
-            font.DrawOutlined(sb, label, rect.X + 6, rect.Y + 9, active ? new Color(255, 232, 150) : new Color(205, 212, 225), scale: 1);
-        }
-
-        // Área principal: Esquerda = Grafo/Grade de Nós | Direita = Detalhes do Nó
-        var contentTop = tabY + 36;
+        // Área principal sem abas: Esquerda = Canvas Radial Único | Direita = Painel de Descrição com Fonte Grande
+        var contentTop = my + 66;
         var contentH = mh - (contentTop - my) - 34;
-        var detailW = Math.Clamp(mw / 3, 270, 340);
+        var detailW = Math.Clamp((int)(mw * 0.34f), 340, 440);
         var canvasW = mw - detailW - 42;
         _canvasRect = new Rectangle(mx + 16, contentTop, canvasW, contentH);
         var detailRect = new Rectangle(_canvasRect.Right + 10, contentTop, detailW, contentH);
 
-        DrawPanel(sb, sprites, _canvasRect.X, _canvasRect.Y, _canvasRect.Width, _canvasRect.Height, new Color(15, 17, 24), new Color(85, 92, 110));
-        DrawPanel(sb, sprites, detailRect.X, detailRect.Y, detailRect.Width, detailRect.Height, new Color(24, 27, 36), new Color(130, 112, 68));
+        DrawPanel(sb, sprites, _canvasRect.X, _canvasRect.Y, _canvasRect.Width, _canvasRect.Height, new Color(11, 13, 20), new Color(92, 100, 122));
+        DrawPanel(sb, sprites, detailRect.X, detailRect.Y, detailRect.Width, detailRect.Height, new Color(22, 25, 34), new Color(165, 136, 78));
 
-        if (_activeTab < tree.AssignedVariantIds.Count)
-        {
-            var vid = tree.AssignedVariantIds[_activeTab];
-            if (variantLookup.TryGetValue(vid, out var entry))
-                DrawVariantGraph(sb, font, sprites, hud, entry.Individuality, entry.Variant, allocatedSet, mouse);
-        }
-        else
-        {
-            DrawBridgesList(sb, font, sprites, hud, tree, variantLookup, allocatedSet, mouse);
-        }
+        var variantLookup = BuildVariantLookup(hud.Content);
+        var allocatedSet = new HashSet<string>(tree.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
 
-        DrawDetailsPanel(sb, font, sprites, hud, detailRect, variantLookup, allocatedSet, mouse);
+        DrawUnifiedRadialCanvas(sb, font, sprites, hud, tree, variantLookup, allocatedSet, mouse);
+        DrawDetailsPanel(sb, font, sprites, hud, detailRect, allocatedSet, mouse);
 
-        // Rodapé com legenda e atalhos
-        var footer = "Clique: selecionar | Duplo clique ou Botao Direito: alocar | Roda do mouse: rolar | [1-7]: abas | [K/ESC]: fechar";
-        font.DrawOutlined(sb, footer, mx + 16, my + mh - 22, new Color(150, 162, 182), scale: 1);
+        // Rodapé com controles
+        var footer = "Ctrl+Scroll: Zoom | Clique do Scroll + Arrastar: Mover tela | Clique: Ver skill | Duplo clique/Dir.: Alocar | [R]: Centro";
+        font.DrawOutlined(sb, footer, mx + 16, my + mh - 22, new Color(165, 178, 200), scale: 1);
     }
 
-    private void DrawVariantGraph(
-        SpriteBatch sb,
-        TibiaMiniFont font,
-        GpuSpriteCache sprites,
-        TibiaClientHudState hud,
-        IndividualityDefinition individuality,
-        TreeVariantDefinition variant,
-        HashSet<string> allocatedSet,
-        MouseState mouse)
+    /// <summary>
+    /// Calcula o layout radial unificado (estilo Path of Exile 2): todos os caminhos partem de (0, 0) para fora.
+    /// </summary>
+    public static Dictionary<string, RadialTreeNodePlacement> ComputeRadialLayout(
+        CharacterTreeSyncPacket tree,
+        ImmutableWorldContent content)
     {
-        var pathHeader = $"{hud.Content.Glossary.Resolve(individuality.NameKey)} — {hud.Content.Glossary.Resolve(variant.NameKey)} ({variant.Nodes.Count} nos)";
-        font.DrawOutlined(sb, pathHeader, _canvasRect.X + 10, _canvasRect.Y + 8, new Color(240, 210, 130), scale: 1);
+        var result = new Dictionary<string, RadialTreeNodePlacement>(StringComparer.Ordinal);
+        var variantLookup = BuildVariantLookup(content);
+        var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
+        var sectorAngle = (MathF.PI * 2f) / pathCount;
 
-        var tiers = variant.Nodes
-            .GroupBy(n => n.Tier)
-            .OrderBy(g => g.Key)
-            .ToList();
+        const float baseRadius = 104f;
+        const float tierStep = 76f;
 
-        const int nodeW = 54;
-        const int nodeH = 38;
-        const int gapX = 10;
-        const int rowH = 66;
-        var startY = _canvasRect.Y + 32;
-        var maxContentH = Math.Max(0, (tiers.Count * rowH) + 40 - _canvasRect.Height);
-        _scrollY = Math.Clamp(_scrollY, 0, maxContentH);
-
-        // 1. Calcula posições de todos os nós
-        var posById = new Dictionary<string, Rectangle>(StringComparer.Ordinal);
-        for (var rowIdx = 0; rowIdx < tiers.Count; rowIdx++)
+        for (var pathIdx = 0; pathIdx < tree.AssignedVariantIds.Count; pathIdx++)
         {
-            var nodesInTier = tiers[rowIdx]
-                .OrderBy(n => n.Kind)
-                .ThenBy(n => n.NodeId, StringComparer.Ordinal)
+            var vid = tree.AssignedVariantIds[pathIdx];
+            if (!variantLookup.TryGetValue(vid, out var entry))
+                continue;
+
+            var centerAngle = (pathIdx * sectorAngle) - (MathF.PI * 0.5f);
+            var usableArc = sectorAngle * 0.80f;
+
+            var tiers = entry.Variant.Nodes
+                .GroupBy(n => n.Tier)
+                .OrderBy(g => g.Key)
                 .ToList();
 
-            var y = startY + (rowIdx * rowH) - _scrollY;
-            var totalW = (nodesInTier.Count * nodeW) + ((nodesInTier.Count - 1) * gapX);
-            var startX = _canvasRect.X + Math.Max(56, (_canvasRect.Width - totalW) / 2);
-
-            for (var colIdx = 0; colIdx < nodesInTier.Count; colIdx++)
+            for (var tierIdx = 0; tierIdx < tiers.Count; tierIdx++)
             {
-                var n = nodesInTier[colIdx];
-                var x = startX + (colIdx * (nodeW + gapX));
-                posById[n.NodeId] = new Rectangle(x, y, nodeW, nodeH);
+                var nodesInTier = tiers[tierIdx]
+                    .OrderBy(n => n.Kind)
+                    .ThenBy(n => n.NodeId, StringComparer.Ordinal)
+                    .ToList();
+
+                var radius = baseRadius + (tierIdx * tierStep);
+                var count = nodesInTier.Count;
+
+                for (var j = 0; j < count; j++)
+                {
+                    var node = nodesInTier[j];
+                    var t = count == 1 ? 0f : ((j / (float)(count - 1)) - 0.5f);
+                    var angle = centerAngle + (t * usableArc);
+                    // Pequeno deslocamento radial alternado evita sobreposição quando um tier tem muitos nós
+                    var stagger = (count >= 5 && (j & 1) == 1) ? 20f : 0f;
+                    var r = radius + stagger;
+                    var pos = new Vector2(MathF.Cos(angle) * r, MathF.Sin(angle) * r);
+                    var nodeRadius = GetNodeBaseRadius(node.Kind);
+                    var visual = ResolveNodeVisual(node, entry.Individuality.Id, content);
+
+                    result[node.NodeId] = new RadialTreeNodePlacement(
+                        node.NodeId, pos, nodeRadius, IsBridge: false, pathIdx, node.Kind, visual);
+                }
             }
         }
 
-        // 2. Desenha rótulos de Tier e linhas de conexão pai -> filho dentro da área visível
-        for (var rowIdx = 0; rowIdx < tiers.Count; rowIdx++)
-        {
-            var y = startY + (rowIdx * rowH) - _scrollY;
-            if (y + nodeH < _canvasRect.Y + 24 || y > _canvasRect.Bottom - 8)
-                continue;
-            font.DrawOutlined(sb, $"T{tiers[rowIdx].Key}", _canvasRect.X + 10, y + 12, new Color(135, 145, 165), scale: 1);
-        }
+        // Posiciona pontes visíveis entre o nó âncora e o setor vizinho
+        var bridgeLookup = variantLookup.Values
+            .SelectMany(v => v.Variant.Bridges)
+            .GroupBy(b => b.BridgeId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        foreach (var node in variant.Nodes)
+        for (var bIdx = 0; bIdx < tree.VisibleBridgeIds.Count; bIdx++)
         {
-            if (!posById.TryGetValue(node.NodeId, out var childRect))
+            var bid = tree.VisibleBridgeIds[bIdx];
+            if (!bridgeLookup.TryGetValue(bid, out var bridge))
                 continue;
-            foreach (var parentId in node.ParentNodeIds)
+
+            Vector2 bridgePos;
+            var pathIdx = 0;
+            if (result.TryGetValue(bridge.AnchorNodeId, out var anchor))
             {
-                if (!posById.TryGetValue(parentId, out var parentRect))
-                    continue;
-                if (Math.Max(childRect.Bottom, parentRect.Bottom) < _canvasRect.Y + 24 ||
-                    Math.Min(childRect.Y, parentRect.Y) > _canvasRect.Bottom)
-                    continue;
-
-                var bothAllocated = allocatedSet.Contains(node.NodeId) && allocatedSet.Contains(parentId);
-                var parentAllocated = allocatedSet.Contains(parentId);
-                var lineCol = bothAllocated
-                    ? new Color(245, 205, 95)
-                    : parentAllocated
-                        ? new Color(75, 185, 225)
-                        : new Color(62, 68, 82);
-
-                DrawLine(
-                    sb,
-                    sprites,
-                    new Vector2(parentRect.Center.X, parentRect.Bottom),
-                    new Vector2(childRect.Center.X, childRect.Y),
-                    lineCol,
-                    bothAllocated ? 2 : 1);
+                pathIdx = anchor.PathIndex;
+                var anchorAngle = MathF.Atan2(anchor.WorldPosition.Y, anchor.WorldPosition.X);
+                var anchorDist = anchor.WorldPosition.Length();
+                var offsetAngle = anchorAngle + (sectorAngle * 0.42f * ((bIdx & 1) == 0 ? 1f : -1f));
+                bridgePos = new Vector2(MathF.Cos(offsetAngle) * (anchorDist + 28f), MathF.Sin(offsetAngle) * (anchorDist + 28f));
             }
+            else
+            {
+                var ang = (bIdx * 0.7f);
+                bridgePos = new Vector2(MathF.Cos(ang) * 180f, MathF.Sin(ang) * 180f);
+            }
+
+            var visual = ResolveBridgeVisual(bridge);
+            result[bid] = new RadialTreeNodePlacement(
+                bid, bridgePos, BaseRadius: 19f, IsBridge: true, pathIdx, SkillTreeNodeKind.Keystone, visual);
         }
 
-        // 3. Desenha os cartões dos nós
-        foreach (var node in variant.Nodes)
-        {
-            if (!posById.TryGetValue(node.NodeId, out var rect))
-                continue;
-            if (rect.Bottom < _canvasRect.Y + 24 || rect.Y > _canvasRect.Bottom - 4)
-                continue;
-
-            _renderedNodeRects.Add((node.NodeId, rect, false));
-
-            var isAllocated = allocatedSet.Contains(node.NodeId);
-            var isAvailable = !isAllocated && CanAllocate(hud, node.NodeId, out _);
-            var isSelected = string.Equals(_selectedId, node.NodeId, StringComparison.Ordinal);
-            var isHovered = rect.Contains(mouse.X, mouse.Y);
-
-            var fill = isAllocated
-                ? new Color(40, 96, 56)
-                : isAvailable
-                    ? (isHovered ? new Color(50, 95, 150) : new Color(34, 68, 114))
-                    : (isHovered ? new Color(46, 50, 64) : new Color(28, 31, 40));
-
-            var border = isSelected
-                ? Color.White
-                : isAllocated
-                    ? new Color(245, 210, 95)
-                    : isAvailable
-                        ? new Color(90, 225, 255)
-                        : GetKindColor(node.Kind) * 0.65f;
-
-            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, fill, border);
-
-            var (badge, badgeCol) = GetKindBadge(node.Kind);
-            font.DrawOutlined(sb, badge, rect.X + 5, rect.Y + 4, badgeCol, scale: 1);
-            font.DrawOutlined(sb, $"{node.PointCost}p", rect.Right - 20, rect.Y + 4, new Color(220, 225, 235), scale: 1);
-
-            var shortTitle = hud.Content.Glossary.Resolve(node.NameKey);
-            if (shortTitle.Length > 7) shortTitle = shortTitle[..7];
-            font.DrawOutlined(sb, shortTitle, rect.X + 5, rect.Y + 20, isAllocated ? new Color(255, 240, 170) : Color.White, scale: 1);
-        }
+        return result;
     }
 
-    private void DrawBridgesList(
+    private void DrawUnifiedRadialCanvas(
         SpriteBatch sb,
         TibiaMiniFont font,
         GpuSpriteCache sprites,
@@ -433,51 +436,162 @@ public sealed class SkillTreeModalController
         HashSet<string> allocatedSet,
         MouseState mouse)
     {
-        font.DrawOutlined(sb, $"PONTES DE SINERGIA VISIVEIS ({tree.VisibleBridgeIds.Count})", _canvasRect.X + 10, _canvasRect.Y + 8, new Color(110, 235, 255), scale: 1);
+        var canvasCenter = new Vector2(_canvasRect.Center.X, _canvasRect.Center.Y);
+        Vector2 ToScreen(Vector2 worldPos) => canvasCenter + PanOffset + (worldPos * Zoom);
 
-        if (tree.VisibleBridgeIds.Count == 0)
+        var placements = ComputeRadialLayout(tree, hud.Content);
+        var hubScreen = ToScreen(Vector2.Zero);
+
+        // 1. Anéis sutis de fundo para dar leitura espacial da constelação radial
+        var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
+        var sectorAngle = (MathF.PI * 2f) / pathCount;
+        for (var i = 0; i < pathCount; i++)
         {
-            font.DrawOutlined(sb, "Nenhuma ponte ativa entre os seus 6 caminhos.", _canvasRect.X + 16, _canvasRect.Y + 44, new Color(165, 175, 195), scale: 1);
-            return;
+            var dividerAngle = ((i + 0.5f) * sectorAngle) - (MathF.PI * 0.5f);
+            var endWorld = new Vector2(MathF.Cos(dividerAngle) * 780f, MathF.Sin(dividerAngle) * 780f);
+            DrawClippedLine(sb, sprites, hubScreen, ToScreen(endWorld), new Color(26, 30, 44), 1, _canvasRect);
         }
 
+        // 2. Conexões (arestas) entre Centro -> Raízes e Pai -> Filho
+        foreach (var vid in tree.AssignedVariantIds)
+        {
+            if (!variantLookup.TryGetValue(vid, out var entry))
+                continue;
+
+            foreach (var node in entry.Variant.Nodes)
+            {
+                if (!placements.TryGetValue(node.NodeId, out var childPl))
+                    continue;
+
+                var childScreen = ToScreen(childPl.WorldPosition);
+                if (node.ParentNodeIds.Count == 0)
+                {
+                    var isAlloc = allocatedSet.Contains(node.NodeId);
+                    var col = isAlloc ? new Color(245, 208, 96) : new Color(75, 165, 210);
+                    DrawClippedLine(sb, sprites, hubScreen, childScreen, col, isAlloc ? 3 : 2, _canvasRect);
+                    continue;
+                }
+
+                foreach (var parentId in node.ParentNodeIds)
+                {
+                    if (!placements.TryGetValue(parentId, out var parentPl))
+                        continue;
+
+                    var bothAllocated = allocatedSet.Contains(node.NodeId) && allocatedSet.Contains(parentId);
+                    var parentAllocated = allocatedSet.Contains(parentId);
+                    var lineCol = bothAllocated
+                        ? new Color(245, 208, 96)
+                        : parentAllocated
+                            ? new Color(75, 190, 230)
+                            : new Color(54, 60, 78);
+
+                    DrawClippedLine(
+                        sb,
+                        sprites,
+                        ToScreen(parentPl.WorldPosition),
+                        childScreen,
+                        lineCol,
+                        bothAllocated ? 3 : 2,
+                        _canvasRect);
+                }
+            }
+        }
+
+        // Conexões das Pontes com seus nós âncora
         var bridgeLookup = variantLookup.Values
             .SelectMany(v => v.Variant.Bridges)
             .GroupBy(b => b.BridgeId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        const int itemH = 44;
-        var startY = _canvasRect.Y + 32;
-        var maxScroll = Math.Max(0, (tree.VisibleBridgeIds.Count * (itemH + 6)) + 20 - _canvasRect.Height);
-        _scrollY = Math.Clamp(_scrollY, 0, maxScroll);
-
-        for (var i = 0; i < tree.VisibleBridgeIds.Count; i++)
+        foreach (var bid in tree.VisibleBridgeIds)
         {
-            var bid = tree.VisibleBridgeIds[i];
-            var y = startY + (i * (itemH + 6)) - _scrollY;
-            var rect = new Rectangle(_canvasRect.X + 12, y, _canvasRect.Width - 24, itemH);
-            if (rect.Bottom < _canvasRect.Y + 24 || rect.Y > _canvasRect.Bottom - 4)
+            if (!placements.TryGetValue(bid, out var bridgePl) || !bridgeLookup.TryGetValue(bid, out var bDef))
+                continue;
+            if (!placements.TryGetValue(bDef.AnchorNodeId, out var anchorPl))
                 continue;
 
-            _renderedNodeRects.Add((bid, rect, true));
-            var isAllocated = allocatedSet.Contains(bid);
-            var isAvailable = !isAllocated && CanAllocate(hud, bid, out _);
-            var isSelected = string.Equals(_selectedId, bid, StringComparison.Ordinal);
-            var isHovered = rect.Contains(mouse.X, mouse.Y);
+            var bothAlloc = allocatedSet.Contains(bid) && allocatedSet.Contains(bDef.AnchorNodeId);
+            var col = bothAlloc ? new Color(255, 215, 95) : new Color(155, 110, 235);
+            DrawClippedLine(sb, sprites, ToScreen(anchorPl.WorldPosition), ToScreen(bridgePl.WorldPosition), col, bothAlloc ? 3 : 2, _canvasRect);
+        }
+
+        // 3. Medalhão Central (Origem da Árvore)
+        var hubR = Math.Clamp(34f * Zoom, 14f, 64f);
+        if (IsCircleInsideCanvas(hubScreen, hubR, _canvasRect))
+        {
+            DrawCircleOrb(sb, sprites, hubScreen, hubR, new Color(46, 38, 22), new Color(245, 205, 95), ringThicknessScale: 1.0f);
+            var hubText = "ORIGEM";
+            var hw = font.MeasureWidth(hubText, 1);
+            font.DrawOutlined(sb, hubText, (int)(hubScreen.X - (hw * 0.5f)), (int)(hubScreen.Y - 4), new Color(255, 230, 140), scale: 1);
+        }
+
+        // 4. Rótulos discretos de cada setor (nome da Individualidade perto do centro)
+        for (var i = 0; i < tree.AssignedVariantIds.Count; i++)
+        {
+            var vid = tree.AssignedVariantIds[i];
+            if (!variantLookup.TryGetValue(vid, out var entry))
+                continue;
+
+            var centerAngle = (i * sectorAngle) - (MathF.PI * 0.5f);
+            var labelPos = ToScreen(new Vector2(MathF.Cos(centerAngle) * 62f, MathF.Sin(centerAngle) * 62f));
+            var indName = hud.Content.Glossary.Resolve(entry.Individuality.NameKey);
+            if (indName.Length > 14) indName = indName[..14];
+            var lw = font.MeasureWidth(indName, 1);
+            var lx = (int)(labelPos.X - (lw * 0.5f));
+            var ly = (int)(labelPos.Y - 4);
+            if (lx >= _canvasRect.X + 4 && lx + lw <= _canvasRect.Right - 4 && ly >= _canvasRect.Y + 4 && ly <= _canvasRect.Bottom - 14)
+                font.DrawOutlined(sb, indName, lx, ly, new Color(220, 200, 145, 220), scale: 1);
+        }
+
+        // 5. Nós em formato de pequena bolinha exibindo APENAS a imagem do efeito da skill
+        foreach (var pl in placements.Values)
+        {
+            var screenPos = ToScreen(pl.WorldPosition);
+            var screenR = Math.Clamp(pl.BaseRadius * Zoom, 6f, 44f);
+            if (!IsCircleInsideCanvas(screenPos, screenR, _canvasRect))
+                continue;
+
+            _renderedNodes.Add((pl.Id, screenPos, screenR, pl.IsBridge));
+
+            var isAllocated = allocatedSet.Contains(pl.Id);
+            var isAvailable = !isAllocated && CanAllocate(hud, pl.Id, out _);
+            var isSelected = string.Equals(_selectedId, pl.Id, StringComparison.Ordinal);
+            var isHovered = Vector2.DistanceSquared(new Vector2(mouse.X, mouse.Y), screenPos) <= (screenR + 3f) * (screenR + 3f);
 
             var fill = isAllocated
-                ? new Color(40, 96, 56)
+                ? new Color(36, 74, 46)
                 : isAvailable
-                    ? (isHovered ? new Color(42, 94, 128) : new Color(28, 68, 96))
-                    : (isHovered ? new Color(44, 48, 60) : new Color(28, 31, 40));
-            var border = isSelected ? Color.White : (isAllocated ? new Color(245, 210, 95) : (isAvailable ? new Color(90, 235, 255) : new Color(85, 92, 110)));
-            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, fill, border);
+                    ? (isHovered ? new Color(46, 86, 132) : new Color(28, 56, 92))
+                    : (isHovered ? new Color(42, 46, 62) : new Color(20, 23, 32));
 
-            var name = bridgeLookup.TryGetValue(bid, out var bDef) ? hud.Content.Glossary.Resolve(bDef.NameKey) : bid;
-            var cost = bDef?.PointCost ?? 1;
-            var reqLv = bDef?.RequiredLevel ?? 1;
-            font.DrawOutlined(sb, $"[PONTE] {name}", rect.X + 10, rect.Y + 7, new Color(130, 240, 255), scale: 1);
-            font.DrawOutlined(sb, $"Custo: {cost}pt | Nv.{reqLv} | {(isAllocated ? "ALOCADA" : (isAvailable ? "DISPONIVEL" : "BLOQUEADA"))}", rect.X + 10, rect.Y + 24, Color.White, scale: 1);
+            var ringColor = isSelected
+                ? Color.White
+                : isAllocated
+                    ? new Color(248, 212, 98)
+                    : isAvailable
+                        ? new Color(90, 232, 255)
+                        : pl.IsBridge
+                            ? new Color(175, 115, 245)
+                            : GetKindColor(pl.Kind) * 0.78f;
+
+            // Halo externo quando selecionado ou com hover
+            if (isSelected || isHovered)
+                DrawCircleOrb(sb, sprites, screenPos, screenR + 3f, Color.Transparent, isSelected ? Color.White : new Color(255, 226, 140), 1.0f);
+
+            DrawCircleOrb(sb, sprites, screenPos, screenR, fill, ringColor, 1.0f);
+
+            // Apenas a imagem do efeito da skill dentro da bolinha (sem texto!)
+            var vfxSheet = sprites.GetProceduralSkillVfxSheet(pl.VisualSpec);
+            var iconSize = Math.Max(8, (int)MathF.Round(screenR * 1.48f));
+            var iconRect = new Rectangle(
+                (int)MathF.Round(screenPos.X - (iconSize * 0.5f)),
+                (int)MathF.Round(screenPos.Y - (iconSize * 0.5f)),
+                iconSize,
+                iconSize);
+            var iconTint = isAllocated || isAvailable || isSelected || isHovered
+                ? Color.White
+                : new Color(155, 162, 180, 215);
+            sb.Draw(vfxSheet, iconRect, new Rectangle(0, 0, 64, 64), iconTint);
         }
     }
 
@@ -487,28 +601,31 @@ public sealed class SkillTreeModalController
         GpuSpriteCache sprites,
         TibiaClientHudState hud,
         Rectangle rect,
-        Dictionary<string, (IndividualityDefinition Individuality, TreeVariantDefinition Variant)> variantLookup,
         HashSet<string> allocatedSet,
         MouseState mouse)
     {
-        var x = rect.X + 12;
-        var y = rect.Y + 12;
-        var maxTextW = rect.Width - 24;
+        var x = rect.X + 14;
+        var y = rect.Y + 14;
+        var maxTextW = rect.Width - 28;
+        var contentBottomLimit = rect.Bottom - 62;
 
-        font.DrawOutlined(sb, "DETALHES DO NO", x, y, new Color(255, 224, 140), scale: 1);
-        y += 22;
+        font.DrawOutlined(sb, "DETALHES DA SKILL", x, y, new Color(255, 224, 140), scale: 2);
+        y += 28;
 
         if (_selectedId is null)
         {
-            DrawWrappedText(sb, font, "Selecione um no ou ponte para ver atributos, requisitos e alocar pontos.", x, ref y, maxTextW, new Color(175, 185, 205));
+            DrawWrappedText(sb, font, "Clique em uma bolinha da arvore para ler a descricao completa e alocar pontos.", x, ref y, maxTextW, new Color(200, 212, 232), scale: 2, maxY: contentBottomLimit);
             y += 14;
-            font.DrawOutlined(sb, "LEGENDA:", x, y, new Color(235, 200, 115), scale: 1);
-            y += 18;
-            font.DrawOutlined(sb, "Verde/Ouro: Alocado", x, y, new Color(130, 245, 160), scale: 1); y += 16;
-            font.DrawOutlined(sb, "Azul/Ciano: Disponivel", x, y, new Color(100, 225, 255), scale: 1); y += 16;
-            font.DrawOutlined(sb, "Cinza: Bloqueado", x, y, new Color(150, 158, 175), scale: 1); y += 20;
-            font.DrawOutlined(sb, "A=Ativa  M=Modif.  P=Passiva", x, y, new Color(205, 212, 225), scale: 1); y += 16;
-            font.DrawOutlined(sb, "K=Keystone  S=Suprema", x, y, new Color(255, 215, 110), scale: 1);
+            font.DrawOutlined(sb, "CONTROLES:", x, y, new Color(245, 210, 115), scale: 2);
+            y += 24;
+            DrawWrappedText(sb, font, "Ctrl + Scroll: Zoom", x, ref y, maxTextW, new Color(150, 235, 255), scale: 2, maxY: contentBottomLimit);
+            DrawWrappedText(sb, font, "Clique Scroll + Arrastar: Mover", x, ref y, maxTextW, new Color(150, 235, 255), scale: 2, maxY: contentBottomLimit);
+            y += 10;
+            font.DrawOutlined(sb, "CORES DOS NOS:", x, y, new Color(245, 210, 115), scale: 2);
+            y += 24;
+            font.DrawOutlined(sb, "Ouro: Alocado", x, y, new Color(255, 224, 110), scale: 2); y += 22;
+            font.DrawOutlined(sb, "Ciano: Disponivel", x, y, new Color(100, 230, 255), scale: 2); y += 22;
+            font.DrawOutlined(sb, "Escuro: Bloqueado", x, y, new Color(160, 168, 185), scale: 2);
             return;
         }
 
@@ -517,72 +634,194 @@ public sealed class SkillTreeModalController
 
         if (nodeDef is not null)
         {
+            var visual = ResolveNodeVisual(nodeDef, string.Empty, hud.Content);
+            var previewRect = new Rectangle(x, y, 52, 52);
+            DrawPanel(sb, sprites, previewRect.X, previewRect.Y, previewRect.Width, previewRect.Height, new Color(16, 19, 28), GetKindColor(nodeDef.Kind));
+            sb.Draw(sprites.GetProceduralSkillVfxSheet(visual), new Rectangle(previewRect.X + 4, previewRect.Y + 4, 44, 44), new Rectangle(0, 0, 64, 64), Color.White);
+
+            var titleX = previewRect.Right + 10;
+            var titleW = maxTextW - 62;
+            var titleY = y;
             var title = hud.Content.Glossary.Resolve(nodeDef.NameKey);
-            DrawWrappedText(sb, font, title, x, ref y, maxTextW, Color.White);
-            y += 4;
-            font.DrawOutlined(sb, $"Tipo: {TranslateKind(nodeDef.Kind)} | Tier {nodeDef.Tier}", x, y, GetKindColor(nodeDef.Kind), scale: 1);
-            y += 16;
-            font.DrawOutlined(sb, $"Custo: {nodeDef.PointCost} pt | Nivel Min: {nodeDef.RequiredLevel}", x, y, new Color(210, 220, 235), scale: 1);
-            y += 20;
+            DrawWrappedText(sb, font, title, titleX, ref titleY, titleW, Color.White, scale: 2, maxY: contentBottomLimit);
+            y = Math.Max(previewRect.Bottom + 10, titleY + 6);
+
+            font.DrawOutlined(sb, $"{TranslateKind(nodeDef.Kind)} | Tier {nodeDef.Tier}", x, y, GetKindColor(nodeDef.Kind), scale: 2);
+            y += 22;
+            font.DrawOutlined(sb, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel}", x, y, new Color(215, 225, 240), scale: 2);
+            y += 26;
 
             var desc = hud.Content.Glossary.Resolve(nodeDef.DescriptionKey);
-            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(190, 200, 218));
+            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(210, 220, 236), scale: 2, maxY: contentBottomLimit);
             y += 10;
 
-            if (!string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId))
+            if (!string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 18)
             {
                 var skName = hud.Content.Skills.TryGetValue(nodeDef.GrantedSkillId, out var sk)
                     ? hud.Content.Glossary.Resolve(sk.NameKey)
                     : nodeDef.GrantedSkillId;
-                DrawWrappedText(sb, font, $"Concede Skill: {skName}", x, ref y, maxTextW, new Color(255, 195, 115));
-                y += 4;
+                DrawWrappedText(sb, font, $"Skill: {skName}", x, ref y, maxTextW, new Color(255, 202, 118), scale: 2, maxY: contentBottomLimit);
+                y += 6;
             }
 
-            if (nodeDef.BonusMaxHp != 0) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxHp} Vida Maxima", x, y, new Color(130, 240, 155), scale: 1); y += 15; }
-            if (nodeDef.BonusMaxResource != 0) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxResource} Energia Maxima", x, y, new Color(120, 205, 255), scale: 1); y += 15; }
-            if (nodeDef.BonusAttackPower != 0) { font.DrawOutlined(sb, $"+{nodeDef.BonusAttackPower} Poder de Ataque", x, y, new Color(255, 175, 130), scale: 1); y += 15; }
-            if (nodeDef.BonusDefense != 0) { font.DrawOutlined(sb, $"+{nodeDef.BonusDefense} Defesa", x, y, new Color(185, 215, 255), scale: 1); y += 15; }
-            if (nodeDef.DamageMultiplierBonus > 0.0001) { font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F0}% Dano", x, y, new Color(255, 210, 110), scale: 1); y += 15; }
-            if (nodeDef.CooldownReductionMs > 0) { font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 1); y += 15; }
+            if (nodeDef.BonusMaxHp != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxHp} Vida Max", x, y, new Color(130, 240, 155), scale: 2); y += 20; }
+            if (nodeDef.BonusMaxResource != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxResource} Energia Max", x, y, new Color(120, 205, 255), scale: 2); y += 20; }
+            if (nodeDef.BonusAttackPower != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusAttackPower} Ataque", x, y, new Color(255, 175, 130), scale: 2); y += 20; }
+            if (nodeDef.BonusDefense != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusDefense} Defesa", x, y, new Color(185, 215, 255), scale: 2); y += 20; }
+            if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F0}% Dano", x, y, new Color(255, 210, 110), scale: 2); y += 20; }
+            if (nodeDef.CooldownReductionMs > 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 2); y += 20; }
         }
         else if (bridgeDef is not null)
         {
             var title = hud.Content.Glossary.Resolve(bridgeDef.NameKey);
-            DrawWrappedText(sb, font, $"[PONTE] {title}", x, ref y, maxTextW, new Color(130, 240, 255));
-            y += 4;
-            font.DrawOutlined(sb, $"Custo: {bridgeDef.PointCost} pt | Nivel Min: {bridgeDef.RequiredLevel}", x, y, new Color(210, 220, 235), scale: 1);
-            y += 20;
+            DrawWrappedText(sb, font, $"[PONTE] {title}", x, ref y, maxTextW, new Color(150, 240, 255), scale: 2, maxY: contentBottomLimit);
+            y += 6;
+            font.DrawOutlined(sb, $"Custo: {bridgeDef.PointCost}pt | Nv.{bridgeDef.RequiredLevel}", x, y, new Color(215, 225, 240), scale: 2);
+            y += 26;
             var desc = hud.Content.Glossary.Resolve(bridgeDef.DescriptionKey);
-            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(190, 200, 218));
+            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(210, 220, 236), scale: 2, maxY: contentBottomLimit);
             y += 10;
-            font.DrawOutlined(sb, $"Bonus Combo: +{bridgeDef.ComboBonusMultiplier * 100.0:F0}%", x, y, new Color(255, 215, 110), scale: 1);
-            y += 16;
-            font.DrawOutlined(sb, $"Recarga Interna: {bridgeDef.InternalCooldownMs}ms", x, y, new Color(165, 235, 255), scale: 1);
-            y += 16;
+            if (y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"Combo: +{bridgeDef.ComboBonusMultiplier * 100.0:F0}%", x, y, new Color(255, 215, 110), scale: 2); y += 22; }
+            if (y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"CD Interno: {bridgeDef.InternalCooldownMs}ms", x, y, new Color(165, 235, 255), scale: 2); }
         }
 
         // Status / Botão de alocação na base do painel de detalhes
-        var btnY = rect.Bottom - 44;
+        var btnY = rect.Bottom - 50;
         if (allocatedSet.Contains(_selectedId))
         {
-            DrawPanel(sb, sprites, x, btnY, maxTextW, 32, new Color(36, 84, 48), new Color(130, 240, 155));
-            font.DrawOutlined(sb, "NO JA ALOCADO", x + 16, btnY + 10, new Color(165, 255, 185), scale: 1);
+            DrawPanel(sb, sprites, x, btnY, maxTextW, 38, new Color(36, 84, 48), new Color(130, 240, 155));
+            var txt = "NO JA ALOCADO";
+            var tw = font.MeasureWidth(txt, 2);
+            font.DrawOutlined(sb, txt, x + ((maxTextW - tw) / 2), btnY + 12, new Color(165, 255, 185), scale: 2);
         }
         else if (CanAllocate(hud, _selectedId, out var reason))
         {
-            _allocateBtnRect = new Rectangle(x, btnY, maxTextW, 32);
+            _allocateBtnRect = new Rectangle(x, btnY, maxTextW, 38);
             var hover = _allocateBtnRect.Contains(mouse.X, mouse.Y);
             DrawPanel(sb, sprites, _allocateBtnRect.X, _allocateBtnRect.Y, _allocateBtnRect.Width, _allocateBtnRect.Height,
                 hover ? new Color(52, 118, 175) : new Color(36, 86, 136), new Color(110, 235, 255));
-            font.DrawOutlined(sb, "ALOCAR PONTO", _allocateBtnRect.X + 16, _allocateBtnRect.Y + 10, Color.White, scale: 1);
+            var txt = "ALOCAR PONTO";
+            var tw = font.MeasureWidth(txt, 2);
+            font.DrawOutlined(sb, txt, _allocateBtnRect.X + ((maxTextW - tw) / 2), _allocateBtnRect.Y + 12, Color.White, scale: 2);
         }
         else
         {
-            DrawPanel(sb, sprites, x, btnY, maxTextW, 32, new Color(46, 30, 34), new Color(180, 90, 95));
+            DrawPanel(sb, sprites, x, btnY, maxTextW, 38, new Color(46, 30, 34), new Color(180, 90, 95));
             var err = reason ?? "Bloqueado";
-            if (err.Length > 34) err = err[..34];
-            font.DrawOutlined(sb, err, x + 8, btnY + 10, new Color(255, 165, 165), scale: 1);
+            if (err.Length > 28) err = err[..28];
+            var tw = font.MeasureWidth(err, 2);
+            font.DrawOutlined(sb, err, x + Math.Max(6, (maxTextW - tw) / 2), btnY + 12, new Color(255, 165, 165), scale: 2);
         }
+    }
+
+    private static float GetNodeBaseRadius(SkillTreeNodeKind kind) => kind switch
+    {
+        SkillTreeNodeKind.Supreme => 22f,
+        SkillTreeNodeKind.Keystone => 19f,
+        SkillTreeNodeKind.Active => 17f,
+        SkillTreeNodeKind.Modifier => 14f,
+        _ => 13f
+    };
+
+    private static SkillVisualSpec ResolveNodeVisual(VariantTreeNodeDefinition node, string individualityId, ImmutableWorldContent content)
+    {
+        if (!string.IsNullOrWhiteSpace(node.GrantedSkillId) && content.Skills.TryGetValue(node.GrantedSkillId, out var sk))
+            return sk.Visual;
+
+        var hash = ComputeStableHash($"{individualityId}:{node.NodeId}");
+        var arch = node.Kind switch
+        {
+            SkillTreeNodeKind.Active => (ProceduralVfxArchetype)(hash % 10),
+            SkillTreeNodeKind.Keystone => ProceduralVfxArchetype.DomainBarrier,
+            SkillTreeNodeKind.Supreme => ProceduralVfxArchetype.GravityVortex,
+            SkillTreeNodeKind.Modifier => ProceduralVfxArchetype.RunicSeal,
+            _ => ProceduralVfxArchetype.AuraPulse
+        };
+
+        (string c1, string c2, string c3) = node.Kind switch
+        {
+            SkillTreeNodeKind.Active => ("#FF7043", "#FFCA28", "#FFFFFF"),
+            SkillTreeNodeKind.Modifier => ("#AB47BC", "#CE93D8", "#FFFFFF"),
+            SkillTreeNodeKind.Keystone => ("#FFD54F", "#FF8F00", "#FFFFFF"),
+            SkillTreeNodeKind.Supreme => ("#EC407A", "#FF80AB", "#FFFFFF"),
+            _ => ("#42A5F5", "#90CAF9", "#E3F2FD")
+        };
+
+        return new SkillVisualSpec(arch, c1, c2, c3, (int)(hash & 0x7FFFFFFF), 4, 1.0f);
+    }
+
+    private static SkillVisualSpec ResolveBridgeVisual(BridgeNodeDefinition bridge)
+    {
+        var hash = ComputeStableHash(bridge.BridgeId);
+        return new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#26C6DA", "#AB47BC", "#FFFFFF", (int)(hash & 0x7FFFFFFF), 4, 1.0f);
+    }
+
+    private static uint ComputeStableHash(string s)
+    {
+        var h = 2166136261u;
+        foreach (var ch in s)
+        {
+            h ^= ch;
+            h *= 16777619u;
+        }
+        return h;
+    }
+
+    private static void DrawCircleOrb(
+        SpriteBatch sb, GpuSpriteCache sprites, Vector2 center, float radius, Color fill, Color ring, float ringThicknessScale)
+    {
+        var dia = Math.Max(4, (int)MathF.Round(radius * 2f));
+        var rect = new Rectangle((int)MathF.Round(center.X - radius), (int)MathF.Round(center.Y - radius), dia, dia);
+        if (fill.A > 0)
+            sb.Draw(sprites.CircleFilled, rect, fill);
+        if (ring.A > 0 && ringThicknessScale > 0f)
+            sb.Draw(sprites.CircleRing, rect, ring);
+    }
+
+    private static bool IsCircleInsideCanvas(Vector2 center, float radius, Rectangle canvas) =>
+        center.X + radius >= canvas.Left + 2 &&
+        center.X - radius <= canvas.Right - 2 &&
+        center.Y + radius >= canvas.Top + 2 &&
+        center.Y - radius <= canvas.Bottom - 2;
+
+    /// <summary>
+    /// Recorte Liang-Barsky de segmento 2D dentro do retângulo do canvas para evitar que linhas vazem sobre bordas/painéis.
+    /// </summary>
+    private static void DrawClippedLine(
+        SpriteBatch sb, GpuSpriteCache sprites, Vector2 p0, Vector2 p1, Color color, int thickness, Rectangle clip)
+    {
+        var dx = p1.X - p0.X;
+        var dy = p1.Y - p0.Y;
+        var t0 = 0f;
+        var t1 = 1f;
+
+        if (!ClipTest(-dx, p0.X - (clip.Left + 2), ref t0, ref t1)) return;
+        if (!ClipTest(dx, (clip.Right - 2) - p0.X, ref t0, ref t1)) return;
+        if (!ClipTest(-dy, p0.Y - (clip.Top + 2), ref t0, ref t1)) return;
+        if (!ClipTest(dy, (clip.Bottom - 2) - p0.Y, ref t0, ref t1)) return;
+
+        var c0 = new Vector2(p0.X + (t0 * dx), p0.Y + (t0 * dy));
+        var c1 = new Vector2(p0.X + (t1 * dx), p0.Y + (t1 * dy));
+        DrawLine(sb, sprites, c0, c1, color, thickness);
+    }
+
+    private static bool ClipTest(float p, float q, ref float t0, ref float t1)
+    {
+        if (MathF.Abs(p) < 0.0001f)
+            return q >= 0f;
+
+        var r = q / p;
+        if (p < 0f)
+        {
+            if (r > t1) return false;
+            if (r > t0) t0 = r;
+        }
+        else
+        {
+            if (r < t0) return false;
+            if (r < t1) t1 = r;
+        }
+        return true;
     }
 
     private static bool CanAllocate(TibiaClientHudState hud, string targetId, out string? reason)
@@ -677,17 +916,15 @@ public sealed class SkillTreeModalController
         return map;
     }
 
-    private static (string Badge, Color Color) GetKindBadge(SkillTreeNodeKind kind) => kind switch
+    private static Color GetKindColor(SkillTreeNodeKind kind) => kind switch
     {
-        SkillTreeNodeKind.Active => ("A", new Color(255, 145, 95)),
-        SkillTreeNodeKind.Modifier => ("M", new Color(195, 140, 255)),
-        SkillTreeNodeKind.Passive => ("P", new Color(170, 195, 225)),
-        SkillTreeNodeKind.Keystone => ("K", new Color(255, 220, 95)),
-        SkillTreeNodeKind.Supreme => ("S", new Color(255, 110, 225)),
-        _ => ("?", Color.White)
+        SkillTreeNodeKind.Active => new Color(255, 145, 95),
+        SkillTreeNodeKind.Modifier => new Color(195, 140, 255),
+        SkillTreeNodeKind.Passive => new Color(170, 195, 225),
+        SkillTreeNodeKind.Keystone => new Color(255, 220, 95),
+        SkillTreeNodeKind.Supreme => new Color(255, 110, 225),
+        _ => Color.White
     };
-
-    private static Color GetKindColor(SkillTreeNodeKind kind) => GetKindBadge(kind).Color;
 
     private static string TranslateKind(SkillTreeNodeKind kind) => kind switch
     {
@@ -699,17 +936,21 @@ public sealed class SkillTreeModalController
         _ => kind.ToString()
     };
 
-    private static void DrawWrappedText(SpriteBatch sb, TibiaMiniFont font, string text, int x, ref int y, int maxW, Color color)
+    private static void DrawWrappedText(
+        SpriteBatch sb, TibiaMiniFont font, string text, int x, ref int y, int maxW, Color color, int scale = 2, int maxY = int.MaxValue)
     {
+        var lineStep = font.LineHeight(scale) + 2;
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var line = string.Empty;
         foreach (var word in words)
         {
             var candidate = string.IsNullOrEmpty(line) ? word : $"{line} {word}";
-            if (font.MeasureWidth(candidate, 1) > maxW && !string.IsNullOrEmpty(line))
+            if (font.MeasureWidth(candidate, scale) > maxW && !string.IsNullOrEmpty(line))
             {
-                font.DrawOutlined(sb, line, x, y, color, scale: 1);
-                y += 14;
+                if (y + lineStep > maxY)
+                    return;
+                font.DrawOutlined(sb, line, x, y, color, scale: scale);
+                y += lineStep;
                 line = word;
             }
             else
@@ -717,10 +958,10 @@ public sealed class SkillTreeModalController
                 line = candidate;
             }
         }
-        if (!string.IsNullOrEmpty(line))
+        if (!string.IsNullOrEmpty(line) && y + lineStep <= maxY)
         {
-            font.DrawOutlined(sb, line, x, y, color, scale: 1);
-            y += 14;
+            font.DrawOutlined(sb, line, x, y, color, scale: scale);
+            y += lineStep;
         }
     }
 

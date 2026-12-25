@@ -284,6 +284,34 @@ public sealed class TibiaClientHudState
         ArmedCrosshairItemId = null;
     }
 
+    public void ResetSession()
+    {
+        InWorld = false;
+        SelfEntityId = 0;
+        LockedTargetId = 0;
+        Entities.Clear();
+        Corpses.Clear();
+        ExploredMinimap.Clear();
+        EquippedSlots.Clear();
+        BackpackItems.Clear();
+        ActiveEquippedItemSkillIds.Clear();
+        SkillCooldownUntilSec.Clear();
+        ExhaustUntilSec.Clear();
+        SecondaryMeters.Clear();
+        ActiveOverrideSkillBar.Clear();
+        IsSkillBarLockedByOverride = false;
+        TreeState = null;
+        ActiveVfx.Clear();
+        Projectiles.Clear();
+        Splats.Clear();
+        SpeechBubbles.Clear();
+        ChatLines.Clear();
+        IsTypingChat = false;
+        ChatInputBuffer = string.Empty;
+        CancelCrosshair();
+        RebuildDefaultHotbar();
+    }
+
     public void ApplyServerPacket(IWirePacket pkt, double nowSec)
     {
         switch (pkt)

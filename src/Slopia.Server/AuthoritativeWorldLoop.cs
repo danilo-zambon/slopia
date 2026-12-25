@@ -276,6 +276,23 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    public IReadOnlyList<CharacterPersistenceSnapshot> CaptureAllOnlineCharacterSnapshots()
+    {
+        lock (_worldGate)
+        {
+            var snapshots = new List<CharacterPersistenceSnapshot>();
+            foreach (var actor in _actors.Values)
+            {
+                if (!IsHumanPlayer(actor))
+                    continue;
+                var snap = CaptureCharacterPersistenceSnapshot(actor.EntityId);
+                if (snap is not null)
+                    snapshots.Add(snap);
+            }
+            return snapshots;
+        }
+    }
+
     public bool TrySpawnActor(LiveActorState actor, TileCoord desiredPos, ushort baseStepTicks = 4, List<OutboundEnvelope>? outbox = null)
     {
         lock (_worldGate)
@@ -448,6 +465,7 @@ public sealed partial class AuthoritativeWorldLoop
                         actor.Stance = modes.Stance;
                     if (Enum.IsDefined(modes.Chase))
                         actor.Chase = modes.Chase;
+                    SendInventorySync(actor, outbox);
                     break;
 
                 case UseSkillIntentPacket cast:

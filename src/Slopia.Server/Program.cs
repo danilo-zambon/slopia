@@ -43,12 +43,37 @@ public static class Program
         tcp.StartAcceptLoop();
         Console.WriteLine($"[Slopia.Server] Rodando a 20 Hz em 0.0.0.0:{tcp.Port} (Zero IA em runtime | Bundle {initialContent.ContentHash[..12]})");
 
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
-        while (await timer.WaitForNextTickAsync())
+        using var shutdownCts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
         {
-            var outbox = worldLoop.StepSingleTick();
-            if (outbox.Count > 0)
-                await tcp.DispatchTickOutboxAsync(outbox);
+            e.Cancel = true;
+            shutdownCts.Cancel();
+        };
+
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(shutdownCts.Token))
+            {
+                var outbox = worldLoop.StepSingleTick();
+                if (outbox.Count > 0)
+                    await tcp.DispatchTickOutboxAsync(outbox, shutdownCts.Token);
+
+                // Checkpoint assíncrono automático a cada 30 segundos (600 ticks a 20 Hz)
+                if (worldLoop.CurrentTick > 0 && worldLoop.CurrentTick % 600 == 0)
+                {
+                    foreach (var snap in worldLoop.CaptureAllOnlineCharacterSnapshots())
+                        accountStore.EnqueueFullCharacterCheckpoint(snap);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            foreach (var snap in worldLoop.CaptureAllOnlineCharacterSnapshots())
+                accountStore.EnqueueFullCharacterCheckpoint(snap);
         }
 
         return 0;

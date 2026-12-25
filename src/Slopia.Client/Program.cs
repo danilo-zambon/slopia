@@ -62,15 +62,15 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly TcpGameClient _net = new();
     private readonly TibiaClientHudState _hud;
     private readonly SkillTreeModalController _skillTreeModal = new();
+    private readonly LoginScreenController _loginScreen = new();
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
     private WindowDisplayMode _displayMode = WindowDisplayMode.MaximizedWindow;
     private bool _applyingDisplayMode;
     private bool _settingsMenuOpen;
+    private bool _displayModeDropdownOpen;
 
-    private bool _connecting;
-    private string _statusMessage = "Pressione [ENTER] para conectar em 127.0.0.1:7171 | [ESC] Configuracoes";
     private double _nowSec;
 
     private KeyboardState _prevKb;
@@ -200,7 +200,16 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void OnWindowTextInput(object? sender, TextInputEventArgs e)
     {
-        if (!_hud.InWorld || !_hud.IsTypingChat)
+        if (_settingsMenuOpen)
+            return;
+
+        if (!_hud.InWorld)
+        {
+            _loginScreen.HandleTextInput(e.Character);
+            return;
+        }
+
+        if (!_hud.IsTypingChat)
             return;
 
         if (e.Character == '\b')
@@ -234,9 +243,14 @@ public sealed class SlopiaRealtimeGame : Game
         else if (_settingsMenuOpen)
         {
             if (IsNewKeyPress(kb, Keys.Escape))
+            {
                 _settingsMenuOpen = false;
+                _displayModeDropdownOpen = false;
+            }
             else
+            {
                 HandleEscMenuInput(mouse);
+            }
         }
         else if (_hud.InWorld && _skillTreeModal.IsOpen)
         {
@@ -258,16 +272,24 @@ public sealed class SlopiaRealtimeGame : Game
             else
             {
                 _settingsMenuOpen = true;
+                _displayModeDropdownOpen = false;
             }
         }
         else if (!_hud.InWorld)
         {
-            if (!_connecting && IsNewKeyPress(kb, Keys.Enter))
-            {
-                _connecting = true;
-                _statusMessage = "Conectando ao servidor 20 Hz...";
-                _ = ConnectAndAutoEnterAsync();
-            }
+            _loginScreen.UpdateInput(
+                kb,
+                _prevKb,
+                mouse,
+                _prevMouse,
+                _nowSec,
+                _hud.Content,
+                ViewportW,
+                ViewportH,
+                onSubmitAuth: sub => _ = ConnectAndAuthenticateAsync(sub),
+                onCreateCharacter: createPkt => _ = _net.SendAsync(createPkt),
+                onSelectCharacter: charId => _ = _net.SendAsync(new SelectCharacterPacket(charId)),
+                onLogout: () => _ = LogoutToLoginScreenAsync("Desconectado da conta."));
         }
         else
         {
@@ -279,22 +301,31 @@ public sealed class SlopiaRealtimeGame : Game
         base.Update(gameTime);
     }
 
-    private async Task ConnectAndAutoEnterAsync()
+    private async Task ConnectAndAuthenticateAsync(LoginAuthSubmission submission)
     {
         try
         {
-            var host = Environment.GetEnvironmentVariable("SLOPIA_HOST") ?? "127.0.0.1";
-            var port = int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_PORT"), out var p) ? p : 7171;
-            var login = Environment.GetEnvironmentVariable("SLOPIA_USER") ?? $"hero_{Environment.ProcessId % 1000}";
-
-            await _net.ConnectAsync(host, port);
-            await _net.SendAsync(new AuthenticateAccountPacket(login, "Slopia#2026", _hud.Content.ContentHash, RegisterIfMissing: true));
+            await _net.ConnectAsync(submission.Host, submission.Port);
+            await _net.SendAsync(new AuthenticateAccountPacket(
+                submission.Login,
+                submission.Password,
+                _hud.Content.ContentHash,
+                RegisterIfMissing: submission.RegisterIfMissing));
         }
         catch (Exception ex)
         {
-            _statusMessage = $"Falha de conexao: {ex.Message} ([ENTER] tentar novamente)";
-            _connecting = false;
+            _loginScreen.SetError($"Falha de conexao em {submission.Host}:{submission.Port}: {ex.Message}");
         }
+    }
+
+    private async Task LogoutToLoginScreenAsync(string message)
+    {
+        _settingsMenuOpen = false;
+        _displayModeDropdownOpen = false;
+        _skillTreeModal.Close();
+        await _net.DisconnectAsync();
+        _hud.ResetSession();
+        _loginScreen.ResetToAuthForm(message, isError: false);
     }
 
     private void DrainNetworkPackets()
@@ -304,21 +335,7 @@ public sealed class SlopiaRealtimeGame : Game
             switch (pkt)
             {
                 case AuthResultPacket auth:
-                    if (!auth.Success)
-                    {
-                        _statusMessage = $"Erro de autenticacao: {auth.ErrorCodeI18nKey}";
-                        _connecting = false;
-                        break;
-                    }
-                    if (auth.Characters.Count == 0)
-                    {
-                        var charName = $"Vanguard_{Environment.ProcessId % 1000}";
-                        _ = _net.SendAsync(new CreateCharacterIntentPacket(charName, "breath_cadence", "umbral_vessel"));
-                    }
-                    else
-                    {
-                        _ = _net.SendAsync(new SelectCharacterPacket(auth.Characters[0].CharacterId));
-                    }
+                    _loginScreen.HandleAuthResult(auth);
                     break;
 
                 case ContentVersionChangedPacket _:
@@ -327,8 +344,6 @@ public sealed class SlopiaRealtimeGame : Game
 
                 default:
                     _hud.ApplyServerPacket(pkt, _nowSec);
-                    if (_hud.InWorld)
-                        _connecting = false;
                     break;
             }
         }
@@ -533,22 +548,27 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         // 2. Botões de Postura (Offensive/Balanced/Defensive) e Perseguição (Stand/Chase) ao lado do Paperdoll
-        if (leftClick && mouse.Y is >= 200 and < 314 && mouse.X >= sideX + 136 && mouse.X <= sideX + SidebarWidth - 12)
+        if (leftClick)
         {
-            var relY = mouse.Y - 200;
-            var isRightCol = mouse.X >= sideX + 236;
-            if (!isRightCol)
+            FightStance[] stanceModes = [FightStance.Offensive, FightStance.Balanced, FightStance.Defensive];
+            for (var i = 0; i < stanceModes.Length; i++)
             {
-                var stanceIdx = relY / 38;
-                var nextStance = stanceIdx switch { 0 => FightStance.Offensive, 1 => FightStance.Balanced, _ => FightStance.Defensive };
-                _ = _net.SendAsync(new SetCombatModesIntentPacket(nextStance, _hud.Chase));
+                if (GetStanceButtonRect(sideX, i).Contains(mouse.X, mouse.Y))
+                {
+                    _ = _net.SendAsync(new SetCombatModesIntentPacket(stanceModes[i], _hud.Chase));
+                    return;
+                }
             }
-            else
+
+            ChaseMode[] chaseModes = [ChaseMode.Stand, ChaseMode.Chase];
+            for (var i = 0; i < chaseModes.Length; i++)
             {
-                var nextChase = (relY / 56) == 0 ? ChaseMode.Stand : ChaseMode.Chase;
-                _ = _net.SendAsync(new SetCombatModesIntentPacket(_hud.Stance, nextChase));
+                if (GetChaseButtonRect(sideX, i).Contains(mouse.X, mouse.Y))
+                {
+                    _ = _net.SendAsync(new SetCombatModesIntentPacket(_hud.Stance, chaseModes[i]));
+                    return;
+                }
             }
-            return;
         }
 
         // 3. Battle List (y = 352..544) -> Target Lock ou disparo direto com Crosshair armado!
@@ -627,7 +647,7 @@ public sealed class SlopiaRealtimeGame : Game
 
         if (!_hud.InWorld)
         {
-            DrawLoginScreen(_sb, _font, _sprites);
+            _loginScreen.Draw(_sb, _font, _sprites, _hud.Content, ViewportW, ViewportH);
         }
         else
         {
@@ -648,28 +668,56 @@ public sealed class SlopiaRealtimeGame : Game
         base.Draw(gameTime);
     }
 
-    private Rectangle[] GetEscMenuButtonRects(out Rectangle panelRect)
+    private static Rectangle GetStanceButtonRect(int sideX, int index) =>
+        new(sideX + 136, 200 + (index * 38), 94, 34);
+
+    private static Rectangle GetChaseButtonRect(int sideX, int index) =>
+        new(sideX + 236, 200 + (index * 57), 94, 53);
+
+    private readonly record struct EscMenuLayout(
+        Rectangle Panel,
+        Rectangle DisplayModeSelector,
+        Rectangle[] DisplayModeDropdownOptions,
+        Rectangle ContinueButton,
+        Rectangle? LogoutButton,
+        Rectangle ExitButton);
+
+    private EscMenuLayout ComputeEscMenuLayout()
     {
         const int panelW = 440;
-        const int panelH = 356;
+        var hasLogout = _hud.InWorld;
+        var panelH = hasLogout ? 336 : 284;
         var px = (ViewportW - panelW) / 2;
         var py = (ViewportH - panelH) / 2;
-        panelRect = new Rectangle(px, py, panelW, panelH);
+        var panelRect = new Rectangle(px, py, panelW, panelH);
 
         const int btnW = 380;
         const int btnH = 42;
-        const int gap = 10;
+        const int gap = 12;
         var bx = px + ((panelW - btnW) / 2);
-        var startY = py + 76;
+        var selectorRect = new Rectangle(bx, py + 84, btnW, btnH);
 
-        return
+        const int optH = 36;
+        Rectangle[] dropdownOpts =
         [
-            new Rectangle(bx, startY + ((btnH + gap) * 0), btnW, btnH),
-            new Rectangle(bx, startY + ((btnH + gap) * 1), btnW, btnH),
-            new Rectangle(bx, startY + ((btnH + gap) * 2), btnW, btnH),
-            new Rectangle(bx, startY + ((btnH + gap) * 3) + 6, btnW, btnH),
-            new Rectangle(bx, startY + ((btnH + gap) * 4) + 6, btnW, btnH)
+            new Rectangle(bx, selectorRect.Bottom + 2, btnW, optH),
+            new Rectangle(bx, selectorRect.Bottom + 2 + optH, btnW, optH),
+            new Rectangle(bx, selectorRect.Bottom + 2 + (optH * 2), btnW, optH)
         ];
+
+        var nextY = selectorRect.Bottom + gap + 12;
+        var continueBtn = new Rectangle(bx, nextY, btnW, btnH);
+        nextY += btnH + gap;
+
+        Rectangle? logoutBtn = null;
+        if (hasLogout)
+        {
+            logoutBtn = new Rectangle(bx, nextY, btnW, btnH);
+            nextY += btnH + gap;
+        }
+
+        var exitBtn = new Rectangle(bx, nextY, btnW, btnH);
+        return new EscMenuLayout(panelRect, selectorRect, dropdownOpts, continueBtn, logoutBtn, exitBtn);
     }
 
     private void HandleEscMenuInput(MouseState mouse)
@@ -678,79 +726,140 @@ public sealed class SlopiaRealtimeGame : Game
         if (!leftClick)
             return;
 
-        var buttons = GetEscMenuButtonRects(out var panelRect);
-        if (!panelRect.Contains(mouse.X, mouse.Y))
+        var layout = ComputeEscMenuLayout();
+        if (!layout.Panel.Contains(mouse.X, mouse.Y))
         {
             _settingsMenuOpen = false;
+            _displayModeDropdownOpen = false;
             return;
         }
 
-        if (buttons[0].Contains(mouse.X, mouse.Y))
-            ApplyDisplayMode(WindowDisplayMode.MaximizedWindow);
-        else if (buttons[1].Contains(mouse.X, mouse.Y))
-            ApplyDisplayMode(WindowDisplayMode.BorderlessWindow);
-        else if (buttons[2].Contains(mouse.X, mouse.Y))
-            ApplyDisplayMode(WindowDisplayMode.Fullscreen);
-        else if (buttons[3].Contains(mouse.X, mouse.Y))
+        if (_displayModeDropdownOpen)
+        {
+            WindowDisplayMode[] modes =
+            [
+                WindowDisplayMode.MaximizedWindow,
+                WindowDisplayMode.BorderlessWindow,
+                WindowDisplayMode.Fullscreen
+            ];
+            for (var i = 0; i < layout.DisplayModeDropdownOptions.Length; i++)
+            {
+                if (layout.DisplayModeDropdownOptions[i].Contains(mouse.X, mouse.Y))
+                {
+                    ApplyDisplayMode(modes[i]);
+                    _displayModeDropdownOpen = false;
+                    return;
+                }
+            }
+
+            if (layout.DisplayModeSelector.Contains(mouse.X, mouse.Y))
+            {
+                _displayModeDropdownOpen = false;
+                return;
+            }
+
+            _displayModeDropdownOpen = false;
+            return;
+        }
+
+        if (layout.DisplayModeSelector.Contains(mouse.X, mouse.Y))
+        {
+            _displayModeDropdownOpen = true;
+            return;
+        }
+
+        if (layout.ContinueButton.Contains(mouse.X, mouse.Y))
+        {
             _settingsMenuOpen = false;
-        else if (buttons[4].Contains(mouse.X, mouse.Y))
+            _displayModeDropdownOpen = false;
+            return;
+        }
+
+        if (layout.LogoutButton is { } logoutRect && logoutRect.Contains(mouse.X, mouse.Y))
+        {
+            _ = LogoutToLoginScreenAsync("Dados salvos. Voce voltou para a tela de login.");
+            return;
+        }
+
+        if (layout.ExitButton.Contains(mouse.X, mouse.Y))
             Exit();
     }
+
+    private static string GetDisplayModeLabel(WindowDisplayMode mode) => mode switch
+    {
+        WindowDisplayMode.MaximizedWindow => "Janela Maximizada",
+        WindowDisplayMode.BorderlessWindow => "Janela Sem Borda",
+        _ => "Tela Cheia"
+    };
 
     private void DrawEscSettingsMenu(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         // Fundo escuro semitransparente cobrindo toda a tela
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, ViewportW, ViewportH), new Color(0, 0, 0, 175));
 
-        var buttons = GetEscMenuButtonRects(out var panel);
+        var layout = ComputeEscMenuLayout();
+        var panel = layout.Panel;
         DrawPanel(sb, sprites, panel.X, panel.Y, panel.Width, panel.Height, new Color(24, 27, 36), new Color(214, 176, 94));
 
         var title = "CONFIGURACOES DE TELA";
         var titleW = font.MeasureWidth(title, 2);
         font.DrawOutlined(sb, title, panel.X + ((panel.Width - titleW) / 2), panel.Y + 18, new Color(255, 224, 140), scale: 2);
 
-        var modeLabel = _displayMode switch
-        {
-            WindowDisplayMode.MaximizedWindow => "Janela Maximizada",
-            WindowDisplayMode.BorderlessWindow => "Janela Sem Borda",
-            _ => "Tela Cheia"
-        };
-        var subtitle = $"Atual: {modeLabel} ({ViewportW}x{ViewportH})";
+        var modeLabel = GetDisplayModeLabel(_displayMode);
+        var subtitle = $"Resolucao: {ViewportW}x{ViewportH}";
         var subW = font.MeasureWidth(subtitle, 1);
-        font.DrawOutlined(sb, subtitle, panel.X + ((panel.Width - subW) / 2), panel.Y + 48, new Color(175, 195, 220), scale: 1);
+        font.DrawOutlined(sb, subtitle, panel.X + ((panel.Width - subW) / 2), panel.Y + 46, new Color(175, 195, 220), scale: 1);
 
         var mouse = Mouse.GetState();
-        (string Label, bool Active, bool Danger)[] items =
-        [
-            ("Janela Maximizada (Padrao)", _displayMode == WindowDisplayMode.MaximizedWindow, false),
-            ("Janela Sem Borda", _displayMode == WindowDisplayMode.BorderlessWindow, false),
-            ("Tela Cheia", _displayMode == WindowDisplayMode.Fullscreen, false),
-            ("Continuar (ESC)", false, false),
-            ("Sair do Jogo", false, true)
-        ];
 
-        for (var i = 0; i < buttons.Length; i++)
+        // Botões inferiores (desenhados antes do dropdown para que o dropdown fique por cima)
+        DrawMenuButton(sb, font, sprites, layout.ContinueButton, "Continuar (ESC)", active: false, danger: false, mouse);
+        if (layout.LogoutButton is { } logoutRect)
+            DrawMenuButton(sb, font, sprites, logoutRect, "Voltar ao Login (Salvar)", active: false, danger: false, mouse);
+        DrawMenuButton(sb, font, sprites, layout.ExitButton, "Sair do Jogo", active: false, danger: true, mouse);
+
+        // Seletor unificado de Modo de Tela com setinha
+        font.DrawOutlined(sb, "MODO DE TELA", layout.DisplayModeSelector.X, layout.DisplayModeSelector.Y - 16, new Color(220, 200, 130), scale: 1);
+        var selRect = layout.DisplayModeSelector;
+        var selHover = selRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, selRect.X, selRect.Y, selRect.Width, selRect.Height,
+            _displayModeDropdownOpen ? new Color(52, 62, 82) : (selHover ? new Color(50, 56, 74) : new Color(36, 40, 52)),
+            _displayModeDropdownOpen || selHover ? new Color(242, 205, 118) : new Color(120, 128, 148));
+
+        font.DrawOutlined(sb, modeLabel, selRect.X + 14, selRect.Y + 13, new Color(145, 250, 175), scale: 2);
+
+        // Setinha lateral para alternar entre as opções
+        var arrowBox = new Rectangle(selRect.Right - 42, selRect.Y + 4, 36, selRect.Height - 8);
+        DrawPanel(sb, sprites, arrowBox.X, arrowBox.Y, arrowBox.Width, arrowBox.Height, new Color(46, 52, 68), new Color(190, 160, 92));
+        var arrowGlyph = _displayModeDropdownOpen ? "^" : "v";
+        var arrowW = font.MeasureWidth(arrowGlyph, 2);
+        font.DrawOutlined(sb, arrowGlyph, arrowBox.X + ((arrowBox.Width - arrowW) / 2), arrowBox.Y + 9, new Color(255, 226, 140), scale: 2);
+
+        if (_displayModeDropdownOpen)
         {
-            var rect = buttons[i];
-            var hovered = rect.Contains(mouse.X, mouse.Y);
-            var (label, active, danger) = items[i];
+            WindowDisplayMode[] modes =
+            [
+                WindowDisplayMode.MaximizedWindow,
+                WindowDisplayMode.BorderlessWindow,
+                WindowDisplayMode.Fullscreen
+            ];
 
-            var bg = danger
-                ? (hovered ? new Color(110, 38, 44) : new Color(76, 28, 34))
-                : active
-                    ? new Color(52, 74, 54)
-                    : (hovered ? new Color(54, 60, 78) : new Color(36, 40, 52));
-            var border = danger
-                ? new Color(220, 95, 95)
-                : active
-                    ? new Color(110, 235, 145)
-                    : (hovered ? new Color(235, 200, 115) : new Color(115, 122, 140));
-
-            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
-            var text = active ? $"[ATIVO] {label}" : label;
-            var textW = font.MeasureWidth(text, 2);
-            var textColor = active ? new Color(145, 250, 175) : (danger ? new Color(255, 185, 185) : Color.White);
-            font.DrawOutlined(sb, text, rect.X + ((rect.Width - textW) / 2), rect.Y + 13, textColor, scale: 2);
+            for (var i = 0; i < layout.DisplayModeDropdownOptions.Length; i++)
+            {
+                var optRect = layout.DisplayModeDropdownOptions[i];
+                var optMode = modes[i];
+                var isCurrent = optMode == _displayMode;
+                var optHover = optRect.Contains(mouse.X, mouse.Y);
+                var bg = isCurrent
+                    ? new Color(52, 78, 56)
+                    : (optHover ? new Color(58, 66, 86) : new Color(28, 32, 44));
+                var border = isCurrent
+                    ? new Color(120, 240, 150)
+                    : (optHover ? new Color(235, 200, 115) : new Color(105, 112, 132));
+                DrawPanel(sb, sprites, optRect.X, optRect.Y, optRect.Width, optRect.Height, bg, border);
+                var optText = isCurrent ? $"* {GetDisplayModeLabel(optMode)}" : GetDisplayModeLabel(optMode);
+                font.DrawOutlined(sb, optText, optRect.X + 14, optRect.Y + 10, isCurrent ? new Color(150, 252, 178) : Color.White, scale: 2);
+            }
         }
 
         var footer = "F11 ou Alt+Enter alterna Tela Cheia rapidamente";
@@ -758,15 +867,25 @@ public sealed class SlopiaRealtimeGame : Game
         font.DrawOutlined(sb, footer, panel.X + ((panel.Width - footerW) / 2), panel.Bottom - 20, new Color(145, 155, 175), scale: 1);
     }
 
-    private void DrawLoginScreen(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    private static void DrawMenuButton(
+        SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, Rectangle rect, string label, bool active, bool danger, MouseState mouse)
     {
-        var cx = ViewportW / 2;
-        var cy = ViewportH / 2;
-        DrawPanel(sb, sprites, cx - 320, cy - 110, 640, 220, new Color(30, 33, 42), new Color(184, 148, 76));
-        font.DrawOutlined(sb, "SLOPIA - MMORPG 2D TEMPO REAL", cx - 220, cy - 72, new Color(255, 220, 128), scale: 3);
-        font.DrawOutlined(sb, "Grid Estilo Tibia + Poderes Assimetricos", cx - 200, cy - 26, new Color(210, 218, 230), scale: 2);
-        var msgW = font.MeasureWidth(_statusMessage, 2);
-        font.DrawOutlined(sb, _statusMessage, cx - (msgW / 2), cy + 28, new Color(130, 240, 160), scale: 2);
+        var hovered = rect.Contains(mouse.X, mouse.Y);
+        var bg = danger
+            ? (hovered ? new Color(110, 38, 44) : new Color(76, 28, 34))
+            : active
+                ? new Color(52, 74, 54)
+                : (hovered ? new Color(54, 60, 78) : new Color(36, 40, 52));
+        var border = danger
+            ? new Color(220, 95, 95)
+            : active
+                ? new Color(110, 235, 145)
+                : (hovered ? new Color(235, 200, 115) : new Color(115, 122, 140));
+
+        DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
+        var textW = font.MeasureWidth(label, 2);
+        var textColor = active ? new Color(145, 250, 175) : (danger ? new Color(255, 185, 185) : Color.White);
+        font.DrawOutlined(sb, label, rect.X + ((rect.Width - textW) / 2), rect.Y + 13, textColor, scale: 2);
     }
 
     private void DrawWorldViewport(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
@@ -804,29 +923,25 @@ public sealed class SlopiaRealtimeGame : Game
 
                 if (terrain == TerrainTileKind.StoneWall)
                 {
-                    var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
+                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
+                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
+                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
+                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
+
+                    var floorKind = GpuSpriteCache.ResolveWallBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
+                    var baseGround = sprites.GetTerrainTexture(floorKind, 0);
                     sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
 
-                    var hasHoriz = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z) == TerrainTileKind.StoneWall
-                                || _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z) == TerrainTileKind.StoneWall;
-                    var hasVert = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z) == TerrainTileKind.StoneWall
-                               || _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z) == TerrainTileKind.StoneWall;
+                    var wallPiece = GpuSpriteCache.ResolveStoneWallPiece(
+                        hasNorth: nTile == TerrainTileKind.StoneWall,
+                        hasSouth: sTile == TerrainTileKind.StoneWall,
+                        hasWest: wTile == TerrainTileKind.StoneWall,
+                        hasEast: eTile == TerrainTileKind.StoneWall);
 
-                    if (hasHoriz)
-                    {
-                        var hTex = sprites.GetStoneWallTexture(horizontal: true);
-                        var hW = Math.Max(1, hTex.Width / 32) * TilePx;
-                        var hH = Math.Max(1, hTex.Height / 32) * TilePx;
-                        sb.Draw(hTex, new Rectangle(sx + TilePx - hW, sy + TilePx - hH, hW, hH), Color.White);
-                    }
-
-                    if (!hasHoriz || hasVert)
-                    {
-                        var vTex = sprites.GetStoneWallTexture(horizontal: false);
-                        var vW = Math.Max(1, vTex.Width / 32) * TilePx;
-                        var vH = Math.Max(1, vTex.Height / 32) * TilePx;
-                        sb.Draw(vTex, new Rectangle(sx + TilePx - vW, sy + TilePx - vH, vW, vH), Color.White);
-                    }
+                    var wallTex = sprites.GetStoneWallTexture(wallPiece);
+                    var wallW = Math.Max(1, wallTex.Width / 32) * TilePx;
+                    var wallH = Math.Max(1, wallTex.Height / 32) * TilePx;
+                    sb.Draw(wallTex, new Rectangle(sx + TilePx - wallW, sy + TilePx - wallH, wallW, wallH), Color.White);
                 }
                 else if (terrain == TerrainTileKind.TreeBlocked)
                 {
@@ -1121,6 +1236,7 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         // Botões de Luta (Ofensivo, Equilibrado, Defensivo)
+        var sidebarMouse = Mouse.GetState();
         (FightStance Mode, string Label, Color ActiveCol)[] stances =
         [
             (FightStance.Offensive, "OFENSIVO", new Color(135, 38, 38)),
@@ -1130,9 +1246,12 @@ public sealed class SlopiaRealtimeGame : Game
         for (var i = 0; i < 3; i++)
         {
             var act = _hud.Stance == stances[i].Mode;
-            var by = 200 + (i * 38);
-            DrawPanel(sb, sprites, sideX + 136, by, 94, 34, act ? stances[i].ActiveCol : new Color(36, 39, 48), act ? new Color(245, 210, 115) : new Color(85, 90, 105));
-            font.DrawOutlined(sb, stances[i].Label, sideX + 144, by + 11, Color.White, scale: 1);
+            var rect = GetStanceButtonRect(sideX, i);
+            var hover = rect.Contains(sidebarMouse.X, sidebarMouse.Y);
+            var bg = act ? stances[i].ActiveCol : (hover ? new Color(52, 56, 70) : new Color(36, 39, 48));
+            var border = act ? new Color(245, 210, 115) : (hover ? new Color(195, 170, 105) : new Color(85, 90, 105));
+            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
+            font.DrawOutlined(sb, stances[i].Label, rect.X + 8, rect.Y + 11, Color.White, scale: 1);
         }
 
         // Botões de Perseguição (Ficar Parado vs Perseguir)
@@ -1140,9 +1259,12 @@ public sealed class SlopiaRealtimeGame : Game
         for (var i = 0; i < 2; i++)
         {
             var act = _hud.Chase == chases[i].Mode;
-            var by = 200 + (i * 57);
-            DrawPanel(sb, sprites, sideX + 236, by, 94, 53, act ? new Color(42, 108, 62) : new Color(36, 39, 48), act ? new Color(130, 245, 160) : new Color(85, 90, 105));
-            font.DrawOutlined(sb, chases[i].Label, sideX + 252, by + 20, Color.White, scale: 1);
+            var rect = GetChaseButtonRect(sideX, i);
+            var hover = rect.Contains(sidebarMouse.X, sidebarMouse.Y);
+            var bg = act ? new Color(42, 108, 62) : (hover ? new Color(52, 56, 70) : new Color(36, 39, 48));
+            var border = act ? new Color(130, 245, 160) : (hover ? new Color(195, 170, 105) : new Color(85, 90, 105));
+            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
+            font.DrawOutlined(sb, chases[i].Label, rect.X + 16, rect.Y + 20, Color.White, scale: 1);
         }
 
         // 4. Battle List Clicável

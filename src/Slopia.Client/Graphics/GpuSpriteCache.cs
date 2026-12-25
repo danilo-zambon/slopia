@@ -6,6 +6,14 @@ using Slopia.Contracts;
 
 namespace Slopia.Client.Graphics;
 
+public enum StoneWallPiece : byte
+{
+    Vertical = 0,
+    Horizontal = 1,
+    Corner = 2,
+    Pillar = 3
+}
+
 /// <summary>
 /// Cache GPU de texturas:
 /// - Terrenos, paredes, objetos e outfits 4-direcionais vêm exclusivamente de SpritePackLoader (PixelArt/ + data/sprites/);
@@ -16,13 +24,17 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly GraphicsDevice _device;
     private readonly SpritePackLoader? _pack;
     private readonly Texture2D _whitePixel;
+    private readonly Texture2D _circleFilled;
+    private readonly Texture2D _circleRing;
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
-    private Texture2D? _horizontalStoneWallCache;
+    private readonly Dictionary<StoneWallPiece, Texture2D> _stoneWallCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
 
     public Texture2D WhitePixel => _whitePixel;
+    public Texture2D CircleFilled => _circleFilled;
+    public Texture2D CircleRing => _circleRing;
 
     public GpuSpriteCache(GraphicsDevice device)
     {
@@ -30,6 +42,33 @@ public sealed class GpuSpriteCache : IDisposable
         _pack = SpritePackLoader.Preferred;
         _whitePixel = new Texture2D(device, 1, 1);
         _whitePixel.SetData([Color.White]);
+        _circleFilled = CreateCircleTexture(device, 64, ringOnly: false);
+        _circleRing = CreateCircleTexture(device, 64, ringOnly: true);
+    }
+
+    private static Texture2D CreateCircleTexture(GraphicsDevice device, int size, bool ringOnly)
+    {
+        var pixels = new Color[size * size];
+        var center = (size - 1) * 0.5f;
+        var outerR = (size * 0.5f) - 1.0f;
+        var innerR = outerR - 4.5f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var dx = x - center;
+                var dy = y - center;
+                var dist = MathF.Sqrt((dx * dx) + (dy * dy));
+                var inside = ringOnly
+                    ? (dist <= outerR && dist >= innerR)
+                    : (dist <= outerR);
+                if (inside)
+                    pixels[(y * size) + x] = Color.White;
+            }
+        }
+        var tex = new Texture2D(device, size, size);
+        tex.SetData(pixels);
+        return tex;
     }
 
     public Texture2D GetTerrainTexture(TerrainTileKind terrain, int animPhase = 0)
@@ -44,44 +83,80 @@ public sealed class GpuSpriteCache : IDisposable
     }
 
     /// <summary>
-    /// Retorna a sprite de parede de pedra na orientação vertical (original) ou horizontal (rotacionada 90° em pixel-perfect).
+    /// Resolve a peça nativa de parede 2.5D estilo Tibia a partir dos vizinhos cardinais.
+    /// Na projeção oblíqua do Tibia, a parede vertical corre na borda Leste (Norte -> SE),
+    /// a parede horizontal corre na borda Sul (Oeste -> SE), o canto une ambas em SE e o pilar fecha extremidades/isolados.
     /// </summary>
-    public Texture2D GetStoneWallTexture(bool horizontal)
+    public static StoneWallPiece ResolveStoneWallPiece(bool hasNorth, bool hasSouth, bool hasWest, bool hasEast)
     {
-        var verticalTex = GetTerrainTexture(TerrainTileKind.StoneWall, 0);
-        if (!horizontal)
-            return verticalTex;
-
-        if (_horizontalStoneWallCache is not null)
-            return _horizontalStoneWallCache;
-
-        _horizontalStoneWallCache = RotateTexture90Clockwise(verticalTex);
-        return _horizontalStoneWallCache;
+        if (hasNorth && hasWest)
+            return StoneWallPiece.Corner;
+        if (hasNorth)
+            return StoneWallPiece.Vertical;
+        if (hasWest)
+            return StoneWallPiece.Horizontal;
+        return StoneWallPiece.Pillar;
     }
 
-    private Texture2D RotateTexture90Clockwise(Texture2D src)
+    /// <summary>
+    /// Escolhe o piso base sob uma parede de pedra coerente com o ambiente (templo, masmorra, madeira ou grama).
+    /// </summary>
+    public static TerrainTileKind ResolveWallBaseFloor(
+        sbyte z,
+        TerrainTileKind north,
+        TerrainTileKind south,
+        TerrainTileKind west,
+        TerrainTileKind east)
     {
-        var w = src.Width;
-        var h = src.Height;
-        var srcPixels = new Color[w * h];
-        src.GetData(srcPixels);
-
-        var rotW = h;
-        var rotH = w;
-        var dstPixels = new Color[rotW * rotH];
-        for (var y = 0; y < h; y++)
+        TerrainTileKind[] neighbors = [north, south, west, east];
+        foreach (var n in neighbors)
         {
-            for (var x = 0; x < w; x++)
+            if (n is TerrainTileKind.TownStone or TerrainTileKind.DungeonFloor or TerrainTileKind.WoodFloor or TerrainTileKind.Road or TerrainTileKind.Sand)
+                return n;
+        }
+
+        return z < 0
+            ? TerrainTileKind.DungeonFloor
+            : z > 0
+                ? TerrainTileKind.WoodFloor
+                : TerrainTileKind.Grass;
+    }
+
+    /// <summary>
+    /// Retorna a sprite nativa de parede de pedra para cada peça (Vertical, Horizontal, Corner ou Pillar),
+    /// sem rotação artificial que quebra a perspectiva 2.5D do Tibia.
+    /// </summary>
+    public Texture2D GetStoneWallTexture(StoneWallPiece piece)
+    {
+        if (_stoneWallCache.TryGetValue(piece, out var cached))
+            return cached;
+
+        Texture2D? tex = null;
+        if (_pack is not null)
+        {
+            var isFull = _pack.ItemCount >= 10000;
+            int[] candidates = piece switch
             {
-                var dstX = h - 1 - y;
-                var dstY = x;
-                dstPixels[(dstY * rotW) + dstX] = srcPixels[(y * w) + x];
+                StoneWallPiece.Vertical => isFull ? [1450, 1294] : [935, 936],
+                StoneWallPiece.Horizontal => isFull ? [1451, 1295] : [936, 935],
+                StoneWallPiece.Corner => isFull ? [1454, 1298] : [944, 945, 935],
+                StoneWallPiece.Pillar => isFull ? [1452, 1296] : [937, 935],
+                _ => isFull ? [1452, 1296] : [937, 935]
+            };
+
+            foreach (var id in candidates)
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
+                {
+                    tex = RgbaBytesToTexture(rgba, w, h);
+                    break;
+                }
             }
         }
 
-        var rotated = new Texture2D(_device, rotW, rotH);
-        rotated.SetData(dstPixels);
-        return rotated;
+        tex ??= GetTerrainTexture(TerrainTileKind.StoneWall, 0);
+        _stoneWallCache[piece] = tex;
+        return tex;
     }
 
     public Texture2D GetOutfitTexture(ushort requestedOutfitId, GridDirection facing, int walkPhase)
@@ -153,7 +228,7 @@ public sealed class GpuSpriteCache : IDisposable
                 TerrainTileKind.Road => isFull ? [351, 152] : [152, 106],
                 TerrainTileKind.Sand => isFull ? [231, 126] : [126, 106],
                 TerrainTileKind.Water => isFull ? [622, 629] : [2260, 2261],
-                TerrainTileKind.StoneWall => isFull ? [1450, 1294, 1050] : [1050, 1052, 159],
+                TerrainTileKind.StoneWall => isFull ? [1450, 1294] : [935, 936, 159],
                 TerrainTileKind.WoodFloor => isFull ? [408, 356] : [171, 159],
                 TerrainTileKind.DungeonFloor => isFull ? [499, 410] : [165, 159],
                 TerrainTileKind.StairsDown => isFull ? [4836, 429, 499] : [429, 165],
@@ -207,10 +282,12 @@ public sealed class GpuSpriteCache : IDisposable
     public void Dispose()
     {
         foreach (var t in _terrainCache.Values) t.Dispose();
-        _horizontalStoneWallCache?.Dispose();
+        foreach (var t in _stoneWallCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
+        _circleFilled.Dispose();
+        _circleRing.Dispose();
         _whitePixel.Dispose();
     }
 }
