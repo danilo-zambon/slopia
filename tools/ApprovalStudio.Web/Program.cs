@@ -407,8 +407,8 @@ public static class Program
         var releasesDir = Environment.GetEnvironmentVariable("SLOPIA_RELEASES_DIR")
             ?? Path.Combine(dataDir, "bundles", "releases");
 
-        var adminUser = Environment.GetEnvironmentVariable("SLOPIA_STUDIO_ADMIN_USER") ?? "curator";
-        var adminPass = Environment.GetEnvironmentVariable("SLOPIA_STUDIO_ADMIN_PASS") ?? "slopia-private-dev";
+        var adminUser = Environment.GetEnvironmentVariable("SLOPIA_STUDIO_ADMIN_USER") ?? "danilo";
+        var adminPass = Environment.GetEnvironmentVariable("SLOPIA_STUDIO_ADMIN_PASS") ?? "1234";
         var ollamaUrl = Environment.GetEnvironmentVariable("SLOPIA_OLLAMA_URL");
         var ollamaModel = Environment.GetEnvironmentVariable("SLOPIA_OLLAMA_MODEL") ?? "qwen2.5:14b";
 
