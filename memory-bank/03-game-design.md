@@ -8,9 +8,11 @@
 - **Grupos de Exaustão & Cooldowns (em Dados):** Cada skill define `cooldownMs`, `castTimeMs` e seu `exhaustGroupId` (`attack`, `healing`, `support`, `movement`, `domain`), reproduzindo o ritmo tático do Tibia.
 - **Geometria Espacial (`TileMask` & Projéteis):** Habilidades operam no mapa real via alvo travado, projétil físico, onda/feixe direcional (`N/S/L/O`), área centrada, *crosshair* em tile, armadilha em `(X,Y,Z)`, invocação com corpo físico ou **Expansão de Domínio Espacial** `(X,Y,Z,Raio)` com barreira, *sure-hit* e *Domain Clash*.
 
-## 2. Personalização Extrema (Decisão `1.A`)
-- **2 Fontes/Escolas de Poder do Universo + 1 Individualidade Inata Única:** Todo personagem nasce com a combinação de duas Fontes de Poder distintas (ex.: Fluxo Vital, Vínculo Espiritual, Grimório Astral, Pacto Abissal, Pulso Cinético, Aura de Voto) fundidas por uma **Individualidade única** declarativa.
-- **Evolução Fiel à Fantasia:** Condições reais de ativação, *Votos Vinculativos* (restrições severas em troca de saltos reais de potência), despertares por marcos/feitos em jogo e Constelação Radial carregada 100% de dados.
+## 2. Personalização Extrema (26 Vocações + 2–6 Individualidades + Árvore de 6 Caminhos)
+- **26 Vocações Base (`data/vocations/vocations.json`):** Mantêm as 26 classes como base de atributos, armas compatíveis e comportamento da energia (`SteadyRegen`, `MomentumOnHit`, `ComboCadence`, `SacrificeAndDrain`, `BurstReserve`, `NullificationCounter`, `TacticalFocus`), preservando as 8 Fontes de Poder como taxonomia das skills.
+- **Individualidades & 3 Variantes de 75 Nós (`data/customization/individualities/`):** Cada Individualidade (cobrindo as 18 obras canônicas, com prioridade Top 5: JJK, HxH, Bleach, Black Clover, JJK Modulo) possui até **3 variantes distintas de árvore**, cada uma com **75 nós** (`15 ativas, 12 modificadores, 40 passivas, 6 keystones, 2 supremas`), linha de evolução própria (começo/meio/fim) e **6 a 10 pontes por marcadores** (nunca pares fixos).
+- **Personagem & Árvore Completa (~450 nós):** Todo personagem recebe de **2 a 6 Individualidades** e sempre monta **6 caminhos partindo do centro** (1 a 3 caminhos por individualidade, sem repetir variante e respeitando variantes aprovadas), sorteados deterministicamente pelo servidor com `TreeSeed` persistida em SQLite.
+- **Orçamento, Pontes e Respec:** Limite de **150 pontos no nível máximo** (`data/balance/tree_rules.json`), **Respec pago em ouro**, pontes exibidas apenas quando ambos os lados são utilizáveis por marcadores e proibição formal de laços infinitos (DAG validado + teste automático de combos no simulador 20 Hz).
 
 ## 3. Índice de Poder Assimétrico (Substitui o Antigo Limite `-25%..+30%`)
 - Poderes **não são nivelados**. Diferenças grandes de impacto são intencionais e governadas por:

@@ -87,6 +87,7 @@ public static class PacketCodec
                 WriteString(w, p.Name);
                 WriteString(w, p.PrimarySourceId);
                 WriteString(w, p.SecondarySourceId);
+                WriteString(w, p.VocationId);
                 break;
 
             case SelectCharacterPacket p:
@@ -169,6 +170,28 @@ public static class PacketCodec
                     WriteCoord(w, p.TargetTile.Value);
                 break;
 
+            case AllocateTreeNodeIntentPacket p:
+                WriteString(w, p.TargetNodeOrBridgeId);
+                break;
+
+            case RespecTreeIntentPacket:
+                break;
+
+            case CharacterTreeSyncPacket p:
+                WriteString(w, p.VocationId);
+                WriteUInt64(w, p.TreeSeed);
+                WriteInt32(w, p.SpentPoints);
+                WriteInt32(w, p.MaxSkillPoints);
+                WriteInt32(w, p.RespecCount);
+                WriteInt32(w, p.NextRespecGoldCost);
+                WriteInt32(w, p.AssignedVariantIds.Count);
+                foreach (var v in p.AssignedVariantIds) WriteString(w, v);
+                WriteInt32(w, p.AllocatedNodeOrBridgeIds.Count);
+                foreach (var a in p.AllocatedNodeOrBridgeIds) WriteString(w, a);
+                WriteInt32(w, p.VisibleBridgeIds.Count);
+                foreach (var b in p.VisibleBridgeIds) WriteString(w, b);
+                break;
+
             case AuthResultPacket p:
                 WriteBool(w, p.Success);
                 WriteString(w, p.ErrorCodeI18nKey);
@@ -181,6 +204,7 @@ public static class PacketCodec
                     WriteInt32(w, c.Level);
                     WriteString(w, c.PrimarySourceId);
                     WriteString(w, c.SecondarySourceId);
+                    WriteString(w, c.VocationId);
                 }
                 break;
 
@@ -387,7 +411,7 @@ public static class PacketCodec
                 return new AuthenticateAccountPacket(r.ReadString(), r.ReadString(), r.ReadString(), r.ReadBool());
 
             case PacketOpcode.CreateCharacterIntent:
-                return new CreateCharacterIntentPacket(r.ReadString(), r.ReadString(), r.ReadString());
+                return new CreateCharacterIntentPacket(r.ReadString(), r.ReadString(), r.ReadString(), r.ReadString());
 
             case PacketOpcode.SelectCharacter:
                 return new SelectCharacterPacket(r.ReadString());
@@ -465,6 +489,32 @@ public static class PacketCodec
                 return new TriggerRemoteSkillActionIntentPacket(tag, sub, tc);
             }
 
+            case PacketOpcode.AllocateTreeNodeIntent:
+                return new AllocateTreeNodeIntentPacket(r.ReadString());
+
+            case PacketOpcode.RespecTreeIntent:
+                return new RespecTreeIntentPacket();
+
+            case PacketOpcode.CharacterTreeSync:
+            {
+                var voc = r.ReadString();
+                var seed = r.ReadUInt64();
+                var spent = r.ReadInt32();
+                var maxPts = r.ReadInt32();
+                var respecs = r.ReadInt32();
+                var nextCost = r.ReadInt32();
+                var vCount = r.ReadInt32();
+                var variants = new List<string>(vCount);
+                for (var i = 0; i < vCount; i++) variants.Add(r.ReadString());
+                var aCount = r.ReadInt32();
+                var allocs = new List<string>(aCount);
+                for (var i = 0; i < aCount; i++) allocs.Add(r.ReadString());
+                var bCount = r.ReadInt32();
+                var bridges = new List<string>(bCount);
+                for (var i = 0; i < bCount; i++) bridges.Add(r.ReadString());
+                return new CharacterTreeSyncPacket(voc, seed, spent, maxPts, respecs, nextCost, variants, allocs, bridges);
+            }
+
             case PacketOpcode.AuthResult:
             {
                 var ok = r.ReadBool();
@@ -480,6 +530,7 @@ public static class PacketCodec
                         r.ReadString(),
                         r.ReadString(),
                         r.ReadInt32(),
+                        r.ReadString(),
                         r.ReadString(),
                         r.ReadString()));
                 }

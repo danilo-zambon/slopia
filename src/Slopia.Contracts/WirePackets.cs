@@ -19,6 +19,8 @@ public enum PacketOpcode : byte
     SummonCommandIntent = 0x0E,
     SelectSkillModifierIntent = 0x0F,
     TriggerRemoteSkillActionIntent = 0x10,
+    AllocateTreeNodeIntent = 0x11,
+    RespecTreeIntent = 0x12,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -43,7 +45,8 @@ public enum PacketOpcode : byte
     PvpMarkChanged = 0x93,
     SkillBarOverrideDelta = 0x94,
     SecondaryMetersDelta = 0x95,
-    PerceptualProjectionDelta = 0x96
+    PerceptualProjectionDelta = 0x96,
+    CharacterTreeSync = 0x97
 }
 
 public interface IWirePacket
@@ -70,7 +73,8 @@ public sealed record AuthenticateAccountPacket(
 public sealed record CreateCharacterIntentPacket(
     string Name,
     string PrimarySourceId,
-    string SecondarySourceId) : IWirePacket
+    string SecondarySourceId,
+    string VocationId = "guerreiro") : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CreateCharacterIntent;
 }
@@ -159,6 +163,16 @@ public sealed record TriggerRemoteSkillActionIntentPacket(
     public PacketOpcode Opcode => PacketOpcode.TriggerRemoteSkillActionIntent;
 }
 
+public sealed record AllocateTreeNodeIntentPacket(string TargetNodeOrBridgeId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.AllocateTreeNodeIntent;
+}
+
+public sealed record RespecTreeIntentPacket() : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.RespecTreeIntent;
+}
+
 // --- Server -> Client Authoritative Events / Deltas ---
 
 public sealed record AccountCharacterEntry(
@@ -166,7 +180,22 @@ public sealed record AccountCharacterEntry(
     string Name,
     int Level,
     string PrimarySourceId,
-    string SecondarySourceId);
+    string SecondarySourceId,
+    string VocationId = "guerreiro");
+
+public sealed record CharacterTreeSyncPacket(
+    string VocationId,
+    ulong TreeSeed,
+    int SpentPoints,
+    int MaxSkillPoints,
+    int RespecCount,
+    int NextRespecGoldCost,
+    IReadOnlyList<string> AssignedVariantIds,
+    IReadOnlyList<string> AllocatedNodeOrBridgeIds,
+    IReadOnlyList<string> VisibleBridgeIds) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CharacterTreeSync;
+}
 
 public sealed record PongPacket(ulong ClientTimestampMs, ulong ServerTick) : IWirePacket
 {

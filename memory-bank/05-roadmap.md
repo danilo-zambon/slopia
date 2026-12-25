@@ -17,3 +17,4 @@
 - **Ondas 1 a 5 — Motor Componível Universal (12 Peças `P01`–`P12` + 4 Subsistemas `S01`–`S04`), Prioridades em Dados, VFX/SFX Únicos & 55 Skills Difíceis Validadas** *(Concluída)*
 - **Approval Studio Web Privado (`tools/ApprovalStudio.Web`) — Login, Renderizador VFX Compartilhado, Revisão 1-a-1/Lote, Reformulação c/ Diff, Editor Manual/VFX, Arena 20 Hz & Publicação/Reversão Atômica `.pak`** *(Concluída)*
 - **Mundo Procedural (Semente Persistida), 5 Emoções Regionais, BFS 3D, Dungeons Abertas (Chaves/Puzzles), Raids Instanciadas c/ Lockout, Guia de Estilo (Paleta 216), VFX 32×32 8-Dir & Cliente 15×11 Zoom Inteiro** *(Concluída)*
+- **Personalização Ampla: 26 Vocações, 18 Individualidades × 3 Variantes de 75 Nós (4.050 nós + 432 Pontes por Marcadores), Árvore Completa de 6 Caminhos (~450 nós, 150 pts, Respec Pago), Anti-Loop & Aceite de 1.000 Personagens** *(Concluída)*

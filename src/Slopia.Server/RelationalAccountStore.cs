@@ -20,7 +20,12 @@ public sealed record CharacterRecord(
     int Hp,
     int MaxHp,
     int Gold = 100,
-    int DepotGold = 0);
+    int DepotGold = 0,
+    string VocationId = "guerreiro",
+    ulong TreeSeed = 0,
+    IReadOnlyList<string>? IndividualityIds = null,
+    IReadOnlyList<string>? AllocatedNodeIds = null,
+    int RespecCount = 0);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -37,7 +42,7 @@ public sealed record StoredCharacterItem(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -169,8 +174,25 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     created_at_utc TEXT NOT NULL
                 );
 
-                PRAGMA user_version = {CurrentSchemaVersion};
+                PRAGMA user_version = 2;
                 """;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 2;
+        }
+
+        if (version < 3)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "vocation_id", "TEXT NOT NULL DEFAULT 'guerreiro'");
+            EnsureColumnExists(conn, tx, "characters", "tree_seed", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, tx, "characters", "individualities_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "allocated_nodes_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "respec_count", "INTEGER NOT NULL DEFAULT 0");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
             cmd.ExecuteNonQuery();
             tx.Commit();
         }
@@ -249,13 +271,22 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         string secondarySourceId,
         TileCoord spawn,
         int initialGold = 100,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string vocationId = "guerreiro",
+        ulong treeSeed = 0,
+        IReadOnlyList<string>? individualityIds = null)
     {
         if (string.Equals(primarySourceId, secondarySourceId, StringComparison.Ordinal))
             throw new ArgumentException("As duas Fontes de Poder do personagem devem ser distintas.");
 
         var charId = $"chr_{Guid.NewGuid():N}"[..20];
-        var record = new CharacterRecord(charId, accountId, name.Trim(), 1, 0, primarySourceId, secondarySourceId, spawn, 150, 150, initialGold, 0);
+        var inds = individualityIds ?? [];
+        var effectiveSeed = treeSeed != 0
+            ? treeSeed
+            : SixPathTreeEngine.DeriveDeterministicTreeSeed(charId, vocationId, inds);
+        var record = new CharacterRecord(
+            charId, accountId, name.Trim(), 1, 0, primarySourceId, secondarySourceId, spawn, 150, 150, initialGold, 0,
+            vocationId, effectiveSeed, inds, [], 0);
 
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
@@ -263,10 +294,12 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.CommandText = """
             INSERT INTO characters (
                 character_id, account_id, name, level, xp,
-                primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold, updated_at_utc
+                primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
+                vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count, updated_at_utc
             ) VALUES (
                 $id, $acc, $name, $lvl, $xp,
-                $src1, $src2, $x, $y, $z, $hp, $maxHp, $gold, 0, $now
+                $src1, $src2, $x, $y, $z, $hp, $maxHp, $gold, 0,
+                $voc, $seed, $inds, '[]', 0, $now
             );
             """;
         cmd.Parameters.AddWithValue("$id", record.CharacterId);
@@ -282,10 +315,48 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.Parameters.AddWithValue("$hp", record.Hp);
         cmd.Parameters.AddWithValue("$maxHp", record.MaxHp);
         cmd.Parameters.AddWithValue("$gold", record.Gold);
+        cmd.Parameters.AddWithValue("$voc", record.VocationId);
+        cmd.Parameters.AddWithValue("$seed", unchecked((long)record.TreeSeed));
+        cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(inds));
         cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync(ct);
 
         return record;
+    }
+
+    public async Task SaveCharacterTreeStateAsync(
+        string characterId,
+        string vocationId,
+        ulong treeSeed,
+        IReadOnlyList<string> individualityIds,
+        IReadOnlyCollection<string> allocatedNodeIds,
+        int respecCount,
+        int gold,
+        CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE characters
+            SET vocation_id = $voc,
+                tree_seed = $seed,
+                individualities_json = $inds,
+                allocated_nodes_json = $alloc,
+                respec_count = $respec,
+                gold = $gold,
+                updated_at_utc = $now
+            WHERE character_id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$id", characterId);
+        cmd.Parameters.AddWithValue("$voc", vocationId);
+        cmd.Parameters.AddWithValue("$seed", unchecked((long)treeSeed));
+        cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(individualityIds));
+        cmd.Parameters.AddWithValue("$alloc", JsonSerializer.Serialize(allocatedNodeIds));
+        cmd.Parameters.AddWithValue("$respec", respecCount);
+        cmd.Parameters.AddWithValue("$gold", gold);
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<IReadOnlyList<CharacterRecord>> ListAccountCharactersAsync(string accountId, CancellationToken ct = default)
@@ -295,7 +366,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold
+            SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
+                   vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -303,6 +375,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
+            var inds = JsonSerializer.Deserialize<List<string>>(r.GetString(16)) ?? [];
+            var allocs = JsonSerializer.Deserialize<List<string>>(r.GetString(17)) ?? [];
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -315,7 +389,12 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 r.GetInt32(10),
                 r.GetInt32(11),
                 r.GetInt32(12),
-                r.GetInt32(13)));
+                r.GetInt32(13),
+                r.GetString(14),
+                unchecked((ulong)r.GetInt64(15)),
+                inds,
+                allocs,
+                r.GetInt32(18)));
         }
 
         return list;

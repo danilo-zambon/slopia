@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Slopia.Contracts;
+using Slopia.Simulation;
 
 namespace Slopia.Server;
 
@@ -201,7 +202,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         }
 
         var chars = await _accountStore.ListAccountCharactersAsync(accId, ct);
-        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId)).ToList();
+        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accId, entries), ct);
         return accId;
     }
@@ -212,12 +213,37 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             return;
 
         var content = _worldLoop.CurrentContent;
-        var src1 = content.PowerSources.ContainsKey(req.PrimarySourceId) ? req.PrimarySourceId : content.PowerSources.Keys.First();
+        var vocId = content.Vocations.ContainsKey(req.VocationId)
+            ? req.VocationId
+            : content.Vocations.Keys.FirstOrDefault() ?? "guerreiro";
+        var src1 = content.PowerSources.ContainsKey(req.PrimarySourceId)
+            ? req.PrimarySourceId
+            : (content.Vocations.TryGetValue(vocId, out var vocDef) ? vocDef.DefaultPowerSourceId : content.PowerSources.Keys.First());
         var src2 = content.PowerSources.ContainsKey(req.SecondarySourceId) && req.SecondarySourceId != src1
             ? req.SecondarySourceId
             : content.PowerSources.Keys.First(k => k != src1);
 
-        var created = await _accountStore.CreateCharacterAsync(accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn, ct: ct);
+        // Sorteia deterministicamente de 2 a 6 individualidades aprovadas para o novo personagem
+        var rolledInds = new List<string>();
+        ulong treeSeed = 0;
+        if (content.Individualities.Count >= content.TreeRules.MinIndividualities)
+        {
+            var baseSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(req.Name, vocId, [src1, src2], (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var rng = new DeterministicRng(baseSeed);
+            var indCount = rng.NextInt(content.TreeRules.MinIndividualities, Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count) + 1);
+            var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+            for (var i = 0; i < indCount && pool.Count > 0; i++)
+            {
+                var idx = rng.NextInt(0, pool.Count);
+                rolledInds.Add(pool[idx].Id);
+                pool.RemoveAt(idx);
+            }
+            treeSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(req.Name, vocId, rolledInds, baseSeed);
+        }
+
+        var created = await _accountStore.CreateCharacterAsync(
+            accountId, req.Name, src1, src2, StarterRegionMapBuilder.TempleSpawn,
+            ct: ct, vocationId: vocId, treeSeed: treeSeed, individualityIds: rolledInds);
 
         // Concede kit inicial estilo Tibia (arma básica, poções e runas) caso presentes no catálogo declarativo
         if (content.Items.ContainsKey("crimson_katana_1h"))
@@ -232,7 +258,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             await _accountStore.GrantItemAsync(created.CharacterId, "umbral_bolt_rune", 4, "inventory", null, ct);
 
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
-        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId)).ToList();
+        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accountId, entries), ct);
     }
 
@@ -272,6 +298,17 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             var storedItems = await _accountStore.ListCharacterItemsAsync(chosen.CharacterId, ct);
             foreach (var si in storedItems.Where(i => i.StorageLocation is "inventory" or "equipped"))
                 actor.CarriedItems.Add(new Simulation.OwnedItemStack(si.InstanceId, si.TemplateId, si.Quantity, si.EquippedSlot));
+        }
+
+        if (chosen.IndividualityIds is { Count: >= 2 })
+        {
+            _worldLoop.InitializeCharacterVocationAndTree(
+                actor,
+                chosen.VocationId,
+                chosen.IndividualityIds,
+                chosen.TreeSeed,
+                chosen.AllocatedNodeIds,
+                chosen.RespecCount);
         }
 
         _activeActorSessions[entityId] = session;

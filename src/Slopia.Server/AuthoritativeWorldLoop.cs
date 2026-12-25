@@ -78,6 +78,12 @@ public sealed partial class LiveActorState
     public double IncomingDamageVowMultiplier { get; set; } = 1.0;
     public SynthesizedCharacterInnate? Innate { get; set; }
     public HashSet<string> UnlockedConstellationNodes { get; } = new(StringComparer.Ordinal);
+    public string VocationId { get; set; } = "guerreiro";
+    public EnergyBehaviorKind EnergyBehavior { get; set; } = EnergyBehaviorKind.SteadyRegen;
+    public int EnergyGainOnHit { get; set; } = 3;
+    public AssembledCharacterTree? AssembledTree { get; set; }
+    public HashSet<string> AllocatedTreeNodes { get; } = new(StringComparer.Ordinal);
+    public int RespecCount { get; set; }
     public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
     public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
@@ -388,6 +394,14 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case TriggerRemoteSkillActionIntentPacket trigRem:
                     HandleTriggerRemoteSkillActionIntent(actor, trigRem, content, outbox);
+                    break;
+
+                case AllocateTreeNodeIntentPacket allocTree:
+                    HandleAllocateTreeNodeIntent(actor, allocTree, content, outbox);
+                    break;
+
+                case RespecTreeIntentPacket:
+                    HandleRespecTreeIntent(actor, content, outbox);
                     break;
 
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
