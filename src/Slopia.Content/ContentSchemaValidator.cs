@@ -35,7 +35,11 @@ public static partial class ContentSchemaValidator
         ResolutionPriorityTableDefinition? resolutionPriorities = null,
         SafetyLimitsDefinition? safetyLimits = null,
         ContextPoliciesCatalogDefinition? contextPolicies = null,
-        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null)
+        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null,
+        IReadOnlyList<VocationDefinition>? vocations = null,
+        IReadOnlyList<IndividualityDefinition>? individualities = null,
+        IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
+        CharacterTreeRulesDefinition? treeRules = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -403,6 +407,224 @@ public static partial class ContentSchemaValidator
                 RequireSlug(tr.Id, "terrain_reactions", errors);
                 if (!reactionIds.Add(tr.Id))
                     errors.Add(new("terrain_reactions", tr.Id, "TerrainReactionId duplicado."));
+            }
+        }
+
+        // 13. Validar Vocações (26 classes base: atributos, armas e comportamento de energia)
+        if (vocations is not null && vocations.Count > 0)
+        {
+            var vocIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var voc in vocations)
+            {
+                RequireSlug(voc.Id, "vocations", errors);
+                if (!vocIds.Add(voc.Id))
+                    errors.Add(new("vocations", voc.Id, "VocationId duplicado."));
+                RequireI18n(glossary, voc.NameKey, "vocations", voc.Id, errors);
+                RequireI18n(glossary, voc.ArchetypeKey, "vocations", voc.Id, errors);
+                RequireI18n(glossary, voc.SummaryKey, "vocations", voc.Id, errors);
+                RequireI18n(glossary, voc.ResourceNameKey, "vocations", voc.Id, errors);
+                if (!sourceIds.Contains(voc.DefaultPowerSourceId))
+                    errors.Add(new("vocations", voc.Id, $"DefaultPowerSourceId '{voc.DefaultPowerSourceId}' inexistente."));
+                if (voc.BaseMaxHp <= 0 || voc.BaseMaxEnergy <= 0 || voc.BaseAttackPower <= 0 || voc.BaseDefense < 0)
+                    errors.Add(new("vocations", voc.Id, "Atributos base da vocação inválidos."));
+                if (voc.PreferredWeaponCategories.Count == 0 || voc.PreferredElements.Count == 0)
+                    errors.Add(new("vocations", voc.Id, "Vocação deve declarar armas preferidas e elementos preferidos."));
+            }
+        }
+
+        // 14. Validar Regras da Árvore Completa, Individualidades e Variantes de 75 nós + 6..10 pontes
+        var rules = treeRules ?? new CharacterTreeRulesDefinition();
+        if (rules.MinIndividualities < 2 || rules.MaxIndividualities < rules.MinIndividualities || rules.TotalPaths != 6)
+            errors.Add(new("tree_rules", "paths", "Configuração inválida de MinIndividualities/MaxIndividualities/TotalPaths."));
+        if (rules.MaxLevelSkillPoints <= 0 || rules.BaseRespecGoldCost <= 0)
+            errors.Add(new("tree_rules", "points", "MaxLevelSkillPoints e BaseRespecGoldCost devem ser > 0."));
+
+        var variantById = new Dictionary<string, TreeVariantDefinition>(StringComparer.Ordinal);
+        if (treeVariants is not null && treeVariants.Count > 0)
+        {
+            var globalNodeIds = new HashSet<string>(StringComparer.Ordinal);
+            var globalBridgeIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var variant in treeVariants)
+            {
+                RequireSlug(variant.VariantId, "tree_variants", errors);
+                if (!variantById.TryAdd(variant.VariantId, variant))
+                    errors.Add(new("tree_variants", variant.VariantId, "VariantId duplicado."));
+
+                RequireI18n(glossary, variant.NameKey, "tree_variants", variant.VariantId, errors);
+                RequireI18n(glossary, variant.PlaystyleSummaryKey, "tree_variants", variant.VariantId, errors);
+                RequireI18n(glossary, variant.EvolutionArcKey, "tree_variants", variant.VariantId, errors);
+
+                if (string.IsNullOrWhiteSpace(variant.PlaystyleArchetype))
+                    errors.Add(new("tree_variants", variant.VariantId, "PlaystyleArchetype obrigatório."));
+
+                if (variant.SignatureMarkers.Count == 0)
+                    errors.Add(new("tree_variants", variant.VariantId, "SignatureMarkers não pode ser vazio."));
+
+                // Validar composição exata de 75 nós (15 ativas, 12 modificadores, 40 passivas, 6 keystones, 2 supremas)
+                if (variant.Nodes.Count != rules.ExpectedNodesPerVariant)
+                    errors.Add(new("tree_variants", variant.VariantId, $"Variante possui {variant.Nodes.Count} nós; esperado {rules.ExpectedNodesPerVariant}."));
+
+                var actives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Active);
+                var modifiers = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Modifier);
+                var passives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Passive);
+                var keystones = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Keystone);
+                var supremes = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Supreme);
+
+                if (actives != rules.ExpectedActivesPerVariant ||
+                    modifiers != rules.ExpectedModifiersPerVariant ||
+                    passives != rules.ExpectedPassivesPerVariant ||
+                    keystones != rules.ExpectedKeystonesPerVariant ||
+                    supremes != rules.ExpectedSupremesPerVariant)
+                {
+                    errors.Add(new("tree_variants", variant.VariantId,
+                        $"Composição inválida ({actives}A/{modifiers}M/{passives}P/{keystones}K/{supremes}S); esperado {rules.ExpectedActivesPerVariant}A/{rules.ExpectedModifiersPerVariant}M/{rules.ExpectedPassivesPerVariant}P/{rules.ExpectedKeystonesPerVariant}K/{rules.ExpectedSupremesPerVariant}S."));
+                }
+
+                // Validar evolução começo/meio/fim presente
+                if (!variant.Nodes.Any(n => n.Stage == TreeEvolutionStage.Early) ||
+                    !variant.Nodes.Any(n => n.Stage == TreeEvolutionStage.Mid) ||
+                    !variant.Nodes.Any(n => n.Stage == TreeEvolutionStage.Late))
+                {
+                    errors.Add(new("tree_variants", variant.VariantId, "Variante deve conter nós em todos os 3 estágios de evolução (Early, Mid, Late)."));
+                }
+
+                var localNodeMap = new Dictionary<string, VariantTreeNodeDefinition>(StringComparer.Ordinal);
+                foreach (var node in variant.Nodes)
+                {
+                    RequireSlug(node.NodeId, "variant_nodes", errors);
+                    if (!localNodeMap.TryAdd(node.NodeId, node))
+                        errors.Add(new("variant_nodes", node.NodeId, $"NodeId duplicado na variante '{variant.VariantId}'."));
+                    if (!globalNodeIds.Add(node.NodeId))
+                        errors.Add(new("variant_nodes", node.NodeId, "NodeId duplicado globalmente entre variantes."));
+
+                    RequireI18n(glossary, node.NameKey, "variant_nodes", node.NodeId, errors);
+                    RequireI18n(glossary, node.DescriptionKey, "variant_nodes", node.NodeId, errors);
+
+                    if (node.RequiredLevel is < 1 or > 100 || node.PointCost is < 1 or > 3)
+                        errors.Add(new("variant_nodes", node.NodeId, "RequiredLevel (1..100) ou PointCost (1..3) fora de faixa."));
+                    if (node.GrantedSkillId is not null && !skillIds.Contains(node.GrantedSkillId))
+                        errors.Add(new("variant_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
+                }
+
+                // Conectividade BFS interna: todos os 75 nós devem ser alcançáveis a partir dos nós raiz (ParentNodeIds vazio)
+                var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                var roots = new List<string>();
+                foreach (var node in variant.Nodes)
+                {
+                    if (node.ParentNodeIds.Count == 0)
+                    {
+                        roots.Add(node.NodeId);
+                    }
+                    else
+                    {
+                        foreach (var pid in node.ParentNodeIds)
+                        {
+                            if (!localNodeMap.ContainsKey(pid) || pid == node.NodeId)
+                            {
+                                errors.Add(new("variant_nodes", node.NodeId, $"ParentNodeId '{pid}' inválido na variante '{variant.VariantId}'."));
+                                continue;
+                            }
+                            if (!childrenByParent.TryGetValue(pid, out var list))
+                            {
+                                list = [];
+                                childrenByParent[pid] = list;
+                            }
+                            list.Add(node.NodeId);
+                        }
+                    }
+                }
+
+                if (roots.Count == 0)
+                {
+                    errors.Add(new("tree_variants", variant.VariantId, "Variante não possui nó raiz conectado ao centro."));
+                }
+                else
+                {
+                    var visited = new HashSet<string>(roots, StringComparer.Ordinal);
+                    var queue = new Queue<string>(roots);
+                    while (queue.Count > 0)
+                    {
+                        var curr = queue.Dequeue();
+                        if (!childrenByParent.TryGetValue(curr, out var kids))
+                            continue;
+                        foreach (var kid in kids)
+                        {
+                            if (visited.Add(kid))
+                                queue.Enqueue(kid);
+                        }
+                    }
+
+                    if (visited.Count != localNodeMap.Count)
+                        errors.Add(new("tree_variants", variant.VariantId,
+                            $"Variante possui {localNodeMap.Count - visited.Count} nó(s) inalcançáveis a partir da raiz."));
+                }
+
+                // Validar 6 a 10 pontes além dos 75 nós
+                if (variant.Bridges.Count < rules.MinBridgesPerVariant || variant.Bridges.Count > rules.MaxBridgesPerVariant)
+                    errors.Add(new("tree_variants", variant.VariantId,
+                        $"Variante possui {variant.Bridges.Count} pontes; esperado entre {rules.MinBridgesPerVariant} e {rules.MaxBridgesPerVariant}."));
+
+                foreach (var bridge in variant.Bridges)
+                {
+                    RequireSlug(bridge.BridgeId, "bridge_nodes", errors);
+                    if (!globalBridgeIds.Add(bridge.BridgeId))
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, "BridgeId duplicado globalmente."));
+
+                    RequireI18n(glossary, bridge.NameKey, "bridge_nodes", bridge.BridgeId, errors);
+                    RequireI18n(glossary, bridge.DescriptionKey, "bridge_nodes", bridge.BridgeId, errors);
+
+                    if (!localNodeMap.ContainsKey(bridge.AnchorNodeId))
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, $"AnchorNodeId '{bridge.AnchorNodeId}' não existe na variante '{variant.VariantId}'."));
+                    if (bridge.RequiredLeftMarkers.Count == 0 || bridge.RequiredRightMarkers.Count == 0)
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, "Ponte deve exigir marcadores em ambos os lados (Left e Right)."));
+                    if (bridge.InternalCooldownMs < 500)
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, "InternalCooldownMs da ponte deve ser >= 500ms para evitar laços."));
+                    if (bridge.MaxChainDepth < 1 || bridge.MaxChainDepth > rules.MaxBridgeChainDepth)
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, $"MaxChainDepth da ponte fora de [1..{rules.MaxBridgeChainDepth}]."));
+                    if (bridge.TriggeredSkillId is not null && !skillIds.Contains(bridge.TriggeredSkillId))
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, $"TriggeredSkillId '{bridge.TriggeredSkillId}' inexistente."));
+
+                    // Proibir auto-loop direto na própria ponte (emitir o mesmo marcador que consome)
+                    var leftAndRight = new HashSet<string>(bridge.RequiredLeftMarkers, StringComparer.Ordinal);
+                    foreach (var rm in bridge.RequiredRightMarkers) leftAndRight.Add(rm);
+                    if (bridge.EmittedMarkers.Any(leftAndRight.Contains))
+                        errors.Add(new("bridge_nodes", bridge.BridgeId, "Ponte não pode emitir o mesmo marcador que requer (auto-loop proibido)."));
+                }
+            }
+        }
+
+        if (individualities is not null && individualities.Count > 0)
+        {
+            var indIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var ind in individualities)
+            {
+                RequireSlug(ind.Id, "individualities", errors);
+                if (!indIds.Add(ind.Id))
+                    errors.Add(new("individualities", ind.Id, "IndividualityId duplicado."));
+
+                RequireI18n(glossary, ind.NameKey, "individualities", ind.Id, errors);
+                RequireI18n(glossary, ind.FantasySummaryKey, "individualities", ind.Id, errors);
+                if (!sourceIds.Contains(ind.PowerSourceId))
+                    errors.Add(new("individualities", ind.Id, $"PowerSourceId '{ind.PowerSourceId}' inexistente."));
+                if (ind.RollWeight <= 0)
+                    errors.Add(new("individualities", ind.Id, "RollWeight deve ser > 0."));
+                if (ind.VariantIds.Count is < 1 or > 3)
+                    errors.Add(new("individualities", ind.Id, "Individualidade deve possuir entre 1 e 3 variantes."));
+
+                var seenArchetypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var vid in ind.VariantIds)
+                {
+                    if (!variantById.TryGetValue(vid, out var variant))
+                    {
+                        errors.Add(new("individualities", ind.Id, $"VariantId '{vid}' não encontrado."));
+                        continue;
+                    }
+                    if (!string.Equals(variant.IndividualityId, ind.Id, StringComparison.Ordinal))
+                        errors.Add(new("individualities", ind.Id, $"Variante '{vid}' aponta para IndividualityId '{variant.IndividualityId}'."));
+                    if (!seenArchetypes.Add(variant.PlaystyleArchetype))
+                        errors.Add(new("individualities", ind.Id, $"PlaystyleArchetype '{variant.PlaystyleArchetype}' repetido entre variantes da mesma individualidade (variantes devem explorar estilos diferentes)."));
+                }
             }
         }
 

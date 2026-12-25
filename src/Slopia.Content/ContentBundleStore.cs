@@ -38,6 +38,10 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, OpenWorldDungeonDefinition> OpenWorldDungeons { get; }
     public IReadOnlyDictionary<string, InstancedRaidDefinition> InstancedRaids { get; }
     public WorldGenerationConfig WorldGenConfig { get; }
+    public IReadOnlyDictionary<string, VocationDefinition> Vocations { get; }
+    public IReadOnlyDictionary<string, IndividualityDefinition> Individualities { get; }
+    public IReadOnlyDictionary<string, TreeVariantDefinition> TreeVariants { get; }
+    public CharacterTreeRulesDefinition TreeRules { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -65,7 +69,11 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<NpcDefinition>? npcs = null,
         IReadOnlyList<OpenWorldDungeonDefinition>? openWorldDungeons = null,
         IReadOnlyList<InstancedRaidDefinition>? instancedRaids = null,
-        WorldGenerationConfig? worldGenConfig = null)
+        WorldGenerationConfig? worldGenConfig = null,
+        IReadOnlyList<VocationDefinition>? vocations = null,
+        IReadOnlyList<IndividualityDefinition>? individualities = null,
+        IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
+        CharacterTreeRulesDefinition? treeRules = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -93,6 +101,10 @@ public sealed class ImmutableWorldContent
         OpenWorldDungeons = (openWorldDungeons ?? []).ToDictionary(d => d.Id, StringComparer.Ordinal);
         InstancedRaids = (instancedRaids ?? []).ToDictionary(r => r.Id, StringComparer.Ordinal);
         WorldGenConfig = worldGenConfig ?? new WorldGenerationConfig();
+        Vocations = (vocations ?? []).ToDictionary(v => v.Id, StringComparer.Ordinal);
+        Individualities = (individualities ?? []).ToDictionary(i => i.Id, StringComparer.Ordinal);
+        TreeVariants = (treeVariants ?? []).ToDictionary(v => v.VariantId, StringComparer.Ordinal);
+        TreeRules = treeRules ?? new CharacterTreeRulesDefinition();
     }
 }
 
@@ -121,7 +133,11 @@ public sealed record PackedBundlePayload(
     List<NpcDefinition>? Npcs = null,
     List<OpenWorldDungeonDefinition>? OpenWorldDungeons = null,
     List<InstancedRaidDefinition>? InstancedRaids = null,
-    WorldGenerationConfig? WorldGenConfig = null);
+    WorldGenerationConfig? WorldGenConfig = null,
+    List<VocationDefinition>? Vocations = null,
+    List<IndividualityDefinition>? Individualities = null,
+    List<TreeVariantDefinition>? TreeVariants = null,
+    CharacterTreeRulesDefinition? TreeRules = null);
 
 public static class ContentBundleCompiler
 {
@@ -192,6 +208,16 @@ public static class ContentBundleCompiler
         var worldGenConfig = File.Exists(worldGenPath)
             ? ReadJsonRequired<WorldGenerationConfig>(worldGenPath)
             : new WorldGenerationConfig();
+        var vocations = ReadOptionalJsonList<VocationDefinition>(
+            Path.Combine(dataRootDir, "vocations", "vocations.json"));
+        var individualities = ReadOptionalJsonList<IndividualityDefinition>(
+            Path.Combine(custDir, "individualities", "catalog.json"));
+        var treeVariants = ReadAllJsonListsInFolder<TreeVariantDefinition>(
+            Path.Combine(custDir, "individualities", "variants"));
+        var treeRulesPath = Path.Combine(dataRootDir, "balance", "tree_rules.json");
+        var treeRules = File.Exists(treeRulesPath)
+            ? ReadJsonRequired<CharacterTreeRulesDefinition>(treeRulesPath)
+            : new CharacterTreeRulesDefinition();
 
         return new PackedBundlePayload(
             locale,
@@ -218,7 +244,11 @@ public static class ContentBundleCompiler
             npcs,
             dungeons,
             raids,
-            worldGenConfig);
+            worldGenConfig,
+            vocations,
+            individualities,
+            treeVariants,
+            treeRules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -243,7 +273,11 @@ public static class ContentBundleCompiler
             payload.ResolutionPriorities,
             payload.SafetyLimits,
             payload.ContextPolicies,
-            payload.TerrainReactions);
+            payload.TerrainReactions,
+            payload.Vocations,
+            payload.Individualities,
+            payload.TreeVariants,
+            payload.TreeRules);
 
         if (errors.Count > 0)
         {
@@ -323,7 +357,11 @@ public static class ContentBundleCompiler
             payload.ResolutionPriorities,
             payload.SafetyLimits,
             payload.ContextPolicies,
-            payload.TerrainReactions);
+            payload.TerrainReactions,
+            payload.Vocations,
+            payload.Individualities,
+            payload.TreeVariants,
+            payload.TreeRules);
 
         if (errors.Count > 0)
         {
@@ -357,7 +395,11 @@ public static class ContentBundleCompiler
             payload.Npcs,
             payload.OpenWorldDungeons,
             payload.InstancedRaids,
-            payload.WorldGenConfig);
+            payload.WorldGenConfig,
+            payload.Vocations,
+            payload.Individualities,
+            payload.TreeVariants,
+            payload.TreeRules);
     }
 
     private static T ReadJsonRequired<T>(string path)

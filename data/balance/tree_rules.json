@@ -1,0 +1,20 @@
+{
+  "minIndividualities": 2,
+  "maxIndividualities": 6,
+  "totalPaths": 6,
+  "minPathsPerIndividuality": 1,
+  "maxPathsPerIndividuality": 3,
+  "maxLevelSkillPoints": 150,
+  "baseRespecGoldCost": 250,
+  "respecGoldCostPerPreviousRespec": 150,
+  "respecGoldCostPerAllocatedNode": 10,
+  "expectedNodesPerVariant": 75,
+  "expectedActivesPerVariant": 15,
+  "expectedModifiersPerVariant": 12,
+  "expectedPassivesPerVariant": 40,
+  "expectedKeystonesPerVariant": 6,
+  "expectedSupremesPerVariant": 2,
+  "minBridgesPerVariant": 6,
+  "maxBridgesPerVariant": 10,
+  "maxBridgeChainDepth": 3
+}
