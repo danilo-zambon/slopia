@@ -22,6 +22,8 @@ public sealed class SlopiaRealtimeGame : Game
     private const int HotbarHeight = 56;
     private const int ChatConsoleHeight = 130;
     private const int SidebarWidth = 342;
+    private const int LogicalWidth = (ViewCols * TilePx) + SidebarWidth;
+    private const int LogicalHeight = (ViewRows * TilePx) + HotbarHeight + ChatConsoleHeight;
 
     private static readonly EquipmentSlotKind?[,] PaperdollGrid =
     {
@@ -41,6 +43,8 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly TcpGameClient _net = new();
     private readonly TibiaClientHudState _hud;
     private SpriteBatch? _sb;
+    private RenderTarget2D? _logicalTarget;
+    private Rectangle _presentDestRect = new(0, 0, LogicalWidth, LogicalHeight);
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
 
@@ -53,13 +57,18 @@ public sealed class SlopiaRealtimeGame : Game
 
     public SlopiaRealtimeGame()
     {
+        var startWindowed = string.Equals(Environment.GetEnvironmentVariable("SLOPIA_WINDOWED"), "1", StringComparison.OrdinalIgnoreCase);
+        var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
         _graphics = new GraphicsDeviceManager(this)
         {
-            PreferredBackBufferWidth = (ViewCols * TilePx) + SidebarWidth,
-            PreferredBackBufferHeight = (ViewRows * TilePx) + HotbarHeight + ChatConsoleHeight,
+            PreferredBackBufferWidth = startWindowed ? LogicalWidth : display.Width,
+            PreferredBackBufferHeight = startWindowed ? LogicalHeight : display.Height,
+            HardwareModeSwitch = false, // Tela cheia sem borda (borderless) instantânea
+            IsFullScreen = !startWindowed,
             SynchronizeWithVerticalRetrace = true
         };
         IsMouseVisible = true;
+        Window.AllowUserResizing = true;
         Window.Title = "Slopia — MMORPG 2D Tempo Real (Interface Estilo Tibia)";
 
         if (int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_SIM_RTT_MS"), out var simRtt) && simRtt > 0)
@@ -71,9 +80,54 @@ public sealed class SlopiaRealtimeGame : Game
     protected override void LoadContent()
     {
         _sb = new SpriteBatch(GraphicsDevice);
+        _logicalTarget = new RenderTarget2D(GraphicsDevice, LogicalWidth, LogicalHeight);
+        UpdatePresentDestinationRect();
         _font = new TibiaMiniFont(GraphicsDevice);
         _sprites = new GpuSpriteCache(GraphicsDevice);
         Window.TextInput += OnWindowTextInput;
+        Window.ClientSizeChanged += (_, _) => UpdatePresentDestinationRect();
+    }
+
+    private void UpdatePresentDestinationRect()
+    {
+        var bbW = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferWidth);
+        var bbH = Math.Max(1, GraphicsDevice.PresentationParameters.BackBufferHeight);
+        var scale = Math.Min((float)bbW / LogicalWidth, (float)bbH / LogicalHeight);
+        var destW = Math.Max(1, (int)MathF.Round(LogicalWidth * scale));
+        var destH = Math.Max(1, (int)MathF.Round(LogicalHeight * scale));
+        var offX = (bbW - destW) / 2;
+        var offY = (bbH - destH) / 2;
+        _presentDestRect = new Rectangle(offX, offY, destW, destH);
+    }
+
+    private void ToggleFullscreen()
+    {
+        var nextFullscreen = !_graphics.IsFullScreen;
+        if (nextFullscreen)
+        {
+            var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
+            _graphics.PreferredBackBufferWidth = display.Width;
+            _graphics.PreferredBackBufferHeight = display.Height;
+        }
+        else
+        {
+            _graphics.PreferredBackBufferWidth = LogicalWidth;
+            _graphics.PreferredBackBufferHeight = LogicalHeight;
+        }
+        _graphics.IsFullScreen = nextFullscreen;
+        _graphics.ApplyChanges();
+        UpdatePresentDestinationRect();
+    }
+
+    private MouseState ToLogicalMouse(MouseState raw)
+    {
+        var lx = _presentDestRect.Width > 0
+            ? (int)MathF.Floor(((raw.X - _presentDestRect.X) / (float)_presentDestRect.Width) * LogicalWidth)
+            : raw.X;
+        var ly = _presentDestRect.Height > 0
+            ? (int)MathF.Floor(((raw.Y - _presentDestRect.Y) / (float)_presentDestRect.Height) * LogicalHeight)
+            : raw.Y;
+        return new MouseState(lx, ly, raw.ScrollWheelValue, raw.LeftButton, raw.MiddleButton, raw.RightButton, raw.XButton1, raw.XButton2, raw.HorizontalScrollWheelValue);
     }
 
     private void OnWindowTextInput(object? sender, TextInputEventArgs e)
@@ -101,9 +155,16 @@ public sealed class SlopiaRealtimeGame : Game
         _hud.TickAnimations(_nowSec, dt);
 
         var kb = Keyboard.GetState();
-        var mouse = Mouse.GetState();
+        var rawMouse = Mouse.GetState();
+        var mouse = ToLogicalMouse(rawMouse);
 
-        if (!_hud.InWorld)
+        // F11 ou Alt+Enter alterna Tela Cheia <-> Janela
+        var altDown = kb.IsKeyDown(Keys.LeftAlt) || kb.IsKeyDown(Keys.RightAlt);
+        if (IsNewKeyPress(kb, Keys.F11) || (altDown && IsNewKeyPress(kb, Keys.Enter)))
+        {
+            ToggleFullscreen();
+        }
+        else if (!_hud.InWorld)
         {
             if (!_connecting && IsNewKeyPress(kb, Keys.Enter))
             {
@@ -458,9 +519,12 @@ public sealed class SlopiaRealtimeGame : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        GraphicsDevice.Clear(new Color(18, 20, 26));
-        if (_sb is null || _font is null || _sprites is null)
+        if (_sb is null || _font is null || _sprites is null || _logicalTarget is null)
             return;
+
+        // 1. Renderiza cena lógica 1302×890 em pixel art nítido
+        GraphicsDevice.SetRenderTarget(_logicalTarget);
+        GraphicsDevice.Clear(new Color(18, 20, 26));
 
         _sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
@@ -477,13 +541,21 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         _sb.End();
+
+        // 2. Apresenta em Tela Cheia com PointClamp (sem borrão) preservando proporção e clique exato
+        GraphicsDevice.SetRenderTarget(null);
+        GraphicsDevice.Clear(Color.Black);
+        _sb.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp);
+        _sb.Draw(_logicalTarget, _presentDestRect, Color.White);
+        _sb.End();
+
         base.Draw(gameTime);
     }
 
     private void DrawLoginScreen(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
-        var cx = GraphicsDevice.Viewport.Width / 2;
-        var cy = GraphicsDevice.Viewport.Height / 2;
+        var cx = LogicalWidth / 2;
+        var cy = LogicalHeight / 2;
         DrawPanel(sb, sprites, cx - 300, cy - 110, 600, 220, new Color(30, 33, 42), new Color(184, 148, 76));
         font.DrawOutlined(sb, "SLOPIA - MMORPG 2D TEMPO REAL", cx - 220, cy - 72, new Color(255, 220, 128), scale: 3);
         font.DrawOutlined(sb, "Grid Estilo Tibia + Poderes Assimetricos", cx - 200, cy - 26, new Color(210, 218, 230), scale: 2);
