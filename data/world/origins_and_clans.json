@@ -1,0 +1,150 @@
+{
+  "origins": [
+    {
+      "origin": "Common",
+      "nameKey": "origin.common.name",
+      "descriptionKey": "origin.common.desc",
+      "probabilityWeight": 0.80,
+      "energyReserveMultiplier": 1.0,
+      "physicalOnlyIndividualities": false,
+      "physicalStatBonusMultiplier": 1.0,
+      "grantsClanMembership": false,
+      "grantsVesselBonus": false
+    },
+    {
+      "origin": "Clan",
+      "nameKey": "origin.clan.name",
+      "descriptionKey": "origin.clan.desc",
+      "probabilityWeight": 0.14,
+      "energyReserveMultiplier": 1.12,
+      "physicalOnlyIndividualities": false,
+      "physicalStatBonusMultiplier": 1.05,
+      "grantsClanMembership": true,
+      "grantsVesselBonus": false
+    },
+    {
+      "origin": "Vessel",
+      "nameKey": "origin.vessel.name",
+      "descriptionKey": "origin.vessel.desc",
+      "probabilityWeight": 0.04,
+      "energyReserveMultiplier": 1.25,
+      "physicalOnlyIndividualities": false,
+      "physicalStatBonusMultiplier": 1.15,
+      "grantsClanMembership": false,
+      "grantsVesselBonus": true
+    },
+    {
+      "origin": "CelestialRestriction",
+      "nameKey": "origin.celestial_restriction.name",
+      "descriptionKey": "origin.celestial_restriction.desc",
+      "probabilityWeight": 0.02,
+      "energyReserveMultiplier": 0.0,
+      "physicalOnlyIndividualities": true,
+      "physicalStatBonusMultiplier": 1.50,
+      "grantsClanMembership": false,
+      "grantsVesselBonus": false
+    }
+  ],
+  "clans": [
+    {
+      "id": "cla_kurogane",
+      "nameKey": "clan.kurogane.name",
+      "traitDescriptionKey": "clan.kurogane.trait",
+      "commonTechniqueSkillId": "crimson_wave_slash",
+      "rivalClanIds": ["cla_tsukikage"],
+      "clanMissionIds": ["mission_clan_kurogane_forge"],
+      "bonusStat": "Might",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_shiranui",
+      "nameKey": "clan.shiranui.name",
+      "traitDescriptionKey": "clan.shiranui.trait",
+      "commonTechniqueSkillId": "crimson_wave_slash",
+      "rivalClanIds": ["cla_suigetsu"],
+      "clanMissionIds": ["mission_clan_shiranui_ember"],
+      "bonusStat": "Focus",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_tsukikage",
+      "nameKey": "clan.tsukikage.name",
+      "traitDescriptionKey": "clan.tsukikage.trait",
+      "commonTechniqueSkillId": "umbral_lance_bolt",
+      "rivalClanIds": ["cla_kurogane"],
+      "clanMissionIds": ["mission_clan_tsukikage_veil"],
+      "bonusStat": "Agility",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_suigetsu",
+      "nameKey": "clan.suigetsu.name",
+      "traitDescriptionKey": "clan.suigetsu.trait",
+      "commonTechniqueSkillId": "bipolar_frostfire_wall",
+      "rivalClanIds": ["cla_shiranui"],
+      "clanMissionIds": ["mission_clan_suigetsu_mirror"],
+      "bonusStat": "Willpower",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_raijin_forja",
+      "nameKey": "clan.raijin_forja.name",
+      "traitDescriptionKey": "clan.raijin_forja.trait",
+      "commonTechniqueSkillId": "crimson_wave_slash",
+      "rivalClanIds": ["cla_tetsuzan"],
+      "clanMissionIds": ["mission_clan_raijin_spark"],
+      "bonusStat": "Precision",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_tetsuzan",
+      "nameKey": "clan.tetsuzan.name",
+      "traitDescriptionKey": "clan.tetsuzan.trait",
+      "commonTechniqueSkillId": "zero_ether_catapult",
+      "rivalClanIds": ["cla_raijin_forja"],
+      "clanMissionIds": ["mission_clan_tetsuzan_bastion"],
+      "bonusStat": "Fortitude",
+      "bonusAmount": 7
+    },
+    {
+      "id": "cla_hakuro",
+      "nameKey": "clan.hakuro.name",
+      "traitDescriptionKey": "clan.hakuro.trait",
+      "commonTechniqueSkillId": "umbral_lance_bolt",
+      "rivalClanIds": ["cla_kagero"],
+      "clanMissionIds": ["mission_clan_hakuro_hunt"],
+      "bonusStat": "Agility",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_kagero",
+      "nameKey": "clan.kagero.name",
+      "traitDescriptionKey": "clan.kagero.trait",
+      "commonTechniqueSkillId": "bipolar_frostfire_wall",
+      "rivalClanIds": ["cla_hakuro"],
+      "clanMissionIds": ["mission_clan_kagero_mist"],
+      "bonusStat": "Focus",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_akatsuki_vel",
+      "nameKey": "clan.akatsuki_vel.name",
+      "traitDescriptionKey": "clan.akatsuki_vel.trait",
+      "commonTechniqueSkillId": "umbral_lance_bolt",
+      "rivalClanIds": ["cla_hoshimi"],
+      "clanMissionIds": ["mission_clan_akatsuki_oath"],
+      "bonusStat": "Willpower",
+      "bonusAmount": 6
+    },
+    {
+      "id": "cla_hoshimi",
+      "nameKey": "clan.hoshimi.name",
+      "traitDescriptionKey": "clan.hoshimi.trait",
+      "commonTechniqueSkillId": "bipolar_frostfire_wall",
+      "rivalClanIds": ["cla_akatsuki_vel"],
+      "clanMissionIds": ["mission_clan_hoshimi_star"],
+      "bonusStat": "Precision",
+      "bonusAmount": 6
+    }
+  ]
+}

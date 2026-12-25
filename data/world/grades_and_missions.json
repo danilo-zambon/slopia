@@ -1,0 +1,107 @@
+{
+  "promotions": [
+    {
+      "targetGrade": "Grade3",
+      "requiredLevel": 8,
+      "requiredMissionsCompleted": 2,
+      "examVeilId": "exam_veil_grade3",
+      "examBossTemplateId": "ruin_sentinel",
+      "examTimeLimitSeconds": 180.0
+    },
+    {
+      "targetGrade": "Grade2",
+      "requiredLevel": 16,
+      "requiredMissionsCompleted": 4,
+      "examVeilId": "exam_veil_grade2",
+      "examBossTemplateId": "cinder_acolyte",
+      "examTimeLimitSeconds": 240.0
+    },
+    {
+      "targetGrade": "Grade1",
+      "requiredLevel": 26,
+      "requiredMissionsCompleted": 7,
+      "examVeilId": "exam_veil_grade1",
+      "examBossTemplateId": "umbral_broodmother",
+      "examTimeLimitSeconds": 300.0
+    },
+    {
+      "targetGrade": "SemiSpecial",
+      "requiredLevel": 34,
+      "requiredMissionsCompleted": 10,
+      "examVeilId": "exam_veil_semi_special",
+      "examBossTemplateId": "umbral_broodmother",
+      "examTimeLimitSeconds": 300.0
+    },
+    {
+      "targetGrade": "SpecialGrade",
+      "requiredLevel": 42,
+      "requiredMissionsCompleted": 14,
+      "examVeilId": "exam_veil_special_grade",
+      "examBossTemplateId": "abyssal_archon_boss",
+      "examTimeLimitSeconds": 360.0
+    }
+  ],
+  "zoneMissions": [
+    {
+      "id": "mission_zone_fear_stalkers",
+      "zoneId": "hunt_fear_outskirts",
+      "titleKey": "mission.zone_fear_stalkers.title",
+      "descriptionKey": "mission.zone_fear_stalkers.desc",
+      "minimumGrade": "Grade4",
+      "targetMonsterTemplateId": "feral_stalker",
+      "requiredKills": 6,
+      "rewardGold": 180,
+      "rewardXp": 320,
+      "promotionPoints": 1
+    },
+    {
+      "id": "mission_zone_resentment_sentinels",
+      "zoneId": "hunt_resentment_ruins",
+      "titleKey": "mission.zone_resentment_sentinels.title",
+      "descriptionKey": "mission.zone_resentment_sentinels.desc",
+      "minimumGrade": "Grade3",
+      "targetMonsterTemplateId": "ruin_sentinel",
+      "requiredKills": 8,
+      "rewardGold": 360,
+      "rewardXp": 640,
+      "promotionPoints": 2
+    },
+    {
+      "id": "mission_zone_despair_brood",
+      "zoneId": "hunt_despair_crypt",
+      "titleKey": "mission.zone_despair_brood.title",
+      "descriptionKey": "mission.zone_despair_brood.desc",
+      "minimumGrade": "Grade2",
+      "targetMonsterTemplateId": "umbral_broodmother",
+      "requiredKills": 3,
+      "rewardGold": 750,
+      "rewardXp": 1400,
+      "promotionPoints": 3
+    },
+    {
+      "id": "mission_zone_desire_archon",
+      "zoneId": "hunt_desire_frontier",
+      "titleKey": "mission.zone_desire_archon.title",
+      "descriptionKey": "mission.zone_desire_archon.desc",
+      "minimumGrade": "Grade1",
+      "targetMonsterTemplateId": "abyssal_archon_boss",
+      "requiredKills": 1,
+      "rewardGold": 2200,
+      "rewardXp": 4500,
+      "promotionPoints": 5
+    },
+    {
+      "id": "mission_clan_kurogane_forge",
+      "zoneId": "hunt_resentment_ruins",
+      "titleKey": "mission.clan_kurogane_forge.title",
+      "descriptionKey": "mission.clan_kurogane_forge.desc",
+      "minimumGrade": "Grade4",
+      "targetMonsterTemplateId": "ruin_sentinel",
+      "requiredKills": 5,
+      "rewardGold": 280,
+      "rewardXp": 420,
+      "promotionPoints": 2,
+      "clanId": "cla_kurogane"
+    }
+  ]
+}

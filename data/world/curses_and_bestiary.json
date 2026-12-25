@@ -1,0 +1,77 @@
+{
+  "curseRules": {
+    "maxAbsorbedCursesBase": 6,
+    "maxAbsorbedCursesPerGradeStep": 2,
+    "permanentLossOnAbsorbedCurseDeath": true,
+    "bossFragmentsForSpecialRelicCraft": 5,
+    "exorcismBonusXp": 120,
+    "exorcismBonusGold": 65
+  },
+  "adaptiveBossRules": {
+    "resistanceStepPerRepeat": 0.12,
+    "maxAdaptiveResistanceCap": 0.65,
+    "adaptationDecayWindowSeconds": 20.0
+  },
+  "bestiary": [
+    {
+      "monsterTemplateId": "feral_stalker",
+      "loreKey": "bestiary.feral_stalker.lore",
+      "weaknesses": ["Thermal", "Radiant"],
+      "curseGrade": "Grade4",
+      "isCurseEntity": true,
+      "killsForStudyTier1": 5,
+      "killsForStudyTier2": 20,
+      "tier1BonusDamageRatio": 0.03,
+      "tier2BonusDamageRatio": 0.06,
+      "bossFragmentDropCount": 0
+    },
+    {
+      "monsterTemplateId": "ruin_sentinel",
+      "loreKey": "bestiary.ruin_sentinel.lore",
+      "weaknesses": ["Voltaic", "Corrosive"],
+      "curseGrade": "Grade3",
+      "isCurseEntity": true,
+      "killsForStudyTier1": 5,
+      "killsForStudyTier2": 20,
+      "tier1BonusDamageRatio": 0.03,
+      "tier2BonusDamageRatio": 0.06,
+      "bossFragmentDropCount": 0
+    },
+    {
+      "monsterTemplateId": "cinder_acolyte",
+      "loreKey": "bestiary.cinder_acolyte.lore",
+      "weaknesses": ["Cryo", "Astral"],
+      "curseGrade": "Grade2",
+      "isCurseEntity": true,
+      "killsForStudyTier1": 5,
+      "killsForStudyTier2": 18,
+      "tier1BonusDamageRatio": 0.04,
+      "tier2BonusDamageRatio": 0.07,
+      "bossFragmentDropCount": 0
+    },
+    {
+      "monsterTemplateId": "umbral_broodmother",
+      "loreKey": "bestiary.umbral_broodmother.lore",
+      "weaknesses": ["Radiant", "Thermal"],
+      "curseGrade": "Grade1",
+      "isCurseEntity": true,
+      "killsForStudyTier1": 3,
+      "killsForStudyTier2": 10,
+      "tier1BonusDamageRatio": 0.04,
+      "tier2BonusDamageRatio": 0.08,
+      "bossFragmentDropCount": 1
+    },
+    {
+      "monsterTemplateId": "abyssal_archon_boss",
+      "loreKey": "bestiary.abyssal_archon_boss.lore",
+      "weaknesses": ["Radiant", "Astral"],
+      "curseGrade": "SpecialGrade",
+      "isCurseEntity": true,
+      "killsForStudyTier1": 1,
+      "killsForStudyTier2": 5,
+      "tier1BonusDamageRatio": 0.05,
+      "tier2BonusDamageRatio": 0.09,
+      "bossFragmentDropCount": 2
+    }
+  ]
+}
