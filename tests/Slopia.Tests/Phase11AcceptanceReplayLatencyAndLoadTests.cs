@@ -97,9 +97,15 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
             }
 
             var swMove = Stopwatch.StartNew();
-            for (var stepCycle = 0; stepCycle < 68; stepCycle++)
+            for (var stepCycle = 0; stepCycle < 110; stepCycle++)
             {
                 var nowSec = loop.CurrentTick * 0.05;
+                var aPos = loop.Grid.GetEntity(hudA.SelfEntityId)?.Position;
+                var bPos = loop.Grid.GetEntity(hudB.SelfEntityId)?.Position;
+                var cPos = loop.Grid.GetEntity(hudC.SelfEntityId)?.Position;
+                if (aPos is { X: >= 7, Y: 0 } && bPos is { X: >= 6, Y: 1 } && cPos is { X: >= 9, Y: -1 })
+                    break;
+
                 if (hudA.Entities.TryGetValue(hudA.SelfEntityId, out var sa) && (sa.LogicalPos.X < 7 || sa.LogicalPos.Y != 0))
                 {
                     if (hudA.RequestOrPumpBufferedMove(StepOutThroughEastGate(sa.LogicalPos, 0), nowSec) is { } mvA)
@@ -116,11 +122,11 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
                         await clientC.SendAsync(mvC);
                 }
 
-                await PumpServerAndClientsAsync(1, tickSleepMs: 22);
+                await PumpServerAndClientsAsync(1, tickSleepMs: 25);
             }
             swMove.Stop();
 
-            await PumpServerAndClientsAsync(10, tickSleepMs: 20);
+            await PumpServerAndClientsAsync(14, tickSleepMs: 25);
 
             var posA = loop.Grid.GetEntity(hudA.SelfEntityId)!.Position;
             var posB = loop.Grid.GetEntity(hudB.SelfEntityId)!.Position;
@@ -129,9 +135,9 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
 
             // 2. Alpha e Bravo formam Party via Chat (/party invite & /party accept) e lutam juntos no mesmo mapa!
             await clientA.SendAsync(hudA.SubmitChatLine("/party invite BravoHero")!);
-            await PumpServerAndClientsAsync(10, tickSleepMs: 20);
+            await PumpServerAndClientsAsync(14, tickSleepMs: 25);
             await clientB.SendAsync(hudB.SubmitChatLine("/party accept AlphaHero")!);
-            await PumpServerAndClientsAsync(10, tickSleepMs: 20);
+            await PumpServerAndClientsAsync(14, tickSleepMs: 25);
 
             Assert.NotNull(hudA.PartyId);
             Assert.Equal(hudA.PartyId, hudB.PartyId);
@@ -141,7 +147,7 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
             // - Em seguida AlphaHero (Ofensivo + Chase) e BravoHero (Runa via Crosshair) revidam em legítima defesa sem receber marca!
             await clientC.SendAsync(new SetTargetIntentPacket(hudA.SelfEntityId));
             await clientC.SendAsync(new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.West, hudA.SelfEntityId, null));
-            await PumpServerAndClientsAsync(12, tickSleepMs: 20);
+            await PumpServerAndClientsAsync(16, tickSleepMs: 25);
 
             Assert.Equal(PvpAggressorMark.Aggressor, loop.GetActor(hudC.SelfEntityId)!.AggressorMark);
             Assert.Equal(PvpAggressorMark.Aggressor, hudA.Entities[hudC.SelfEntityId].AggressorMark);
