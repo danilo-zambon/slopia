@@ -123,6 +123,26 @@ public sealed class StudioStateStore
                     is_rollback INTEGER NOT NULL DEFAULT 0,
                     rolled_back_from_release INTEGER NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS ai_individuality_queue (
+                    queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    individuality_id TEXT NOT NULL,
+                    work_code TEXT NOT NULL,
+                    character_name TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempts_used INTEGER NOT NULL,
+                    fun_score INTEGER NOT NULL,
+                    fidelity_score INTEGER NOT NULL,
+                    unresolved_critical_uncertainties INTEGER NOT NULL DEFAULT 0,
+                    dossier_json TEXT NOT NULL,
+                    draft_json TEXT NOT NULL,
+                    stage_reports_json TEXT NOT NULL,
+                    created_at_utc TEXT NOT NULL,
+                    reviewed_by TEXT NULL,
+                    reviewed_at_utc TEXT NULL,
+                    review_notes TEXT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_ai_queue_status ON ai_individuality_queue(status, created_at_utc DESC);
                 """;
             cmd.ExecuteNonQuery();
         }
@@ -774,5 +794,107 @@ public sealed class StudioStateStore
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
         return conn;
+    }
+
+    public AiIndividualityQueueRecord EnqueueIndividualityFromPipeline(SevenStagePipelineOutcome outcome)
+    {
+        if (!outcome.EnqueuedForHumanApproval || outcome.FinalDraft is null)
+            throw new InvalidOperationException("Somente rascunhos aprovados nas Etapas 1..6 podem entrar na fila de aprovação humana.");
+
+        var now = DateTimeOffset.UtcNow;
+        var dossierJson = JsonSerializer.Serialize(outcome.Dossier, ContentBundleCompiler.JsonOptions);
+        var draftJson = JsonSerializer.Serialize(outcome.FinalDraft, ContentBundleCompiler.JsonOptions);
+        var reportsJson = JsonSerializer.Serialize(new
+        {
+            outcome.Technical,
+            outcome.Fun,
+            outcome.Fidelity,
+            outcome.Simulation,
+            outcome.AttemptHistory
+        }, ContentBundleCompiler.JsonOptions);
+
+        lock (_writeLock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO ai_individuality_queue (
+                    individuality_id, work_code, character_name, status, attempts_used,
+                    fun_score, fidelity_score, unresolved_critical_uncertainties,
+                    dossier_json, draft_json, stage_reports_json, created_at_utc
+                ) VALUES (
+                    $ind, $work, $char, $status, $attempts,
+                    $fun, $fid, $unc,
+                    $dossier, $draft, $reports, $now
+                );
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("$ind", outcome.FinalDraft.Individuality.Id);
+            cmd.Parameters.AddWithValue("$work", outcome.Dossier.WorkCode);
+            cmd.Parameters.AddWithValue("$char", outcome.Dossier.CharacterName);
+            cmd.Parameters.AddWithValue("$status", ReviewStatus.PendingReview.ToString());
+            cmd.Parameters.AddWithValue("$attempts", outcome.AttemptsUsed);
+            cmd.Parameters.AddWithValue("$fun", outcome.Fun?.FunScore ?? 0);
+            cmd.Parameters.AddWithValue("$fid", outcome.Fidelity?.FidelityScore ?? 0);
+            cmd.Parameters.AddWithValue("$unc", outcome.Fidelity?.UnresolvedCriticalUncertainties ?? 0);
+            cmd.Parameters.AddWithValue("$dossier", dossierJson);
+            cmd.Parameters.AddWithValue("$draft", draftJson);
+            cmd.Parameters.AddWithValue("$reports", reportsJson);
+            cmd.Parameters.AddWithValue("$now", now.ToString("O"));
+
+            var id = Convert.ToInt64(cmd.ExecuteScalar());
+            return new AiIndividualityQueueRecord(
+                id, outcome.FinalDraft.Individuality.Id, outcome.Dossier.WorkCode, outcome.Dossier.CharacterName,
+                ReviewStatus.PendingReview, outcome.AttemptsUsed,
+                outcome.Fun?.FunScore ?? 0, outcome.Fidelity?.FidelityScore ?? 0,
+                outcome.Fidelity?.UnresolvedCriticalUncertainties ?? 0,
+                dossierJson, draftJson, reportsJson, now, null, null, null);
+        }
+    }
+
+    public IReadOnlyList<AiIndividualityQueueRecord> ListIndividualityQueue(ReviewStatus? filterStatus = null)
+    {
+        var list = new List<AiIndividualityQueueRecord>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = filterStatus.HasValue
+            ? "SELECT queue_id, individuality_id, work_code, character_name, status, attempts_used, fun_score, fidelity_score, unresolved_critical_uncertainties, dossier_json, draft_json, stage_reports_json, created_at_utc, reviewed_by, reviewed_at_utc, review_notes FROM ai_individuality_queue WHERE status = $st ORDER BY queue_id DESC;"
+            : "SELECT queue_id, individuality_id, work_code, character_name, status, attempts_used, fun_score, fidelity_score, unresolved_critical_uncertainties, dossier_json, draft_json, stage_reports_json, created_at_utc, reviewed_by, reviewed_at_utc, review_notes FROM ai_individuality_queue ORDER BY queue_id DESC;";
+        if (filterStatus.HasValue)
+            cmd.Parameters.AddWithValue("$st", filterStatus.Value.ToString());
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new AiIndividualityQueueRecord(
+                r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3),
+                Enum.Parse<ReviewStatus>(r.GetString(4)), r.GetInt32(5), r.GetInt32(6), r.GetInt32(7),
+                r.GetInt32(8), r.GetString(9), r.GetString(10), r.GetString(11),
+                DateTimeOffset.Parse(r.GetString(12)),
+                r.IsDBNull(13) ? null : r.GetString(13),
+                r.IsDBNull(14) ? null : DateTimeOffset.Parse(r.GetString(14)),
+                r.IsDBNull(15) ? null : r.GetString(15)));
+        }
+        return list;
+    }
+
+    public bool ReviewIndividualityQueueItem(long queueId, ReviewStatus decision, string reviewer, string? notes)
+    {
+        lock (_writeLock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                UPDATE ai_individuality_queue
+                SET status = $st, reviewed_by = $rev, reviewed_at_utc = $now, review_notes = $notes
+                WHERE queue_id = $id;
+                """;
+            cmd.Parameters.AddWithValue("$st", decision.ToString());
+            cmd.Parameters.AddWithValue("$rev", reviewer);
+            cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$id", queueId);
+            return cmd.ExecuteNonQuery() > 0;
+        }
     }
 }

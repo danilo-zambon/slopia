@@ -95,6 +95,24 @@ public sealed record StudioSessionInfo(
     string CsrfToken,
     DateTimeOffset ExpiresAtUtc);
 
+public sealed record AiIndividualityQueueRecord(
+    long QueueId,
+    string IndividualityId,
+    string WorkCode,
+    string CharacterName,
+    ReviewStatus Status,
+    int AttemptsUsed,
+    int FunScore,
+    int FidelityScore,
+    int UnresolvedCriticalUncertainties,
+    string DossierJson,
+    string DraftJson,
+    string StageReportsJson,
+    DateTimeOffset CreatedAtUtc,
+    string? ReviewedBy,
+    DateTimeOffset? ReviewedAtUtc,
+    string? ReviewNotes);
+
 public sealed record StudioWebOptions(
     string DataDirectory,
     string PrivateReferencesDirectory,

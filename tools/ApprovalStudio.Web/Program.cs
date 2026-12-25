@@ -302,6 +302,23 @@ public static class Program
             return diff is null ? Results.NotFound(new { error = "Versões não encontradas para comparação." }) : Results.Ok(diff);
         });
 
+        app.MapGet("/api/ai-queue", (string? status, StudioStateStore store) =>
+        {
+            ReviewStatus? parsed = Enum.TryParse<ReviewStatus>(status, true, out var st) ? st : null;
+            var items = store.ListIndividualityQueue(parsed);
+            return Results.Ok(new { total = items.Count, items });
+        });
+
+        app.MapPost("/api/ai-queue/{queueId:long}/review", (long queueId, SkillReviewRequest req, HttpContext ctx, StudioStateStore store) =>
+        {
+            var session = (StudioSessionInfo)ctx.Items["StudioSession"]!;
+            if (req.Decision is not (ReviewStatus.Approved or ReviewStatus.Rejected or ReviewStatus.Deferred))
+                return Results.BadRequest(new { error = "Decisão inválida. Use Approved, Rejected ou Deferred." });
+
+            var updated = store.ReviewIndividualityQueueItem(queueId, req.Decision, session.Username, req.Notes);
+            return updated ? Results.Ok(new { queueId, decision = req.Decision }) : Results.NotFound(new { error = "Item não encontrado na fila." });
+        });
+
         app.MapGet("/api/nodes", (StudioStateStore store, PackedBundlePayload basePayload) =>
         {
             var reviews = store.GetAllNodeReviews();
