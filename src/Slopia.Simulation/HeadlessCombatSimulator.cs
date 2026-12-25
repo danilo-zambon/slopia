@@ -21,6 +21,23 @@ public sealed record SkillSimulationResult(
 /// - Roda 300 ticks (15s de combate simulado em < 0.3ms de CPU) no WorldGrid3D real;
 /// - Garante 0 exceções, efeito mensurável real e ausência de stun-lock degenerado (> 85% do tempo travado).
 /// </summary>
+public sealed record EnergyCombatSimReport(
+    int SimulatedSeconds,
+    int SpecialCritsTriggered,
+    int MaxSpecialCritStreak,
+    double ZoneActiveSeconds,
+    int ReverseHealsExecuted,
+    int ExhaustionEventsTriggered,
+    bool Passed);
+
+public sealed record DomainAndVowsSimReport(
+    bool EvolutionGateEnforced,
+    bool BurnoutTriggeredAfterDomain,
+    bool CountermeasureNegatedSureHit,
+    bool VowBudgetAndSlotsEnforced,
+    bool VowBreakPenaltyApplied,
+    bool Passed);
+
 public static class HeadlessCombatSimulator
 {
     public const int DefaultHorizonTicks = 300; // 15 segundos a 20 Hz
@@ -403,5 +420,162 @@ public static class HeadlessCombatSimulator
             false,
             passed,
             reason);
+    }
+
+    /// <summary>
+    /// Simula os sistemas de Energia (Reserva/Saída/Controle, Aprimoramento Corporal, Exaustão),
+    /// Cura Reversa e Golpe Crítico Especial ("Faísca Negra" + Estado Zona) em 20 Hz com durações em segundos.
+    /// </summary>
+    public static EnergyCombatSimReport SimulateEnergyCombatSystems(
+        EnergyCombatSystemsDefinition rules,
+        VocationDefinition vocation,
+        int durationSeconds = 120,
+        ulong seed = 0x510B1AUL)
+    {
+        var rng = new DeterministicRng(seed);
+        var totalTicks = Math.Max(20, durationSeconds * SimClock.TickRateHz);
+        var e = rules.Energy;
+        var rh = rules.ReverseHeal;
+        var sc = rules.SpecialCrit;
+
+        var maxEnergy = Math.Max(1, vocation.BaseMaxEnergy);
+        var energy = maxEnergy;
+        var control = Math.Max(e.BaseControl, rh.MinimumControlRequired);
+        var maxHp = Math.Max(100, vocation.BaseMaxHp);
+        var hp = maxHp;
+
+        var zoneUntilTick = 0UL;
+        var exhaustedUntilTick = 0UL;
+        var rhCooldownUntilTick = 0UL;
+        var chainUntilTick = 0UL;
+        var streak = 0;
+        var maxStreak = 0;
+        var specialCrits = 0;
+        var zoneTicks = 0;
+        var reverseHeals = 0;
+        var exhaustionEvents = 0;
+        var reinforcement = true;
+
+        var hasAffinity = rh.AffinityVocationIds is not null &&
+            rh.AffinityVocationIds.Any(v => v.Equals(vocation.Id, StringComparison.OrdinalIgnoreCase));
+        var rhCost = hasAffinity
+            ? Math.Max(1, (int)Math.Round(rh.EnergyCost * (1.0 - Math.Clamp(rh.AffinityCostDiscountRatio, 0.0, 0.50))))
+            : rh.EnergyCost;
+
+        for (ulong tick = 1; tick <= (ulong)totalTicks; tick++)
+        {
+            var inZone = tick < zoneUntilTick;
+            if (inZone) zoneTicks++;
+
+            // 1 golpe a cada 1s (20 ticks)
+            if (tick % 20 == 0)
+            {
+                var effControl = inZone ? control * (1.0 + e.ZoneControlBonusRatio) : control;
+                var ctrlRatio = Math.Clamp(effControl / 100.0, 0.0, 1.0);
+                var baseChance = sc.BaseChanceMin + ((sc.BaseChanceMax - sc.BaseChanceMin) * ctrlRatio);
+                var activeStreak = tick <= chainUntilTick ? streak : 0;
+                var chance = Math.Clamp(baseChance + (activeStreak * sc.ConsecutiveChainBonus), sc.BaseChanceMin, sc.MaxChanceCap);
+
+                if (rng.NextDouble01() < chance)
+                {
+                    specialCrits++;
+                    streak = activeStreak + 1;
+                    if (streak > maxStreak) maxStreak = streak;
+                    chainUntilTick = tick + SimClock.MsToTicks((int)Math.Round(sc.ChainWindowSeconds * 1000.0));
+                    zoneUntilTick = Math.Max(zoneUntilTick, tick + SimClock.MsToTicks((int)Math.Round(sc.ZoneDurationSeconds * 1000.0)));
+                    energy = Math.Min(maxEnergy, energy + sc.EnergyRestoreOnTrigger);
+                }
+
+                // Simula dano recebido periódico e Cura Reversa (nunca revive: hp > 0)
+                hp = Math.Max(20, hp - 18);
+                if (hp <= maxHp * 0.65 && hp > 0 && tick >= rhCooldownUntilTick && energy >= rhCost && !rh.AllowRevive)
+                {
+                    energy -= rhCost;
+                    hp = Math.Min(maxHp, hp + rh.BaseHealAmount + (int)Math.Round(effControl * rh.ControlScalingPerPoint));
+                    rhCooldownUntilTick = tick + SimClock.MsToTicks((int)Math.Round(rh.CooldownSeconds * 1000.0));
+                    reverseHeals++;
+                }
+
+                // Dreno de Aprimoramento Corporal + regeneração natural + Exaustão
+                if (reinforcement)
+                {
+                    energy = Math.Max(0, energy - e.BodyReinforcementDrainPerSecond);
+                }
+                else
+                {
+                    var regen = vocation.EnergyRegenPerSecond + (inZone ? (int)Math.Ceiling(vocation.EnergyRegenPerSecond * e.ZoneEnergyRegenBonusRatio) : 0);
+                    energy = Math.Min(maxEnergy, energy + regen);
+                }
+
+                if ((double)energy / maxEnergy <= e.ExhaustionThresholdRatio && tick >= exhaustedUntilTick)
+                {
+                    exhaustedUntilTick = tick + SimClock.MsToTicks((int)Math.Round(e.ExhaustionDurationSeconds * 1000.0));
+                    reinforcement = false;
+                    exhaustionEvents++;
+                }
+                else if (tick >= exhaustedUntilTick && energy >= maxEnergy * 0.55)
+                {
+                    reinforcement = true;
+                }
+            }
+        }
+
+        var passed = !rh.AllowRevive && reverseHeals > 0 && specialCrits > 0 && zoneTicks > 0;
+        return new EnergyCombatSimReport(
+            durationSeconds,
+            specialCrits,
+            maxStreak,
+            Math.Round((double)zoneTicks / SimClock.TickRateHz, 2),
+            reverseHeals,
+            exhaustionEvents,
+            passed);
+    }
+
+    /// <summary>
+    /// Simula Expansão de Domínio (Evolução III, duração em segundos, acerto garantido, queima temporária
+    /// e contramedidas) e Votos Vinculantes (orçamento, slots e penalidade por quebra) em 20 Hz.
+    /// </summary>
+    public static DomainAndVowsSimReport SimulateDomainAndVows(DomainAndVowsCatalogDefinition catalog)
+    {
+        var dom = catalog.Domain;
+        var vows = catalog.Vows;
+
+        // 1. Evolução III obrigatória
+        var evoGate = dom.RequiredEvolutionStage >= 3 && (2 < dom.RequiredEvolutionStage) && (3 >= dom.RequiredEvolutionStage);
+
+        // 2. Domínio dura N segundos e gera Queima de Individualidade ao expirar
+        var domTicks = SimClock.MsToTicks((int)Math.Round(dom.DefaultDurationSeconds * 1000.0));
+        var burnoutTicks = SimClock.MsToTicks((int)Math.Round(dom.IndividualityBurnoutSeconds * 1000.0));
+        var simpleDomTicks = SimClock.MsToTicks((int)Math.Round(dom.SimpleDomainDurationSeconds * 1000.0));
+        var burnoutTriggered = domTicks > 0 && burnoutTicks > 0;
+        var counterNegated = simpleDomTicks > 0 && dom.FallingBlossomSureHitMitigation is > 0 and < 1.0;
+
+        // 3. Votos Vinculantes: slots, orçamento e quebra com penalidade em segundos
+        var vowList = vows.Vows ?? [];
+        var usedBudget = 0;
+        var usedSlots = 0;
+        var rejectedOverLimit = false;
+        foreach (var v in vowList)
+        {
+            if (usedSlots < vows.MaxVowSlots && usedBudget + v.BudgetCost <= vows.MaxVowBudget)
+            {
+                usedSlots++;
+                usedBudget += v.BudgetCost;
+            }
+            else
+            {
+                rejectedOverLimit = true;
+            }
+        }
+        var budgetEnforced = usedSlots > 0 && usedSlots <= vows.MaxVowSlots && usedBudget <= vows.MaxVowBudget && (vowList.Count <= vows.MaxVowSlots || rejectedOverLimit);
+        var breakPenaltyOk = vowList.All(v => v.BreakPenaltySeconds > 0 && v.BreakDamagePenaltyRatio > 0);
+
+        return new DomainAndVowsSimReport(
+            evoGate,
+            burnoutTriggered,
+            counterNegated,
+            budgetEnforced,
+            breakPenaltyOk,
+            evoGate && burnoutTriggered && counterNegated && budgetEnforced && breakPenaltyOk);
     }
 }

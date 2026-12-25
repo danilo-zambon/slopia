@@ -1114,6 +1114,14 @@ public sealed partial class AuthoritativeWorldLoop
         if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
             return;
 
+        // Expansão de Domínio exige Evolução III e não pode ser conjurada sob Queima de Individualidade ou Exaustão.
+        if (skill.Targeting == SpatialTargetingMode.SpatialDomain && !CanCastSpatialDomain(actor, content))
+            return;
+
+        // Durante Queima de Individualidade pós-Domínio, skills de árvore (técnica inata) ficam temporariamente bloqueadas.
+        if (skill.Scope == SkillScope.Tree && IsHumanPlayer(actor) && actor.IsIndividualityBurnedOut(CurrentTick))
+            return;
+
         var body = _grid.GetEntity(actor.EntityId);
         if (body is null)
             return;
@@ -1384,6 +1392,7 @@ public sealed partial class AuthoritativeWorldLoop
         ExecuteComposablePiecesForCast(actor, body, skill, cast, primaryTarget, affectedTiles, hitTargets, content, outbox);
 
         actor.LastCastSkillId = skill.Id;
+        RevealTechniqueInPublicProfile(actor, skill.Id);
         actor.NextCastPotencyAmplifier = 1.0;
         actor.NextCastRangeBonusSqm = 0;
         if (isOffensive)
@@ -1906,6 +1915,8 @@ public sealed partial class AuthoritativeWorldLoop
             var dom = _activeDomains[i];
             if (CurrentTick >= dom.ExpiresAtTick || !_actors.ContainsKey(dom.OwnerEntityId))
             {
+                if (_actors.TryGetValue(dom.OwnerEntityId, out var expiredOwner))
+                    TriggerPostDomainBurnout(expiredOwner, _contentStore.Current, outbox);
                 _activeDomains.RemoveAt(i);
                 removedDomain = true;
                 continue;
@@ -2343,7 +2354,23 @@ public sealed partial class AuthoritativeWorldLoop
             FireReactiveTrigger(target, SkillTriggerKind.OnParrySuccess, attacker, content, outbox);
         }
 
+        if (isDomainSureHit && !ApplyDomainCountermeasureToSureHit(target, content, ref rawDamage))
+            return;
+
         var effectiveDefense = bypassArmorAndShield ? 0.0 : (target.BaseDefense * defenseStanceMult);
+        if (target.BodyReinforcementActive && !bypassArmorAndShield)
+            effectiveDefense *= 1.0 + content.EnergyCombatSystems.Energy.BodyReinforcementDefenseBonus;
+
+        mult *= GetActiveCatalogVowDamageMultiplier(attacker, content);
+        mult *= GetBestiaryBonusDamageMultiplier(attacker, target, content);
+        if (target.IsBoss)
+        {
+            var sigKey = !string.IsNullOrWhiteSpace(attacker.LastCastSkillId)
+                ? $"skill:{attacker.LastCastSkillId}"
+                : $"elem:{element}";
+            mult *= ComputeAndAdvanceAdaptiveBossMultiplier(target, sigKey, content);
+        }
+        _ = TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox);
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
@@ -2717,6 +2744,8 @@ public sealed partial class AuthoritativeWorldLoop
             var inPz = _grid.IsProtectionZone(pos);
             var hpRegen = inPz ? 8 : 2;
             var resRegen = CurrentTick < actor.PowerNullifiedUntilTick ? 0 : (inPz ? 10 : 5);
+
+            StepEnergySystemsPerSecond(actor, _contentStore.Current, outbox);
 
             if (actor.Hp < actor.MaxHp || actor.PrimaryResource < actor.MaxPrimaryResource)
             {

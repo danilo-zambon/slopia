@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Slopia.Content;
+using Slopia.Contracts;
 
 namespace Slopia.Simulation;
 
@@ -114,6 +115,72 @@ public static class SixPathTreeEngine
         var canonical = $"{characterId}|{vocationId}|{string.Join(",", individualityIds.OrderBy(i => i, StringComparer.Ordinal))}|{serverSalt}";
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         return BitConverter.ToUInt64(hash, 0);
+    }
+
+    /// <summary>
+    /// Sorteia deterministicamente a Origem do personagem seguindo os pesos em dados (80% Comum, 14% Clã, 4% Receptáculo, 2% Restrição Celeste).
+    /// </summary>
+    public static CharacterOriginKind RollCharacterOriginDeterministic(
+        OriginsAndClansCatalogDefinition catalog,
+        DeterministicRng rng)
+    {
+        if (catalog.Origins.Count == 0)
+            return CharacterOriginKind.Common;
+
+        var totalWeight = catalog.Origins.Sum(o => Math.Max(0.0, o.ProbabilityWeight));
+        if (totalWeight <= 0)
+            return CharacterOriginKind.Common;
+
+        var roll = rng.NextDouble01() * totalWeight;
+        var acc = 0.0;
+        foreach (var orig in catalog.Origins)
+        {
+            acc += Math.Max(0.0, orig.ProbabilityWeight);
+            if (roll <= acc)
+                return orig.Origin;
+        }
+
+        return catalog.Origins[^1].Origin;
+    }
+
+    public static ClanDefinition? RollClanDeterministic(
+        OriginsAndClansCatalogDefinition catalog,
+        DeterministicRng rng)
+    {
+        if (catalog.Clans.Count == 0)
+            return null;
+        return catalog.Clans[rng.NextInt(0, catalog.Clans.Count)];
+    }
+
+    public static bool IsPhysicalIndividuality(IndividualityDefinition ind) =>
+        ind.IsPhysicalOnly ||
+        ind.PowerSourceId.Equals("iron_physique", StringComparison.Ordinal) ||
+        ind.PowerSourceId.Equals("breath_cadence", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Sorteia individualidades respeitando a Origem: Restrição Celeste recebe APENAS individualidades físicas.
+    /// </summary>
+    public static IReadOnlyList<string> RollIndividualitiesForOrigin(
+        CharacterOriginKind origin,
+        int desiredCount,
+        ImmutableWorldContent content,
+        DeterministicRng rng)
+    {
+        var candidates = content.Individualities.Values
+            .Where(ind => origin != CharacterOriginKind.CelestialRestriction || IsPhysicalIndividuality(ind))
+            .OrderBy(ind => ind.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var targetCount = Math.Clamp(desiredCount, content.TreeRules.MinIndividualities, Math.Min(content.TreeRules.MaxIndividualities, candidates.Count));
+        var chosen = new List<string>(targetCount);
+        for (var i = 0; i < targetCount && candidates.Count > 0; i++)
+        {
+            var idx = rng.NextInt(0, candidates.Count);
+            chosen.Add(candidates[idx].Id);
+            candidates.RemoveAt(idx);
+        }
+
+        return chosen;
     }
 
     /// <summary>
