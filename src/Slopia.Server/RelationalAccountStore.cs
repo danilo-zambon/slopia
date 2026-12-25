@@ -43,7 +43,7 @@ public sealed record StoredCharacterItem(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 4;
+    private const int CurrentSchemaVersion = 5;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -237,6 +237,50 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                         THEN RAISE(ABORT, 'Skill vinculada a item não pode mudar para scope=Tree.')
                     END;
                 END;
+
+                PRAGMA user_version = 4;
+                """;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 4;
+        }
+
+        if (version < 5)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "origin_kind", "TEXT NOT NULL DEFAULT 'Common'");
+            EnsureColumnExists(conn, tx, "characters", "clan_id", "TEXT NULL");
+            EnsureColumnExists(conn, tx, "characters", "character_grade", "TEXT NOT NULL DEFAULT 'Grade4'");
+            EnsureColumnExists(conn, tx, "characters", "active_vows_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "completed_missions_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "boss_fragments", "INTEGER NOT NULL DEFAULT 0");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS character_absorbed_curses (
+                    curse_instance_id TEXT PRIMARY KEY,
+                    character_id TEXT NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+                    monster_template_id TEXT NOT NULL,
+                    curse_grade TEXT NOT NULL,
+                    absorbed_at_utc TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_absorbed_curses_owner ON character_absorbed_curses(character_id);
+
+                CREATE TABLE IF NOT EXISTS character_bestiary_entries (
+                    character_id TEXT NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+                    monster_template_id TEXT NOT NULL,
+                    kill_count INTEGER NOT NULL DEFAULT 0,
+                    exorcised_count INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (character_id, monster_template_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS character_public_revealed_techniques (
+                    character_id TEXT NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+                    skill_id TEXT NOT NULL,
+                    revealed_at_utc TEXT NOT NULL,
+                    PRIMARY KEY (character_id, skill_id)
+                );
 
                 PRAGMA user_version = {CurrentSchemaVersion};
                 """;

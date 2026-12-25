@@ -109,6 +109,69 @@ public sealed class ActiveRaidInstance
 public sealed record RaidEntryResult(bool Entered, string Message, ActiveRaidInstance? Instance);
 public sealed record RaidCompletionResult(bool Completed, string Message, int GoldPerPlayer, IReadOnlyList<string> RewardItemIds, DateTimeOffset LockoutUntilUtc);
 
+public sealed record ActiveVeilInstance(
+    string VeilInstanceId,
+    VeilScopeKind Scope,
+    string DefinitionId,
+    AuthoritativeWorldLoop Loop,
+    IReadOnlyList<string> ParticipantCharacterIds,
+    double TimeLimitSeconds,
+    DateTimeOffset CreatedAtUtc);
+
+/// <summary>
+/// Gerenciador de Áreas Isoladas ("Véus"):
+/// Regra inviolável — Véus valem EXCLUSIVAMENTE para Raids e Exames de Promoção de Grau.
+/// </summary>
+public sealed class VeilInstanceManager
+{
+    private readonly HotReloadContentStore _contentStore;
+    private readonly Dictionary<string, ActiveVeilInstance> _activeVeils = new(StringComparer.Ordinal);
+
+    public VeilInstanceManager(HotReloadContentStore contentStore)
+    {
+        _contentStore = contentStore;
+    }
+
+    public IReadOnlyCollection<ActiveVeilInstance> ActiveVeils => _activeVeils.Values;
+
+    public (bool Created, string Message, ActiveVeilInstance? Veil) TryCreateVeil(
+        VeilScopeKind scope,
+        string definitionId,
+        IReadOnlyList<string> participantCharacterIds,
+        ulong rngSeed = 0x5E11UL)
+    {
+        if (scope is not (VeilScopeKind.Raid or VeilScopeKind.PromotionExam))
+            return (false, "Áreas isoladas (Véus) são permitidas exclusivamente para Raids e Exames de Promoção.", null);
+
+        if (participantCharacterIds.Count == 0)
+            return (false, "Participantes obrigatórios para erguer um Véu.", null);
+
+        var content = _contentStore.Current;
+        double timeLimitSec;
+        if (scope == VeilScopeKind.Raid)
+        {
+            if (!content.InstancedRaids.ContainsKey(definitionId))
+                return (false, $"Raid '{definitionId}' não encontrada para criação do Véu.", null);
+            timeLimitSec = 1800.0;
+        }
+        else
+        {
+            var exam = content.GradesAndMissions.Promotions.FirstOrDefault(p => p.ExamVeilId.Equals(definitionId, StringComparison.Ordinal));
+            if (exam is null)
+                return (false, $"Exame de Promoção '{definitionId}' não encontrado para criação do Véu.", null);
+            timeLimitSec = exam.ExamTimeLimitSeconds;
+        }
+
+        var veilId = $"veil_{scope.ToString().ToLowerInvariant()}_{Guid.NewGuid():N}"[..24];
+        var loop = new AuthoritativeWorldLoop(_contentStore, rngSeed: rngSeed);
+        var instance = new ActiveVeilInstance(veilId, scope, definitionId, loop, participantCharacterIds, timeLimitSec, DateTimeOffset.UtcNow);
+        _activeVeils[veilId] = instance;
+        return (true, $"Véu '{veilId}' ({scope}) erguido por até {timeLimitSec:0.#}s.", instance);
+    }
+
+    public bool CloseVeil(string veilInstanceId) => _activeVeils.Remove(veilInstanceId);
+}
+
 /// <summary>
 /// Gerenciador de Raids Instanciadas por Portal:
 /// - Valida requisitos de nível, grupo (Party), chave opcional e trava de tempo (lockout) persistida em SQLite;
