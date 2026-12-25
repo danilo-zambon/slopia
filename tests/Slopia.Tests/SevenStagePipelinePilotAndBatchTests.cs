@@ -52,7 +52,7 @@ public sealed class SevenStagePipelinePilotAndBatchTests(ITestOutputHelper outpu
         string[] works =
         [
             "jjk", "hxh", "bleach", "black_clover", "jjk_modulo", "one_piece", "frieren", "demon_slayer", "naruto",
-            "jojo", "chainsaw_man", "mha", "mashle", "berserk", "akashic_records", "tower_of_god", "tensura", "solo_leveling"
+            "jojo", "chainsaw_man", "mha", "mashle", "berserk", "akashic", "tog", "slime", "solo_leveling"
         ];
         var list = new List<CharacterDossierSheet>
         {
