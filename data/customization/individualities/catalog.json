@@ -1,0 +1,254 @@
+﻿[
+    {
+        "id":  "ind_veia_infinita",
+        "nameKey":  "ind.ind_veia_infinita.name",
+        "fantasySummaryKey":  "ind.ind_veia_infinita.summary",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "veia_convergencia",
+                           "veia_fenda_ritual",
+                           "veia_juramento_dominio"
+                       ]
+    },
+    {
+        "id":  "ind_trama_voto",
+        "nameKey":  "ind.ind_trama_voto.name",
+        "fantasySummaryKey":  "ind.ind_trama_voto.summary",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "trama_contrato_corrente",
+                           "trama_elasticidade_ardil",
+                           "trama_relampago_instinto"
+                       ]
+    },
+    {
+        "id":  "ind_lamina_espirito",
+        "nameKey":  "ind.ind_lamina_espirito.name",
+        "fantasySummaryKey":  "ind.ind_lamina_espirito.summary",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "lamina_corte_crescente",
+                           "lamina_espelho_alma",
+                           "lamina_furia_bruta"
+                       ]
+    },
+    {
+        "id":  "ind_grimorio_nulo",
+        "nameKey":  "ind.ind_grimorio_nulo.name",
+        "fantasySummaryKey":  "ind.ind_grimorio_nulo.summary",
+        "powerSourceId":  "null_grimoire",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "grimorio_anulador",
+                           "grimorio_fenda_espacial",
+                           "grimorio_ciclone_astral"
+                       ]
+    },
+    {
+        "id":  "ind_circuito_modulo",
+        "nameKey":  "ind.ind_circuito_modulo.name",
+        "fantasySummaryKey":  "ind.ind_circuito_modulo.summary",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade1",
+        "rollWeight":  1.15,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "modulo_ressonancia_dupla",
+                           "modulo_totem_heranca",
+                           "modulo_eco_reverso"
+                       ]
+    },
+    {
+        "id":  "ind_vontade_mares",
+        "nameKey":  "ind.ind_vontade_mares.name",
+        "fantasySummaryKey":  "ind.ind_vontade_mares.summary",
+        "powerSourceId":  "iron_physique",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "mares_punho_elastico",
+                           "mares_tres_laminas",
+                           "mares_pulso_soberano"
+                       ]
+    },
+    {
+        "id":  "ind_lexico_milenar",
+        "nameKey":  "ind.ind_lexico_milenar.name",
+        "fantasySummaryKey":  "ind.ind_lexico_milenar.summary",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "lexico_lanca_pura",
+                           "lexico_barreira_hex",
+                           "lexico_supressao"
+                       ]
+    },
+    {
+        "id":  "ind_cadencia_solar",
+        "nameKey":  "ind.ind_cadencia_solar.name",
+        "fantasySummaryKey":  "ind.ind_cadencia_solar.summary",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "cadencia_valsa_brasas",
+                           "cadencia_passo_trovao",
+                           "cadencia_guarda_espelho"
+                       ]
+    },
+    {
+        "id":  "ind_selos_espiral",
+        "nameKey":  "ind.ind_selos_espiral.name",
+        "fantasySummaryKey":  "ind.ind_selos_espiral.summary",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "espiral_vortice",
+                           "espiral_simulacro",
+                           "espiral_olho_espelho"
+                       ]
+    },
+    {
+        "id":  "ind_relogio_astral",
+        "nameKey":  "ind.ind_relogio_astral.name",
+        "fantasySummaryKey":  "ind.ind_relogio_astral.summary",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "relogio_parada_pendulo",
+                           "relogio_guardiao_punho",
+                           "relogio_destino_reverso"
+                       ]
+    },
+    {
+        "id":  "ind_pacto_serra",
+        "nameKey":  "ind.ind_pacto_serra.name",
+        "fantasySummaryKey":  "ind.ind_pacto_serra.summary",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "serra_frenesi_sangue",
+                           "serra_corrente_dominio",
+                           "serra_carapaca_feroz"
+                       ]
+    },
+    {
+        "id":  "ind_legado_cinetico",
+        "nameKey":  "ind.ind_legado_cinetico.name",
+        "fantasySummaryKey":  "ind.ind_legado_cinetico.summary",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "cinetico_valvula",
+                           "cinetico_gelo_chama",
+                           "cinetico_permeacao"
+                       ]
+    },
+    {
+        "id":  "ind_forca_absoluta",
+        "nameKey":  "ind.ind_forca_absoluta.name",
+        "fantasySummaryKey":  "ind.ind_forca_absoluta.summary",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "absoluta_catapulta",
+                           "absoluta_muralha",
+                           "absoluta_rajada"
+                       ]
+    },
+    {
+        "id":  "ind_armadura_cicatriz",
+        "nameKey":  "ind.ind_armadura_cicatriz.name",
+        "fantasySummaryKey":  "ind.ind_armadura_cicatriz.summary",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "cicatriz_espada_colossal",
+                           "cicatriz_furia_carmesim",
+                           "cicatriz_marca_sobrevivente"
+                       ]
+    },
+    {
+        "id":  "ind_verso_alterado",
+        "nameKey":  "ind.ind_verso_alterado.name",
+        "fantasySummaryKey":  "ind.ind_verso_alterado.summary",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade2",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "verso_silencio",
+                           "verso_disparo_rapido",
+                           "verso_teia_engano"
+                       ]
+    },
+    {
+        "id":  "ind_torre_corrente",
+        "nameKey":  "ind.ind_torre_corrente.name",
+        "fantasySummaryKey":  "ind.ind_torre_corrente.summary",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade1",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "torre_orbe_correnteza",
+                           "torre_farol_cubo",
+                           "torre_lanca_agulha"
+                       ]
+    },
+    {
+        "id":  "ind_nucleo_voraz",
+        "nameKey":  "ind.ind_nucleo_voraz.name",
+        "fantasySummaryKey":  "ind.ind_nucleo_voraz.summary",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "voraz_bolso_assimilacao",
+                           "voraz_lente_axioma",
+                           "voraz_outorga_soberana"
+                       ]
+    },
+    {
+        "id":  "ind_legiao_monarca",
+        "nameKey":  "ind.ind_legiao_monarca.name",
+        "fantasySummaryKey":  "ind.ind_legiao_monarca.summary",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "SpecialGrade",
+        "rollWeight":  1,
+        "priorityTier":  2,
+        "variantIds":  [
+                           "monarca_extracao",
+                           "monarca_garra_invisivel",
+                           "monarca_manto_predador"
+                       ]
+    }
+]

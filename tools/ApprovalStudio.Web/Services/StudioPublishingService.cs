@@ -121,6 +121,45 @@ public sealed class StudioPublishingService
                 blockingErrors.Add($"Árvore '{group.Key}' bloqueada: {blockingNodes.Count} nó(s) pendente(s) ({string.Join(", ", blockingNodes)}).");
         }
 
+        // Verifica também integridade das variantes de 75 nós das Individualidades (skills concedidas devem estar aprovadas)
+        if (_basePayload.TreeVariants is { Count: > 0 })
+        {
+            foreach (var variant in _basePayload.TreeVariants.Where(v => v.IsApproved))
+            {
+                var blockingNodes = new List<string>();
+                var reasons = new List<string>();
+                var approvedNodes = 0;
+
+                foreach (var node in variant.Nodes)
+                {
+                    var skillOk = true;
+                    if (!string.IsNullOrWhiteSpace(node.GrantedSkillId))
+                    {
+                        if (!readySkills.ContainsKey(node.GrantedSkillId))
+                        {
+                            skillOk = false;
+                            reasons.Add($"Nó '{node.NodeId}' concede skill '{node.GrantedSkillId}' ainda não aprovada.");
+                        }
+                        else if (latestBySkill.TryGetValue(node.GrantedSkillId, out var ls) && ls.Status is ReviewStatus.Rejected)
+                        {
+                            skillOk = false;
+                            reasons.Add($"Nó '{node.NodeId}' concede skill '{node.GrantedSkillId}' rejeitada.");
+                        }
+                    }
+
+                    if (skillOk)
+                        approvedNodes++;
+                    else
+                        blockingNodes.Add(node.NodeId);
+                }
+
+                var isReady = blockingNodes.Count == 0;
+                trees.Add(new TreePublishReadiness(variant.VariantId, isReady, variant.Nodes.Count, approvedNodes, blockingNodes, reasons));
+                if (!isReady)
+                    blockingErrors.Add($"Variante '{variant.VariantId}' bloqueada: {blockingNodes.Count} nó(s) com skill pendente/rejeitada.");
+            }
+        }
+
         var canPublish = blockingErrors.Count == 0 && readySkills.Count > 0;
         return new PublishReadinessReport(canPublish, readySkills.Count, pendingCount, trees, blockingErrors);
     }

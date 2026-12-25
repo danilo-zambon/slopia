@@ -41,7 +41,25 @@ public static class ApprovalPipeline
             payload.ResolutionPriorities,
             payload.SafetyLimits,
             payload.ContextPolicies,
-            payload.TerrainReactions);
+            payload.TerrainReactions,
+            payload.Vocations,
+            payload.Individualities,
+            payload.TreeVariants,
+            payload.TreeRules);
+
+        var allErrors = new List<ContentValidationError>(schemaErrors);
+        if (payload.TreeVariants is { Count: > 0 })
+        {
+            var allBridges = payload.TreeVariants.SelectMany(v => v.Bridges).ToList();
+            var cycleCheck = SixPathTreeEngine.DetectBridgeCycles(allBridges);
+            if (cycleCheck.HasCycle)
+            {
+                allErrors.Add(new ContentValidationError(
+                    "bridge_nodes",
+                    cycleCheck.CyclePaths[0][0],
+                    $"Ciclo infinito global detectado entre pontes: {string.Join(" -> ", cycleCheck.CyclePaths[0])}"));
+            }
+        }
 
         var ipLeaks = IpLeakScanner.ScanPayload(payload);
 
@@ -64,12 +82,12 @@ public static class ApprovalPipeline
             simResults.Add(HeadlessCombatSimulator.SimulateSkill(skill, masksById));
         }
 
-        var approved = schemaErrors.Count == 0
+        var approved = allErrors.Count == 0
             && ipLeaks.Count == 0
             && powerEvals.All(e => e.IsApproved)
             && simResults.All(s => s.Passed);
 
-        return new BundleApprovalReport(approved, schemaErrors, ipLeaks, powerEvals, simResults);
+        return new BundleApprovalReport(approved, allErrors, ipLeaks, powerEvals, simResults);
     }
 
     public static (byte[] PakBytes, string Sha256Hex, BundleApprovalReport Report) ApproveAndCompile(PackedBundlePayload payload)

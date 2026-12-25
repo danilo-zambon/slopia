@@ -93,6 +93,30 @@ public static class IpLeakScanner
                 ScanText($"hunt_zone:{hz.Id}", hz.Id, findings);
         }
 
+        if (payload.Vocations is not null)
+        {
+            foreach (var voc in payload.Vocations)
+                ScanText($"vocation:{voc.Id}", voc.Id, findings);
+        }
+
+        if (payload.Individualities is not null)
+        {
+            foreach (var ind in payload.Individualities)
+                ScanText($"individuality:{ind.Id}", ind.Id, findings);
+        }
+
+        if (payload.TreeVariants is not null)
+        {
+            foreach (var tv in payload.TreeVariants)
+            {
+                ScanText($"tree_variant:{tv.VariantId}", tv.VariantId, findings);
+                foreach (var node in tv.Nodes)
+                    ScanText($"variant_node:{node.NodeId}", node.NodeId, findings);
+                foreach (var br in tv.Bridges)
+                    ScanText($"bridge_node:{br.BridgeId}", br.BridgeId, findings);
+            }
+        }
+
         return findings;
     }
 
