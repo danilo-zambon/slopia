@@ -1,0 +1,60 @@
+[
+  {
+    "id": "crypt_of_dread",
+    "nameKey": "dungeon.crypt_of_dread.name",
+    "emotion": "Fear",
+    "surfaceEntrance": { "x": 18, "y": 8, "z": 0 },
+    "floorCount": 3,
+    "minLevel": 10,
+    "bossTemplateId": "umbral_broodmother",
+    "keyDoors": [
+      { "doorId": "dread_iron_gate", "position": { "x": 22, "y": 8, "z": -1 }, "requiredKeyItemId": "crimson_katana_1h" }
+    ],
+    "puzzles": [
+      {
+        "puzzleId": "dread_twin_plates",
+        "switchTiles": [{ "x": 23, "y": 6, "z": -2 }, { "x": 23, "y": 10, "z": -2 }],
+        "gateTile": { "x": 26, "y": 8, "z": -2 },
+        "requireSimultaneous": false
+      }
+    ]
+  },
+  {
+    "id": "vault_of_resentment",
+    "nameKey": "dungeon.vault_of_resentment.name",
+    "emotion": "Resentment",
+    "surfaceEntrance": { "x": -18, "y": 12, "z": 0 },
+    "floorCount": 3,
+    "minLevel": 25,
+    "bossTemplateId": "abyssal_archon_boss",
+    "keyDoors": [
+      { "doorId": "resentment_seal", "position": { "x": -14, "y": 12, "z": -1 }, "requiredKeyItemId": "obsidian_tower_shield" }
+    ],
+    "puzzles": [
+      {
+        "puzzleId": "resentment_tri_switch",
+        "switchTiles": [{ "x": -13, "y": 10, "z": -2 }, { "x": -13, "y": 14, "z": -2 }],
+        "gateTile": { "x": -10, "y": 12, "z": -2 },
+        "requireSimultaneous": true
+      }
+    ]
+  },
+  {
+    "id": "sanctum_of_despair",
+    "nameKey": "dungeon.sanctum_of_despair.name",
+    "emotion": "Despair",
+    "surfaceEntrance": { "x": 12, "y": -18, "z": 0 },
+    "floorCount": 3,
+    "minLevel": 40,
+    "bossTemplateId": "abyssal_archon_boss",
+    "keyDoors": [],
+    "puzzles": [
+      {
+        "puzzleId": "despair_altar_lock",
+        "switchTiles": [{ "x": 17, "y": -16, "z": -2 }],
+        "gateTile": { "x": 20, "y": -18, "z": -2 },
+        "requireSimultaneous": false
+      }
+    ]
+  }
+]

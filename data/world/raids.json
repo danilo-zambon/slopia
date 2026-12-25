@@ -1,0 +1,36 @@
+[
+  {
+    "id": "raid_citadel_of_despair",
+    "nameKey": "raid.citadel_of_despair.name",
+    "emotion": "Despair",
+    "portalPosition": { "x": 0, "y": 22, "z": 0 },
+    "requiredLevel": 20,
+    "minPartySize": 2,
+    "maxPartySize": 5,
+    "requiredKeyItemId": null,
+    "lockoutMinutes": 1440,
+    "phases": [
+      { "phaseNumber": 1, "bossTemplateId": "umbral_broodmother", "triggerHpPercent": 1.0, "addMonsterTemplateIds": ["feral_stalker"], "addCount": 2 },
+      { "phaseNumber": 2, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 0.5, "addMonsterTemplateIds": ["ruin_sentinel"], "addCount": 2 }
+    ],
+    "rewardItemTemplateIds": ["crimson_katana_1h"],
+    "rewardGold": 1500
+  },
+  {
+    "id": "raid_throne_of_desire",
+    "nameKey": "raid.throne_of_desire.name",
+    "emotion": "Desire",
+    "portalPosition": { "x": 22, "y": 0, "z": 0 },
+    "requiredLevel": 35,
+    "minPartySize": 3,
+    "maxPartySize": 6,
+    "requiredKeyItemId": "obsidian_tower_shield",
+    "lockoutMinutes": 2880,
+    "phases": [
+      { "phaseNumber": 1, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 1.0, "addMonsterTemplateIds": ["cinder_acolyte"], "addCount": 3 },
+      { "phaseNumber": 2, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 0.4, "addMonsterTemplateIds": ["ruin_sentinel", "umbral_broodmother"], "addCount": 2 }
+    ],
+    "rewardItemTemplateIds": ["colossal_greatsword_2h"],
+    "rewardGold": 3200
+  }
+]
