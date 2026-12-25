@@ -89,6 +89,7 @@ public sealed partial class LiveActorState
     public ulong ParryRiposteReadyUntilTick { get; set; }
     public HashSet<string> ActiveBindingVows { get; } = new(StringComparer.Ordinal);
     public bool ForbidSelfHealFromVow { get; set; }
+    public ulong ForbidSelfHealFromVowUntilTick { get; set; }
     public bool ExposesAuraInPvpFromVow { get; set; }
     public double IncomingDamageVowMultiplier { get; set; } = 1.0;
     public SynthesizedCharacterInnate? Innate { get; set; }
@@ -1220,11 +1221,18 @@ public sealed partial class AuthoritativeWorldLoop
         if (CurrentTick < actor.NextItemUseAllowedTick)
             return;
 
-        var idx = actor.CarriedItems.FindIndex(i => i.InstanceId == req.InstanceOrTemplateId);
+        var idx = actor.CarriedItems.FindIndex(i => i.Quantity > 0 && i.InstanceId == req.InstanceOrTemplateId);
         if (idx < 0)
-            idx = actor.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == req.InstanceOrTemplateId);
+            idx = actor.CarriedItems.FindIndex(i => i.Quantity > 0 && !i.EquippedSlot.HasValue && i.TemplateId == req.InstanceOrTemplateId);
         if (idx < 0)
+        {
+            if (IsHumanPlayer(actor) && CurrentTick >= actor.LastAutoPotionEmptyNoticeTick)
+            {
+                actor.LastAutoPotionEmptyNoticeTick = CurrentTick + 40;
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Voce nao possui este item na mochila.")));
+            }
             return;
+        }
 
         var stack = actor.CarriedItems[idx];
         if (!content.Items.TryGetValue(stack.TemplateId, out var tmpl))
@@ -1251,7 +1259,14 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (tmpl.UsageTarget == ItemUsageTargetKind.TargetActor)
         {
-            resolvedActorTarget = targetId != 0 ? _actors.GetValueOrDefault(targetId) : (hasPotionEffect ? actor : null);
+            // Runas/poções de cura pura sem skill ofensiva nunca devem curar um monstro travado como alvo: priorizam o próprio jogador!
+            var isPureHealConsumable = !hasRuneSkill && hasPotionEffect;
+            var candidateTarget = targetId != 0 ? _actors.GetValueOrDefault(targetId) : null;
+            if (isPureHealConsumable && (candidateTarget is null || candidateTarget.IsMonster))
+                resolvedActorTarget = actor;
+            else
+                resolvedActorTarget = candidateTarget ?? (hasPotionEffect ? actor : null);
+
             if (resolvedActorTarget is null || resolvedActorTarget.Hp <= 0)
                 return;
             var tb = _grid.GetEntity(resolvedActorTarget.EntityId);
@@ -1287,14 +1302,8 @@ public sealed partial class AuthoritativeWorldLoop
             var recipient = resolvedActorTarget ?? actor;
             var rPos = _grid.GetEntity(recipient.EntityId)?.Position ?? casterBody.Position;
 
-            // Se a poção só cura vida mas o Voto Vinculativo proíbe autocura, não desperdiça o frasco
-            if (!hasRuneSkill && tmpl.RestoreHpAmount > 0 && tmpl.RestoreResourceAmount <= 0 &&
-                recipient.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow)
-            {
-                return;
-            }
-
-            if (tmpl.RestoreHpAmount > 0 && !(recipient.EntityId == actor.EntityId && actor.ForbidSelfHealFromVow))
+            // Frascos/poções consumíveis sempre funcionam (Votos Vinculativos restringem técnicas mágicas de autocura, nunca poções físicas!)
+            if (tmpl.RestoreHpAmount > 0)
             {
                 recipient.Hp = Math.Min(recipient.MaxHp, recipient.Hp + tmpl.RestoreHpAmount);
                 BroadcastToAoiPlayers(
@@ -1749,7 +1758,10 @@ public sealed partial class AuthoritativeWorldLoop
         {
             actor.ActiveBindingVows.Add(skill.BindingVow.Id);
             if (skill.BindingVow.ForbidsSelfHeal)
+            {
                 actor.ForbidSelfHealFromVow = true;
+                actor.ForbidSelfHealFromVowUntilTick = Math.Max(actor.ForbidSelfHealFromVowUntilTick, CurrentTick + 120); // 6s temporário
+            }
             if (skill.BindingVow.ExposesPositionOrAura)
                 actor.ExposesAuraInPvpFromVow = true;
             if (skill.BindingVow.IncomingDamageMultiplier > actor.IncomingDamageVowMultiplier)
@@ -3028,6 +3040,12 @@ public sealed partial class AuthoritativeWorldLoop
             if (actor.ShieldHp > 0 && CurrentTick >= actor.ShieldUntilTick)
                 actor.ShieldHp = 0;
 
+            if (actor.ForbidSelfHealFromVow && actor.ForbidSelfHealFromVowUntilTick > 0 && CurrentTick >= actor.ForbidSelfHealFromVowUntilTick)
+            {
+                actor.ForbidSelfHealFromVow = false;
+                actor.ForbidSelfHealFromVowUntilTick = 0;
+            }
+
             if (actor.AggressorMark != PvpAggressorMark.None && CurrentTick >= actor.AggressorMarkUntilTick)
             {
                 if (actor.AggressorMark == PvpAggressorMark.SerialAggressor)
@@ -3514,6 +3532,7 @@ public sealed partial class AuthoritativeWorldLoop
         victim.Level = newLevel;
         victim.Xp = newXp;
         victim.ForbidSelfHealFromVow = false;
+        victim.ForbidSelfHealFromVowUntilTick = 0;
         RecalculateEquipmentBonuses(victim, contentOnDeath);
         ApplyAggregatedVocationAndTreeStats(victim, contentOnDeath);
 

@@ -276,9 +276,8 @@ public sealed partial class AuthoritativeWorldLoop
             if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
                 continue;
 
-            // 1 & 2. Auto-Poção de Vida e Auto-Poção de Mana (independentes, funcionam fora/em combate e mesmo sob stun/root!)
+            // 1 & 2. Auto-Poção de Vida e Auto-Poção de Mana (independentes, funcionam fora/em combate, mesmo sob stun/root ou Voto Vinculativo!)
             var needHp = cfg.AutoHpPotionEnabled &&
-                !actor.ForbidSelfHealFromVow &&
                 actor.MaxHp > 0 &&
                 actor.Hp < actor.MaxHp &&
                 (actor.Hp * 100L) <= (actor.MaxHp * (long)cfg.HpPotionThresholdPercent);

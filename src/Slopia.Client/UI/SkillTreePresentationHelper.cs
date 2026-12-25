@@ -602,72 +602,135 @@ public static class SkillTreePresentationHelper
             }
         }
 
-        const int boxW = 360;
+        var boxW = Math.Clamp(viewportW - 24, 340, 480);
         var textMaxW = boxW - 24;
-        var wrappedDesc = WrapLines(font, richDesc, textMaxW, scale: 1);
+        var headerTextW = Math.Max(120, boxW - 72);
         var lineH = font.LineHeight(1) + 3;
-        var upgradeLinesCount = Math.Min(3, activeUpgrades.Count);
-        var boxH = 74 + (wrappedDesc.Count * lineH) + 24 + (upgradeLinesCount > 0 ? 18 + (upgradeLinesCount * lineH) : 0);
+
+        var nameLines = WrapLines(font, name, headerTextW, scale: 1);
+        var catLines = WrapLines(font, $"[{GetCategoryLabel(cat)}] {TranslateTargeting(skill.Targeting)}", headerTextW, scale: 1);
+        var statsLines = WrapLines(font, statsLine, textMaxW, scale: 1);
+        var wrappedDesc = WrapLines(font, richDesc, textMaxW, scale: 1);
+
+        var upgradeWrapped = new List<string>();
+        foreach (var upName in activeUpgrades.Take(3))
+            upgradeWrapped.AddRange(WrapLines(font, $"+ {upName}", textMaxW, scale: 1));
+
+        var headerTextH = ((nameLines.Count + catLines.Count) * lineH) + 2;
+        var headerH = Math.Max(46, headerTextH);
+        var bodyH = (statsLines.Count * lineH) + 6 + (wrappedDesc.Count * lineH) +
+            (upgradeWrapped.Count > 0 ? (10 + lineH + (upgradeWrapped.Count * lineH)) : 0);
+        var boxH = Math.Min(viewportH - 20, 22 + headerH + 8 + bodyH + 10);
 
         var bx = mousePos.X + 16;
         var by = mousePos.Y - boxH - 12;
         if (bx + boxW > viewportW - 10) bx = viewportW - boxW - 10;
         if (bx < 10) bx = 10;
         if (by < 10) by = Math.Min(viewportH - boxH - 10, mousePos.Y + 22);
+        if (by < 10) by = 10;
 
+        var maxDrawY = by + boxH - 8;
         DrawBox(sb, sprites, new Rectangle(bx, by, boxW, boxH), new Color(16, 18, 26, 244), catCol);
 
-        // Ícone + Nome + Categoria
+        // Ícone + Nome + Categoria (com quebra de linha estrita dentro de headerTextW)
         var sheet = sprites.GetProceduralSkillVfxSheet(skill.Visual);
         DrawBox(sb, sprites, new Rectangle(bx + 10, by + 10, 42, 42), new Color(24, 28, 40), catCol);
         sb.Draw(sheet, new Rectangle(bx + 13, by + 13, 36, 36), new Rectangle(0, 0, 64, 64), Color.White);
 
-        font.DrawOutlined(sb, name, bx + 60, by + 12, Color.White, scale: 1);
-        font.DrawOutlined(sb, $"[{GetCategoryLabel(cat)}]  {TranslateTargeting(skill.Targeting)}", bx + 60, by + 30, catCol, scale: 1);
+        var hy = by + 10;
+        foreach (var nl in nameLines)
+        {
+            if (hy + lineH > maxDrawY) break;
+            font.DrawOutlined(sb, nl, bx + 60, hy, Color.White, scale: 1);
+            hy += lineH;
+        }
+        foreach (var cl in catLines)
+        {
+            if (hy + lineH > maxDrawY) break;
+            font.DrawOutlined(sb, cl, bx + 60, hy, catCol, scale: 1);
+            hy += lineH;
+        }
 
-        var cy = by + 60;
-        font.DrawOutlined(sb, statsLine, bx + 12, cy, new Color(255, 224, 140), scale: 1);
-        cy += 20;
+        var cy = Math.Max(by + 58, hy + 6);
+        foreach (var sl in statsLines)
+        {
+            if (cy + lineH > maxDrawY) break;
+            font.DrawOutlined(sb, sl, bx + 12, cy, new Color(255, 224, 140), scale: 1);
+            cy += lineH;
+        }
+        cy += 4;
 
         foreach (var line in wrappedDesc)
         {
+            if (cy + lineH > maxDrawY) break;
             font.DrawOutlined(sb, line, bx + 12, cy, new Color(215, 225, 240), scale: 1);
             cy += lineH;
         }
 
-        if (upgradeLinesCount > 0)
+        if (upgradeWrapped.Count > 0 && cy + (lineH * 2) <= maxDrawY)
         {
             cy += 6;
             font.DrawOutlined(sb, "MELHORIAS ATIVAS NESTA SKILL:", bx + 12, cy, new Color(135, 245, 175), scale: 1);
             cy += lineH;
-            for (var i = 0; i < upgradeLinesCount; i++)
+            foreach (var ul in upgradeWrapped)
             {
-                var upTxt = "+ " + activeUpgrades[i];
-                if (upTxt.Length > 44) upTxt = upTxt[..44];
-                font.DrawOutlined(sb, upTxt, bx + 12, cy, new Color(180, 248, 200), scale: 1);
+                if (cy + lineH > maxDrawY) break;
+                font.DrawOutlined(sb, ul, bx + 12, cy, new Color(180, 248, 200), scale: 1);
                 cy += lineH;
             }
         }
     }
 
-    private static List<string> WrapLines(TibiaMiniFont font, string text, int maxW, int scale)
+    public static List<string> WrapLines(TibiaMiniFont font, string text, int maxW, int scale)
+    {
+        var stepX = Math.Max(1, TibiaMiniFont.GetEffectiveMetrics(scale).StepX);
+        return WrapLinesByCharWidth(text, maxW, stepX);
+    }
+
+    /// <summary>
+    /// Quebra linhas por palavra e, caso alguma palavra isolada ultrapasse maxW, divide a palavra
+    /// garantindo matematicamente que NENHUMA linha exceda maxW em qualquer tamanho de fonte.
+    /// </summary>
+    public static List<string> WrapLinesByCharWidth(string text, int maxW, int stepX)
     {
         var lines = new List<string>();
+        if (string.IsNullOrWhiteSpace(text))
+            return lines;
+
+        var safeStep = Math.Max(1, stepX);
+        var maxCharsPerLine = Math.Max(4, maxW / safeStep);
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var cur = string.Empty;
-        foreach (var w in words)
+
+        foreach (var rawWord in words)
         {
-            var cand = string.IsNullOrEmpty(cur) ? w : $"{cur} {w}";
-            if (font.MeasureWidth(cand, scale) > maxW && !string.IsNullOrEmpty(cur))
+            var word = rawWord;
+            while (word.Length > maxCharsPerLine)
+            {
+                if (!string.IsNullOrEmpty(cur))
+                {
+                    lines.Add(cur);
+                    cur = string.Empty;
+                }
+                lines.Add(word[..maxCharsPerLine]);
+                word = word[maxCharsPerLine..];
+            }
+
+            if (string.IsNullOrEmpty(word))
+                continue;
+
+            var cand = string.IsNullOrEmpty(cur) ? word : $"{cur} {word}";
+            if (cand.Length > maxCharsPerLine && !string.IsNullOrEmpty(cur))
             {
                 lines.Add(cur);
-                cur = w;
+                cur = word;
             }
             else
             {
                 cur = cand;
             }
         }
+
         if (!string.IsNullOrEmpty(cur))
             lines.Add(cur);
         return lines;

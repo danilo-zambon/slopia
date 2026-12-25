@@ -772,36 +772,49 @@ public sealed class SkillTreeModalController
     }
 
     /// <summary>
-    /// Desenha a legenda de cores por foco/categoria no canto inferior esquerdo da Skill Tree.
+    /// Desenha a legenda de cores por foco/categoria no canto inferior esquerdo da Skill Tree,
+    /// dimensionada dinamicamente conforme o tamanho de fonte escolhido (Pequeno / Médio / Grande).
     /// </summary>
     private static void DrawCategoryLegend(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, Rectangle canvasRect)
     {
         var items = SkillTreePresentationHelper.LegendItems;
         var rowH = Math.Max(16, font.LineHeight(1) + 4);
-        var boxW = 228;
-        var boxH = 26 + (items.Length * rowH) + 36;
+        var footer1 = "Grande: Skill | Media: Melhoria";
+        var footer2 = "Pequena: Sub-melhoria | Ouro: Aloc.";
+
+        var maxLineW = Math.Max(font.MeasureWidth("LEGENDA DA ARVORE", 1), Math.Max(font.MeasureWidth(footer1, 1), font.MeasureWidth(footer2, 1)));
+        foreach (var item in items)
+            maxLineW = Math.Max(maxLineW, font.MeasureWidth($"{item.ColorName}: {item.ShortLabel}", 1) + 18);
+
+        var boxW = Math.Min(canvasRect.Width - 20, Math.Max(236, maxLineW + 24));
+        var boxH = 12 + rowH + (items.Length * rowH) + 8 + (rowH * 2) + 8;
         var lx = canvasRect.X + 10;
         var ly = canvasRect.Bottom - boxH - 10;
-        if (ly < canvasRect.Y + 8)
+        if (ly < canvasRect.Y + 8 || boxW < 120)
             return;
 
         DrawPanel(sb, sprites, lx, ly, boxW, boxH, new Color(14, 16, 24, 232), new Color(165, 140, 82));
         font.DrawOutlined(sb, "LEGENDA DA ARVORE", lx + 10, ly + 7, new Color(255, 226, 140), scale: 1);
 
-        var y = ly + 25;
+        var y = ly + 8 + rowH;
+        var innerMaxW = boxW - 36;
         foreach (var item in items)
         {
             sb.Draw(sprites.CircleFilled, new Rectangle(lx + 10, y + 1, 11, 11), item.Color);
             sb.Draw(sprites.CircleRing, new Rectangle(lx + 10, y + 1, 11, 11), Color.White);
-            font.DrawOutlined(sb, $"{item.ColorName}: {item.ShortLabel}", lx + 27, y, item.Color, scale: 1);
+            var lbl = $"{item.ColorName}: {item.ShortLabel}";
+            var fitted = SkillTreePresentationHelper.WrapLines(font, lbl, innerMaxW, scale: 1).FirstOrDefault() ?? lbl;
+            font.DrawOutlined(sb, fitted, lx + 27, y, item.Color, scale: 1);
             y += rowH;
         }
 
         sb.Draw(sprites.WhitePixel, new Rectangle(lx + 8, y + 2, boxW - 16, 1), new Color(75, 82, 102));
         y += 6;
-        font.DrawOutlined(sb, "Grande: Skill | Media: Melhoria", lx + 10, y, new Color(195, 205, 225), scale: 1);
-        y += 14;
-        font.DrawOutlined(sb, "Pequena: Sub-melhoria | Halo Ouro: Aloc.", lx + 10, y, new Color(255, 222, 110), scale: 1);
+        var f1 = SkillTreePresentationHelper.WrapLines(font, footer1, boxW - 20, scale: 1).FirstOrDefault() ?? footer1;
+        var f2 = SkillTreePresentationHelper.WrapLines(font, footer2, boxW - 20, scale: 1).FirstOrDefault() ?? footer2;
+        font.DrawOutlined(sb, f1, lx + 10, y, new Color(195, 205, 225), scale: 1);
+        y += rowH;
+        font.DrawOutlined(sb, f2, lx + 10, y, new Color(255, 222, 110), scale: 1);
     }
 
     private void DrawDetailsPanel(
@@ -820,7 +833,7 @@ public sealed class SkillTreeModalController
         var contentBottomLimit = rect.Bottom - 58;
 
         font.DrawOutlined(sb, "DETALHES & PREVIEW", x, y, new Color(255, 224, 140), scale: 2);
-        y += 26;
+        y += font.LineHeight(2) + 6;
 
         // Se nenhum nó estiver clicado, mostra o nó sob o mouse em tempo real
         var inspectedId = _selectedId;
@@ -871,7 +884,7 @@ public sealed class SkillTreeModalController
             else if (binding.HasOwnerSkill)
                 hud.Content.Skills.TryGetValue(binding.OwnerSkillId!, out previewSkill);
 
-            // Título + Categoria
+            // Título + Categoria (com quebra de linha estrita dentro de maxTextW)
             var title = hud.Content.Glossary.Resolve(nodeDef.NameKey);
             DrawWrappedText(sb, font, title, x, ref y, maxTextW, Color.White, scale: 2, maxY: contentBottomLimit);
             y += 2;
@@ -881,10 +894,9 @@ public sealed class SkillTreeModalController
                 : binding.IsSubUpgrade
                     ? "Melhoria de Melhoria"
                     : "Melhoria de Skill";
-            font.DrawOutlined(sb, $"{roleTag} | {SkillTreePresentationHelper.GetCategoryLabel(category)}", x, y, catColor, scale: 1);
-            y += 16;
-            font.DrawOutlined(sb, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel} | Tier {nodeDef.Tier}", x, y, new Color(205, 218, 236), scale: 1);
-            y += 18;
+            DrawWrappedText(sb, font, $"{roleTag} | {SkillTreePresentationHelper.GetCategoryLabel(category)}", x, ref y, maxTextW, catColor, scale: 1, maxY: contentBottomLimit);
+            DrawWrappedText(sb, font, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel} | Tier {nodeDef.Tier}", x, ref y, maxTextW, new Color(205, 218, 236), scale: 1, maxY: contentBottomLimit);
+            y += 4;
 
             // Pequeno Vídeo / Preview Animado em Tempo Real da Skill (e do efeito da melhoria!)
             if (previewSkill is not null && y + 114 < contentBottomLimit)
@@ -935,13 +947,11 @@ public sealed class SkillTreeModalController
             if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 16)
             {
                 y += 3;
-                font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F1}% Potencia", x, y, new Color(255, 210, 110), scale: 1);
-                y += 16;
+                DrawWrappedText(sb, font, $"+{nodeDef.DamageMultiplierBonus * 100.0:F1}% Potencia", x, ref y, maxTextW, new Color(255, 210, 110), scale: 1, maxY: contentBottomLimit);
             }
             if (nodeDef.CooldownReductionMs > 0 && y < contentBottomLimit - 16)
             {
-                font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 1);
-                y += 16;
+                DrawWrappedText(sb, font, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, ref y, maxTextW, new Color(165, 235, 255), scale: 1, maxY: contentBottomLimit);
             }
 
             // Botões rápidos de equipar na Hotbar quando a skill ativa já está alocada
@@ -1426,26 +1436,11 @@ public sealed class SkillTreeModalController
         SpriteBatch sb, TibiaMiniFont font, string text, int x, ref int y, int maxW, Color color, int scale = 2, int maxY = int.MaxValue)
     {
         var lineStep = font.LineHeight(scale) + 2;
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var line = string.Empty;
-        foreach (var word in words)
+        var lines = SkillTreePresentationHelper.WrapLines(font, text, maxW, scale);
+        foreach (var line in lines)
         {
-            var candidate = string.IsNullOrEmpty(line) ? word : $"{line} {word}";
-            if (font.MeasureWidth(candidate, scale) > maxW && !string.IsNullOrEmpty(line))
-            {
-                if (y + lineStep > maxY)
-                    return;
-                font.DrawOutlined(sb, line, x, y, color, scale: scale);
-                y += lineStep;
-                line = word;
-            }
-            else
-            {
-                line = candidate;
-            }
-        }
-        if (!string.IsNullOrEmpty(line) && y + lineStep <= maxY)
-        {
+            if (y + lineStep > maxY)
+                return;
             font.DrawOutlined(sb, line, x, y, color, scale: scale);
             y += lineStep;
         }

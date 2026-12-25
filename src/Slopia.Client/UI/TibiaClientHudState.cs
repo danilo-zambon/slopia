@@ -798,8 +798,14 @@ public sealed class TibiaClientHudState
                 }
                 if (vit.EntityId == SelfEntityId)
                 {
+                    var prevRes = SelfResource;
                     SelfResource = vit.PrimaryResource;
                     SelfMaxResource = vit.MaxPrimaryResource;
+                    if (vit.TriggeredExhaustGroupId == "healing" && vit.PrimaryResource > prevRes &&
+                        Entities.TryGetValue(SelfEntityId, out var selfVitEnt))
+                    {
+                        Splats.Add(new FloatingSplatView(selfVitEnt.LogicalPos, $"+{vit.PrimaryResource - prevRes} MP", new Color(85, 205, 255), nowSec));
+                    }
                     if (!string.IsNullOrEmpty(vit.TriggeredExhaustGroupId) && vit.ExhaustTicks > 0)
                         ExhaustUntilSec[vit.TriggeredExhaustGroupId] = nowSec + (vit.ExhaustTicks * 0.05);
                     if (!string.IsNullOrEmpty(vit.TriggeredSkillId) && vit.SkillCooldownTicks > 0)
@@ -1178,7 +1184,11 @@ public sealed class TibiaClientHudState
         }
 
         CancelCrosshair();
-        var itemTargetId = tmpl.UsageTarget == ItemUsageTargetKind.Self ? SelfEntityId : LockedTargetId;
+        var isPureHealConsumable = string.IsNullOrWhiteSpace(tmpl.GrantedSkillId) && (tmpl.RestoreHpAmount > 0 || tmpl.RestoreResourceAmount > 0);
+        var lockedIsMonster = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var lt) && lt.IsMonster;
+        var itemTargetId = (tmpl.UsageTarget == ItemUsageTargetKind.Self || (isPureHealConsumable && (LockedTargetId == 0 || lockedIsMonster)))
+            ? SelfEntityId
+            : LockedTargetId;
         return new UseItemIntentPacket(tmpl.Id, itemTargetId, targetTile);
     }
 

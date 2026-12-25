@@ -541,15 +541,18 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 quando não remapeado)
+        // 2. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 / NumPad1..8 quando não remapeado)
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
+        Keys[] padKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8];
         var explicitlyBoundKeys = new HashSet<Keys>(_hud.Hotbar.Where(h => h.BoundKey != Keys.None).Select(h => h.BoundKey));
         for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
         {
             var slot = _hud.Hotbar[i];
             var primaryKey = slot.BoundKey != Keys.None ? slot.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
             var isDefaultFn = primaryKey == TibiaClientHudState.GetDefaultHotbarKey(i);
-            var secondaryNumPressed = isDefaultFn && !explicitlyBoundKeys.Contains(numKeys[i]) && IsNewKeyPress(kb, numKeys[i]);
+            var secondaryNumPressed = isDefaultFn &&
+                ((!explicitlyBoundKeys.Contains(numKeys[i]) && IsNewKeyPress(kb, numKeys[i])) ||
+                 (!explicitlyBoundKeys.Contains(padKeys[i]) && IsNewKeyPress(kb, padKeys[i])));
             if ((primaryKey != Keys.None && IsNewKeyPress(kb, primaryKey)) || secondaryNumPressed)
             {
                 var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
@@ -1694,6 +1697,8 @@ public sealed class SlopiaRealtimeGame : Game
             else if (b.Kind == HotbarSlotKind.ItemTemplate && _hud.Content.Items.TryGetValue(b.TargetId, out var tmpl))
             {
                 var qty = _hud.BackpackItems.Where(it => it.TemplateId == tmpl.Id).Sum(it => it.Quantity);
+                var healCdRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault("healing") - _nowSec);
+                waitSec = healCdRem;
                 var armed = _hud.ArmedCrosshairItemId == tmpl.Id;
                 DrawPanel(sb, sprites, bx, by, slotW - 4, HotbarHeight - 12, qty == 0 ? new Color(30, 30, 34) : new Color(42, 48, 44), armed ? new Color(64, 235, 255) : new Color(150, 145, 90));
 

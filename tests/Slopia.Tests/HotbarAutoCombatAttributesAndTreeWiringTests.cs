@@ -1220,4 +1220,99 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         Assert.Equal(goldBeforeSell + offer.SellPriceGold, hero.Gold);
         Assert.Equal(2, hero.CarriedItems.First(i => i.TemplateId == offer.ItemTemplateId).Quantity);
     }
+
+    [Fact]
+    public void PotionsHotkeyAndAutoPotion_WorkEvenAfterBindingVowSkill_AndTooltipTextNeverOverflows()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 4545)
+        {
+            EnforceTreeSkillUnlock = false
+        };
+
+        var hero = new LiveActorState
+        {
+            EntityId = 600,
+            CharacterId = "chr_potion_fix",
+            Name = "PotionHero",
+            Level = 20,
+            Hp = 100,
+            MaxHp = 500,
+            PrimaryResource = 20,
+            MaxPrimaryResource = 200
+        };
+        hero.CarriedItems.Add(new OwnedItemStack("hp_stack", "vital_elixir_flask", 5, null));
+        hero.CarriedItems.Add(new OwnedItemStack("mp_stack", "ether_draught_flask", 5, null));
+        hero.CarriedItems.Add(new OwnedItemStack("mend_stack", "mending_sigil_rune", 2, null));
+
+        var mob = new LiveActorState { EntityId = 601, CharacterId = "mon_dummy", Name = "Dummy", IsMonster = true, Hp = 500, MaxHp = 500 };
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(10, 10, 0)));
+        Assert.True(loop.TrySpawnActor(mob, new TileCoord(11, 10, 0)));
+
+        // Simula o jogador tendo conjurado uma skill com Voto Vinculativo que seta ForbidSelfHealFromVow = true!
+        hero.ForbidSelfHealFromVow = true;
+        hero.ForbidSelfHealFromVowUntilTick = loop.CurrentTick + 120;
+
+        var hud = new TibiaClientHudState(content);
+        hud.ApplyServerPacket(new EnterWorldPacket(hero.EntityId, 1, 20, new TileCoord(10, 10, 0), content.ContentHash), 0.0);
+        hud.ApplyServerPacket(new EntitySpawnPacket(hero.EntityId, hero.Name, false, new TileCoord(10, 10, 0), GridDirection.East, 128, 1, 1, hero.Hp, hero.MaxHp), 0.0);
+        hud.ApplyServerPacket(new EntitySpawnPacket(mob.EntityId, mob.Name, true, new TileCoord(11, 10, 0), GridDirection.West, 27, 1, 1, mob.Hp, mob.MaxHp), 0.0);
+        hud.LockedTargetId = mob.EntityId;
+
+        // 1. Hotkey de Poção de Vida (slot 5 = vital_elixir_flask) DEVE curar mesmo com ForbidSelfHealFromVow ativo!
+        var hpHotPkt = hud.TriggerHotbarSlot(5, preferCrosshairOnTileItems: false);
+        Assert.IsType<UseItemIntentPacket>(hpHotPkt);
+        loop.EnqueueIntent(hero.EntityId, hpHotPkt!);
+        _ = loop.StepSingleTick();
+        Assert.True(hero.Hp > 100, "Hotkey de pocao de vida deve curar mesmo apos skill com Voto Vinculativo.");
+        Assert.Equal(4, hero.CarriedItems.First(i => i.TemplateId == "vital_elixir_flask").Quantity);
+
+        // Avança 21 ticks (1.05s > ItemUseCooldownMs) e testa Hotkey de Poção de Mana + splat "+85 MP"!
+        for (var t = 0; t < 21; t++) _ = loop.StepSingleTick();
+        var mpHotPkt = hud.TriggerHotbarSlot(6, preferCrosshairOnTileItems: false);
+        Assert.IsType<UseItemIntentPacket>(mpHotPkt);
+        loop.EnqueueIntent(hero.EntityId, mpHotPkt!);
+        var mpOut = loop.StepSingleTick();
+        Assert.True(hero.PrimaryResource > 20, "Hotkey de pocao de mana deve restaurar energia.");
+        foreach (var e in mpOut.Where(x => x.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(e.Packet, 1.5);
+        Assert.Contains(hud.Splats, s => s.Text.Contains("MP"));
+
+        // 2. Auto-Poção de Vida DEVE funcionar automaticamente mesmo com ForbidSelfHealFromVow ativo!
+        for (var t = 0; t < 21; t++) _ = loop.StepSingleTick();
+        hero.Hp = 80;
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(false, [], AutoHpPotionEnabled: true, HpPotionThresholdPercent: 65, AutoMpPotionEnabled: true, MpPotionThresholdPercent: 65)));
+        for (var t = 0; t < 5; t++) _ = loop.StepSingleTick();
+        Assert.True(hero.Hp > 80, "Auto-pocao de vida deve curar automaticamente mesmo com ForbidSelfHealFromVow ativo.");
+
+        // 3. Runa de cura (mending_sigil_rune) com monstro travado como alvo deve curar o JOGADOR, nunca o monstro!
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(false, [], AutoHpPotionEnabled: false, HpPotionThresholdPercent: 65, AutoMpPotionEnabled: false, MpPotionThresholdPercent: 65)));
+        for (var t = 0; t < 25; t++) _ = loop.StepSingleTick();
+        hero.Hp = 100;
+        mob.Hp = 200;
+        loop.EnqueueIntent(hero.EntityId, new UseItemIntentPacket("mending_sigil_rune", mob.EntityId, new TileCoord(11, 10, 0)));
+        _ = loop.StepSingleTick();
+        Assert.True(hero.Hp > 100, "Runa de cura pura deve curar o jogador e nao o monstro alvo.");
+        Assert.Equal(200, mob.Hp);
+
+        // 4. ForbidSelfHealFromVow temporário de skill expira automaticamente após 120 ticks (6s)
+        for (var t = 0; t < 125; t++) _ = loop.StepSingleTick();
+        Assert.False(hero.ForbidSelfHealFromVow);
+
+        // 5. Quebra de texto de explicação/tooltip JAMAIS ultrapassa maxW em nenhum tamanho de fonte (Pequeno, Médio, Grande)
+        foreach (byte preset in new byte[] { 0, 1, 2 })
+        {
+            var stepX = TibiaMiniFont.GetEffectiveMetrics(scale: 1, presetOverride: preset).StepX;
+            const int maxW = 300;
+            foreach (var sk in content.Skills.Values.Take(40))
+            {
+                var desc = SkillTreePresentationHelper.BuildRichSkillExplanation(sk, content);
+                var lines = SkillTreePresentationHelper.WrapLinesByCharWidth(desc + " PalavraGiganteSemEspacosParaTestarQuebraRigida1234567890", maxW, stepX);
+                Assert.NotEmpty(lines);
+                Assert.All(lines, ln => Assert.True(ln.Length * stepX <= maxW, $"Linha excedeu largura ({ln.Length * stepX} > {maxW}): '{ln}'"));
+            }
+        }
+    }
 }
