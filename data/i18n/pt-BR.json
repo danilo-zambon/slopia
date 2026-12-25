@@ -10387,5 +10387,6 @@
     "bestiary.ruin_sentinel.lore":  "Maldição de Grau 3 que guarda muralhas abandonadas com ressentimento residual.",
     "bestiary.cinder_acolyte.lore":  "Maldição de Grau 2 envolta em brasas persistentes e arrependimento antigo.",
     "bestiary.umbral_broodmother.lore":  "Maldição de Grau 1 capaz de gerar crias sombrias e condensar fragmentos raros.",
-    "bestiary.abyssal_archon_boss.lore":  "Entidade de Grau Especial que aprende e se adapta aos padrões repetidos de ataque."
+    "bestiary.abyssal_archon_boss.lore":  "Entidade de Grau Especial que aprende e se adapta aos padrões repetidos de ataque.",
+    "system.skill_disabled_live":  "Esta habilidade foi temporariamente desativada pela moderação para manutenção."
 }

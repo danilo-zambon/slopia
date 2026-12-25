@@ -130,6 +130,9 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly WorldGrid3D _grid;
     private readonly SpatialAoiGrid _aoi = new();
     private readonly DeterministicRng _rng;
+    public LiveSkillKillSwitch SkillKillSwitch { get; } = new();
+    public RuntimeTelemetryCollector Telemetry { get; } = new();
+    public ItemOwnershipLedger ItemLedger { get; } = new();
     private readonly ConcurrentQueue<(ulong ActorEntityId, IWirePacket Intent)> _inbound = new();
     private readonly Dictionary<ulong, LiveActorState> _actors = [];
     private readonly List<ScheduledRespawn> _pendingRespawns = [];
@@ -1110,6 +1113,18 @@ public sealed partial class AuthoritativeWorldLoop
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
             return;
 
+        // Kill-Switch operacional sem deploy: bloqueia imediatamente qualquer skill desativada em runtime!
+        if (SkillKillSwitch.IsSkillDisabled(skill.Id))
+        {
+            if (IsHumanPlayer(actor))
+            {
+                outbox.Add(new OutboundEnvelope(
+                    actor.EntityId,
+                    new SystemLogMessagePacket(2, content.Glossary.Resolve("system.skill_disabled_live"))));
+            }
+            return;
+        }
+
         // Skills exclusivas de item só funcionam enquanto o item correspondente estiver equipado (sem limite simultâneo).
         if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
             return;
@@ -1393,6 +1408,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         actor.LastCastSkillId = skill.Id;
         RevealTechniqueInPublicProfile(actor, skill.Id);
+        Telemetry.RecordSkillUse(skill.Id);
         actor.NextCastPotencyAmplifier = 1.0;
         actor.NextCastRangeBonusSqm = 0;
         if (isOffensive)
@@ -2370,7 +2386,22 @@ public sealed partial class AuthoritativeWorldLoop
                 : $"elem:{element}";
             mult *= ComputeAndAdvanceAdaptiveBossMultiplier(target, sigKey, content);
         }
-        _ = TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox);
+
+        // Regras separadas para PvP com normalização ajustável em dados (ZERO alteração no PvE!)
+        var isHumanPvp = IsHumanPlayer(effectiveAttacker) && IsHumanPlayer(target) && effectiveAttacker.EntityId != target.EntityId;
+        if (isHumanPvp && content.PvpRules.PvpNormalizationEnabled)
+        {
+            mult *= content.PvpRules.PvpDamageMultiplier;
+            var gradeDiff = (int)effectiveAttacker.CharacterGrade - (int)target.CharacterGrade;
+            if (gradeDiff > 0 && content.PvpRules.PvpGradeGapCompressionRatio > 0)
+            {
+                var compression = Math.Clamp(content.PvpRules.PvpGradeGapCompressionRatio, 0.0, 1.0);
+                var reduction = Math.Clamp(gradeDiff * 0.06 * compression, 0.0, 0.35);
+                mult *= 1.0 - reduction;
+            }
+        }
+
+        _ = TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox, isHumanPvp);
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
