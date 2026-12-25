@@ -1,0 +1,30 @@
+[
+  {
+    "id": "npc_temple_warden",
+    "nameKey": "npc.temple_warden.name",
+    "role": "TempleHealer",
+    "spriteOutfitId": 130,
+    "greetingKey": "npc.temple_warden.greeting"
+  },
+  {
+    "id": "npc_depot_steward",
+    "nameKey": "npc.depot_steward.name",
+    "role": "DepotKeeper",
+    "spriteOutfitId": 131,
+    "greetingKey": "npc.depot_steward.greeting"
+  },
+  {
+    "id": "npc_supply_quartermaster",
+    "nameKey": "npc.supply_quartermaster.name",
+    "role": "Merchant",
+    "spriteOutfitId": 132,
+    "greetingKey": "npc.supply_quartermaster.greeting"
+  },
+  {
+    "id": "npc_frontier_scout",
+    "nameKey": "npc.frontier_scout.name",
+    "role": "FrontierGuide",
+    "spriteOutfitId": 133,
+    "greetingKey": "npc.frontier_scout.greeting"
+  }
+]

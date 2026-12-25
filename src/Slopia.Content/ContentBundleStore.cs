@@ -33,6 +33,11 @@ public sealed class ImmutableWorldContent
     public SafetyLimitsDefinition SafetyLimits { get; }
     public ContextPoliciesCatalogDefinition ContextPolicies { get; }
     public IReadOnlyList<TerrainElementalReactionRuleDefinition> TerrainReactions { get; }
+    public IReadOnlyDictionary<RegionEmotionKind, RegionEmotionDefinition> RegionEmotions { get; }
+    public IReadOnlyDictionary<string, NpcDefinition> Npcs { get; }
+    public IReadOnlyDictionary<string, OpenWorldDungeonDefinition> OpenWorldDungeons { get; }
+    public IReadOnlyDictionary<string, InstancedRaidDefinition> InstancedRaids { get; }
+    public WorldGenerationConfig WorldGenConfig { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -55,7 +60,12 @@ public sealed class ImmutableWorldContent
         ResolutionPriorityTableDefinition? resolutionPriorities = null,
         SafetyLimitsDefinition? safetyLimits = null,
         ContextPoliciesCatalogDefinition? contextPolicies = null,
-        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null)
+        IReadOnlyList<TerrainElementalReactionRuleDefinition>? terrainReactions = null,
+        IReadOnlyList<RegionEmotionDefinition>? regionEmotions = null,
+        IReadOnlyList<NpcDefinition>? npcs = null,
+        IReadOnlyList<OpenWorldDungeonDefinition>? openWorldDungeons = null,
+        IReadOnlyList<InstancedRaidDefinition>? instancedRaids = null,
+        WorldGenerationConfig? worldGenConfig = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -78,6 +88,11 @@ public sealed class ImmutableWorldContent
         SafetyLimits = safetyLimits ?? new SafetyLimitsDefinition();
         ContextPolicies = contextPolicies ?? new ContextPoliciesCatalogDefinition();
         TerrainReactions = terrainReactions ?? [];
+        RegionEmotions = (regionEmotions ?? []).ToDictionary(e => e.Emotion);
+        Npcs = (npcs ?? []).ToDictionary(n => n.Id, StringComparer.Ordinal);
+        OpenWorldDungeons = (openWorldDungeons ?? []).ToDictionary(d => d.Id, StringComparer.Ordinal);
+        InstancedRaids = (instancedRaids ?? []).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        WorldGenConfig = worldGenConfig ?? new WorldGenerationConfig();
     }
 }
 
@@ -101,7 +116,12 @@ public sealed record PackedBundlePayload(
     ResolutionPriorityTableDefinition? ResolutionPriorities = null,
     SafetyLimitsDefinition? SafetyLimits = null,
     ContextPoliciesCatalogDefinition? ContextPolicies = null,
-    List<TerrainElementalReactionRuleDefinition>? TerrainReactions = null);
+    List<TerrainElementalReactionRuleDefinition>? TerrainReactions = null,
+    List<RegionEmotionDefinition>? RegionEmotions = null,
+    List<NpcDefinition>? Npcs = null,
+    List<OpenWorldDungeonDefinition>? OpenWorldDungeons = null,
+    List<InstancedRaidDefinition>? InstancedRaids = null,
+    WorldGenerationConfig? WorldGenConfig = null);
 
 public static class ContentBundleCompiler
 {
@@ -160,6 +180,18 @@ public static class ContentBundleCompiler
             : new ContextPoliciesCatalogDefinition();
         var terrainReactions = ReadOptionalJsonList<TerrainElementalReactionRuleDefinition>(
             Path.Combine(dataRootDir, "combat", "terrain_reactions.json"));
+        var regionEmotions = ReadOptionalJsonList<RegionEmotionDefinition>(
+            Path.Combine(dataRootDir, "world", "emotions.json"));
+        var npcs = ReadOptionalJsonList<NpcDefinition>(
+            Path.Combine(dataRootDir, "world", "npcs.json"));
+        var dungeons = ReadOptionalJsonList<OpenWorldDungeonDefinition>(
+            Path.Combine(dataRootDir, "world", "dungeons.json"));
+        var raids = ReadOptionalJsonList<InstancedRaidDefinition>(
+            Path.Combine(dataRootDir, "world", "raids.json"));
+        var worldGenPath = Path.Combine(dataRootDir, "world", "world_gen.json");
+        var worldGenConfig = File.Exists(worldGenPath)
+            ? ReadJsonRequired<WorldGenerationConfig>(worldGenPath)
+            : new WorldGenerationConfig();
 
         return new PackedBundlePayload(
             locale,
@@ -181,7 +213,12 @@ public static class ContentBundleCompiler
             resolutionPriorities,
             safetyLimits,
             contextPolicies,
-            terrainReactions);
+            terrainReactions,
+            regionEmotions,
+            npcs,
+            dungeons,
+            raids,
+            worldGenConfig);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -315,7 +352,12 @@ public static class ContentBundleCompiler
             payload.ResolutionPriorities,
             payload.SafetyLimits,
             payload.ContextPolicies,
-            payload.TerrainReactions);
+            payload.TerrainReactions,
+            payload.RegionEmotions,
+            payload.Npcs,
+            payload.OpenWorldDungeons,
+            payload.InstancedRaids,
+            payload.WorldGenConfig);
     }
 
     private static T ReadJsonRequired<T>(string path)

@@ -59,3 +59,99 @@ public sealed record HuntZoneDefinition(
     IReadOnlyList<string> MonsterTemplateIds,
     int TargetPopulation,
     int LeashRadiusSqm);
+
+/// <summary>
+/// As 5 emoções dominantes que definem monstros, clima tático e afixos de cada região do mundo.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RegionEmotionKind : byte
+{
+    Fear = 0,       // Medo
+    Resentment = 1, // Ressentimento
+    Regret = 2,     // Arrependimento
+    Despair = 3,    // Desespero
+    Desire = 4      // Desejo
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NpcRoleKind : byte
+{
+    TempleHealer = 0,
+    DepotKeeper = 1,
+    Merchant = 2,
+    FrontierGuide = 3
+}
+
+public sealed record RegionEmotionAffixSpec(
+    string AffixId,
+    double MonsterHpMultiplier,
+    double MonsterAttackMultiplier,
+    double MonsterSpeedMultiplier,
+    double LootBonusMultiplier,
+    string AmbientTintHex);
+
+public sealed record RegionEmotionDefinition(
+    RegionEmotionKind Emotion,
+    string NameKey,
+    string DescriptionKey,
+    TerrainTileKind PrimaryBiomeTerrain,
+    IReadOnlyList<string> MonsterTemplateIds,
+    RegionEmotionAffixSpec Affix);
+
+public sealed record NpcDefinition(
+    string Id,
+    string NameKey,
+    NpcRoleKind Role,
+    ushort SpriteOutfitId,
+    string GreetingKey);
+
+public sealed record DungeonKeyDoorSpec(
+    string DoorId,
+    TileCoord Position,
+    string RequiredKeyItemId);
+
+public sealed record DungeonPuzzleSpec(
+    string PuzzleId,
+    IReadOnlyList<TileCoord> SwitchTiles,
+    TileCoord GateTile,
+    bool RequireSimultaneous);
+
+public sealed record OpenWorldDungeonDefinition(
+    string Id,
+    string NameKey,
+    RegionEmotionKind Emotion,
+    TileCoord SurfaceEntrance,
+    int FloorCount,
+    int MinLevel,
+    string BossTemplateId,
+    IReadOnlyList<DungeonKeyDoorSpec> KeyDoors,
+    IReadOnlyList<DungeonPuzzleSpec> Puzzles);
+
+public sealed record RaidPhaseSpec(
+    int PhaseNumber,
+    string BossTemplateId,
+    double TriggerHpPercent,
+    IReadOnlyList<string> AddMonsterTemplateIds,
+    int AddCount);
+
+public sealed record InstancedRaidDefinition(
+    string Id,
+    string NameKey,
+    RegionEmotionKind Emotion,
+    TileCoord PortalPosition,
+    int RequiredLevel,
+    int MinPartySize,
+    int MaxPartySize,
+    string? RequiredKeyItemId,
+    int LockoutMinutes,
+    IReadOnlyList<RaidPhaseSpec> Phases,
+    IReadOnlyList<string> RewardItemTemplateIds,
+    int RewardGold);
+
+public sealed record WorldGenerationConfig(
+    ulong DefaultSeed = 0x510B1A2026UL,
+    int HalfExtentSqm = 48,
+    int CityCount = 3,
+    int HuntZoneCount = 8,
+    int OpenWorldDungeonCount = 3,
+    int RaidPortalCount = 2);

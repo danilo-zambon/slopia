@@ -1,0 +1,77 @@
+[
+  {
+    "emotion": "Fear",
+    "nameKey": "emotion.fear.name",
+    "descriptionKey": "emotion.fear.desc",
+    "primaryBiomeTerrain": "Grass",
+    "monsterTemplateIds": ["feral_stalker", "umbral_broodmother"],
+    "affix": {
+      "affixId": "paralyzing_dread",
+      "monsterHpMultiplier": 1.05,
+      "monsterAttackMultiplier": 1.10,
+      "monsterSpeedMultiplier": 1.15,
+      "lootBonusMultiplier": 1.10,
+      "ambientTintHex": "#2C3548"
+    }
+  },
+  {
+    "emotion": "Resentment",
+    "nameKey": "emotion.resentment.name",
+    "descriptionKey": "emotion.resentment.desc",
+    "primaryBiomeTerrain": "Sand",
+    "monsterTemplateIds": ["cinder_acolyte", "ruin_sentinel"],
+    "affix": {
+      "affixId": "spiteful_retaliation",
+      "monsterHpMultiplier": 1.15,
+      "monsterAttackMultiplier": 1.20,
+      "monsterSpeedMultiplier": 1.00,
+      "lootBonusMultiplier": 1.15,
+      "ambientTintHex": "#4B2626"
+    }
+  },
+  {
+    "emotion": "Regret",
+    "nameKey": "emotion.regret.name",
+    "descriptionKey": "emotion.regret.desc",
+    "primaryBiomeTerrain": "WoodFloor",
+    "monsterTemplateIds": ["ruin_sentinel", "feral_stalker"],
+    "affix": {
+      "affixId": "lingering_sorrow",
+      "monsterHpMultiplier": 1.20,
+      "monsterAttackMultiplier": 1.05,
+      "monsterSpeedMultiplier": 0.95,
+      "lootBonusMultiplier": 1.15,
+      "ambientTintHex": "#333D40"
+    }
+  },
+  {
+    "emotion": "Despair",
+    "nameKey": "emotion.despair.name",
+    "descriptionKey": "emotion.despair.desc",
+    "primaryBiomeTerrain": "DungeonFloor",
+    "monsterTemplateIds": ["umbral_broodmother", "abyssal_archon_boss"],
+    "affix": {
+      "affixId": "crushing_void",
+      "monsterHpMultiplier": 1.30,
+      "monsterAttackMultiplier": 1.25,
+      "monsterSpeedMultiplier": 1.05,
+      "lootBonusMultiplier": 1.30,
+      "ambientTintHex": "#241E30"
+    }
+  },
+  {
+    "emotion": "Desire",
+    "nameKey": "emotion.desire.name",
+    "descriptionKey": "emotion.desire.desc",
+    "primaryBiomeTerrain": "Sand",
+    "monsterTemplateIds": ["cinder_acolyte", "feral_stalker"],
+    "affix": {
+      "affixId": "voracious_greed",
+      "monsterHpMultiplier": 1.10,
+      "monsterAttackMultiplier": 1.18,
+      "monsterSpeedMultiplier": 1.12,
+      "lootBonusMultiplier": 1.35,
+      "ambientTintHex": "#463922"
+    }
+  }
+]
