@@ -36,7 +36,7 @@ public sealed class Wave5Mandatory55SkillsReplayAndBenchmarkTests
 
         Assert.Empty(report.SchemaErrors);
         Assert.Empty(report.IpLeaks);
-        Assert.Equal(105, payload.Skills.Count);
+        Assert.True(payload.Skills.Count >= 105);
         Assert.True(report.IsApproved);
 
         // 2. Verifica o pacote específico das 55 skills difíceis
@@ -58,7 +58,7 @@ public sealed class Wave5Mandatory55SkillsReplayAndBenchmarkTests
         var allVisualHashes = payload.Skills
             .Select(s => VisualSignatureFingerprinter.ComputeCanonicalFingerprint(s.Visual))
             .ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(105, allVisualHashes.Count);
+        Assert.Equal(payload.Skills.Count, allVisualHashes.Count);
 
         foreach (var sk in masterySkills)
         {
@@ -90,7 +90,7 @@ public sealed class Wave5Mandatory55SkillsReplayAndBenchmarkTests
         // 4. Verifica que o Content Bundle oficial data/bundles/world_v1.pak carrega todas as 105 skills com integridade SHA-256
         var pakBytes = File.ReadAllBytes(Path.Combine(dataDir, "bundles", "world_v1.pak"));
         var loadedFromPak = ContentBundleCompiler.LoadFromBundleBytes(pakBytes);
-        Assert.Equal(105, loadedFromPak.Skills.Count);
+        Assert.Equal(payload.Skills.Count, loadedFromPak.Skills.Count);
     }
 
     [Fact]

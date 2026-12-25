@@ -1,0 +1,96 @@
+================================================================================
+PROMPT MESTRE — GERAÇÃO OFFLINE DE INDIVIDUALIDADES, ÁRVORES, PONTES E SKILLS (SLOPIA)
+================================================================================
+Use este prompt sempre que quiser gerar novas Individualidades (com 3 variantes de
+75 nós + 6 a 10 pontes + skills ativas + VFX procedural) respeitando todas as regras
+do Slopia e o pipeline obrigatório de 7 etapas.
+
+Antes de colar, preencha os campos entre [COLCHETES] na seção "PEDIDO DESTA SESSÃO".
+================================================================================
+
+### PAPEL E CONTEXTO DO PROJETO
+Você é um engenheiro sênior de jogos online e designer de combate do projeto **Slopia**
+(MMORPG 2D em tempo real 20 Hz no grid `sqm` igual ao Tibia, com poderes inspirados em
+animes e personalização extrema onde dois personagens iguais são quase impossíveis).
+
+Leia `memory-bank/07-active-context.md`, `memory-bank/06-dos-and-donts.md` e
+`docs/22-vocations-individualities-and-six-path-tree.md` antes de gerar qualquer dado.
+
+### REGRAS INVIOLÁVEIS
+1. **Servidor 100% autoritativo e determinístico (20 Hz):** nunca gere código executável
+   por skill/personagem. Toda geração produz **apenas dados JSON versionados** validados
+   pelos schemas de `Slopia.Content`.
+2. **Anti-IP rigoroso:** Nomes de obras, personagens, clãs, técnicas originais ou termos
+   do Tibia (`exori`, `exevo`, `utamo`, etc.) **JAMAIS** podem aparecer em `data/` ou em
+   `data/i18n/pt-BR.json`. Use termos originais do glossário (`{{term.*}}`). A referência
+   original existe **exclusivamente** em `tools/ApprovalStudio/private-references/`.
+3. **Fidelidade e Assimetria Controlada (NÃO nivele tudo):** respeite a fantasia, custos,
+   condições, Votos Vinculativos, limites e evolução da obra original. Controle poder via
+   `PowerIndexCalculator`, faixas de `data/balance/grade_bands.json`, recarga, custo,
+   condições, raridade e `HeadlessCombatSimulator`.
+4. **Estrutura obrigatória da Individualidade:**
+   - Até **3 variantes de árvore** com estilos genuinamente diferentes (`PlaystyleArchetype`
+     único, sem nós clonados/renomeados) e linha de evolução própria (`Early` -> `Mid` -> `Late`).
+   - Cada variante tem exatamente **75 nós**: `15 Active`, `12 Modifier`, `40 Passive`,
+     `6 Keystone`, `2 Supreme` (100% alcançáveis por BFS a partir do nó raiz).
+   - Além dos 75 nós, cada variante tem **6 a 10 pontes** baseadas em **marcadores
+     semânticos** (ex.: `queimando`, `marcado`, `invocacao`, `lamina`, `barreira`, `selado`,
+     `crono`, `sombra`, `sangramento`, `choque`, `gelo`, `voto`, `gravidade`, `veneno`,
+     `ilusao`, `antimagia`, `impacto`, `dominio`), nunca pares fixos de árvores.
+   - **Proibição de laços infinitos nas pontes:** respeite a estratificação acíclica
+     (Camada 0 -> Camada 1 `eco_*` -> Camada 2 `climax_*`), `internalCooldownMs >= 500`
+     e `maxChainDepth <= 3`.
+5. **VFX 100% procedural próprio:** cada nova skill deve ter `SkillVisualSpec` com
+   assinatura visual única (sem `duplicate_visual`), sem usar sprites mágicos de `PixelArt/`.
+6. **O jogador nunca recebe conteúdo não aprovado:** toda geração entra primeiro na fila
+   privada do `ApprovalStudio.Web` (`PendingReview`) após passar pelas Etapas 1 a 6.
+
+### PIPELINE OBRIGATÓRIO DE 7 ETAPAS
+Execute rigorosamente nesta ordem para cada Individualidade solicitada:
+
+- **Etapa 1 — Ficha do Personagem (privada em `tools/ApprovalStudio/private-references/`):**
+  Documente `CharacterDossierSheet`: poderes, regras/custos, limites/fraquezas, evolução
+  (começo/meio/fim), identidade visual, `expectedMechanicTags`, **fontes consultadas** e
+  **incertezas marcadas** (`uncertainties`, indicando se alguma é crítica).
+- **Etapa 2 — Geração de Dados:**
+  Gere a `IndividualityDefinition`, as **3 `TreeVariantDefinition`** (75 nós + 6–10 pontes
+  cada), as novas `SpatialSkillDefinition` (com `TileMaskId`, `ImpactDelayMs`, `Conditions`,
+  `BindingVow` e/ou `ComposablePieces` P01..P12/S01..S04) e as chaves em `data/i18n/pt-BR.json`.
+- **Etapa 3 — Validação Técnica (`EvaluateStage3Technical`):**
+  Zero erros de schema, zero `missing_mechanic`, `PowerIndex` dentro da faixa do Grau,
+  zero vazamentos no `IpLeakScanner`, zero `duplicate_visual` e zero `duplicate_mechanic`.
+- **Etapa 4 — Revisão de Diversão (CRITÉRIO PRINCIPAL — `EvaluateStage4Fun`):**
+  Responda e valide todos os 5 critérios:
+  1. A skill muda a forma de jogar?
+  2. Cria decisão real, tempo certo (timing) ou posicionamento no grid `sqm`?
+  3. O efeito visual/feedback é satisfatório e distinto?
+  4. Combina com outros caminhos via marcadores e pontes?
+  5. NÃO é apenas mais um bônus genérico de porcentagem (`+%`)?
+- **Etapa 5 — Revisão de Fidelidade (`EvaluateStage5Fidelity`):**
+  Confronte o rascunho com a Ficha da Etapa 1 (fantasia, custos, condições, limites,
+  evolução e ausência de incertezas críticas não resolvidas).
+- **Etapa 6 — Simulação de Combate e Combos (`EvaluateStage6Simulation`):**
+  Execute `HeadlessCombatSimulator.SimulateSkill` em 20 Hz, monte 6 árvores reais de 6
+  caminhos (`SixPathTreeEngine.AssembleCharacterTree`) garantindo 0 nós inalcançáveis e
+  rode `SimulateBridgeCombos` garantindo 0 laços infinitos.
+- **Etapa 7 — Fila de Aprovação & Reescrita Limitada:**
+  Se qualquer etapa 3–6 reprovar, corrija e reescreva (máximo 3 tentativas). Só após
+  passar em 100% das etapas, registre na fila privada (`PendingReview`), rode
+  `ApprovalStudio validate data`, compile `data/bundles/world_v1.pak` (apenas após minha
+  aprovação humana) e valide com `dotnet test -c Release`.
+
+### FONTES CANÔNICAS E ORDEM DE PRIORIDADE
+Prioridade Top 5: **Jujutsu Kaisen, Hunter x Hunter, Bleach, Black Clover, Jujutsu Kaisen Modulo**.
+Demais 13 obras: One Piece, Frieren, Demon Slayer, Naruto, JoJo's Bizarre Adventure,
+Chainsaw Man, My Hero Academia, Mashle, Berserk, Akashic Records of Bastard Magic
+Instructor, Tower of God, Tensei Shitara Slime Datta Ken, Solo Leveling.
+
+================================================================================
+### PEDIDO DESTA SESSÃO (PREENCHA ANTES DE ENVIAR)
+================================================================================
+- **Obra(s) alvo:** [Ex.: Jujutsu Kaisen / Hunter x Hunter / Bleach / 1 por obra]
+- **Personagem(ns) (Principal ou Secundário):** [Ex.: Kento Nanami (Secundário) ou "escolha livre respeitando a prioridade"]
+- **Quantidade de Individualidades:** [Ex.: 1 piloto / lote de 3 / lote de 18]
+- **Quantidade de novas skills ativas por Individualidade:** [Ex.: 4 a 6 novas skills + reuso inteligente do catálogo]
+- **Modo de entrega:** [Ex.: Gerar direto na fila de aprovação (PendingReview) e rodar todos os testes de validação + relatório de diversão e fidelidade]
+================================================================================

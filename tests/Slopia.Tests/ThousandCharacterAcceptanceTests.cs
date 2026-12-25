@@ -33,8 +33,8 @@ public sealed class ThousandCharacterAcceptanceTests(ITestOutputHelper output)
 
         var content = ContentBundleCompiler.LoadFromDirectory(dataDir);
         Assert.Equal(26, content.Vocations.Count);
-        Assert.Equal(18, content.Individualities.Count);
-        Assert.Equal(54, content.TreeVariants.Count);
+        Assert.True(content.Individualities.Count >= 18);
+        Assert.True(content.TreeVariants.Count >= 54);
 
         var report = SixPathTreeEngine.SimulatePopulationAndMeasureSimilarity(1000, content, masterSeed: 0x510F1A2026UL);
 
@@ -55,8 +55,8 @@ public sealed class ThousandCharacterAcceptanceTests(ITestOutputHelper output)
         Assert.Equal(0, report.CharactersWithBridgeCycles);
         Assert.Equal(0, report.IdenticalBuildPairs);
         Assert.Equal(26, report.DistinctVocationsUsed);
-        Assert.Equal(18, report.DistinctIndividualitiesUsed);
-        Assert.Equal(54, report.DistinctVariantsUsed);
+        Assert.Equal(content.Individualities.Count, report.DistinctIndividualitiesUsed);
+        Assert.Equal(content.TreeVariants.Count, report.DistinctVariantsUsed);
         Assert.True(report.MeanAllocatedNodeJaccard < 0.15, $"Similaridade média muito alta: {report.MeanAllocatedNodeJaccard:P2}");
     }
 

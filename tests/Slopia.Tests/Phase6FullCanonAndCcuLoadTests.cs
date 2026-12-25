@@ -25,7 +25,7 @@ public sealed class Phase6FullCanonAndCcuLoadTests
         Assert.Empty(report.SchemaErrors);
         Assert.Empty(report.IpLeaks);
         Assert.Equal(8, payload.PowerSources.Count);
-        Assert.Equal(105, payload.Skills.Count);
+        Assert.True(payload.Skills.Count >= 105);
         Assert.All(report.PowerEvaluations, e =>
             Assert.True(e.IsApproved, $"{e.SkillId} [{e.Grade}] PowerIndex={e.EffectivePowerIndex:F2}: {string.Join(" | ", e.Violations)}"));
         Assert.All(report.SimulationResults, s =>
