@@ -227,9 +227,10 @@ public static class Program
             ReviewStatus? status,
             string? origin,
             string? q,
+            ItemRarity? itemRarity,
             SkillInspectionService inspector) =>
         {
-            var list = inspector.ListSkills(new SkillFilterQuery(anime, character, individuality, tree, rarity, status, origin, q));
+            var list = inspector.ListSkills(new SkillFilterQuery(anime, character, individuality, tree, rarity, status, origin, q, itemRarity));
             return Results.Ok(new { total = list.Count, items = list });
         });
 

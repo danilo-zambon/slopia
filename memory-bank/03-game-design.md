@@ -20,3 +20,9 @@
   2. **Faixas por Grau** definidas em `data/balance/grade_bands.json` (Grau 4 → Grau Especial / Anomalia);
   3. **Raridade de obtenção** e pré-requisitos de evolução;
   4. **Simulador Headless Tempo Real** bloqueando apenas loops degenerados (ex.: *stun-lock* 100% infinito sem contrajogo).
+
+## 4. Skills Exclusivas de Item, Raridade & Sinergias por Grau (`data/balance/item_skill_rules.json`)
+- **Sorteio determinístico por instância (`DeterministicRng`):** Comum e Incomum (`0`), Raro (`0..1`, poder moderado), Épico (`1..2`, poder alto) e Lendário (`1..3`, poder muito alto).
+- **Exclusividade estrita Árvore ↔ Item:** skills de item (`SkillScope.Item`) nunca aparecem em árvores e skills de árvore (`SkillScope.Tree`) nunca aparecem em itens — garantido tanto pelo `ContentSchemaValidator` quanto por triggers SQLite.
+- **Equipado e sem teto simultâneo:** skills de item funcionam apenas enquanto o item estiver equipado, sem limite artificial de skills de item ativas simultâneas.
+- **Grau do Item (`Grade4` a `SpecialGrade`):** habilita sinergias declarativas de equipamentos; itens de **`SpecialGrade`** são raros (`Épico`/`Lendário`) e exclusivos de Bosses/Raids.

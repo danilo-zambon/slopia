@@ -143,6 +143,34 @@ public sealed class StudioStateStore
                     review_notes TEXT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_ai_queue_status ON ai_individuality_queue(status, created_at_utc DESC);
+
+                CREATE TABLE IF NOT EXISTS item_skill_links (
+                    item_id TEXT NOT NULL,
+                    skill_id TEXT NOT NULL,
+                    item_rarity TEXT NOT NULL CHECK (item_rarity IN ('Common', 'Uncommon', 'Rare', 'Epic', 'Legendary')),
+                    item_grade TEXT NOT NULL,
+                    boss_exclusive INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (item_id, skill_id)
+                );
+
+                CREATE TRIGGER IF NOT EXISTS trg_node_reviews_forbid_item_skill
+                BEFORE INSERT ON node_reviews
+                WHEN NEW.granted_skill_id IS NOT NULL
+                BEGIN
+                    SELECT CASE
+                        WHEN EXISTS (SELECT 1 FROM item_skill_links WHERE skill_id = NEW.granted_skill_id)
+                        THEN RAISE(ABORT, 'Skill exclusiva de item não pode ser inserida em nó de árvore.')
+                    END;
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_item_skill_links_forbid_tree_skill
+                BEFORE INSERT ON item_skill_links
+                BEGIN
+                    SELECT CASE
+                        WHEN EXISTS (SELECT 1 FROM node_reviews WHERE granted_skill_id = NEW.skill_id)
+                        THEN RAISE(ABORT, 'Skill de árvore não pode ser vinculada a item.')
+                    END;
+                END;
                 """;
             cmd.ExecuteNonQuery();
         }
@@ -150,9 +178,22 @@ public sealed class StudioStateStore
 
     public void SyncInitialContent(PackedBundlePayload basePayload, string privateReferencesDir)
     {
-        var itemSkillIds = new HashSet<string>(
-            (basePayload.Items ?? []).Where(i => !string.IsNullOrWhiteSpace(i.GrantedSkillId)).Select(i => i.GrantedSkillId!),
-            StringComparer.Ordinal);
+        var itemSkillIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var it in basePayload.Items ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(it.GrantedSkillId))
+                itemSkillIds.Add(it.GrantedSkillId!);
+            if (it.ItemSkillPoolIds is not null)
+            {
+                foreach (var sid in it.ItemSkillPoolIds)
+                    itemSkillIds.Add(sid);
+            }
+        }
+        foreach (var sk in basePayload.Skills)
+        {
+            if (sk.Scope == SkillScope.Item)
+                itemSkillIds.Add(sk.Id);
+        }
         var nodesBySkill = (basePayload.ConstellationNodes ?? [])
             .Where(n => !string.IsNullOrWhiteSpace(n.GrantedSkillId))
             .GroupBy(n => n.GrantedSkillId!, StringComparer.Ordinal)
@@ -242,10 +283,90 @@ public sealed class StudioStateStore
                 ins.ExecuteNonQuery();
             }
 
+            foreach (var it in basePayload.Items ?? [])
+            {
+                var linkedIds = new List<string>();
+                if (!string.IsNullOrWhiteSpace(it.GrantedSkillId))
+                    linkedIds.Add(it.GrantedSkillId!);
+                if (it.ItemSkillPoolIds is not null)
+                    linkedIds.AddRange(it.ItemSkillPoolIds);
+
+                foreach (var sid in linkedIds.Distinct(StringComparer.Ordinal))
+                {
+                    using var linkCmd = conn.CreateCommand();
+                    linkCmd.Transaction = tx;
+                    linkCmd.CommandText = """
+                        INSERT INTO item_skill_links (item_id, skill_id, item_rarity, item_grade, boss_exclusive)
+                        VALUES ($iid, $sid, $rar, $grd, $boss)
+                        ON CONFLICT(item_id, skill_id) DO UPDATE SET
+                            item_rarity = excluded.item_rarity,
+                            item_grade = excluded.item_grade,
+                            boss_exclusive = excluded.boss_exclusive;
+                        """;
+                    linkCmd.Parameters.AddWithValue("$iid", it.Id);
+                    linkCmd.Parameters.AddWithValue("$sid", sid);
+                    linkCmd.Parameters.AddWithValue("$rar", it.Rarity.ToString());
+                    linkCmd.Parameters.AddWithValue("$grd", it.Grade.ToString());
+                    linkCmd.Parameters.AddWithValue("$boss", it.BossExclusive ? 1 : 0);
+                    linkCmd.ExecuteNonQuery();
+                }
+            }
+
             tx.Commit();
         }
 
         ImportPrivateReferences(privateReferencesDir);
+        ImportItemSkillPrivateReferences(privateReferencesDir);
+    }
+
+    private void ImportItemSkillPrivateReferences(string privateReferencesDir)
+    {
+        var itemRefsPath = Path.Combine(privateReferencesDir, "item_skills_references.json");
+        if (!File.Exists(itemRefsPath))
+            return;
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(itemRefsPath));
+        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            return;
+
+        lock (_writeLock)
+        {
+            using var conn = OpenConnection();
+            using var tx = conn.BeginTransaction();
+
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (!item.TryGetProperty("skillId", out var sidProp))
+                    continue;
+                var skillId = sidProp.GetString();
+                if (string.IsNullOrWhiteSpace(skillId))
+                    continue;
+
+                using var upsert = conn.CreateCommand();
+                upsert.Transaction = tx;
+                upsert.CommandText = """
+                    INSERT INTO skill_private_refs (skill_id, work_code, anime_title, character_name, character_role, technique_name, notes)
+                    VALUES ($sid, $wc, $anime, $char, $role, $tech, $notes)
+                    ON CONFLICT(skill_id) DO UPDATE SET
+                        work_code = excluded.work_code,
+                        anime_title = excluded.anime_title,
+                        character_name = excluded.character_name,
+                        character_role = excluded.character_role,
+                        technique_name = excluded.technique_name,
+                        notes = excluded.notes;
+                    """;
+                upsert.Parameters.AddWithValue("$sid", skillId);
+                upsert.Parameters.AddWithValue("$wc", item.TryGetProperty("workCode", out var wc) ? wc.GetString() ?? "original" : "original");
+                upsert.Parameters.AddWithValue("$anime", item.TryGetProperty("animeTitle", out var an) ? an.GetString() ?? "" : "");
+                upsert.Parameters.AddWithValue("$char", item.TryGetProperty("characterName", out var ch) ? ch.GetString() ?? "" : "");
+                upsert.Parameters.AddWithValue("$role", item.TryGetProperty("characterRole", out var rl) ? rl.GetString() ?? "Secundario" : "Secundario");
+                upsert.Parameters.AddWithValue("$tech", item.TryGetProperty("techniqueName", out var tc) ? tc.GetString() ?? "" : "");
+                upsert.Parameters.AddWithValue("$notes", item.TryGetProperty("notes", out var nt) ? nt.GetString() ?? "" : "");
+                upsert.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+        }
     }
 
     private void ImportPrivateReferences(string privateReferencesDir)

@@ -160,6 +160,27 @@ public sealed class StudioPublishingService
             }
         }
 
+        // Verifica também integridade dos Itens com Skills Exclusivas de Item
+        if (_basePayload.Items is { Count: > 0 })
+        {
+            foreach (var item in _basePayload.Items)
+            {
+                var itemSkills = new List<string>();
+                if (!string.IsNullOrWhiteSpace(item.GrantedSkillId))
+                    itemSkills.Add(item.GrantedSkillId!);
+                if (item.ItemSkillPoolIds is not null)
+                    itemSkills.AddRange(item.ItemSkillPoolIds);
+
+                foreach (var sid in itemSkills.Distinct(StringComparer.Ordinal))
+                {
+                    if (!readySkills.ContainsKey(sid))
+                        blockingErrors.Add($"Item '{item.Id}' ({item.Rarity}) referencia skill de item '{sid}' ainda não aprovada.");
+                    else if (latestBySkill.TryGetValue(sid, out var ls) && ls.Status is ReviewStatus.Rejected)
+                        blockingErrors.Add($"Item '{item.Id}' ({item.Rarity}) referencia skill de item '{sid}' rejeitada.");
+                }
+            }
+        }
+
         var canPublish = blockingErrors.Count == 0 && readySkills.Count > 0;
         return new PublishReadinessReport(canPublish, readySkills.Count, pendingCount, trees, blockingErrors);
     }

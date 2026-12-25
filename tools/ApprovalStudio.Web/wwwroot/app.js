@@ -239,7 +239,7 @@ function renderDetailPane(d, versionHistory) {
             <span class="badge accent">${esc(d.approvalCategory)} ${d.requiresIndividualApproval ? '· 1-a-1 obrigatória' : '· Lote permitido'}</span>
             <span class="badge">v${d.versionNumber} de ${d.totalVersions}</span>
             <span class="badge">Árvore: ${esc(d.treePositionLabel)} ${d.constellationRing != null ? `(Anel ${d.constellationRing})` : ''}</span>
-            <span class="badge">Origem: ${esc(d.origin.kind)}${d.origin.itemRarity ? ` (${esc(d.origin.itemRarity)})` : ''}</span>
+            <span class="badge">Origem: ${esc(d.origin.kind)}${d.origin.itemRarityLabel ? ` · Raridade: ${esc(d.origin.itemRarityLabel)}` : ''}${d.origin.itemRarity ? ` (${esc(d.origin.itemRarity)})` : ''}${d.origin.itemBossExclusive ? ' · Boss' : ''}</span>
           </div>
         </div>
         <div>

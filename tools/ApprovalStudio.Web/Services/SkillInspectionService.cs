@@ -14,7 +14,10 @@ public sealed record SkillOriginInfo(
     PowerGrade? ItemRarity,
     string? PowerSourceId,
     string? PowerSourceName,
-    IReadOnlyList<string> LinkedIndividualities);
+    IReadOnlyList<string> LinkedIndividualities,
+    ItemRarity? ItemRarityTier = null,
+    string? ItemRarityLabel = null,
+    bool ItemBossExclusive = false);
 
 public sealed record SimilarSkillComparison(
     string SkillId,
@@ -102,7 +105,10 @@ public sealed record SkillListItemDto(
     string? AnimeTitle,
     string? CharacterName,
     IReadOnlyList<string> Individualities,
-    int AlertCount);
+    int AlertCount,
+    ItemRarity? ItemRarityTier = null,
+    string? ItemRarityLabel = null,
+    bool ItemBossExclusive = false);
 
 public sealed record SkillFilterQuery(
     string? Anime = null,
@@ -112,7 +118,8 @@ public sealed record SkillFilterQuery(
     PowerGrade? Rarity = null,
     ReviewStatus? Status = null,
     string? Origin = null,
-    string? Search = null);
+    string? Search = null,
+    ItemRarity? ItemRarityTier = null);
 
 public sealed class SkillInspectionService
 {
@@ -152,8 +159,12 @@ public sealed class SkillInspectionService
             var desc = glossary.Resolve(skill.DescriptionKey);
             var sourceName = sourcesById.TryGetValue(skill.PowerSourceId, out var ps) ? glossary.Resolve(ps.NameKey) : skill.PowerSourceId;
             var hasItem = itemsBySkill.TryGetValue(skill.Id, out var item);
-            var originKind = hasItem ? "Item" : "Personagem";
-            var itemRarity = hasItem ? item!.Grade : (PowerGrade?)null;
+            var isItemOrigin = hasItem || skill.Scope == SkillScope.Item;
+            var originKind = isItemOrigin ? "Item" : "Personagem";
+            var itemGrade = hasItem ? item!.Grade : (PowerGrade?)null;
+            var itemRarityTier = hasItem ? item!.Rarity : skill.TargetItemRarity;
+            var itemRarityLabel = itemRarityTier.HasValue ? FormatItemRarity(itemRarityTier.Value) : null;
+            var itemBossExclusive = hasItem && item!.BossExclusive;
             var treePos = ResolveTreePosition(skill.Id, nodesBySkill, out _, out _);
             refs.TryGetValue(skill.Id, out var privRef);
             var individualities = ResolveLinkedIndividualities(skill);
@@ -174,7 +185,10 @@ public sealed class SkillInspectionService
                 !skill.PowerSourceId.Equals(filter.Tree, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (filter.Rarity.HasValue && skill.Grade != filter.Rarity.Value && itemRarity != filter.Rarity.Value)
+            if (filter.Rarity.HasValue && skill.Grade != filter.Rarity.Value && itemGrade != filter.Rarity.Value)
+                continue;
+
+            if (filter.ItemRarityTier.HasValue && itemRarityTier != filter.ItemRarityTier.Value)
                 continue;
 
             if (filter.Status.HasValue && v.Status != filter.Status.Value)
@@ -213,13 +227,16 @@ public sealed class SkillInspectionService
                 RequiresOneByOneApproval(v.ApprovalCategory),
                 v.IsPublished,
                 originKind,
-                itemRarity,
+                itemGrade,
                 treePos,
                 privRef?.WorkCode,
                 privRef?.AnimeTitle,
                 privRef?.CharacterName,
                 individualities,
-                alertCount));
+                alertCount,
+                itemRarityTier,
+                itemRarityLabel,
+                itemBossExclusive));
         }
 
         return results;
@@ -252,15 +269,20 @@ public sealed class SkillInspectionService
         var treePos = ResolveTreePosition(skill.Id, nodesBySkill, out var ring, out var nodeId);
 
         var hasItem = itemsBySkill.TryGetValue(skill.Id, out var item);
+        var isItemOrigin = hasItem || skill.Scope == SkillScope.Item;
+        var itemRarityTier = hasItem ? item!.Rarity : skill.TargetItemRarity;
         var sourceName = sourcesById.TryGetValue(skill.PowerSourceId, out var ps) ? glossary.Resolve(ps.NameKey) : skill.PowerSourceId;
         var origin = new SkillOriginInfo(
-            Kind: hasItem ? "Item" : "Personagem",
+            Kind: isItemOrigin ? "Item" : "Personagem",
             ItemId: hasItem ? item!.Id : null,
             ItemName: hasItem ? glossary.Resolve(item!.NameKey) : null,
             ItemRarity: hasItem ? item!.Grade : null,
             PowerSourceId: skill.PowerSourceId,
             PowerSourceName: sourceName,
-            LinkedIndividualities: ResolveLinkedIndividualities(skill));
+            LinkedIndividualities: ResolveLinkedIndividualities(skill),
+            ItemRarityTier: itemRarityTier,
+            ItemRarityLabel: itemRarityTier.HasValue ? FormatItemRarity(itemRarityTier.Value) : null,
+            ItemBossExclusive: hasItem && item!.BossExclusive);
 
         refs.TryGetValue(skill.Id, out var privRef);
 
@@ -678,11 +700,31 @@ public sealed class SkillInspectionService
         return merged;
     }
 
-    private Dictionary<string, ItemTemplateDefinition> BuildItemsBySkill() =>
-        (_basePayload.Items ?? [])
-            .Where(i => !string.IsNullOrWhiteSpace(i.GrantedSkillId))
-            .GroupBy(i => i.GrantedSkillId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    private Dictionary<string, ItemTemplateDefinition> BuildItemsBySkill()
+    {
+        var map = new Dictionary<string, ItemTemplateDefinition>(StringComparer.Ordinal);
+        foreach (var item in _basePayload.Items ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(item.GrantedSkillId))
+                map.TryAdd(item.GrantedSkillId!, item);
+            if (item.ItemSkillPoolIds is not null)
+            {
+                foreach (var sid in item.ItemSkillPoolIds)
+                    map.TryAdd(sid, item);
+            }
+        }
+        return map;
+    }
+
+    private static string FormatItemRarity(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Common => "Comum",
+        ItemRarity.Uncommon => "Incomum",
+        ItemRarity.Rare => "Raro",
+        ItemRarity.Epic => "Épico",
+        ItemRarity.Legendary => "Lendário",
+        _ => rarity.ToString()
+    };
 
     private Dictionary<string, ConstellationNodeDefinition> BuildNodesBySkill() =>
         (_basePayload.ConstellationNodes ?? [])
