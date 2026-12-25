@@ -1,0 +1,1971 @@
+[
+    {
+        "id":  "itm_null_edge_pierce",
+        "nameKey":  "skill.itm_null_edge_pierce.name",
+        "descriptionKey":  "skill.itm_null_edge_pierce.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade1",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  4,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  8500,
+        "castTimeMs":  200,
+        "resourceCost":  38,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.35
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Precision",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  9.12,
+                            "element":  "Umbral"
+                        },
+                        {
+                            "op":  "ApplyMark",
+                            "statusOrMarkTag":  "null_breach",
+                            "durationMs":  6000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#B388FF",
+                       "secondaryColorHex":  "#1A0B2E",
+                       "accentColorHex":  "#EA80FC",
+                       "seed":  91001,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "CrystalShatter",
+                                     "pitchSemitones":  0,
+                                     "seed":  91001
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_soul_sunder_arc",
+        "nameKey":  "skill.itm_soul_sunder_arc.name",
+        "descriptionKey":  "skill.itm_soul_sunder_arc.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "SemiSpecial",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "front_wave_3x3",
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  12000,
+        "castTimeMs":  350,
+        "resourceCost":  52,
+        "hpPercentCost":  0.05,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.4
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  8.93,
+                            "element":  "Astral"
+                        },
+                        {
+                            "op":  "PeriodicDamage",
+                            "element":  "Umbral",
+                            "scalingStat":  "Focus",
+                            "tickIntervalMs":  1000,
+                            "durationMs":  4000,
+                            "potencyMultiplier":  3.29
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#E040FB",
+                       "secondaryColorHex":  "#311B92",
+                       "accentColorHex":  "#F3E5F5",
+                       "seed":  91002,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  91002
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_chain_whip_flurry",
+        "nameKey":  "skill.itm_chain_whip_flurry.name",
+        "descriptionKey":  "skill.itm_chain_whip_flurry.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade1",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9000,
+        "castTimeMs":  0,
+        "resourceCost":  34,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  5.46,
+                            "element":  "Physical"
+                        },
+                        {
+                            "op":  "Displacement",
+                            "displacementSqm":  2
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#D50000",
+                       "secondaryColorHex":  "#4A0000",
+                       "accentColorHex":  "#FF8A80",
+                       "seed":  91003,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  91003
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_judgment_bind_chain",
+        "nameKey":  "skill.itm_judgment_bind_chain.name",
+        "descriptionKey":  "skill.itm_judgment_bind_chain.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "Grade1",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  11000,
+        "castTimeMs":  300,
+        "resourceCost":  44,
+        "hpPercentCost":  0.05,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.35
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  9.28,
+                            "element":  "Astral"
+                        },
+                        {
+                            "durationMs":  2000,
+                            "op":  "MovementControl"
+                        },
+                        {
+                            "op":  "ApplyMark",
+                            "statusOrMarkTag":  "oath_bound",
+                            "durationMs":  7000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#FFD740",
+                       "secondaryColorHex":  "#3E2723",
+                       "accentColorHex":  "#FFF8E1",
+                       "seed":  91004,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "RunicBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  91004
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_dowsing_ward_pulse",
+        "nameKey":  "skill.itm_dowsing_ward_pulse.name",
+        "descriptionKey":  "skill.itm_dowsing_ward_pulse.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "Grade1",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  14000,
+        "castTimeMs":  250,
+        "resourceCost":  42,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "SelfHpBelowPercent",
+                               "thresholdValue":  0.75
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "DirectHeal",
+                            "potencyMultiplier":  12.16,
+                            "element":  "Radiant"
+                        },
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  10.64,
+                            "durationMs":  5000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#FFEA00",
+                       "secondaryColorHex":  "#5D4037",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91005,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ChronoChime",
+                                     "pitchSemitones":  0,
+                                     "seed":  91005
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_vow_shackle_drain",
+        "nameKey":  "skill.itm_vow_shackle_drain.name",
+        "descriptionKey":  "skill.itm_vow_shackle_drain.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "SemiSpecial",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  13000,
+        "castTimeMs":  400,
+        "resourceCost":  48,
+        "hpPercentCost":  0.05,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.3
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  12.24,
+                            "element":  "Voltaic"
+                        },
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "ResourceDelta",
+                            "potencyMultiplier":  5.76
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#FFC400",
+                       "secondaryColorHex":  "#212121",
+                       "accentColorHex":  "#FFFF8D",
+                       "seed":  91006,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  91006
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_antimagic_rift_cleave",
+        "nameKey":  "skill.itm_antimagic_rift_cleave.name",
+        "descriptionKey":  "skill.itm_antimagic_rift_cleave.desc",
+        "powerSourceId":  "null_grimoire",
+        "grade":  "SemiSpecial",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "wide_cone_5x4",
+        "rangeSqm":  4,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  13500,
+        "castTimeMs":  350,
+        "resourceCost":  40,
+        "hpPercentCost":  0.08,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.3
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  13.68,
+                            "element":  "Umbral"
+                        },
+                        {
+                            "op":  "ApplyMark",
+                            "statusOrMarkTag":  "ether_severed",
+                            "durationMs":  6000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#263238",
+                       "secondaryColorHex":  "#B71C1C",
+                       "accentColorHex":  "#FF5252",
+                       "seed":  91007,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  91007
+                                 }
+                   },
+        "impactDelayMs":  600,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_absorbed_slash_release",
+        "nameKey":  "skill.itm_absorbed_slash_release.name",
+        "descriptionKey":  "skill.itm_absorbed_slash_release.desc",
+        "powerSourceId":  "null_grimoire",
+        "grade":  "Grade1",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9500,
+        "castTimeMs":  200,
+        "resourceCost":  36,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  7.1,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#D50000",
+                       "secondaryColorHex":  "#1C1C1C",
+                       "accentColorHex":  "#FF8A80",
+                       "seed":  91008,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  91008
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_causality_severance_wave",
+        "nameKey":  "skill.itm_causality_severance_wave.name",
+        "descriptionKey":  "skill.itm_causality_severance_wave.desc",
+        "powerSourceId":  "null_grimoire",
+        "grade":  "Grade1",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "hollow_ring_5x5",
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  12000,
+        "castTimeMs":  300,
+        "resourceCost":  44,
+        "hpPercentCost":  0.05,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  4.73,
+                            "element":  "Umbral"
+                        },
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  3.68,
+                            "durationMs":  4000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#4A148C",
+                       "secondaryColorHex":  "#0D0D0D",
+                       "accentColorHex":  "#FF1744",
+                       "seed":  91009,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ShadowWhisper",
+                                     "pitchSemitones":  0,
+                                     "seed":  91009
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_lunar_edge_crescent",
+        "nameKey":  "skill.itm_lunar_edge_crescent.name",
+        "descriptionKey":  "skill.itm_lunar_edge_crescent.desc",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "Grade1",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  8000,
+        "castTimeMs":  150,
+        "resourceCost":  38,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  6.75,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#29B6F6",
+                       "secondaryColorHex":  "#0D47A1",
+                       "accentColorHex":  "#E1F5FE",
+                       "seed":  91010,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  91010
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_mirror_mist_feint",
+        "nameKey":  "skill.itm_mirror_mist_feint.name",
+        "descriptionKey":  "skill.itm_mirror_mist_feint.desc",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "Grade1",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  11000,
+        "castTimeMs":  0,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.3
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "durationMs":  1200,
+                            "op":  "ParryWindow"
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  13.18,
+                            "durationMs":  4500
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.45,
+                            "durationMs":  3000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#80DEEA",
+                       "secondaryColorHex":  "#004D40",
+                       "accentColorHex":  "#E0F7FA",
+                       "seed":  91011,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ParryClang",
+                                     "pitchSemitones":  0,
+                                     "seed":  91011
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_soul_furnace_nova",
+        "nameKey":  "skill.itm_soul_furnace_nova.name",
+        "descriptionKey":  "skill.itm_soul_furnace_nova.desc",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "SemiSpecial",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "cross_explosion_5x5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  14000,
+        "castTimeMs":  500,
+        "resourceCost":  54,
+        "hpPercentCost":  0.06,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.4
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  6.63,
+                            "element":  "Thermal"
+                        },
+                        {
+                            "op":  "PeriodicDamage",
+                            "element":  "Thermal",
+                            "scalingStat":  "Focus",
+                            "tickIntervalMs":  1000,
+                            "durationMs":  4000,
+                            "potencyMultiplier":  2.54
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#FF6D00",
+                       "secondaryColorHex":  "#BF360C",
+                       "accentColorHex":  "#FFF9C4",
+                       "seed":  91012,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "FlameWave",
+                                     "pitchSemitones":  0,
+                                     "seed":  91012
+                                 }
+                   },
+        "impactDelayMs":  600,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_sovereign_bleed_flurry",
+        "nameKey":  "skill.itm_sovereign_bleed_flurry.name",
+        "descriptionKey":  "skill.itm_sovereign_bleed_flurry.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade1",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7500,
+        "castTimeMs":  0,
+        "resourceCost":  36,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  5.46,
+                            "element":  "Physical"
+                        },
+                        {
+                            "op":  "PeriodicDamage",
+                            "element":  "Corrosive",
+                            "scalingStat":  "Agility",
+                            "tickIntervalMs":  1000,
+                            "durationMs":  4000,
+                            "potencyMultiplier":  2.73
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#536DFE",
+                       "secondaryColorHex":  "#1A237E",
+                       "accentColorHex":  "#C5CAE9",
+                       "seed":  91013,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  91013
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_shadow_blink_lunge",
+        "nameKey":  "skill.itm_shadow_blink_lunge.name",
+        "descriptionKey":  "skill.itm_shadow_blink_lunge.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade1",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9000,
+        "castTimeMs":  0,
+        "resourceCost":  38,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  8.23,
+                            "element":  "Umbral"
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.4,
+                            "durationMs":  2500
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#3D5AFE",
+                       "secondaryColorHex":  "#0B0E2D",
+                       "accentColorHex":  "#8C9EFF",
+                       "seed":  91014,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ShadowWhisper",
+                                     "pitchSemitones":  0,
+                                     "seed":  91014
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_executioner_fang_rend",
+        "nameKey":  "skill.itm_executioner_fang_rend.name",
+        "descriptionKey":  "skill.itm_executioner_fang_rend.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade1",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  10000,
+        "castTimeMs":  150,
+        "resourceCost":  42,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "TargetHpBelowPercent",
+                               "thresholdValue":  0.5
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  14.14,
+                            "element":  "Umbral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#651FFF",
+                       "secondaryColorHex":  "#12005E",
+                       "accentColorHex":  "#B388FF",
+                       "seed":  91015,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  91015
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Legendary"
+    },
+    {
+        "id":  "itm_modulo_phase_shift",
+        "nameKey":  "skill.itm_modulo_phase_shift.name",
+        "descriptionKey":  "skill.itm_modulo_phase_shift.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9500,
+        "castTimeMs":  0,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  7.41,
+                            "durationMs":  4000
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.35,
+                            "durationMs":  3000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "CrystalShards",
+                       "primaryColorHex":  "#00E5FF",
+                       "secondaryColorHex":  "#006064",
+                       "accentColorHex":  "#E0F7FA",
+                       "seed":  91016,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ChronoChime",
+                                     "pitchSemitones":  0,
+                                     "seed":  91016
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_prism_rebound_lance",
+        "nameKey":  "skill.itm_prism_rebound_lance.name",
+        "descriptionKey":  "skill.itm_prism_rebound_lance.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade2",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  6,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6500,
+        "castTimeMs":  150,
+        "resourceCost":  30,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  3.94,
+                            "element":  "Astral"
+                        },
+                        {
+                            "op":  "ApplyMark",
+                            "statusOrMarkTag":  "prism_resonance",
+                            "durationMs":  6000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#18FFFF",
+                       "secondaryColorHex":  "#004D40",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91017,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "CrystalShatter",
+                                     "pitchSemitones":  0,
+                                     "seed":  91017
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_iron_slayer_cleave",
+        "nameKey":  "skill.itm_iron_slayer_cleave.name",
+        "descriptionKey":  "skill.itm_iron_slayer_cleave.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade2",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "front_wave_3x3",
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7000,
+        "castTimeMs":  250,
+        "resourceCost":  30,
+        "hpPercentCost":  0.04,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  3.44,
+                            "element":  "Physical"
+                        },
+                        {
+                            "op":  "Displacement",
+                            "displacementSqm":  1
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#90A4AE",
+                       "secondaryColorHex":  "#263238",
+                       "accentColorHex":  "#ECEFF1",
+                       "seed":  91018,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  91018
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_crimson_plate_frenzy",
+        "nameKey":  "skill.itm_crimson_plate_frenzy.name",
+        "descriptionKey":  "skill.itm_crimson_plate_frenzy.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  12000,
+        "castTimeMs":  0,
+        "resourceCost":  24,
+        "hpPercentCost":  0.1,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Fortitude",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  8.25,
+                            "durationMs":  5000
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.4,
+                            "durationMs":  4000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#C62828",
+                       "secondaryColorHex":  "#1B0000",
+                       "accentColorHex":  "#FF8A80",
+                       "seed":  91019,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  91019
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_solar_halo_arc",
+        "nameKey":  "skill.itm_solar_halo_arc.name",
+        "descriptionKey":  "skill.itm_solar_halo_arc.desc",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade2",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6500,
+        "castTimeMs":  0,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  2.15,
+                            "element":  "Thermal"
+                        },
+                        {
+                            "op":  "PeriodicDamage",
+                            "element":  "Thermal",
+                            "scalingStat":  "Agility",
+                            "tickIntervalMs":  1000,
+                            "durationMs":  3000,
+                            "potencyMultiplier":  1
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#FF3D00",
+                       "secondaryColorHex":  "#FFAB00",
+                       "accentColorHex":  "#FFFDE7",
+                       "seed":  91020,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "FlameWave",
+                                     "pitchSemitones":  0,
+                                     "seed":  91020
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_ember_step_parry",
+        "nameKey":  "skill.itm_ember_step_parry.name",
+        "descriptionKey":  "skill.itm_ember_step_parry.desc",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  8500,
+        "castTimeMs":  0,
+        "resourceCost":  26,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.2
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "durationMs":  1100,
+                            "op":  "ParryWindow"
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  5.62,
+                            "durationMs":  3500
+                        },
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.35,
+                            "durationMs":  2500
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#FF9100",
+                       "secondaryColorHex":  "#4E342E",
+                       "accentColorHex":  "#FFE57F",
+                       "seed":  91021,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ParryClang",
+                                     "pitchSemitones":  0,
+                                     "seed":  91021
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_sovereign_pressure_wave",
+        "nameKey":  "skill.itm_sovereign_pressure_wave.name",
+        "descriptionKey":  "skill.itm_sovereign_pressure_wave.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade2",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "hollow_ring_5x5",
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9500,
+        "castTimeMs":  200,
+        "resourceCost":  38,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  2.1,
+                            "element":  "Astral"
+                        },
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  0.6,
+                            "durationMs":  3000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "GravityVortex",
+                       "primaryColorHex":  "#D500F9",
+                       "secondaryColorHex":  "#12002B",
+                       "accentColorHex":  "#FF80AB",
+                       "seed":  91022,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "GravityPulse",
+                                     "pitchSemitones":  0,
+                                     "seed":  91022
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_gale_horizon_slash",
+        "nameKey":  "skill.itm_gale_horizon_slash.name",
+        "descriptionKey":  "skill.itm_gale_horizon_slash.desc",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade2",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6000,
+        "castTimeMs":  150,
+        "resourceCost":  28,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  3.41,
+                            "element":  "Physical"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#00E676",
+                       "secondaryColorHex":  "#004D40",
+                       "accentColorHex":  "#B9F6CA",
+                       "seed":  91023,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  91023
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_arcane_pierce_beam",
+        "nameKey":  "skill.itm_arcane_pierce_beam.name",
+        "descriptionKey":  "skill.itm_arcane_pierce_beam.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade2",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6500,
+        "castTimeMs":  200,
+        "resourceCost":  34,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  3.56,
+                            "element":  "Radiant"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#E1F5FE",
+                       "secondaryColorHex":  "#0277BD",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91024,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  91024
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_hexagonal_mana_aegis",
+        "nameKey":  "skill.itm_hexagonal_mana_aegis.name",
+        "descriptionKey":  "skill.itm_hexagonal_mana_aegis.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9000,
+        "castTimeMs":  100,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.2
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  10.14,
+                            "durationMs":  4500
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#4FC3F7",
+                       "secondaryColorHex":  "#01579B",
+                       "accentColorHex":  "#E1F5FE",
+                       "seed":  91025,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "RunicBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  91025
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_fate_pierce_counter",
+        "nameKey":  "skill.itm_fate_pierce_counter.name",
+        "descriptionKey":  "skill.itm_fate_pierce_counter.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9500,
+        "castTimeMs":  0,
+        "resourceCost":  30,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "durationMs":  1300,
+                            "op":  "ParryWindow"
+                        },
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  7.75,
+                            "durationMs":  4000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#FFD600",
+                       "secondaryColorHex":  "#4A148C",
+                       "accentColorHex":  "#FFF59D",
+                       "seed":  91026,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "ChronoChime",
+                                     "pitchSemitones":  0,
+                                     "seed":  91026
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_phantom_tempo_barrage",
+        "nameKey":  "skill.itm_phantom_tempo_barrage.name",
+        "descriptionKey":  "skill.itm_phantom_tempo_barrage.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "Grade2",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6000,
+        "castTimeMs":  0,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "RequiresResourceAbovePercent",
+                               "thresholdValue":  0.25
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  4.92,
+                            "element":  "Astral"
+                        },
+                        {
+                            "op":  "Displacement",
+                            "displacementSqm":  1
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "LightningChain",
+                       "primaryColorHex":  "#AA00FF",
+                       "secondaryColorHex":  "#311B92",
+                       "accentColorHex":  "#EA80FC",
+                       "seed":  91027,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  91027
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_predator_veil_absorb",
+        "nameKey":  "skill.itm_predator_veil_absorb.name",
+        "descriptionKey":  "skill.itm_predator_veil_absorb.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  10000,
+        "castTimeMs":  0,
+        "resourceCost":  22,
+        "hpPercentCost":  0,
+        "conditions":  [
+                           {
+                               "kind":  "SelfHpBelowPercent",
+                               "thresholdValue":  0.85
+                           }
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Fortitude",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  8.03,
+                            "durationMs":  4500
+                        },
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "ResourceDelta",
+                            "potencyMultiplier":  5.48
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "GravityVortex",
+                       "primaryColorHex":  "#00B0FF",
+                       "secondaryColorHex":  "#0D47A1",
+                       "accentColorHex":  "#B3E5FC",
+                       "seed":  91028,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  91028
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_tempest_barrier_burst",
+        "nameKey":  "skill.itm_tempest_barrier_burst.name",
+        "descriptionKey":  "skill.itm_tempest_barrier_burst.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade2",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7500,
+        "castTimeMs":  0,
+        "resourceCost":  32,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  2.05,
+                            "element":  "Corrosive"
+                        },
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  0.65,
+                            "durationMs":  3000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#40C4FF",
+                       "secondaryColorHex":  "#1A237E",
+                       "accentColorHex":  "#E1F5FE",
+                       "seed":  91029,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  91029
+                                 }
+                   },
+        "impactDelayMs":  500,
+        "scope":  "Item",
+        "targetItemRarity":  "Epic"
+    },
+    {
+        "id":  "itm_sealed_kunai_flash",
+        "nameKey":  "skill.itm_sealed_kunai_flash.name",
+        "descriptionKey":  "skill.itm_sealed_kunai_flash.desc",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade3",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  4500,
+        "castTimeMs":  0,
+        "resourceCost":  22,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Precision",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  1.55,
+                            "element":  "Voltaic"
+                        },
+                        {
+                            "op":  "ApplyMark",
+                            "statusOrMarkTag":  "flash_seal",
+                            "durationMs":  5000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#FFD54F",
+                       "secondaryColorHex":  "#F57F17",
+                       "accentColorHex":  "#FFFDE7",
+                       "seed":  91030,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  91030
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_serrated_rev_shred",
+        "nameKey":  "skill.itm_serrated_rev_shred.name",
+        "descriptionKey":  "skill.itm_serrated_rev_shred.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade3",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "front_wave_3x3",
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  4800,
+        "castTimeMs":  0,
+        "resourceCost":  20,
+        "hpPercentCost":  0.04,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  1.45,
+                            "element":  "Physical"
+                        },
+                        {
+                            "op":  "PeriodicDamage",
+                            "element":  "Corrosive",
+                            "scalingStat":  "Might",
+                            "tickIntervalMs":  1000,
+                            "durationMs":  3000,
+                            "potencyMultiplier":  0.75
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#FF1744",
+                       "secondaryColorHex":  "#3E000C",
+                       "accentColorHex":  "#FF8A80",
+                       "seed":  91031,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  91031
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_kinetic_recoil_dash",
+        "nameKey":  "skill.itm_kinetic_recoil_dash.name",
+        "descriptionKey":  "skill.itm_kinetic_recoil_dash.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade3",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  6000,
+        "castTimeMs":  0,
+        "resourceCost":  20,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Agility",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  1.45,
+                            "durationMs":  3000
+                        },
+                        {
+                            "scalingStat":  "Fortitude",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  2.6,
+                            "durationMs":  3000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "LightningChain",
+                       "primaryColorHex":  "#00E676",
+                       "secondaryColorHex":  "#1B5E20",
+                       "accentColorHex":  "#CCFF90",
+                       "seed":  91032,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  91032
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_pure_brawn_shockstomp",
+        "nameKey":  "skill.itm_pure_brawn_shockstomp.name",
+        "descriptionKey":  "skill.itm_pure_brawn_shockstomp.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade3",
+        "targeting":  "CenteredMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  1,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  5500,
+        "castTimeMs":  0,
+        "resourceCost":  18,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Might",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  1.5,
+                            "element":  "Physical"
+                        },
+                        {
+                            "op":  "Displacement",
+                            "displacementSqm":  1
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#FFB300",
+                       "secondaryColorHex":  "#4E342E",
+                       "accentColorHex":  "#FFE082",
+                       "seed":  91033,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  91033
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_arcana_tempo_disrupt",
+        "nameKey":  "skill.itm_arcana_tempo_disrupt.name",
+        "descriptionKey":  "skill.itm_arcana_tempo_disrupt.desc",
+        "powerSourceId":  "null_grimoire",
+        "grade":  "Grade3",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  5500,
+        "castTimeMs":  100,
+        "resourceCost":  24,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  1.45,
+                            "element":  "Astral"
+                        },
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "SpeedModifier",
+                            "potencyMultiplier":  0.65,
+                            "durationMs":  2500
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#CE93D8",
+                       "secondaryColorHex":  "#4A148C",
+                       "accentColorHex":  "#F3E5F5",
+                       "seed":  91034,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "RunicBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  91034
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_ignition_thorn_surge",
+        "nameKey":  "skill.itm_ignition_thorn_surge.name",
+        "descriptionKey":  "skill.itm_ignition_thorn_surge.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade3",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  6,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  5000,
+        "castTimeMs":  100,
+        "resourceCost":  26,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Focus",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  2.23,
+                            "element":  "Thermal"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "CrystalShards",
+                       "primaryColorHex":  "#FF5252",
+                       "secondaryColorHex":  "#880E4F",
+                       "accentColorHex":  "#FFCDD2",
+                       "seed":  91035,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "CrystalShatter",
+                                     "pitchSemitones":  0,
+                                     "seed":  91035
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_talisman_ward_snap",
+        "nameKey":  "skill.itm_talisman_ward_snap.name",
+        "descriptionKey":  "skill.itm_talisman_ward_snap.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade3",
+        "targeting":  "Self",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7000,
+        "castTimeMs":  0,
+        "resourceCost":  22,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Willpower",
+                            "op":  "ShieldBarrier",
+                            "potencyMultiplier":  4.24,
+                            "durationMs":  3500
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#7E57C2",
+                       "secondaryColorHex":  "#1A237E",
+                       "accentColorHex":  "#D1C4E9",
+                       "seed":  91036,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "RunicBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  91036
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    },
+    {
+        "id":  "itm_conjured_book_spark",
+        "nameKey":  "skill.itm_conjured_book_spark.name",
+        "descriptionKey":  "skill.itm_conjured_book_spark.desc",
+        "powerSourceId":  "vow_weaver",
+        "grade":  "Grade3",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  4200,
+        "castTimeMs":  0,
+        "resourceCost":  20,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "scalingStat":  "Precision",
+                            "op":  "DirectDamage",
+                            "potencyMultiplier":  2.24,
+                            "element":  "Voltaic"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "LightningChain",
+                       "primaryColorHex":  "#40C4FF",
+                       "secondaryColorHex":  "#006064",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91037,
+                       "frameCount":  7,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  91037
+                                 }
+                   },
+        "impactDelayMs":  0,
+        "scope":  "Item",
+        "targetItemRarity":  "Rare"
+    }
+]

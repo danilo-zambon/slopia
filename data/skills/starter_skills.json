@@ -136,5 +136,99 @@
       "frameCount": 8,
       "scale": 1.65
     }
+  },
+  {
+    "id": "rune_umbral_bolt_item",
+    "nameKey": "skill.rune_umbral_bolt_item.name",
+    "descriptionKey": "skill.rune_umbral_bolt_item.desc",
+    "powerSourceId": "umbral_vessel",
+    "grade": "Grade3",
+    "targeting": "LinearProjectile",
+    "exhaustGroupId": "attack",
+    "tileMaskId": null,
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 2200,
+    "castTimeMs": 100,
+    "resourceCost": 0,
+    "hpPercentCost": 0.0,
+    "conditions": [],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 1.60,
+        "element": "Umbral"
+      },
+      {
+        "op": "ApplyMark",
+        "durationMs": 6000,
+        "statusOrMarkTag": "fracture_seal"
+      }
+    ],
+    "visual": {
+      "archetype": "PiercingLance",
+      "primaryColorHex": "#6E3DF0",
+      "secondaryColorHex": "#26146E",
+      "accentColorHex": "#D79EFF",
+      "seed": 88101,
+      "frameCount": 6,
+      "scale": 1.05
+    },
+    "scope": "Item",
+    "targetItemRarity": "Rare"
+  },
+  {
+    "id": "rune_frostfire_wall_item",
+    "nameKey": "skill.rune_frostfire_wall_item.name",
+    "descriptionKey": "skill.rune_frostfire_wall_item.desc",
+    "powerSourceId": "astral_lexicon",
+    "grade": "Grade2",
+    "targeting": "CrosshairTileMask",
+    "exhaustGroupId": "attack",
+    "tileMaskId": "orthogonal_cross_5x5",
+    "rangeSqm": 5,
+    "requiresLineOfSight": true,
+    "cooldownMs": 6500,
+    "castTimeMs": 0,
+    "resourceCost": 0,
+    "hpPercentCost": 0.0,
+    "conditions": [
+      {
+        "kind": "RequiresResourceAbovePercent",
+        "thresholdValue": 0.01
+      }
+    ],
+    "bindingVow": null,
+    "effects": [
+      {
+        "op": "SpawnTemporaryWall",
+        "durationMs": 3500
+      },
+      {
+        "op": "DirectDamage",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 1.95,
+        "element": "Cryo"
+      },
+      {
+        "op": "SpeedModifier",
+        "scalingStat": "Focus",
+        "potencyMultiplier": 0.65,
+        "durationMs": 3000
+      }
+    ],
+    "visual": {
+      "archetype": "CrystalShards",
+      "primaryColorHex": "#38B6FF",
+      "secondaryColorHex": "#FF6A2B",
+      "accentColorHex": "#E8F9FF",
+      "seed": 88102,
+      "frameCount": 7,
+      "scale": 1.2
+    },
+    "scope": "Item",
+    "targetItemRarity": "Rare"
   }
 ]

@@ -256,12 +256,13 @@
     "bonusDefense": 0,
     "bonusMaxHp": 0,
     "restoreHpAmount": 0,
-    "grantedSkillId": "umbral_lance_bolt",
+    "grantedSkillId": "rune_umbral_bolt_item",
     "weightOz": 12,
     "restoreResourceAmount": 0,
     "bonusAgility": 0,
     "usageTarget": "TargetActor",
-    "runeRangeSqm": 5
+    "runeRangeSqm": 5,
+    "rarity": "Uncommon"
   },
   {
     "id": "frostfire_field_rune",
@@ -278,12 +279,13 @@
     "bonusDefense": 0,
     "bonusMaxHp": 0,
     "restoreHpAmount": 0,
-    "grantedSkillId": "bipolar_frostfire_wall",
+    "grantedSkillId": "rune_frostfire_wall_item",
     "weightOz": 14,
     "restoreResourceAmount": 0,
     "bonusAgility": 0,
     "usageTarget": "TargetTile",
-    "runeRangeSqm": 5
+    "runeRangeSqm": 5,
+    "rarity": "Uncommon"
   },
   {
     "id": "mending_sigil_rune",

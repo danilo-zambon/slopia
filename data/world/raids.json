@@ -13,7 +13,7 @@
       { "phaseNumber": 1, "bossTemplateId": "umbral_broodmother", "triggerHpPercent": 1.0, "addMonsterTemplateIds": ["feral_stalker"], "addCount": 2 },
       { "phaseNumber": 2, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 0.5, "addMonsterTemplateIds": ["ruin_sentinel"], "addCount": 2 }
     ],
-    "rewardItemTemplateIds": ["crimson_katana_1h"],
+    "rewardItemTemplateIds": ["crimson_katana_1h", "relic_inverted_null_spear", "relic_oath_chain_gauntlets"],
     "rewardGold": 1500
   },
   {
@@ -30,7 +30,7 @@
       { "phaseNumber": 1, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 1.0, "addMonsterTemplateIds": ["cinder_acolyte"], "addCount": 3 },
       { "phaseNumber": 2, "bossTemplateId": "abyssal_archon_boss", "triggerHpPercent": 0.4, "addMonsterTemplateIds": ["ruin_sentinel", "umbral_broodmother"], "addCount": 2 }
     ],
-    "rewardItemTemplateIds": ["colossal_greatsword_2h"],
+    "rewardItemTemplateIds": ["colossal_greatsword_2h", "relic_abyssal_cleaver_grimoire", "relic_zenith_soul_katana"],
     "rewardGold": 3200
   }
 ]

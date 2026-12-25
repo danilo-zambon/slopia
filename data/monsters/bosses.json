@@ -25,7 +25,11 @@
     "lootTable": [
       { "itemTemplateId": "colossal_greatsword_2h", "dropChance": 0.35, "minQuantity": 1, "maxQuantity": 1 },
       { "itemTemplateId": "astral_warden_coat", "dropChance": 0.45, "minQuantity": 1, "maxQuantity": 1 },
-      { "itemTemplateId": "sanctuary_covenant_amulet", "dropChance": 0.25, "minQuantity": 1, "maxQuantity": 1 }
+      { "itemTemplateId": "sanctuary_covenant_amulet", "dropChance": 0.25, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "relic_inverted_null_spear", "dropChance": 0.06, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "relic_oath_chain_gauntlets", "dropChance": 0.06, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "relic_abyssal_cleaver_grimoire", "dropChance": 0.05, "minQuantity": 1, "maxQuantity": 1 },
+      { "itemTemplateId": "relic_zenith_soul_katana", "dropChance": 0.06, "minQuantity": 1, "maxQuantity": 1 }
     ]
   }
 ]
