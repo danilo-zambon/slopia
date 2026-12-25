@@ -64,6 +64,8 @@ public sealed partial class LiveActorState
     public ChaseMode Chase { get; set; } = ChaseMode.Stand;
     public byte DisplayMode { get; set; }
     public ulong ManualMoveOverrideUntilTick { get; set; }
+    public GridDirection? BufferedMoveDirection { get; set; }
+    public ulong BufferedMoveExpiresAtTick { get; set; }
     public ulong GlobalCooldownUntilTick { get; set; }
     public double ActiveSpeedEffectMultiplier { get; set; } = 1.0;
     public ulong ActiveSpeedEffectUntilTick { get; set; }
@@ -138,6 +140,7 @@ public sealed partial class AuthoritativeWorldLoop
     public RuntimeTelemetryCollector Telemetry { get; } = new();
     public ItemOwnershipLedger ItemLedger { get; } = new();
     private readonly ConcurrentQueue<(ulong ActorEntityId, IWirePacket Intent)> _inbound = new();
+    private readonly HashSet<ulong> _bufferedMoveActorIds = [];
     private readonly Dictionary<ulong, LiveActorState> _actors = [];
     private readonly List<ScheduledRespawn> _pendingRespawns = [];
     private readonly List<TemporaryWallInstance> _temporaryWalls = [];
@@ -455,7 +458,24 @@ public sealed partial class AuthoritativeWorldLoop
                     if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
                         break;
                     actor.ManualMoveOverrideUntilTick = CurrentTick + 8;
-                    HandleMoveIntent(actor, ResolveEffectiveInputDirection(actor, move.Direction), outbox);
+                    var effectiveMoveDir = ResolveEffectiveInputDirection(actor, move.Direction);
+                    if (!HandleMoveIntent(actor, effectiveMoveDir, outbox))
+                    {
+                        var moveBody = _grid.GetEntity(actor.EntityId);
+                        if (moveBody is not null &&
+                            CurrentTick < moveBody.NextStepAllowedTick &&
+                            moveBody.NextStepAllowedTick - CurrentTick == 1)
+                        {
+                            actor.BufferedMoveDirection = effectiveMoveDir;
+                            actor.BufferedMoveExpiresAtTick = moveBody.NextStepAllowedTick;
+                            _bufferedMoveActorIds.Add(actor.EntityId);
+                        }
+                    }
+                    else
+                    {
+                        actor.BufferedMoveDirection = null;
+                        _bufferedMoveActorIds.Remove(actor.EntityId);
+                    }
                     break;
 
                 case SetTargetIntentPacket target:
@@ -535,6 +555,7 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
+        StepBufferedPlayerMoves(outbox);
         StepPlayerChaseMovement(outbox);
         StepComposableRuntimeSystems(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
@@ -693,6 +714,53 @@ public sealed partial class AuthoritativeWorldLoop
             + (actor.Agility > 0 ? Math.Max(0, actor.Level - 1) * rules.LevelSpeedBonusPerLevel : 0.0);
 
         body.SpeedMultiplier = Math.Clamp(statFactor * actor.ActiveSpeedEffectMultiplier, 0.25, 4.0);
+    }
+
+    private void StepBufferedPlayerMoves(List<OutboundEnvelope> outbox)
+    {
+        if (_bufferedMoveActorIds.Count == 0)
+            return;
+
+        // Ordena deterministicamente por EntityId (preservando replay bit-a-bit) apenas os poucos atores com passo pendente
+        var readyIds = new List<ulong>(_bufferedMoveActorIds);
+        readyIds.Sort();
+
+        for (var idx = 0; idx < readyIds.Count; idx++)
+        {
+            var actorId = readyIds[idx];
+            if (!_actors.TryGetValue(actorId, out var player) || !player.BufferedMoveDirection.HasValue)
+            {
+                _bufferedMoveActorIds.Remove(actorId);
+                continue;
+            }
+
+            if (!IsHumanPlayer(player) || player.Hp <= 0 ||
+                CurrentTick > player.BufferedMoveExpiresAtTick ||
+                CurrentTick < player.BerserkLossOfControlUntilTick ||
+                CurrentTick < player.PuppeteerUntilTick)
+            {
+                player.BufferedMoveDirection = null;
+                _bufferedMoveActorIds.Remove(actorId);
+                continue;
+            }
+
+            var body = _grid.GetEntity(player.EntityId);
+            if (body is null)
+            {
+                player.BufferedMoveDirection = null;
+                _bufferedMoveActorIds.Remove(actorId);
+                continue;
+            }
+
+            if (CurrentTick < body.NextStepAllowedTick)
+                continue;
+
+            var dir = player.BufferedMoveDirection.Value;
+            player.BufferedMoveDirection = null;
+            _bufferedMoveActorIds.Remove(actorId);
+            player.ManualMoveOverrideUntilTick = CurrentTick + 8;
+            HandleMoveIntent(player, dir, outbox);
+        }
     }
 
     private void StepPlayerChaseMovement(List<OutboundEnvelope> outbox)

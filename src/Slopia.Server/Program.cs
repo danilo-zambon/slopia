@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using Slopia.Content;
 using Slopia.Contracts;
@@ -50,11 +51,38 @@ public static class Program
             shutdownCts.Cancel();
         };
 
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        var tickIntervalTicks = (long)Math.Round(Stopwatch.Frequency * 0.05); // 50.0 ms exatos (20 Hz sem drift)
+        var nextTickAt = Stopwatch.GetTimestamp() + tickIntervalTicks;
         try
         {
-            while (await timer.WaitForNextTickAsync(shutdownCts.Token))
+            while (!shutdownCts.IsCancellationRequested)
             {
+                var remainingTicks = nextTickAt - Stopwatch.GetTimestamp();
+                if (remainingTicks > 0)
+                {
+                    var remainingMs = (remainingTicks * 1000.0) / Stopwatch.Frequency;
+                    if (remainingMs > 18.0)
+                    {
+                        await Task.Delay((int)(remainingMs - 16.0), shutdownCts.Token);
+                        continue;
+                    }
+
+                    if (remainingMs > 2.0)
+                    {
+                        Thread.Sleep(1);
+                        continue;
+                    }
+
+                    Thread.SpinWait(64);
+                    continue;
+                }
+
+                // Avança alvo em passos fixos de 50ms; evita espiral caso haja pausa externa prolongada
+                nextTickAt += tickIntervalTicks;
+                var nowTs = Stopwatch.GetTimestamp();
+                if (nowTs - nextTickAt > tickIntervalTicks * 4)
+                    nextTickAt = nowTs + tickIntervalTicks;
+
                 var outbox = worldLoop.StepSingleTick();
                 if (outbox.Count > 0)
                     await tcp.DispatchTickOutboxAsync(outbox, shutdownCts.Token);

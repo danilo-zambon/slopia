@@ -12,8 +12,10 @@ public sealed class ClientEntityView
     public TileCoord LogicalPos { get; set; }
     public Vector2 RenderPos { get; set; }
     public TileCoord StepFrom { get; set; }
+    public Vector2 StepFromRenderPos { get; set; }
     public double StepElapsedSec { get; set; }
     public double StepTotalSec { get; set; }
+    public double WalkAnimHoldRemainingSec { get; set; }
     public GridDirection Facing { get; set; } = GridDirection.South;
     public ushort OutfitId { get; set; }
     public byte FootprintW { get; set; } = 1;
@@ -236,6 +238,9 @@ public sealed class TibiaClientHudState
     private uint _moveSeq;
     private double _lastConfirmedOrthoStepSec = 0.20;
     private double _nextMoveDispatchAllowedSec;
+    private double _lastMoveDispatchAtSec = -10.0;
+    private bool _isContinuousWalkPipelined;
+    private readonly Queue<double> _inFlightMoveSentAtSec = new();
     private GridDirection? _bufferedNextDirection;
 
     public TibiaClientHudState(ImmutableWorldContent content)
@@ -308,6 +313,11 @@ public sealed class TibiaClientHudState
         ChatLines.Clear();
         IsTypingChat = false;
         ChatInputBuffer = string.Empty;
+        _nextMoveDispatchAllowedSec = 0;
+        _lastMoveDispatchAtSec = -10.0;
+        _isContinuousWalkPipelined = false;
+        _inFlightMoveSentAtSec.Clear();
+        _bufferedNextDirection = null;
         CancelCrosshair();
         RebuildDefaultHotbar();
     }
@@ -347,6 +357,7 @@ public sealed class TibiaClientHudState
                     IsMonster = sp.IsMonster,
                     LogicalPos = sp.Position,
                     StepFrom = sp.Position,
+                    StepFromRenderPos = new Vector2(sp.Position.X, sp.Position.Y),
                     RenderPos = new Vector2(sp.Position.X, sp.Position.Y),
                     Facing = sp.Facing,
                     OutfitId = sp.OutfitOrSpriteId == 0 ? (ushort)128 : sp.OutfitOrSpriteId,
@@ -367,11 +378,17 @@ public sealed class TibiaClientHudState
             case EntityStepPacket step:
                 if (Entities.TryGetValue(step.EntityId, out var mover))
                 {
+                    var isContinuousStep = mover.LogicalPos == step.From &&
+                        Vector2.DistanceSquared(mover.RenderPos, new Vector2(step.From.X, step.From.Y)) <= 2.25f;
                     mover.StepFrom = step.From;
+                    mover.StepFromRenderPos = isContinuousStep
+                        ? mover.RenderPos
+                        : new Vector2(step.From.X, step.From.Y);
                     mover.LogicalPos = step.To;
                     mover.Facing = step.Facing;
                     mover.StepElapsedSec = 0;
                     mover.StepTotalSec = Math.Max(0.05, step.StepDurationTicks * 0.05);
+                    mover.WalkAnimHoldRemainingSec = 0.095;
 
                     if (step.EntityId == SelfEntityId)
                     {
@@ -379,6 +396,20 @@ public sealed class TibiaClientHudState
                         _lastConfirmedOrthoStepSec = isDiag
                             ? Math.Max(0.08, (step.StepDurationTicks * 0.05) * 0.5)
                             : Math.Max(0.08, step.StepDurationTicks * 0.05);
+
+                        while (_inFlightMoveSentAtSec.Count > 0 && nowSec - _inFlightMoveSentAtSec.Peek() > 0.6)
+                            _inFlightMoveSentAtSec.Dequeue();
+
+                        if (_inFlightMoveSentAtSec.Count > 0)
+                        {
+                            var sentAt = _inFlightMoveSentAtSec.Dequeue();
+                            if (_inFlightMoveSentAtSec.Count == 0)
+                            {
+                                var rttSec = Math.Clamp(nowSec - sentAt, 0.0, 0.30);
+                                var leadSec = Math.Max(0.055, rttSec + 0.030);
+                                _nextMoveDispatchAllowedSec = nowSec + Math.Max(0.02, mover.StepTotalSec - leadSec);
+                            }
+                        }
                     }
                 }
                 break;
@@ -431,7 +462,9 @@ public sealed class TibiaClientHudState
                 {
                     deadEnt.LogicalPos = died.RespawnPosition;
                     deadEnt.RenderPos = new Vector2(died.RespawnPosition.X, died.RespawnPosition.Y);
+                    deadEnt.StepFromRenderPos = deadEnt.RenderPos;
                     deadEnt.StepTotalSec = 0;
+                    deadEnt.WalkAnimHoldRemainingSec = 0;
                 }
                 if (died.EntityId == SelfEntityId)
                 {
@@ -552,13 +585,19 @@ public sealed class TibiaClientHudState
             {
                 e.StepElapsedSec = Math.Min(e.StepTotalSec, e.StepElapsedSec + dt);
                 var t = (float)(e.StepElapsedSec / e.StepTotalSec);
-                e.RenderPos = Vector2.Lerp(new Vector2(e.StepFrom.X, e.StepFrom.Y), new Vector2(e.LogicalPos.X, e.LogicalPos.Y), t);
+                e.RenderPos = Vector2.Lerp(e.StepFromRenderPos, new Vector2(e.LogicalPos.X, e.LogicalPos.Y), t);
+                e.WalkAnimHoldRemainingSec = 0.095;
                 if (e.StepElapsedSec >= e.StepTotalSec)
+                {
                     e.StepTotalSec = 0;
+                    e.RenderPos = new Vector2(e.LogicalPos.X, e.LogicalPos.Y);
+                }
             }
             else
             {
                 e.RenderPos = new Vector2(e.LogicalPos.X, e.LogicalPos.Y);
+                if (e.WalkAnimHoldRemainingSec > 0)
+                    e.WalkAnimHoldRemainingSec = Math.Max(0, e.WalkAnimHoldRemainingSec - dt);
             }
         }
 
@@ -590,7 +629,14 @@ public sealed class TibiaClientHudState
         if (currentlyHeldOrTappedDir.HasValue)
             _bufferedNextDirection = currentlyHeldOrTappedDir.Value;
 
-        if (!_bufferedNextDirection.HasValue || nowSec < _nextMoveDispatchAllowedSec)
+        if (!_bufferedNextDirection.HasValue)
+        {
+            if (_isContinuousWalkPipelined && nowSec - _lastMoveDispatchAtSec > _lastConfirmedOrthoStepSec + 0.08)
+                _isContinuousWalkPipelined = false;
+            return null;
+        }
+
+        if (nowSec < _nextMoveDispatchAllowedSec)
             return null;
 
         var dir = _bufferedNextDirection.Value;
@@ -600,8 +646,15 @@ public sealed class TibiaClientHudState
             self.Facing = dir.ToCardinalFacing(self.Facing);
 
         var expectedStepSec = dir.IsDiagonal() ? _lastConfirmedOrthoStepSec * 2.0 : _lastConfirmedOrthoStepSec;
-        var cadenceSec = Math.Max(0.085, expectedStepSec - LatencyPipelineLookaheadSec);
+        var cadenceSec = _isContinuousWalkPipelined
+            ? Math.Max(0.085, expectedStepSec)
+            : Math.Max(0.085, expectedStepSec - LatencyPipelineLookaheadSec);
+        _isContinuousWalkPipelined = true;
+        _lastMoveDispatchAtSec = nowSec;
         _nextMoveDispatchAllowedSec = nowSec + cadenceSec;
+        while (_inFlightMoveSentAtSec.Count >= 4)
+            _inFlightMoveSentAtSec.Dequeue();
+        _inFlightMoveSentAtSec.Enqueue(nowSec);
 
         return new MoveStepIntentPacket(dir, ++_moveSeq);
     }

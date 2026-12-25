@@ -90,7 +90,7 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
             static GridDirection StepOutThroughEastGate(TileCoord cur, int targetY)
             {
                 if (cur.X < 5 && cur.Y != 0)
-                    return cur.Y < 0 ? GridDirection.South : GridDirection.North;
+                    return cur.Y < 0 ? GridDirection.SouthEast : GridDirection.NorthEast;
                 if (cur.X >= 6 && cur.Y != targetY)
                     return cur.Y < targetY ? GridDirection.South : GridDirection.North;
                 return GridDirection.East;

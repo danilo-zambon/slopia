@@ -87,6 +87,7 @@ public sealed class SlopiaRealtimeGame : Game
             SynchronizeWithVerticalRetrace = true
         };
         IsMouseVisible = true;
+        IsFixedTimeStep = false; // VSync nativo (60/120/144/165Hz) sem micro-judder de fixed-step
         Window.AllowUserResizing = true;
         Window.Title = "Slopia — MMORPG 2D Tempo Real (Interface Estilo Tibia)";
 
@@ -229,7 +230,7 @@ public sealed class SlopiaRealtimeGame : Game
     protected override void Update(GameTime gameTime)
     {
         _nowSec = gameTime.TotalGameTime.TotalSeconds;
-        var dt = gameTime.ElapsedGameTime.TotalSeconds;
+        var dt = Math.Min(gameTime.ElapsedGameTime.TotalSeconds, 0.1);
 
         DrainNetworkPackets();
         _hud.TickAnimations(_nowSec, dt);
@@ -930,6 +931,8 @@ public sealed class SlopiaRealtimeGame : Game
         var shake = _hud.CameraShakeOffsetPx;
         var camLeft = self.RenderPos.X - (viewColsF * 0.5f) + 0.5f + (shake.X / TilePx);
         var camTop = self.RenderPos.Y - (viewRowsF * 0.5f) + 0.5f + (shake.Y / TilePx);
+        var camLeftPx = (int)MathF.Round(camLeft * TilePx);
+        var camTopPx = (int)MathF.Round(camTop * TilePx);
         var animPhase = (int)(_nowSec * 5.0) & 3;
 
         var minTileX = (int)MathF.Floor(camLeft) - 1;
@@ -944,8 +947,8 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 var terrain = _hud.LookupClientTerrain(tx, ty, self.LogicalPos.Z);
                 var tex = sprites.GetTerrainTexture(terrain, animPhase);
-                var sx = (int)MathF.Round((tx - camLeft) * TilePx);
-                var sy = (int)MathF.Round((ty - camTop) * TilePx);
+                var sx = (tx * TilePx) - camLeftPx;
+                var sy = (ty * TilePx) - camTopPx;
 
                 if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                     continue;
@@ -992,8 +995,8 @@ public sealed class SlopiaRealtimeGame : Game
         {
             if (corpse.Position.Z != self.LogicalPos.Z)
                 continue;
-            var sx = (int)MathF.Round((corpse.Position.X - camLeft) * TilePx);
-            var sy = (int)MathF.Round((corpse.Position.Y - camTop) * TilePx);
+            var sx = (corpse.Position.X * TilePx) - camLeftPx;
+            var sy = (corpse.Position.Y * TilePx) - camTopPx;
             if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                 continue;
 
@@ -1016,8 +1019,8 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 if (tile.Z != self.LogicalPos.Z)
                     continue;
-                var sx = (int)MathF.Round((tile.X - camLeft) * TilePx);
-                var sy = (int)MathF.Round((tile.Y - camTop) * TilePx);
+                var sx = (tile.X * TilePx) - camLeftPx;
+                var sy = (tile.Y * TilePx) - camTopPx;
                 if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                     continue;
                 sb.Draw(sheet, new Rectangle(sx - 6, sy - 6, TilePx + 12, TilePx + 12), srcRect, Color.White);
@@ -1027,8 +1030,8 @@ public sealed class SlopiaRealtimeGame : Game
         // 4. Entidades Ordenadas por Y
         foreach (var ent in _hud.Entities.Values.Where(e => e.LogicalPos.Z == self.LogicalPos.Z).OrderBy(e => e.RenderPos.Y).ThenBy(e => e.RenderPos.X))
         {
-            var sx = (int)MathF.Round((ent.RenderPos.X - camLeft) * TilePx);
-            var sy = (int)MathF.Round((ent.RenderPos.Y - camTop) * TilePx);
+            var sx = (int)MathF.Round(ent.RenderPos.X * TilePx) - camLeftPx;
+            var sy = (int)MathF.Round(ent.RenderPos.Y * TilePx) - camTopPx;
             var footW = ent.FootprintW * TilePx;
             var footH = ent.FootprintH * TilePx;
             if (sx + footW < 0 || sy + footH < 0 || sx >= mapW || sy >= mapH)
@@ -1037,7 +1040,8 @@ public sealed class SlopiaRealtimeGame : Game
             if (ent.EntityId == _hud.LockedTargetId)
                 DrawBorder(sb, sprites, sx, sy, footW, footH, 3, new Color(245, 45, 45));
 
-            var walkPhase = ent.StepTotalSec > 0 ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
+            var isWalkingAnim = ent.StepTotalSec > 0 || ent.WalkAnimHoldRemainingSec > 0;
+            var walkPhase = isWalkingAnim ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
             var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
             var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
             var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
@@ -1076,8 +1080,8 @@ public sealed class SlopiaRealtimeGame : Game
             var t = (float)Math.Clamp((_nowSec - proj.SpawnTimeSec) / proj.DurationSec, 0.0, 1.0);
             var wx = MathHelper.Lerp(proj.From.X, proj.To.X, t);
             var wy = MathHelper.Lerp(proj.From.Y, proj.To.Y, t);
-            var sx = (int)MathF.Round((wx - camLeft) * TilePx);
-            var sy = (int)MathF.Round((wy - camTop) * TilePx);
+            var sx = (int)MathF.Round(wx * TilePx) - camLeftPx;
+            var sy = (int)MathF.Round(wy * TilePx) - camTopPx;
             if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                 continue;
 
@@ -1091,8 +1095,8 @@ public sealed class SlopiaRealtimeGame : Game
             if (sp.Tile.Z != self.LogicalPos.Z)
                 continue;
             var age = (float)(_nowSec - sp.SpawnTimeSec);
-            var sx = (int)MathF.Round((sp.Tile.X - camLeft) * TilePx) + 12;
-            var sy = (int)MathF.Round((sp.Tile.Y - camTop) * TilePx) - (int)(age * 28f);
+            var sx = (sp.Tile.X * TilePx) - camLeftPx + 12;
+            var sy = (sp.Tile.Y * TilePx) - camTopPx - (int)(age * 28f);
             if (sx >= 0 && sx < mapW && sy >= 0 && sy < mapH)
                 font.DrawOutlined(sb, sp.Text, sx, sy, sp.Color, scale: 2);
         }
@@ -1103,8 +1107,8 @@ public sealed class SlopiaRealtimeGame : Game
                 continue;
             var label = $"{bub.SpeakerName} diz: {bub.Text}";
             var w = font.MeasureWidth(label, 1);
-            var sx = Math.Clamp((int)MathF.Round((bub.Origin.X - camLeft) * TilePx) + (TilePx / 2) - (w / 2), 6, mapW - w - 6);
-            var sy = Math.Clamp((int)MathF.Round((bub.Origin.Y - camTop) * TilePx) - 34, 6, mapH - 20);
+            var sx = Math.Clamp((bub.Origin.X * TilePx) - camLeftPx + (TilePx / 2) - (w / 2), 6, mapW - w - 6);
+            var sy = Math.Clamp((bub.Origin.Y * TilePx) - camTopPx - 34, 6, mapH - 20);
             font.DrawOutlined(sb, label, sx, sy, new Color(255, 240, 120), scale: 1);
         }
 
@@ -1114,8 +1118,8 @@ public sealed class SlopiaRealtimeGame : Game
         {
             var aimX = (int)MathF.Floor(camLeft + ((float)mouse.X / TilePx));
             var aimY = (int)MathF.Floor(camTop + ((float)mouse.Y / TilePx));
-            var sx = (int)MathF.Round((aimX - camLeft) * TilePx);
-            var sy = (int)MathF.Round((aimY - camTop) * TilePx);
+            var sx = (aimX * TilePx) - camLeftPx;
+            var sy = (aimY * TilePx) - camTopPx;
             DrawBorder(sb, sprites, sx, sy, TilePx, TilePx, 3, new Color(64, 235, 255));
             font.DrawOutlined(sb, "+", sx + (TilePx / 2) - 4, sy + (TilePx / 2) - 6, new Color(64, 235, 255), scale: 2);
         }

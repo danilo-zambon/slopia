@@ -110,4 +110,66 @@ public sealed class Phase9TibiaHudAndLatencyResponsivenessTests
         Assert.Equal(GridDirection.North, bufferedTurn!.Direction);
         Assert.Equal(2U, bufferedTurn.Sequence);
     }
+
+    [Fact]
+    public void ServerMoveBuffer_ExecutesEarlyPipelinedStepOnExactCooldownTick_WithoutStutter()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var store = new HotReloadContentStore(content);
+        var loop = new AuthoritativeWorldLoop(store);
+        var hero = new LiveActorState { EntityId = 10, CharacterId = "hero_fluid", Name = "FluidHero" };
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(10, 10, 0)));
+
+        // Tick 1: inicia passo para Leste -> move para (11,10) e agenda cooldown de stepTicks
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.East, 1));
+        var tick1Out = loop.StepSingleTick();
+        var firstStep = tick1Out.Select(e => e.Packet).OfType<EntityStepPacket>().Single(p => p.EntityId == hero.EntityId);
+        Assert.Equal(new TileCoord(11, 10, 0), firstStep.To);
+        var expectedNextTick = loop.CurrentTick + firstStep.StepDurationTicks;
+
+        // Envia próximo passo 1 tick (50ms) ANTES do cooldown expirar (pipelining): servidor deve bufferizar em vez de descartar!
+        while (loop.CurrentTick < expectedNextTick - 2)
+            _ = loop.StepSingleTick();
+
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.East, 2));
+        var earlyOut = loop.StepSingleTick();
+        Assert.DoesNotContain(earlyOut, e => e.Packet is EntityStepPacket s && s.EntityId == hero.EntityId);
+
+        // Avança até o tick exato em que o cooldown abre -> o passo bufferizado dispara imediatamente sem 1 tick de pausa!
+        IReadOnlyList<OutboundEnvelope> readyOut = [];
+        while (loop.CurrentTick < expectedNextTick)
+            readyOut = loop.StepSingleTick();
+
+        var secondStep = readyOut.Select(e => e.Packet).OfType<EntityStepPacket>().Single(p => p.EntityId == hero.EntityId);
+        Assert.Equal(new TileCoord(11, 10, 0), secondStep.From);
+        Assert.Equal(new TileCoord(12, 10, 0), secondStep.To);
+    }
+
+    [Fact]
+    public void ClientInterpolation_PreservesRenderPosContinuity_AndKeepsWalkAnimSmoothAcrossSteps()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var hud = new TibiaClientHudState(content);
+        hud.ApplyServerPacket(new EnterWorldPacket(1, 1, 20, new TileCoord(10, 10, 0), content.ContentHash), nowSec: 0.0);
+        hud.ApplyServerPacket(new EntitySpawnPacket(1, "Hero", false, new TileCoord(10, 10, 0), GridDirection.East, 128, 1, 1, 150, 150), nowSec: 0.0);
+
+        // Passo 1: (10,10) -> (11,10) em 200ms; avança 185ms (RenderPos.X = 10.925)
+        hud.ApplyServerPacket(new EntityStepPacket(1, new TileCoord(10, 10, 0), new TileCoord(11, 10, 0), GridDirection.East, 4), nowSec: 0.0);
+        hud.TickAnimations(nowSec: 0.185, dt: 0.185);
+        var self = hud.Entities[1];
+        var posBeforeSecondStep = self.RenderPos.X;
+        Assert.InRange(posBeforeSecondStep, 10.92f, 10.93f);
+
+        // Passo 2 chega 15ms antes de terminar o passo 1: deve partir do RenderPos atual (sem salto abrupto p/ 11.0!)
+        hud.ApplyServerPacket(new EntityStepPacket(1, new TileCoord(11, 10, 0), new TileCoord(12, 10, 0), GridDirection.East, 4), nowSec: 0.185);
+        Assert.Equal(posBeforeSecondStep, self.StepFromRenderPos.X, precision: 4);
+
+        hud.TickAnimations(nowSec: 0.201, dt: 0.016);
+        Assert.True(self.RenderPos.X > posBeforeSecondStep && self.RenderPos.X < 11.15f);
+
+        // Ao finalizar o passo 2, mantém WalkAnimHoldRemainingSec > 0 por um breve grace period para não piscar frame idle
+        hud.TickAnimations(nowSec: 0.400, dt: 0.200);
+        Assert.Equal(0, self.StepTotalSec);
+        Assert.True(self.WalkAnimHoldRemainingSec > 0);
+    }
 }
