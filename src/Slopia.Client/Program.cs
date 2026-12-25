@@ -61,6 +61,7 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly GraphicsDeviceManager _graphics;
     private readonly TcpGameClient _net = new();
     private readonly TibiaClientHudState _hud;
+    private readonly SkillTreeModalController _skillTreeModal = new();
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
@@ -237,6 +238,12 @@ public sealed class SlopiaRealtimeGame : Game
             else
                 HandleEscMenuInput(mouse);
         }
+        else if (_hud.InWorld && _skillTreeModal.IsOpen)
+        {
+            var treePkt = _skillTreeModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
+            if (treePkt is not null)
+                _ = _net.SendAsync(treePkt);
+        }
         else if (IsNewKeyPress(kb, Keys.Escape))
         {
             if (_hud.InWorld && _hud.IsTypingChat)
@@ -354,6 +361,13 @@ public sealed class SlopiaRealtimeGame : Game
                 _hud.ChatInputBuffer = string.Empty;
                 _hud.IsTypingChat = false;
             }
+            return;
+        }
+
+        // Atalho [K] abre/fecha a janela da Skill Tree (6 Caminhos)
+        if (IsNewKeyPress(kb, Keys.K))
+        {
+            _skillTreeModal.Toggle();
             return;
         }
 
@@ -498,6 +512,13 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void HandleSidebarMouseClick(MouseState mouse, bool leftClick, bool rightClick, int sideX)
     {
+        // 0. Botão da Skill Tree (y = 104..126, x = sideX + 134 .. sideX + SidebarWidth - 12)
+        if (leftClick && mouse.Y is >= 104 and <= 126 && mouse.X >= sideX + 134 && mouse.X <= sideX + SidebarWidth - 12)
+        {
+            _skillTreeModal.Toggle();
+            return;
+        }
+
         // 1. Grade 3x3 de Equipamentos (y = 200..314, x = sideX + 12 .. sideX + 126) -> Desequipar
         if ((leftClick || rightClick) && mouse.Y is >= 200 and < 314 && mouse.X >= sideX + 12 && mouse.X < sideX + 126)
         {
@@ -614,6 +635,9 @@ public sealed class SlopiaRealtimeGame : Game
             DrawHotbarStrip(_sb, _font, _sprites);
             DrawChatAndServerLogConsole(_sb, _font, _sprites);
             DrawTibiaRightSidebar(_sb, _font, _sprites);
+
+            if (_skillTreeModal.IsOpen)
+                _skillTreeModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
         }
 
         if (_settingsMenuOpen)
@@ -778,7 +802,33 @@ public sealed class SlopiaRealtimeGame : Game
                 if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                     continue;
 
-                if (terrain is TerrainTileKind.StoneWall or TerrainTileKind.TreeBlocked)
+                if (terrain == TerrainTileKind.StoneWall)
+                {
+                    var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
+                    sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+
+                    var hasHoriz = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z) == TerrainTileKind.StoneWall
+                                || _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z) == TerrainTileKind.StoneWall;
+                    var hasVert = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z) == TerrainTileKind.StoneWall
+                               || _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z) == TerrainTileKind.StoneWall;
+
+                    if (hasHoriz)
+                    {
+                        var hTex = sprites.GetStoneWallTexture(horizontal: true);
+                        var hW = Math.Max(1, hTex.Width / 32) * TilePx;
+                        var hH = Math.Max(1, hTex.Height / 32) * TilePx;
+                        sb.Draw(hTex, new Rectangle(sx + TilePx - hW, sy + TilePx - hH, hW, hH), Color.White);
+                    }
+
+                    if (!hasHoriz || hasVert)
+                    {
+                        var vTex = sprites.GetStoneWallTexture(horizontal: false);
+                        var vW = Math.Max(1, vTex.Width / 32) * TilePx;
+                        var vH = Math.Max(1, vTex.Height / 32) * TilePx;
+                        sb.Draw(vTex, new Rectangle(sx + TilePx - vW, sy + TilePx - vH, vW, vH), Color.White);
+                    }
+                }
+                else if (terrain == TerrainTileKind.TreeBlocked)
                 {
                     var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
                     sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
@@ -1029,9 +1079,18 @@ public sealed class SlopiaRealtimeGame : Game
         font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoX, 68, new Color(255, 215, 90), scale: 1);
 
         var freeCap = Math.Max(0, _hud.MaxCapacityOz - _hud.CurrentWeightOz);
-        font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz} oz", infoX, 88, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
-        if (_hud.IsCrosshairArmed)
-            font.DrawOutlined(sb, "MIRA ATIVA (Clique/ESC)", infoX, 108, new Color(64, 235, 255), scale: 1);
+        font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz} oz", infoX, 86, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
+
+        var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
+        var treeBtnRect = new Rectangle(infoX, 104, SidebarWidth - 146, 22);
+        var treeHover = treeBtnRect.Contains(Mouse.GetState().X, Mouse.GetState().Y);
+        var treeBg = availTreePts > 0
+            ? (treeHover ? new Color(92, 74, 28) : new Color(68, 54, 22))
+            : (treeHover ? new Color(54, 60, 76) : new Color(38, 42, 54));
+        var treeBorder = availTreePts > 0 ? new Color(245, 210, 95) : new Color(125, 145, 185);
+        DrawPanel(sb, sprites, treeBtnRect.X, treeBtnRect.Y, treeBtnRect.Width, treeBtnRect.Height, treeBg, treeBorder);
+        var treeBtnLabel = availTreePts > 0 ? $"SKILL TREE [K] (+{availTreePts})" : "SKILL TREE [K]";
+        font.DrawOutlined(sb, treeBtnLabel, treeBtnRect.X + 8, treeBtnRect.Y + 6, availTreePts > 0 ? new Color(255, 234, 150) : Color.White, scale: 1);
 
         // 2. Barras de Vida e Energia
         var hp = self?.Hp ?? 0;

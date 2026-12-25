@@ -379,13 +379,26 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                 actor.CarriedItems.Add(new Simulation.OwnedItemStack(si.InstanceId, si.TemplateId, si.Quantity, si.EquippedSlot, si.RolledSkillIds));
         }
 
-        if (chosen.IndividualityIds is { Count: >= 2 })
+        var content = _worldLoop.CurrentContent;
+        var resolvedVocationId = content.Vocations.ContainsKey(chosen.VocationId)
+            ? chosen.VocationId
+            : content.Vocations.Keys.FirstOrDefault() ?? "guerreiro";
+
+        IReadOnlyList<string> resolvedIndividualities = chosen.IndividualityIds is { Count: >= 2 }
+            ? chosen.IndividualityIds
+            : RollFallbackIndividualities(chosen.CharacterId, resolvedVocationId, content);
+
+        var resolvedTreeSeed = chosen.TreeSeed != 0
+            ? chosen.TreeSeed
+            : SixPathTreeEngine.DeriveDeterministicTreeSeed(chosen.CharacterId, resolvedVocationId, resolvedIndividualities);
+
+        if (resolvedIndividualities.Count >= 2)
         {
             _worldLoop.InitializeCharacterVocationAndTree(
                 actor,
-                chosen.VocationId,
-                chosen.IndividualityIds,
-                chosen.TreeSeed,
+                resolvedVocationId,
+                resolvedIndividualities,
+                resolvedTreeSeed,
                 chosen.AllocatedNodeIds,
                 chosen.RespecCount);
         }
@@ -402,6 +415,30 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
         await DispatchTickOutboxAsync(initialOutbox, ct);
         return (entityId, chosen.CharacterId);
+    }
+
+    private static IReadOnlyList<string> RollFallbackIndividualities(
+        string characterId,
+        string vocationId,
+        Content.ImmutableWorldContent content)
+    {
+        if (content.Individualities.Count < content.TreeRules.MinIndividualities)
+            return [];
+
+        var seed = SixPathTreeEngine.DeriveDeterministicTreeSeed(characterId, vocationId, ["fallback"]);
+        var rng = new DeterministicRng(seed);
+        var indCount = rng.NextInt(
+            content.TreeRules.MinIndividualities,
+            Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count) + 1);
+        var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+        var rolled = new List<string>(indCount);
+        for (var i = 0; i < indCount && pool.Count > 0; i++)
+        {
+            var idx = rng.NextInt(0, pool.Count);
+            rolled.Add(pool[idx].Id);
+            pool.RemoveAt(idx);
+        }
+        return rolled;
     }
 
     public async ValueTask DisposeAsync()

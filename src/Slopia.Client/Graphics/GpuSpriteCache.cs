@@ -17,6 +17,7 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly SpritePackLoader? _pack;
     private readonly Texture2D _whitePixel;
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
+    private Texture2D? _horizontalStoneWallCache;
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
@@ -40,6 +41,47 @@ public sealed class GpuSpriteCache : IDisposable
         var tex = ComposeTerrainTexture(key.terrain, key.Item2);
         _terrainCache[key] = tex;
         return tex;
+    }
+
+    /// <summary>
+    /// Retorna a sprite de parede de pedra na orientação vertical (original) ou horizontal (rotacionada 90° em pixel-perfect).
+    /// </summary>
+    public Texture2D GetStoneWallTexture(bool horizontal)
+    {
+        var verticalTex = GetTerrainTexture(TerrainTileKind.StoneWall, 0);
+        if (!horizontal)
+            return verticalTex;
+
+        if (_horizontalStoneWallCache is not null)
+            return _horizontalStoneWallCache;
+
+        _horizontalStoneWallCache = RotateTexture90Clockwise(verticalTex);
+        return _horizontalStoneWallCache;
+    }
+
+    private Texture2D RotateTexture90Clockwise(Texture2D src)
+    {
+        var w = src.Width;
+        var h = src.Height;
+        var srcPixels = new Color[w * h];
+        src.GetData(srcPixels);
+
+        var rotW = h;
+        var rotH = w;
+        var dstPixels = new Color[rotW * rotH];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var dstX = h - 1 - y;
+                var dstY = x;
+                dstPixels[(dstY * rotW) + dstX] = srcPixels[(y * w) + x];
+            }
+        }
+
+        var rotated = new Texture2D(_device, rotW, rotH);
+        rotated.SetData(dstPixels);
+        return rotated;
     }
 
     public Texture2D GetOutfitTexture(ushort requestedOutfitId, GridDirection facing, int walkPhase)
@@ -165,6 +207,7 @@ public sealed class GpuSpriteCache : IDisposable
     public void Dispose()
     {
         foreach (var t in _terrainCache.Values) t.Dispose();
+        _horizontalStoneWallCache?.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();

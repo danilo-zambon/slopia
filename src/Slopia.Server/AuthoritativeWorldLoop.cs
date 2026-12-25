@@ -309,6 +309,7 @@ public sealed partial class AuthoritativeWorldLoop
                     SendViewportIfMovedFar(actor, freePos, force: true, outbox);
                     SyncObserverAoi(actor, outbox);
                     SendInventorySync(actor, outbox);
+                    EmitCharacterTreeSync(actor, _contentStore.Current, outbox);
                 }
                 BroadcastSpawnToNearbyPlayers(actor, freePos, outbox);
             }
@@ -2828,7 +2829,7 @@ public sealed partial class AuthoritativeWorldLoop
         BroadcastSpawnToNearbyPlayers(victim, respawnPos, outbox);
     }
 
-    private static void GrantPlayerXp(LiveActorState player, int xpGain, List<OutboundEnvelope> outbox)
+    private void GrantPlayerXp(LiveActorState player, int xpGain, List<OutboundEnvelope> outbox)
     {
         player.Xp += xpGain;
         var leveledUp = false;
@@ -2851,6 +2852,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (leveledUp)
         {
+            ApplyAggregatedVocationAndTreeStats(player, _contentStore.Current);
+            EmitCharacterTreeSync(player, _contentStore.Current, outbox);
             outbox.Add(new OutboundEnvelope(
                 player.EntityId,
                 new VitalsAndCooldownDeltaPacket(
