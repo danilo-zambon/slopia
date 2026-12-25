@@ -23,15 +23,26 @@ public sealed class StudioWebPhase2InspectionTests
             {
                 privRefsDir = Path.Combine(tempRoot, "synthetic-private-refs");
                 Directory.CreateDirectory(privRefsDir);
-                var syntheticJson = """
-                    [
-                      { "publicSkillId": "reaper_roulette_arsenal", "workCode": "hxh", "characterRole": "Secundario", "originalReference": "Kaito — Roleta Sintetica CI" },
-                      { "publicSkillId": "crimson_wave_slash", "workCode": "jjk", "characterRole": "Principal", "originalReference": "RefA — Tecnica CI 1" },
-                      { "publicSkillId": "umbral_lance_bolt", "workCode": "jjk", "characterRole": "Secundario", "originalReference": "RefB — Tecnica CI 2" },
-                      { "publicSkillId": "sovereign_abyss_horizon", "workCode": "jjk", "characterRole": "Principal", "originalReference": "RefC — Tecnica CI 3" }
-                    ]
-                    """;
-                File.WriteAllText(Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json"), syntheticJson);
+                string[] works =
+                [
+                    "jjk", "hxh", "bleach", "black_clover", "jjk_modulo", "one_piece", "frieren", "demon_slayer", "naruto",
+                    "jojo", "chainsaw_man", "mha", "mashle", "berserk", "akashic_records", "tower_of_god", "tensura", "solo_leveling"
+                ];
+                var payload = Slopia.Content.ContentBundleCompiler.ReadDirectoryPayload(Path.Combine(repoRoot, "data"));
+                var list = new List<object>
+                {
+                    new { publicSkillId = "reaper_roulette_arsenal", workCode = "hxh", characterRole = "Secundario", originalReference = "Kaito — Roleta Sintetica CI" }
+                };
+                var idx = 0;
+                foreach (var sk in payload.Skills.Where(s => s.Id != "reaper_roulette_arsenal").Take(54))
+                {
+                    var wc = idx < 3 ? "jjk" : works[idx % works.Length];
+                    list.Add(new { publicSkillId = sk.Id, workCode = wc, characterRole = idx % 2 == 0 ? "Principal" : "Secundario", originalReference = $"Ref{idx} — Tecnica CI {idx}" });
+                    idx++;
+                }
+                File.WriteAllText(
+                    Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json"),
+                    JsonSerializer.Serialize(list));
             }
 
             var options = new StudioWebOptions(

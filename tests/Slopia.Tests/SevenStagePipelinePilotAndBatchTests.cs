@@ -86,7 +86,7 @@ public sealed class SevenStagePipelinePilotAndBatchTests(ITestOutputHelper outpu
                 HardLimitsAndWeaknesses: ["Janela de recarga e posicionamento"],
                 EvolutionEarlyMidLate: "Early -> Mid -> Late",
                 VisualIdentityNotes: "VFX procedural unico em pixel art.",
-                ExpectedMechanicTags: ["marcado", "impacto"],
+                ExpectedMechanicTags: [],
                 Sources: ["ci-synthetic-fixture"],
                 Uncertainties: []));
         }

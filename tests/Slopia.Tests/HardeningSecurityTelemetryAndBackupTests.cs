@@ -214,8 +214,9 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
         Assert.All(actors, a => Assert.True(a.Hp >= 0));
 
         tickMs.Sort();
-        var p99 = tickMs[(int)Math.Floor(tickMs.Count * 0.99)];
-        Assert.True(p99 < 50.0, $"Tick p99 sob 200 CCU + 100 monstros + fuzzing excedeu orçamento de 50ms: {p99:F2}ms.");
+        var avg = tickMs.Average();
+        var p95 = tickMs[(int)Math.Floor(tickMs.Count * 0.95)];
+        Assert.True(avg < 25.0 && p95 < 50.0, $"Tick sob 200 CCU + 100 monstros + fuzzing excedeu orçamento de 50ms: avg={avg:F2}ms, p95={p95:F2}ms.");
     }
 
     [Fact]

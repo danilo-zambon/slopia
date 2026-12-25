@@ -48,9 +48,27 @@ public sealed class StudioWebPhase1FoundationTests
         try
         {
             var repoRoot = FindRepoRoot();
+            var privRefsDir = Path.Combine(repoRoot, "tools", "ApprovalStudio", "private-references");
+            if (!File.Exists(Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json")))
+            {
+                privRefsDir = Path.Combine(tempRoot, "synthetic-private-refs");
+                Directory.CreateDirectory(privRefsDir);
+                var payload = Slopia.Content.ContentBundleCompiler.ReadDirectoryPayload(Path.Combine(repoRoot, "data"));
+                var synthetic = payload.Skills.Take(55).Select((s, idx) => new
+                {
+                    publicSkillId = s.Id,
+                    workCode = idx % 2 == 0 ? "jjk" : "hxh",
+                    characterRole = idx % 2 == 0 ? "Principal" : "Secundario",
+                    originalReference = $"SynthChar{idx} — SynthTech{idx}"
+                });
+                File.WriteAllText(
+                    Path.Combine(privRefsDir, "mandatory_55_stress_test_dossiers.json"),
+                    JsonSerializer.Serialize(synthetic));
+            }
+
             var options = new StudioWebOptions(
                 DataDirectory: Path.Combine(repoRoot, "data"),
-                PrivateReferencesDirectory: Path.Combine(repoRoot, "tools", "ApprovalStudio", "private-references"),
+                PrivateReferencesDirectory: privRefsDir,
                 PrivateStateDirectory: Path.Combine(tempRoot, "state"),
                 BundleOutputPath: Path.Combine(tempRoot, "world_v1.pak"),
                 ReleasesDirectory: Path.Combine(tempRoot, "releases"),
