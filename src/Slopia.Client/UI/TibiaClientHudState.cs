@@ -114,6 +114,7 @@ public sealed class TibiaClientHudState
     public Dictionary<TileCoord, TerrainTileKind> ExploredMinimap { get; } = [];
     public Dictionary<EquipmentSlotKind, InventoryItemWireEntry> EquippedSlots { get; } = [];
     public List<InventoryItemWireEntry> BackpackItems { get; } = [];
+    public List<string> ActiveEquippedItemSkillIds { get; } = [];
     public List<HotbarSlotBinding> Hotbar { get; } = [];
 
     public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
@@ -336,10 +337,22 @@ public sealed class TibiaClientHudState
                 PartyId = inv.PartyId;
                 EquippedSlots.Clear();
                 BackpackItems.Clear();
+                ActiveEquippedItemSkillIds.Clear();
+                var activeItemSkillsSeen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var it in inv.Items)
                 {
                     if (it.EquippedSlotCode.HasValue)
+                    {
                         EquippedSlots[(EquipmentSlotKind)it.EquippedSlotCode.Value] = it;
+                        if (it.RolledSkillIds is not null)
+                        {
+                            foreach (var sid in it.RolledSkillIds)
+                            {
+                                if (activeItemSkillsSeen.Add(sid))
+                                    ActiveEquippedItemSkillIds.Add(sid);
+                            }
+                        }
+                    }
                     else
                         BackpackItems.Add(it);
                 }

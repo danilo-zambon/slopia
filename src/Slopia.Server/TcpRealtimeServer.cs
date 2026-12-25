@@ -297,7 +297,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         {
             var storedItems = await _accountStore.ListCharacterItemsAsync(chosen.CharacterId, ct);
             foreach (var si in storedItems.Where(i => i.StorageLocation is "inventory" or "equipped"))
-                actor.CarriedItems.Add(new Simulation.OwnedItemStack(si.InstanceId, si.TemplateId, si.Quantity, si.EquippedSlot));
+                actor.CarriedItems.Add(new Simulation.OwnedItemStack(si.InstanceId, si.TemplateId, si.Quantity, si.EquippedSlot, si.RolledSkillIds));
         }
 
         if (chosen.IndividualityIds is { Count: >= 2 })

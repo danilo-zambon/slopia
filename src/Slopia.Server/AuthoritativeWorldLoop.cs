@@ -31,6 +31,12 @@ public sealed partial class LiveActorState
     public long Xp { get; set; }
     public int Gold { get; set; } = 100;
     public List<OwnedItemStack> CarriedItems { get; } = [];
+    public HashSet<string> ActiveEquippedItemSkillIds { get; } = new(StringComparer.Ordinal);
+    public double ItemSynergyAttackMultiplier { get; set; } = 1.0;
+    public double ItemSynergyDefenseMultiplier { get; set; } = 1.0;
+    public double ItemSynergySkillPotencyMultiplier { get; set; } = 1.0;
+    public double ItemSynergyCooldownReductionRatio { get; set; }
+    public List<PowerGrade> ActiveItemSynergyGrades { get; } = [];
     public string? PartyId { get; set; }
     public ulong CombatLockUntilTick { get; set; }
     public PvpAggressorMark AggressorMark { get; set; } = PvpAggressorMark.None;
@@ -671,6 +677,7 @@ public sealed partial class AuthoritativeWorldLoop
         var newHp = 0;
         var newAgi = 0;
 
+        actor.ActiveEquippedItemSkillIds.Clear();
         foreach (var stack in actor.CarriedItems)
         {
             if (!stack.EquippedSlot.HasValue || !content.Items.TryGetValue(stack.TemplateId, out var tmpl))
@@ -680,7 +687,32 @@ public sealed partial class AuthoritativeWorldLoop
             newDef += tmpl.BonusDefense;
             newHp += tmpl.BonusMaxHp;
             newAgi += tmpl.BonusAgility;
+
+            // Todas as skills exclusivas de item sorteadas nesta instância ficam ativas sem limite simultâneo enquanto equipada!
+            if (stack.RolledSkillIds is not null)
+            {
+                foreach (var sid in stack.RolledSkillIds)
+                {
+                    if (content.Skills.TryGetValue(sid, out var sk) && sk.Scope == SkillScope.Item)
+                        actor.ActiveEquippedItemSkillIds.Add(sid);
+                }
+            }
         }
+
+        // Sinergias determinísticas por Grau de Item equipado (Grau 4 até Grau Especial)
+        var synergy = EconomyPvpAndWorldRules.ComputeEquippedItemGradeSynergies(
+            actor.CarriedItems, content.Items, content.ItemSkillRules);
+        actor.ItemSynergyAttackMultiplier = 1.0 + synergy.AttackMultiplierBonus;
+        actor.ItemSynergyDefenseMultiplier = 1.0 + synergy.DefenseMultiplierBonus;
+        actor.ItemSynergySkillPotencyMultiplier = 1.0 + synergy.SkillPotencyBonus;
+        actor.ItemSynergyCooldownReductionRatio = synergy.CooldownReductionRatio;
+        actor.ActiveItemSynergyGrades.Clear();
+        actor.ActiveItemSynergyGrades.AddRange(synergy.ActiveSynergyGrades);
+
+        var synergyAtkFlat = synergy.AttackMultiplierBonus > 0 ? (int)Math.Round(newAtk * synergy.AttackMultiplierBonus) : 0;
+        var synergyDefFlat = synergy.DefenseMultiplierBonus > 0 ? (int)Math.Round(newDef * synergy.DefenseMultiplierBonus) : 0;
+        newAtk += synergyAtkFlat;
+        newDef += synergyDefFlat;
 
         actor.BaseAttackPower = Math.Max(1, actor.BaseAttackPower + (newAtk - actor.EquippedBonusAttack));
         actor.BaseDefense = Math.Max(0, actor.BaseDefense + (newDef - actor.EquippedBonusDefense));
@@ -703,7 +735,7 @@ public sealed partial class AuthoritativeWorldLoop
         var curWeight = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(actor.CarriedItems, content.Items);
         var maxCap = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(actor.Level, actor.Might, content.CombatRules);
         var entries = actor.CarriedItems
-            .Select(i => new InventoryItemWireEntry(i.InstanceId, i.TemplateId, i.Quantity, i.EquippedSlot.HasValue ? (byte)i.EquippedSlot.Value : null))
+            .Select(i => new InventoryItemWireEntry(i.InstanceId, i.TemplateId, i.Quantity, i.EquippedSlot.HasValue ? (byte)i.EquippedSlot.Value : null, i.RolledSkillIds))
             .ToList();
 
         outbox.Add(new OutboundEnvelope(
@@ -1078,6 +1110,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
             return;
 
+        // Skills exclusivas de item só funcionam enquanto o item correspondente estiver equipado (sem limite simultâneo).
+        if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
+            return;
+
         var body = _grid.GetEntity(actor.EntityId);
         if (body is null)
             return;
@@ -1276,7 +1312,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         var exhaustDef = content.ExhaustGroups[skill.ExhaustGroupId];
         var exhaustTicks = SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
-        var cooldownTicks = SimClock.MsToTicks(skill.CooldownMs);
+        var effectiveCooldownMs = (int)Math.Max(100, Math.Round(skill.CooldownMs * (1.0 - Math.Clamp(actor.ItemSynergyCooldownReductionRatio, 0.0, 0.45))));
+        var cooldownTicks = SimClock.MsToTicks(effectiveCooldownMs);
         var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
 
         actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
@@ -1456,7 +1493,7 @@ public sealed partial class AuthoritativeWorldLoop
         IReadOnlyList<LiveActorState> hitTargets,
         List<OutboundEnvelope> outbox)
     {
-        var ampMult = Math.Max(1.0, actor.NextCastPotencyAmplifier);
+        var ampMult = Math.Max(1.0, actor.NextCastPotencyAmplifier) * Math.Max(1.0, actor.ItemSynergySkillPotencyMultiplier);
         foreach (var op in skill.Effects)
         {
             switch (op.Op)
@@ -2453,7 +2490,9 @@ public sealed partial class AuthoritativeWorldLoop
                 var (goldDrop, itemsDrop) = EconomyPvpAndWorldRules.RollMonsterLoot(
                     mTmpl,
                     _rng,
-                    () => $"loot_{AllocateObjectSequence()}");
+                    () => $"loot_{AllocateObjectSequence()}",
+                    _contentStore.Current.Items,
+                    _contentStore.Current.ItemSkillRules);
 
                 if (goldDrop > 0 || itemsDrop.Count > 0)
                 {

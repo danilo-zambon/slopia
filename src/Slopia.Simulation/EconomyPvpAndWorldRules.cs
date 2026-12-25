@@ -7,7 +7,15 @@ public sealed record OwnedItemStack(
     string InstanceId,
     string TemplateId,
     int Quantity,
-    EquipmentSlotKind? EquippedSlot);
+    EquipmentSlotKind? EquippedSlot,
+    IReadOnlyList<string>? RolledSkillIds = null);
+
+public sealed record ItemGradeSynergySnapshot(
+    double AttackMultiplierBonus,
+    double DefenseMultiplierBonus,
+    double SkillPotencyBonus,
+    double CooldownReductionRatio,
+    IReadOnlyList<PowerGrade> ActiveSynergyGrades);
 
 public sealed record WorldCorpseContainer(
     string CorpseId,
@@ -156,7 +164,9 @@ public static class EconomyPvpAndWorldRules
     public static (int GoldDropped, List<OwnedItemStack> ItemsDropped) RollMonsterLoot(
         MonsterTemplateDefinition monster,
         DeterministicRng rng,
-        Func<string> allocateInstanceId)
+        Func<string> allocateInstanceId,
+        IReadOnlyDictionary<string, ItemTemplateDefinition>? itemCatalog = null,
+        ItemSkillRulesDefinition? itemSkillRules = null)
     {
         var gold = monster.MaxGoldDrop > 0
             ? rng.NextInt(Math.Max(0, monster.MinGoldDrop), monster.MaxGoldDrop + 1)
@@ -172,12 +182,141 @@ public static class EconomyPvpAndWorldRules
                     var qty = entry.MaxQuantity > entry.MinQuantity
                         ? rng.NextInt(entry.MinQuantity, entry.MaxQuantity + 1)
                         : Math.Max(1, entry.MinQuantity);
-                    items.Add(new OwnedItemStack(allocateInstanceId(), entry.ItemTemplateId, qty, null));
+                    IReadOnlyList<string>? rolled = null;
+                    if (itemCatalog is not null && itemCatalog.TryGetValue(entry.ItemTemplateId, out var tmpl))
+                        rolled = RollItemInstanceSkills(tmpl, itemSkillRules, rng);
+                    items.Add(new OwnedItemStack(allocateInstanceId(), entry.ItemTemplateId, qty, null, rolled));
                 }
             }
         }
 
         return (gold, items);
+    }
+
+    /// <summary>
+    /// Sorteia deterministicamente a quantidade e quais skills exclusivas de item uma instância recebe conforme sua raridade:
+    /// Comum/Incomum: 0 | Raro: 0..1 | Épico: 1..2 | Lendário: 1..3.
+    /// </summary>
+    public static IReadOnlyList<string> RollItemInstanceSkills(
+        ItemTemplateDefinition template,
+        ItemSkillRulesDefinition? rules,
+        DeterministicRng rng)
+    {
+        if (template.Slot == EquipmentSlotKind.Consumable)
+            return [];
+
+        var pool = template.ItemSkillPoolIds;
+        if (pool is null || pool.Count == 0)
+            return [];
+
+        var (minSkills, maxSkills) = ResolveRarityRollBounds(template.Rarity, rules);
+        if (maxSkills <= 0)
+            return [];
+
+        var clampedMax = Math.Min(maxSkills, pool.Count);
+        var clampedMin = Math.Min(minSkills, clampedMax);
+        var rollCount = clampedMax > clampedMin
+            ? rng.NextInt(clampedMin, clampedMax + 1)
+            : clampedMin;
+
+        if (rollCount <= 0)
+            return [];
+
+        var candidates = new List<string>(pool);
+        var selected = new List<string>(rollCount);
+        for (var i = 0; i < rollCount && candidates.Count > 0; i++)
+        {
+            var pickIdx = rng.NextInt(0, candidates.Count);
+            selected.Add(candidates[pickIdx]);
+            candidates.RemoveAt(pickIdx);
+        }
+
+        return selected;
+    }
+
+    public static OwnedItemStack CreateRolledItemInstance(
+        string instanceId,
+        ItemTemplateDefinition template,
+        ItemSkillRulesDefinition? rules,
+        DeterministicRng rng,
+        int quantity = 1,
+        EquipmentSlotKind? equippedSlot = null)
+    {
+        var rolled = RollItemInstanceSkills(template, rules, rng);
+        return new OwnedItemStack(instanceId, template.Id, Math.Max(1, quantity), equippedSlot, rolled);
+    }
+
+    public static (int MinSkills, int MaxSkills) ResolveRarityRollBounds(
+        ItemRarity rarity,
+        ItemSkillRulesDefinition? rules)
+    {
+        var rule = rules?.RarityRules?.FirstOrDefault(r => r.Rarity == rarity);
+        if (rule is not null)
+            return (Math.Max(0, rule.MinRolledSkills), Math.Max(rule.MinRolledSkills, rule.MaxRolledSkills));
+
+        return rarity switch
+        {
+            ItemRarity.Common => (0, 0),
+            ItemRarity.Uncommon => (0, 0),
+            ItemRarity.Rare => (0, 1),
+            ItemRarity.Epic => (1, 2),
+            ItemRarity.Legendary => (1, 3),
+            _ => (0, 0)
+        };
+    }
+
+    /// <summary>
+    /// Calcula sinergias determinísticas por Grau de Item equipado (Grau 4 até Grau Especial) a partir de dados.
+    /// </summary>
+    public static ItemGradeSynergySnapshot ComputeEquippedItemGradeSynergies(
+        IReadOnlyList<OwnedItemStack> carriedItems,
+        IReadOnlyDictionary<string, ItemTemplateDefinition> itemCatalog,
+        ItemSkillRulesDefinition? rules)
+    {
+        if (rules?.GradeSynergies is null || rules.GradeSynergies.Count == 0)
+            return new ItemGradeSynergySnapshot(0, 0, 0, 0, []);
+
+        var countsByGrade = new Dictionary<PowerGrade, int>();
+        var bossCountsByGrade = new Dictionary<PowerGrade, int>();
+
+        foreach (var stack in carriedItems)
+        {
+            if (!stack.EquippedSlot.HasValue || !itemCatalog.TryGetValue(stack.TemplateId, out var tmpl))
+                continue;
+
+            countsByGrade[tmpl.Grade] = countsByGrade.GetValueOrDefault(tmpl.Grade) + 1;
+            if (tmpl.BossExclusive)
+                bossCountsByGrade[tmpl.Grade] = bossCountsByGrade.GetValueOrDefault(tmpl.Grade) + 1;
+        }
+
+        double atkBonus = 0;
+        double defBonus = 0;
+        double potBonus = 0;
+        double cdrBonus = 0;
+        var activeGrades = new List<PowerGrade>();
+
+        foreach (var syn in rules.GradeSynergies)
+        {
+            var count = syn.RequiresBossOrigin
+                ? bossCountsByGrade.GetValueOrDefault(syn.Grade)
+                : countsByGrade.GetValueOrDefault(syn.Grade);
+
+            if (count >= syn.MinEquippedPiecesForBonus)
+            {
+                atkBonus += syn.AttackMultiplierBonus;
+                defBonus += syn.DefenseMultiplierBonus;
+                potBonus += syn.SkillPotencyBonus;
+                cdrBonus += syn.CooldownReductionRatio;
+                activeGrades.Add(syn.Grade);
+            }
+        }
+
+        return new ItemGradeSynergySnapshot(
+            atkBonus,
+            defBonus,
+            potBonus,
+            Math.Clamp(cdrBonus, 0.0, 0.45),
+            activeGrades);
     }
 
     public static (int NewLevel, long NewXp, long XpLost) ApplyDeathExperiencePenalty(

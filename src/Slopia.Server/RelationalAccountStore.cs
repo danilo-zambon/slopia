@@ -33,7 +33,8 @@ public sealed record StoredCharacterItem(
     string TemplateId,
     string StorageLocation, // "inventory" | "equipped" | "depot"
     EquipmentSlotKind? EquippedSlot,
-    int Quantity);
+    int Quantity,
+    IReadOnlyList<string>? RolledSkillIds = null);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -42,7 +43,7 @@ public sealed record StoredCharacterItem(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 3;
+    private const int CurrentSchemaVersion = 4;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -192,7 +193,53 @@ public sealed class RelationalAccountStore : IAsyncDisposable
 
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+            cmd.CommandText = "PRAGMA user_version = 3;";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 3;
+        }
+
+        if (version < 4)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "character_items", "rolled_skills_json", "TEXT NOT NULL DEFAULT '[]'");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS skill_scope_registry (
+                    skill_id TEXT PRIMARY KEY,
+                    scope TEXT NOT NULL CHECK (scope IN ('Tree', 'Item')),
+                    item_rarity TEXT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS character_item_skills (
+                    instance_id TEXT NOT NULL REFERENCES character_items(instance_id) ON DELETE CASCADE,
+                    skill_id TEXT NOT NULL REFERENCES skill_scope_registry(skill_id),
+                    PRIMARY KEY (instance_id, skill_id)
+                );
+
+                CREATE TRIGGER IF NOT EXISTS trg_character_item_skills_only_item
+                BEFORE INSERT ON character_item_skills
+                BEGIN
+                    SELECT CASE
+                        WHEN (SELECT scope FROM skill_scope_registry WHERE skill_id = NEW.skill_id) != 'Item'
+                        THEN RAISE(ABORT, 'Apenas skills com scope=Item podem ser vinculadas a itens.')
+                    END;
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS trg_skill_scope_no_flip_when_on_item
+                BEFORE UPDATE ON skill_scope_registry
+                WHEN OLD.scope = 'Item' AND NEW.scope != 'Item'
+                BEGIN
+                    SELECT CASE
+                        WHEN EXISTS (SELECT 1 FROM character_item_skills WHERE skill_id = NEW.skill_id)
+                        THEN RAISE(ABORT, 'Skill vinculada a item não pode mudar para scope=Tree.')
+                    END;
+                END;
+
+                PRAGMA user_version = {CurrentSchemaVersion};
+                """;
             cmd.ExecuteNonQuery();
             tx.Commit();
         }
@@ -400,32 +447,88 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         return list;
     }
 
+    /// <summary>
+    /// Sincroniza o registro relacional de escopo (Tree vs Item) garantindo a exclusividade em nível de banco de dados.
+    /// </summary>
+    public async Task SyncSkillScopeRegistryAsync(
+        IReadOnlyCollection<SpatialSkillDefinition> skills,
+        CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        foreach (var sk in skills)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO skill_scope_registry (skill_id, scope, item_rarity)
+                VALUES ($id, $scope, $rarity)
+                ON CONFLICT(skill_id) DO UPDATE SET
+                    scope = excluded.scope,
+                    item_rarity = excluded.item_rarity;
+                """;
+            cmd.Parameters.AddWithValue("$id", sk.Id);
+            cmd.Parameters.AddWithValue("$scope", sk.Scope.ToString());
+            cmd.Parameters.AddWithValue("$rarity", sk.TargetItemRarity.HasValue ? sk.TargetItemRarity.Value.ToString() : DBNull.Value);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+    }
+
     public async Task<StoredCharacterItem> GrantItemAsync(
         string characterId,
         string templateId,
         int quantity = 1,
         string location = "inventory",
         EquipmentSlotKind? equippedSlot = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? rolledSkillIds = null)
     {
         var instId = $"itm_{Guid.NewGuid():N}"[..20];
-        var item = new StoredCharacterItem(instId, characterId, templateId, location, equippedSlot, Math.Max(1, quantity));
+        var rolled = rolledSkillIds ?? [];
+        var item = new StoredCharacterItem(instId, characterId, templateId, location, equippedSlot, Math.Max(1, quantity), rolled);
 
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO character_items (instance_id, character_id, template_id, storage_location, equipped_slot, quantity)
-            VALUES ($id, $chr, $tmpl, $loc, $slot, $qty);
-            """;
-        cmd.Parameters.AddWithValue("$id", item.InstanceId);
-        cmd.Parameters.AddWithValue("$chr", item.CharacterId);
-        cmd.Parameters.AddWithValue("$tmpl", item.TemplateId);
-        cmd.Parameters.AddWithValue("$loc", item.StorageLocation);
-        cmd.Parameters.AddWithValue("$slot", equippedSlot.HasValue ? (object)(int)equippedSlot.Value : DBNull.Value);
-        cmd.Parameters.AddWithValue("$qty", item.Quantity);
-        await cmd.ExecuteNonQueryAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
 
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO character_items (instance_id, character_id, template_id, storage_location, equipped_slot, quantity, rolled_skills_json)
+                VALUES ($id, $chr, $tmpl, $loc, $slot, $qty, $rolled);
+                """;
+            cmd.Parameters.AddWithValue("$id", item.InstanceId);
+            cmd.Parameters.AddWithValue("$chr", item.CharacterId);
+            cmd.Parameters.AddWithValue("$tmpl", item.TemplateId);
+            cmd.Parameters.AddWithValue("$loc", item.StorageLocation);
+            cmd.Parameters.AddWithValue("$slot", equippedSlot.HasValue ? (object)(int)equippedSlot.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("$qty", item.Quantity);
+            cmd.Parameters.AddWithValue("$rolled", JsonSerializer.Serialize(rolled));
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        if (rolled.Count > 0)
+        {
+            foreach (var skillId in rolled)
+            {
+                await using var linkCmd = conn.CreateCommand();
+                linkCmd.Transaction = tx;
+                linkCmd.CommandText = """
+                    INSERT INTO character_item_skills (instance_id, skill_id)
+                    VALUES ($inst, $sid);
+                    """;
+                linkCmd.Parameters.AddWithValue("$inst", item.InstanceId);
+                linkCmd.Parameters.AddWithValue("$sid", skillId);
+                await linkCmd.ExecuteNonQueryAsync(ct);
+            }
+        }
+
+        await tx.CommitAsync(ct);
         return item;
     }
 
@@ -436,7 +539,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT instance_id, character_id, template_id, storage_location, equipped_slot, quantity
+            SELECT instance_id, character_id, template_id, storage_location, equipped_slot, quantity, rolled_skills_json
             FROM character_items WHERE character_id = $chr ORDER BY instance_id;
             """;
         cmd.Parameters.AddWithValue("$chr", characterId);
@@ -445,13 +548,16 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         while (await r.ReadAsync(ct))
         {
             EquipmentSlotKind? slot = r.IsDBNull(4) ? null : (EquipmentSlotKind)r.GetInt32(4);
+            var rolledJson = r.IsDBNull(6) ? "[]" : r.GetString(6);
+            var rolled = JsonSerializer.Deserialize<List<string>>(rolledJson) ?? [];
             list.Add(new StoredCharacterItem(
                 r.GetString(0),
                 r.GetString(1),
                 r.GetString(2),
                 r.GetString(3),
                 slot,
-                r.GetInt32(5)));
+                r.GetInt32(5),
+                rolled));
         }
         return list;
     }
