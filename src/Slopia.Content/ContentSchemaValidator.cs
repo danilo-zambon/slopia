@@ -41,7 +41,12 @@ public static partial class ContentSchemaValidator
         IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
         CharacterTreeRulesDefinition? treeRules = null,
         ItemSkillRulesDefinition? itemSkillRules = null,
-        IReadOnlyList<InstancedRaidDefinition>? instancedRaids = null)
+        IReadOnlyList<InstancedRaidDefinition>? instancedRaids = null,
+        EnergyCombatSystemsDefinition? energyCombatSystems = null,
+        DomainAndVowsCatalogDefinition? domainAndVows = null,
+        OriginsAndClansCatalogDefinition? originsAndClans = null,
+        GradesAndMissionsCatalogDefinition? gradesAndMissions = null,
+        CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null)
     {
         var errors = new List<ContentValidationError>();
 
@@ -743,6 +748,139 @@ public static partial class ContentSchemaValidator
                     if (!seenArchetypes.Add(variant.PlaystyleArchetype))
                         errors.Add(new("individualities", ind.Id, $"PlaystyleArchetype '{variant.PlaystyleArchetype}' repetido entre variantes da mesma individualidade (variantes devem explorar estilos diferentes)."));
                 }
+            }
+        }
+
+        if (energyCombatSystems is not null)
+        {
+            var e = energyCombatSystems.Energy;
+            RequireI18n(glossary, e.EnergyNameKey, "energy_systems", "energy", errors);
+            RequireI18n(glossary, e.BodyReinforcementNameKey, "energy_systems", "body_reinforcement", errors);
+            RequireI18n(glossary, e.ExhaustionNameKey, "energy_systems", "exhaustion", errors);
+            if (e.BaseReserve <= 0 || e.BaseOutput <= 0 || e.BaseControl <= 0 || e.ExhaustionDurationSeconds <= 0)
+                errors.Add(new("energy_systems", "energy", "Reserva, Saída, Controle e ExhaustionDurationSeconds devem ser > 0."));
+
+            var rh = energyCombatSystems.ReverseHeal;
+            RequireI18n(glossary, rh.NameKey, "energy_systems", "reverse_heal", errors);
+            if (rh.AllowRevive)
+                errors.Add(new("energy_systems", "reverse_heal", "Cura Reversa jamais pode reviver alvos mortos (AllowRevive deve ser false)."));
+            if (rh.EnergyCost <= 0 || rh.MinimumControlRequired <= 0 || rh.CooldownSeconds <= 0)
+                errors.Add(new("energy_systems", "reverse_heal", "Custo, Controle mínimo e recarga em segundos de Cura Reversa devem ser > 0."));
+
+            var sc = energyCombatSystems.SpecialCrit;
+            RequireI18n(glossary, sc.NameKey, "energy_systems", "special_crit", errors);
+            RequireI18n(glossary, sc.ZoneStateNameKey, "energy_systems", "zone_state", errors);
+            if (sc.BaseChanceMin < 0.01 || sc.BaseChanceMax > 0.03 || sc.BaseChanceMax < sc.BaseChanceMin)
+                errors.Add(new("energy_systems", "special_crit", "Chance base do crítico especial deve estar entre 1% (0.01) e 3% (0.03)."));
+            if (sc.MaxChanceCap <= sc.BaseChanceMax || sc.MaxChanceCap > 0.50)
+                errors.Add(new("energy_systems", "special_crit", "MaxChanceCap do crítico especial inválido."));
+            if (sc.ZoneDurationSeconds <= 0 || sc.ChainWindowSeconds <= 0)
+                errors.Add(new("energy_systems", "special_crit", "Durações em segundos de Zona e janela de sequência devem ser > 0."));
+        }
+
+        if (domainAndVows is not null)
+        {
+            var dom = domainAndVows.Domain;
+            RequireI18n(glossary, dom.NameKey, "domain_rules", "domain", errors);
+            RequireI18n(glossary, dom.BurnoutNameKey, "domain_rules", "burnout", errors);
+            if (dom.RequiredEvolutionStage < 3)
+                errors.Add(new("domain_rules", "evolution", "Expansão de Domínio exige Evolução III (RequiredEvolutionStage >= 3)."));
+            if (dom.DefaultDurationSeconds <= 0 || dom.IndividualityBurnoutSeconds <= 0 || dom.SimpleDomainDurationSeconds <= 0)
+                errors.Add(new("domain_rules", "durations", "Durações em segundos de Domínio, Queima e Contramedidas devem ser > 0."));
+
+            var vc = domainAndVows.Vows;
+            if (vc.MaxVowSlots < 1 || vc.MaxVowBudget < 1 || vc.DefaultBreakPenaltySeconds <= 0)
+                errors.Add(new("binding_vows", "limits", "MaxVowSlots, MaxVowBudget e DefaultBreakPenaltySeconds devem ser > 0."));
+
+            if (vc.Vows is { Count: > 0 })
+            {
+                var vowIds = new HashSet<string>(StringComparer.Ordinal);
+                var seenCats = new HashSet<BindingVowCategory>();
+                foreach (var v in vc.Vows)
+                {
+                    RequireSlug(v.Id, "binding_vows", errors);
+                    if (!vowIds.Add(v.Id))
+                        errors.Add(new("binding_vows", v.Id, "BindingVow Id duplicado."));
+                    RequireI18n(glossary, v.NameKey, "binding_vows", v.Id, errors);
+                    RequireI18n(glossary, v.DescriptionKey, "binding_vows", v.Id, errors);
+                    seenCats.Add(v.Category);
+                    if (v.BudgetCost <= 0 || v.BudgetCost > vc.MaxVowBudget || v.BreakPenaltySeconds <= 0)
+                        errors.Add(new("binding_vows", v.Id, "BudgetCost ou BreakPenaltySeconds do voto inválido."));
+                }
+                if (seenCats.Count < 5)
+                    errors.Add(new("binding_vows", "categories", "Catálogo de Votos deve cobrir todas as 5 categorias (Action, Condition, Time, Information, Cost)."));
+            }
+        }
+
+        if (originsAndClans is not null)
+        {
+            if (originsAndClans.Origins.Count > 0)
+            {
+                var sumWeight = originsAndClans.Origins.Sum(o => o.ProbabilityWeight);
+                if (Math.Abs(sumWeight - 1.0) > 0.001)
+                    errors.Add(new("origins", "weights", $"Soma dos pesos de Origens deve ser 1.00 (atual: {sumWeight:F3})."));
+
+                foreach (var orig in originsAndClans.Origins)
+                {
+                    RequireI18n(glossary, orig.NameKey, "origins", orig.Origin.ToString(), errors);
+                    RequireI18n(glossary, orig.DescriptionKey, "origins", orig.Origin.ToString(), errors);
+                    if (orig.Origin == CharacterOriginKind.CelestialRestriction && (!orig.PhysicalOnlyIndividualities || orig.EnergyReserveMultiplier > 0.10))
+                        errors.Add(new("origins", "CelestialRestriction", "Restrição Celeste deve ter pouca ou nenhuma energia (<= 0.10) e apenas individualidades físicas."));
+                }
+            }
+
+            if (originsAndClans.Clans.Count > 0)
+            {
+                if (originsAndClans.Clans.Count is < 8 or > 12)
+                    errors.Add(new("clans", "count", $"Clãs devem estar entre 8 e 12 (atual: {originsAndClans.Clans.Count})."));
+
+                var clanIds = originsAndClans.Clans.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var clan in originsAndClans.Clans)
+                {
+                    RequireSlug(clan.Id, "clans", errors);
+                    RequireI18n(glossary, clan.NameKey, "clans", clan.Id, errors);
+                    RequireI18n(glossary, clan.TraitDescriptionKey, "clans", clan.Id, errors);
+                    if (!skillsById.TryGetValue(clan.CommonTechniqueSkillId, out var cSk) || cSk.Scope != SkillScope.Tree)
+                        errors.Add(new("clans", clan.Id, $"CommonTechniqueSkillId '{clan.CommonTechniqueSkillId}' deve existir como skill de árvore."));
+                    foreach (var rival in clan.RivalClanIds)
+                    {
+                        if (!clanIds.Contains(rival) || rival == clan.Id)
+                            errors.Add(new("clans", clan.Id, $"RivalClanId '{rival}' inválido."));
+                    }
+                }
+            }
+        }
+
+        if (gradesAndMissions is not null)
+        {
+            foreach (var p in gradesAndMissions.Promotions)
+            {
+                if (p.ExamTimeLimitSeconds <= 0 || !monsterIds.Contains(p.ExamBossTemplateId))
+                    errors.Add(new("grade_promotions", p.ExamVeilId, "ExamTimeLimitSeconds deve ser > 0 e ExamBossTemplateId deve existir."));
+            }
+            foreach (var m in gradesAndMissions.ZoneMissions)
+            {
+                RequireSlug(m.Id, "zone_missions", errors);
+                RequireI18n(glossary, m.TitleKey, "zone_missions", m.Id, errors);
+                RequireI18n(glossary, m.DescriptionKey, "zone_missions", m.Id, errors);
+                if (!monsterIds.Contains(m.TargetMonsterTemplateId) || m.RequiredKills <= 0)
+                    errors.Add(new("zone_missions", m.Id, "TargetMonsterTemplateId inválido ou RequiredKills <= 0."));
+            }
+        }
+
+        if (cursesAndBestiary is not null)
+        {
+            var cr = cursesAndBestiary.CurseRules;
+            if (!cr.PermanentLossOnAbsorbedCurseDeath || cr.MaxAbsorbedCursesBase <= 0)
+                errors.Add(new("curse_rules", "absorption", "Absorção de Maldições deve ter limite > 0 e perda definitiva."));
+            var ab = cursesAndBestiary.AdaptiveBossRules;
+            if (ab.ResistanceStepPerRepeat <= 0 || ab.MaxAdaptiveResistanceCap is <= 0 or > 0.85 || ab.AdaptationDecayWindowSeconds <= 0)
+                errors.Add(new("adaptive_boss", "rules", "Parâmetros de adaptação de Boss inválidos."));
+            foreach (var be in cursesAndBestiary.Bestiary)
+            {
+                if (!monsterIds.Contains(be.MonsterTemplateId))
+                    errors.Add(new("bestiary", be.MonsterTemplateId, "MonsterTemplateId inexistente no Bestiário."));
+                RequireI18n(glossary, be.LoreKey, "bestiary", be.MonsterTemplateId, errors);
             }
         }
 

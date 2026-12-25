@@ -127,6 +127,64 @@ public enum SkillScope : byte
 }
 
 /// <summary>
+/// Origem nata do personagem sorteada deterministicamente na criação:
+/// Comum 80%, Clã 14%, Receptáculo 4%, Restrição Celeste 2%.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CharacterOriginKind : byte
+{
+    Common = 0,
+    Clan = 1,
+    Vessel = 2,
+    CelestialRestriction = 3
+}
+
+/// <summary>
+/// Categorias formais de Votos Vinculantes (com orçamento, slots e penalidade por quebra).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BindingVowCategory : byte
+{
+    Action = 0,
+    Condition = 1,
+    Time = 2,
+    Information = 3,
+    Cost = 4
+}
+
+/// <summary>
+/// Contramedidas defensivas contra acerto garantido de Expansões de Domínio.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DomainCountermeasureKind : byte
+{
+    None = 0,
+    SimpleDomain = 1,
+    HollowBasket = 2,
+    FallingBlossom = 3
+}
+
+/// <summary>
+/// Destino escolhido ao derrotar uma Maldição: Exorcismo ou Absorção (com limite e perda definitiva).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CurseDispositionKind : byte
+{
+    Exorcise = 0,
+    Absorb = 1
+}
+
+/// <summary>
+/// Escopo permitido para áreas isoladas ("Véus"): exclusivamente Raids e Exames de Promoção.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum VeilScopeKind : byte
+{
+    Raid = 0,
+    PromotionExam = 1
+}
+
+/// <summary>
 /// Formas geométricas de seleção de alvo no combate em tempo real estilo Tibia.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]

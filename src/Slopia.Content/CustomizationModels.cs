@@ -208,7 +208,8 @@ public sealed record IndividualityDefinition(
     PowerGrade Grade,
     double RollWeight,
     int PriorityTier,
-    IReadOnlyList<string> VariantIds);
+    IReadOnlyList<string> VariantIds,
+    bool IsPhysicalOnly = false);
 
 /// <summary>
 /// Regras globais da Árvore Completa de 6 Caminhos, orçamento de pontos e custo de redistribuição (em dados).

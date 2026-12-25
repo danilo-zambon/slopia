@@ -1,0 +1,45 @@
+{
+  "energy": {
+    "energyNameKey": "term.energy.name",
+    "bodyReinforcementNameKey": "term.body_reinforcement.name",
+    "exhaustionNameKey": "term.energy_exhaustion.name",
+    "baseReserve": 100,
+    "baseOutput": 20,
+    "baseControl": 20,
+    "bodyReinforcementDrainPerSecond": 8,
+    "bodyReinforcementAttackBonus": 0.22,
+    "bodyReinforcementDefenseBonus": 0.25,
+    "bodyReinforcementSpeedBonus": 0.12,
+    "exhaustionThresholdRatio": 0.05,
+    "exhaustionDurationSeconds": 6.0,
+    "exhaustionOutputPenaltyRatio": 0.35,
+    "exhaustionSpeedPenaltyRatio": 0.20,
+    "zoneOutputBonusRatio": 0.20,
+    "zoneControlBonusRatio": 0.25,
+    "zoneEnergyRegenBonusRatio": 0.35
+  },
+  "reverseHeal": {
+    "nameKey": "term.reverse_heal.name",
+    "energyCost": 48,
+    "minimumControlRequired": 30,
+    "cooldownSeconds": 10.0,
+    "baseHealAmount": 85,
+    "controlScalingPerPoint": 2.4,
+    "allowRevive": false,
+    "affinityVocationIds": ["clerigo", "paladino", "xama"],
+    "affinityCostDiscountRatio": 0.20,
+    "affinityMinControlDiscount": 8
+  },
+  "specialCrit": {
+    "nameKey": "term.special_crit.name",
+    "zoneStateNameKey": "term.zone_state.name",
+    "baseChanceMin": 0.01,
+    "baseChanceMax": 0.03,
+    "maxChanceCap": 0.25,
+    "consecutiveChainBonus": 0.04,
+    "chainWindowSeconds": 8.0,
+    "damageMultiplier": 2.25,
+    "zoneDurationSeconds": 12.0,
+    "energyRestoreOnTrigger": 20
+  }
+}

@@ -43,6 +43,11 @@ public sealed class ImmutableWorldContent
     public IReadOnlyDictionary<string, TreeVariantDefinition> TreeVariants { get; }
     public CharacterTreeRulesDefinition TreeRules { get; }
     public ItemSkillRulesDefinition ItemSkillRules { get; }
+    public EnergyCombatSystemsDefinition EnergyCombatSystems { get; }
+    public DomainAndVowsCatalogDefinition DomainAndVows { get; }
+    public OriginsAndClansCatalogDefinition OriginsAndClans { get; }
+    public GradesAndMissionsCatalogDefinition GradesAndMissions { get; }
+    public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -75,7 +80,12 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<IndividualityDefinition>? individualities = null,
         IReadOnlyList<TreeVariantDefinition>? treeVariants = null,
         CharacterTreeRulesDefinition? treeRules = null,
-        ItemSkillRulesDefinition? itemSkillRules = null)
+        ItemSkillRulesDefinition? itemSkillRules = null,
+        EnergyCombatSystemsDefinition? energyCombatSystems = null,
+        DomainAndVowsCatalogDefinition? domainAndVows = null,
+        OriginsAndClansCatalogDefinition? originsAndClans = null,
+        GradesAndMissionsCatalogDefinition? gradesAndMissions = null,
+        CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -108,6 +118,11 @@ public sealed class ImmutableWorldContent
         TreeVariants = (treeVariants ?? []).ToDictionary(v => v.VariantId, StringComparer.Ordinal);
         TreeRules = treeRules ?? new CharacterTreeRulesDefinition();
         ItemSkillRules = itemSkillRules ?? new ItemSkillRulesDefinition();
+        EnergyCombatSystems = energyCombatSystems ?? EnergyCombatSystemsDefinition.CreateDefault();
+        DomainAndVows = domainAndVows ?? DomainAndVowsCatalogDefinition.CreateDefault();
+        OriginsAndClans = originsAndClans ?? OriginsAndClansCatalogDefinition.CreateDefault();
+        GradesAndMissions = gradesAndMissions ?? GradesAndMissionsCatalogDefinition.CreateDefault();
+        CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
     }
 }
 
@@ -141,7 +156,12 @@ public sealed record PackedBundlePayload(
     List<IndividualityDefinition>? Individualities = null,
     List<TreeVariantDefinition>? TreeVariants = null,
     CharacterTreeRulesDefinition? TreeRules = null,
-    ItemSkillRulesDefinition? ItemSkillRules = null);
+    ItemSkillRulesDefinition? ItemSkillRules = null,
+    EnergyCombatSystemsDefinition? EnergyCombatSystems = null,
+    DomainAndVowsCatalogDefinition? DomainAndVows = null,
+    OriginsAndClansCatalogDefinition? OriginsAndClans = null,
+    GradesAndMissionsCatalogDefinition? GradesAndMissions = null,
+    CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null);
 
 public static class ContentBundleCompiler
 {
@@ -226,6 +246,26 @@ public static class ContentBundleCompiler
         var itemSkillRules = File.Exists(itemSkillRulesPath)
             ? ReadJsonRequired<ItemSkillRulesDefinition>(itemSkillRulesPath)
             : new ItemSkillRulesDefinition();
+        var energyCombatPath = Path.Combine(dataRootDir, "balance", "energy_combat_systems.json");
+        var energyCombatSystems = File.Exists(energyCombatPath)
+            ? ReadJsonRequired<EnergyCombatSystemsDefinition>(energyCombatPath)
+            : EnergyCombatSystemsDefinition.CreateDefault();
+        var domainAndVowsPath = Path.Combine(dataRootDir, "balance", "domain_and_vows.json");
+        var domainAndVows = File.Exists(domainAndVowsPath)
+            ? ReadJsonRequired<DomainAndVowsCatalogDefinition>(domainAndVowsPath)
+            : DomainAndVowsCatalogDefinition.CreateDefault();
+        var originsAndClansPath = Path.Combine(dataRootDir, "world", "origins_and_clans.json");
+        var originsAndClans = File.Exists(originsAndClansPath)
+            ? ReadJsonRequired<OriginsAndClansCatalogDefinition>(originsAndClansPath)
+            : OriginsAndClansCatalogDefinition.CreateDefault();
+        var gradesAndMissionsPath = Path.Combine(dataRootDir, "world", "grades_and_missions.json");
+        var gradesAndMissions = File.Exists(gradesAndMissionsPath)
+            ? ReadJsonRequired<GradesAndMissionsCatalogDefinition>(gradesAndMissionsPath)
+            : GradesAndMissionsCatalogDefinition.CreateDefault();
+        var cursesAndBestiaryPath = Path.Combine(dataRootDir, "world", "curses_and_bestiary.json");
+        var cursesAndBestiary = File.Exists(cursesAndBestiaryPath)
+            ? ReadJsonRequired<CursesAndBestiaryCatalogDefinition>(cursesAndBestiaryPath)
+            : CursesAndBestiaryCatalogDefinition.CreateDefault();
 
         return new PackedBundlePayload(
             locale,
@@ -257,7 +297,12 @@ public static class ContentBundleCompiler
             individualities,
             treeVariants,
             treeRules,
-            itemSkillRules);
+            itemSkillRules,
+            energyCombatSystems,
+            domainAndVows,
+            originsAndClans,
+            gradesAndMissions,
+            cursesAndBestiary);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -288,7 +333,12 @@ public static class ContentBundleCompiler
             payload.TreeVariants,
             payload.TreeRules,
             payload.ItemSkillRules,
-            payload.InstancedRaids);
+            payload.InstancedRaids,
+            payload.EnergyCombatSystems,
+            payload.DomainAndVows,
+            payload.OriginsAndClans,
+            payload.GradesAndMissions,
+            payload.CursesAndBestiary);
 
         if (errors.Count > 0)
         {
@@ -374,7 +424,12 @@ public static class ContentBundleCompiler
             payload.TreeVariants,
             payload.TreeRules,
             payload.ItemSkillRules,
-            payload.InstancedRaids);
+            payload.InstancedRaids,
+            payload.EnergyCombatSystems,
+            payload.DomainAndVows,
+            payload.OriginsAndClans,
+            payload.GradesAndMissions,
+            payload.CursesAndBestiary);
 
         if (errors.Count > 0)
         {
@@ -413,7 +468,12 @@ public static class ContentBundleCompiler
             payload.Individualities,
             payload.TreeVariants,
             payload.TreeRules,
-            payload.ItemSkillRules);
+            payload.ItemSkillRules,
+            payload.EnergyCombatSystems,
+            payload.DomainAndVows,
+            payload.OriginsAndClans,
+            payload.GradesAndMissions,
+            payload.CursesAndBestiary);
     }
 
     private static T ReadJsonRequired<T>(string path)
