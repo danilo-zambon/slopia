@@ -23,6 +23,17 @@ jobs:
       - name: Build Release (0 warnings)
         run: dotnet build Slopia.sln -c Release --no-restore
       - name: Test xUnit
-        run: dotnet test Slopia.sln -c Release --no-build --verbosity normal -- xunit.parallelizeTestCollections=false
+        shell: pwsh
+        run: |
+          $out = dotnet test Slopia.sln -c Release --no-build --verbosity normal -- xunit.parallelizeTestCollections=false 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) {
+            $failLines = $out | Select-String -Pattern "Failed |Error Message:|Expected:|Actual:|Exception" | Select-Object -First 15
+            foreach ($line in $failLines) {
+              Write-Host "::error::$($line.Line)"
+            }
+            exit $code
+          }
       - name: Audit Data via ApprovalStudio
         run: dotnet run --project tools/ApprovalStudio -c Release --no-build -- validate data
