@@ -385,6 +385,13 @@ public static class Program
             var result = pub.RollbackToRelease(releaseNumber, session.Username);
             return result.Success ? Results.Ok(result) : Results.BadRequest(result);
         });
+
+        app.MapGet("/api/art/samples", () =>
+            Results.Ok(new
+            {
+                paletteSize = MasterPalette216.Instance.Colors.Count,
+                samples = ArtSampleSheetGenerator.GenerateReviewSamples()
+            }));
     }
 
     public static StudioWebOptions ResolveOptionsFromEnvironment()

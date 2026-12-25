@@ -1,0 +1,32 @@
+[
+  {
+    "filePath": "data/sprites/otsp/otsp.spr",
+    "category": "BasePackMain",
+    "width": 32,
+    "height": 32,
+    "tool": "OpenTibia Sprite Pack (OTSP)",
+    "promptOrSource": "Pacote principal já presente no repositório (créditos completos em data/sprites/otsp/AUTHORS.md)",
+    "license": "CC BY 4.0 International",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/monsters/*.png",
+    "category": "BaseMonsters",
+    "width": 64,
+    "height": 64,
+    "tool": "Project Sprite Pack",
+    "promptOrSource": "Sprites de monstros existentes no projeto",
+    "license": "Project Asset",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "src/Slopia.Simulation/Vfx/ProceduralSkillVfxSynthesizer.cs",
+    "category": "ProceduralSkillVfx",
+    "width": 32,
+    "height": 32,
+    "tool": "Slopia Procedural VFX Synthesizer (216-color Master Palette)",
+    "promptOrSource": "Síntese determinística tile-a-tile 32x32 (6-12 quadros, 75-100ms) e projéteis 8 direções",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  }
+]

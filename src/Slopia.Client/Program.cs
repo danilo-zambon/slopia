@@ -14,8 +14,10 @@ namespace Slopia.Client;
 
 public sealed class SlopiaRealtimeGame : Game
 {
-    private const int TilePx = 54;
-    private const int ViewCols = 17;
+    private const int BaseTilePx = 32;
+    private const int IntegerZoom = 2;
+    private const int TilePx = BaseTilePx * IntegerZoom; // 64px (ampliação inteira 2× de 32×32, sem suavização)
+    private const int ViewCols = 15;
     private const int ViewRows = 11;
     private const int HotbarHeight = 56;
     private const int ChatConsoleHeight = 130;

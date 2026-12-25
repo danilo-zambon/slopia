@@ -1,4 +1,5 @@
 using System.Globalization;
+using Slopia.Content;
 using Slopia.Contracts;
 
 namespace Slopia.Simulation.Vfx;
@@ -36,6 +37,87 @@ public static class ProceduralSkillVfxSynthesizer
 
     public static SynthesizedVfxSheet SynthesizeAreaSheet(SkillVisualSpec spec, int frameSize = 32) =>
         SynthesizePhaseSheet(spec, SkillVfxRenderPhase.AreaField, frameSize);
+
+    /// <summary>
+    /// Efeito tile-a-tile no padrão clássico do guia de estilo:
+    /// - Quadros 32×32, de 6 a 12 quadros, duração recomendada 75..100ms;
+    /// - 100% quantizado na paleta mestra de 216 cores e sem anti-serrilhado contra transparência.
+    /// </summary>
+    public static SynthesizedVfxSheet SynthesizeTileVfxSheet(SkillVisualSpec spec)
+    {
+        var normalized = spec with
+        {
+            FrameCount = (byte)Math.Clamp((int)spec.FrameCount, 6, 12),
+            FrameDurationMs = (ushort)Math.Clamp((int)spec.FrameDurationMs, 75, 100)
+        };
+        var sheet = SynthesizePhaseSheet(normalized, SkillVfxRenderPhase.Combined, frameSize: 32);
+        SnapSheetToMasterPaletteNoAntiAlias(sheet.RgbaPixels);
+        return sheet;
+    }
+
+    /// <summary>
+    /// Projétil 32×32 orientado para qualquer uma das 8 direções discretas (N, NE, E, SE, S, SW, W, NW),
+    /// quantizado na paleta mestra de 216 cores com contorno escuro de 1px e luz NW.
+    /// </summary>
+    public static SynthesizedVfxSheet SynthesizeDirectionalProjectileSheet(SkillVisualSpec spec, GridDirection direction)
+    {
+        const int size = 32;
+        var frames = Math.Clamp((int)spec.FrameCount, 6, 12);
+        var sheetW = size * frames;
+        var pixels = new byte[sheetW * size * 4];
+        var primary = ParseHexColor(spec.PrimaryColorHex, (244, 144, 56));
+        var secondary = ParseHexColor(spec.SecondaryColorHex, (144, 56, 16));
+        var accent = ParseHexColor(spec.AccentColorHex, (244, 244, 196));
+        var outline = ParseHexColor(spec.OutlineColorHex, (16, 16, 16));
+
+        var (dx, dy) = direction.ToDelta();
+        var len = MathF.Sqrt((dx * dx) + (dy * dy));
+        var ux = dx / Math.Max(1f, len);
+        var uy = dy / Math.Max(1f, len);
+
+        for (var f = 0; f < frames; f++)
+        {
+            var offsetX = f * size;
+            var cx = 16f;
+            var cy = 16f;
+            var pulse = 1.0f + (0.15f * MathF.Sin(f * 1.1f));
+
+            // Cauda para trás e ponta brilhante na direção do movimento
+            for (var step = -8f; step <= 8f; step += 1.0f)
+            {
+                var px = cx + (ux * step);
+                var py = cy + (uy * step);
+                var frac = (step + 8f) / 16f;
+                var col = frac > 0.72f ? accent : (frac > 0.35f ? primary : secondary);
+                var rad = (1.3f + (frac * 2.1f)) * pulse;
+                PlotPixelCircle(pixels, sheetW, offsetX, size, px, py, rad, col, 255, dither: false);
+            }
+
+            ApplyTibiaPixelArtOutlineAndQuantization(pixels, sheetW, offsetX, size, outline);
+        }
+
+        SnapSheetToMasterPaletteNoAntiAlias(pixels);
+        return new SynthesizedVfxSheet(sheetW, size, size, frames, pixels);
+    }
+
+    private static void SnapSheetToMasterPaletteNoAntiAlias(byte[] rgba)
+    {
+        var palette = MasterPalette216.Instance;
+        for (var i = 0; i < rgba.Length; i += 4)
+        {
+            var a = rgba[i + 3];
+            if (a < 120)
+            {
+                rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i + 3] = 0;
+                continue;
+            }
+            var snapped = palette.SnapNearest(rgba[i], rgba[i + 1], rgba[i + 2]);
+            rgba[i] = snapped.R;
+            rgba[i + 1] = snapped.G;
+            rgba[i + 2] = snapped.B;
+            rgba[i + 3] = 255;
+        }
+    }
 
     public static SynthesizedVfxSheet SynthesizePhaseSheet(
         SkillVisualSpec spec,
