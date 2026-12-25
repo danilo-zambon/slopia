@@ -436,7 +436,7 @@ public sealed class SkillTreeModalController
 
                     var pos = (dir * radius) + (perp * lateralOffset);
                     var nodeRadius = GetNodeBaseRadius(node.Kind);
-                    var visual = ResolveNodeVisual(node, entry.Individuality.Id, content);
+                    var visual = ResolveNodeVisual(node, entry.Individuality.Id, pathIdx, content);
 
                     result[node.NodeId] = new RadialTreeNodePlacement(
                         node.NodeId, pos, nodeRadius, IsBridge: false, pathIdx, node.Kind, visual);
@@ -691,7 +691,7 @@ public sealed class SkillTreeModalController
 
         if (nodeDef is not null)
         {
-            var visual = ResolveNodeVisual(nodeDef, string.Empty, hud.Content);
+            var visual = ResolveNodeVisual(nodeDef, string.Empty, pathIndex: -1, hud.Content);
             var previewRect = new Rectangle(x, y, 52, 52);
             DrawPanel(sb, sprites, previewRect.X, previewRect.Y, previewRect.Width, previewRect.Height, new Color(16, 19, 28), GetKindColor(nodeDef.Kind));
             sb.Draw(sprites.GetProceduralSkillVfxSheet(visual), new Rectangle(previewRect.X + 4, previewRect.Y + 4, 44, 44), new Rectangle(0, 0, 64, 64), Color.White);
@@ -780,29 +780,87 @@ public sealed class SkillTreeModalController
         _ => 13f
     };
 
-    private static SkillVisualSpec ResolveNodeVisual(VariantTreeNodeDefinition node, string individualityId, ImmutableWorldContent content)
+    private static readonly (string Primary, string Secondary, string Accent)[] PathPalettes =
+    [
+        ("#FF8A3D", "#FFD166", "#FFF3D6"), // Caminho 0: Chama / Ambar
+        ("#29B6F6", "#81D4FA", "#E1F5FE"), // Caminho 1: Gelo / Ciano
+        ("#AB47BC", "#CE93D8", "#F3E5F5"), // Caminho 2: Astral / Violeta
+        ("#26A69A", "#80CBC4", "#E0F2F1"), // Caminho 3: Vital / Esmeralda
+        ("#EF5350", "#FF8A80", "#FFEBEE"), // Caminho 4: Carmesim / Sangue
+        ("#5C6BC0", "#9FA8DA", "#E8EAF6")  // Caminho 5: Tempestade / Cobalto
+    ];
+
+    private static SkillVisualSpec ResolveNodeVisual(
+        VariantTreeNodeDefinition node,
+        string individualityId,
+        int pathIndex,
+        ImmutableWorldContent content)
     {
         if (!string.IsNullOrWhiteSpace(node.GrantedSkillId) && content.Skills.TryGetValue(node.GrantedSkillId, out var sk))
             return sk.Visual;
 
         var hash = ComputeStableHash($"{individualityId}:{node.NodeId}");
-        var arch = node.Kind switch
-        {
-            SkillTreeNodeKind.Active => (ProceduralVfxArchetype)(hash % 10),
-            SkillTreeNodeKind.Keystone => ProceduralVfxArchetype.DomainBarrier,
-            SkillTreeNodeKind.Supreme => ProceduralVfxArchetype.GravityVortex,
-            SkillTreeNodeKind.Modifier => ProceduralVfxArchetype.RunicSeal,
-            _ => ProceduralVfxArchetype.AuraPulse
-        };
+        var hasVitalFocus = node.BonusMaxHp > 0 || node.BonusDefense > 0;
+        var hasOffenseFocus = node.BonusAttackPower > 0 || node.DamageMultiplierBonus > 0.0001;
+        var hasFlowFocus = node.BonusMaxResource > 0 || node.CooldownReductionMs > 0;
 
-        (string c1, string c2, string c3) = node.Kind switch
+        // Seleciona o arquétipo visual conforme o papel mecânico real do nó (Bastiao / Furia / Fluxo / Keystone / Suprema)
+        ProceduralVfxArchetype arch;
+        if (node.Kind == SkillTreeNodeKind.Supreme)
         {
-            SkillTreeNodeKind.Active => ("#FF7043", "#FFCA28", "#FFFFFF"),
-            SkillTreeNodeKind.Modifier => ("#AB47BC", "#CE93D8", "#FFFFFF"),
-            SkillTreeNodeKind.Keystone => ("#FFD54F", "#FF8F00", "#FFFFFF"),
-            SkillTreeNodeKind.Supreme => ("#EC407A", "#FF80AB", "#FFFFFF"),
-            _ => ("#42A5F5", "#90CAF9", "#E3F2FD")
-        };
+            arch = (hash & 1) == 0 ? ProceduralVfxArchetype.GravityVortex : ProceduralVfxArchetype.ExpandingWave;
+        }
+        else if (node.Kind == SkillTreeNodeKind.Keystone)
+        {
+            arch = hasVitalFocus && !hasOffenseFocus
+                ? ProceduralVfxArchetype.DomainBarrier
+                : hasOffenseFocus && !hasFlowFocus
+                    ? ProceduralVfxArchetype.FlameBurst
+                    : ProceduralVfxArchetype.LightningChain;
+        }
+        else if (node.Kind == SkillTreeNodeKind.Modifier)
+        {
+            ProceduralVfxArchetype[] modPool = hasVitalFocus && !hasOffenseFocus
+                ? [ProceduralVfxArchetype.DomainBarrier, ProceduralVfxArchetype.RunicSeal]
+                : hasOffenseFocus && !hasFlowFocus
+                    ? [ProceduralVfxArchetype.CrystalShards, ProceduralVfxArchetype.FlameBurst]
+                    : [ProceduralVfxArchetype.LightningChain, ProceduralVfxArchetype.ShadowTendrils];
+            arch = modPool[hash % (uint)modPool.Length];
+        }
+        else
+        {
+            // Passivas variam visualmente entre as 3 trilhas (Bastiao, Furia, Fluxo)
+            ProceduralVfxArchetype[] passivePool = hasVitalFocus && !hasOffenseFocus
+                ? [ProceduralVfxArchetype.AuraPulse, ProceduralVfxArchetype.DomainBarrier]
+                : hasOffenseFocus && !hasFlowFocus
+                    ? [ProceduralVfxArchetype.SlashArc, ProceduralVfxArchetype.PiercingLance, ProceduralVfxArchetype.CrystalShards]
+                    : [ProceduralVfxArchetype.EnergyBeam, ProceduralVfxArchetype.ExpandingWave, ProceduralVfxArchetype.LightningChain];
+            arch = passivePool[hash % (uint)passivePool.Length];
+        }
+
+        // Paleta própria por caminho + destaque semântico por especialização de trilha
+        string c1, c2, c3;
+        if (pathIndex >= 0)
+        {
+            var pal = PathPalettes[pathIndex % PathPalettes.Length];
+            (c1, c2, c3) = (pal.Primary, pal.Secondary, pal.Accent);
+
+            // Diferencia sutilmente o tom secundário entre as 3 trilhas do mesmo caminho
+            if (hasVitalFocus && !hasOffenseFocus)
+                c2 = "#66BB6A";
+            else if (hasOffenseFocus && !hasFlowFocus)
+                c2 = "#FF7043";
+            else if (hasFlowFocus && !hasOffenseFocus)
+                c2 = "#4FC3F7";
+        }
+        else
+        {
+            (c1, c2, c3) = hasVitalFocus && !hasOffenseFocus
+                ? ("#43A047", "#A5D6A7", "#FFFFFF")
+                : hasOffenseFocus && !hasFlowFocus
+                    ? ("#E53935", "#FFB74D", "#FFFFFF")
+                    : ("#039BE5", "#81D4FA", "#FFFFFF");
+        }
 
         return new SkillVisualSpec(arch, c1, c2, c3, (int)(hash & 0x7FFFFFFF), 4, 1.0f);
     }
