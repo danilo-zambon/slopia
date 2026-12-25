@@ -220,7 +220,7 @@ public sealed record CharacterTreeRulesDefinition(
     int TotalPaths = 6,
     int MinPathsPerIndividuality = 1,
     int MaxPathsPerIndividuality = 3,
-    int MaxLevelSkillPoints = 150,
+    int MaxLevelSkillPoints = 100,
     int BaseRespecGoldCost = 250,
     int RespecGoldCostPerPreviousRespec = 150,
     int RespecGoldCostPerAllocatedNode = 10,
@@ -232,4 +232,5 @@ public sealed record CharacterTreeRulesDefinition(
     int ExpectedSupremesPerVariant = 2,
     int MinBridgesPerVariant = 6,
     int MaxBridgesPerVariant = 10,
-    int MaxBridgeChainDepth = 3);
+    int MaxBridgeChainDepth = 3,
+    int MaxLevelAttributePoints = 100);

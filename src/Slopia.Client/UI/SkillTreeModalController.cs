@@ -31,6 +31,7 @@ public sealed class SkillTreeModalController
     public const float DefaultZoom = 0.75f;
 
     public bool IsOpen { get; set; }
+    public int ActiveTab { get; set; } // 0 = Arvore de Skills, 1 = Atributos
     public float Zoom { get; private set; } = DefaultZoom;
     public Vector2 PanOffset { get; private set; } = Vector2.Zero;
 
@@ -45,12 +46,25 @@ public sealed class SkillTreeModalController
     private Rectangle _recenterBtnRect;
     private Rectangle _allocateBtnRect;
     private Rectangle _canvasRect;
+    private Rectangle _tabTreeRect;
+    private Rectangle _tabAttrRect;
+    private Rectangle _attrRespecBtnRect;
+    private readonly Rectangle[] _attrPlusBtnRects = new Rectangle[6];
+    private readonly Rectangle[] _equipHotbarBtnRects = new Rectangle[8];
+    private string? _equipHotbarSkillId;
 
-    public void Toggle()
+    public void Toggle(int? targetTab = null)
     {
+        if (targetTab.HasValue && IsOpen && ActiveTab != targetTab.Value)
+        {
+            ActiveTab = targetTab.Value;
+            return;
+        }
         IsOpen = !IsOpen;
         if (IsOpen)
         {
+            if (targetTab.HasValue)
+                ActiveTab = targetTab.Value;
             _isMiddleDragging = false;
             _prevScrollWheelValue = Mouse.GetState().ScrollWheelValue;
         }
@@ -118,15 +132,21 @@ public sealed class SkillTreeModalController
             return null;
         }
 
-        if (IsNewKeyPress(kb, prevKb, Keys.Home) || IsNewKeyPress(kb, prevKb, Keys.R))
+        if (IsNewKeyPress(kb, prevKb, Keys.P))
+        {
+            ActiveTab = ActiveTab == 1 ? 0 : 1;
+            return null;
+        }
+
+        if (ActiveTab == 0 && (IsNewKeyPress(kb, prevKb, Keys.Home) || IsNewKeyPress(kb, prevKb, Keys.R)))
             ResetCamera();
 
-        // 1. Zoom com Ctrl + Scroll e rolagem vertical com Scroll simples
+        // 1. Zoom com Ctrl + Scroll e rolagem vertical com Scroll simples (apenas na aba da Arvore)
         var wheelDelta = mouse.ScrollWheelValue - _prevScrollWheelValue;
         _prevScrollWheelValue = mouse.ScrollWheelValue;
         var ctrlDown = kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
 
-        if (wheelDelta != 0 && _canvasRect.Contains(mouse.X, mouse.Y))
+        if (ActiveTab == 0 && wheelDelta != 0 && _canvasRect.Contains(mouse.X, mouse.Y))
         {
             if (ctrlDown)
             {
@@ -140,7 +160,7 @@ public sealed class SkillTreeModalController
         }
 
         // 2. Arrasto livre da tela com o clique do scroll (botão do meio do mouse)
-        if (mouse.MiddleButton == ButtonState.Pressed)
+        if (ActiveTab == 0 && mouse.MiddleButton == ButtonState.Pressed)
         {
             if (prevMouse.MiddleButton == ButtonState.Released && _canvasRect.Contains(mouse.X, mouse.Y))
                 _isMiddleDragging = true;
@@ -158,16 +178,19 @@ public sealed class SkillTreeModalController
             _isMiddleDragging = false;
         }
 
-        // Pan auxiliar por teclado (WASD / Setas)
-        const float keyPanSpeed = 12f;
-        var panDx = 0f;
-        var panDy = 0f;
-        if (kb.IsKeyDown(Keys.Up) || kb.IsKeyDown(Keys.W)) panDy += keyPanSpeed;
-        if (kb.IsKeyDown(Keys.Down) || kb.IsKeyDown(Keys.S)) panDy -= keyPanSpeed;
-        if (kb.IsKeyDown(Keys.Left) || kb.IsKeyDown(Keys.A)) panDx += keyPanSpeed;
-        if (kb.IsKeyDown(Keys.Right) || kb.IsKeyDown(Keys.D)) panDx -= keyPanSpeed;
-        if (panDx != 0f || panDy != 0f)
-            ApplyPanDelta(new Vector2(panDx, panDy));
+        // Pan auxiliar por teclado (WASD / Setas) na aba da Arvore
+        if (ActiveTab == 0)
+        {
+            const float keyPanSpeed = 12f;
+            var panDx = 0f;
+            var panDy = 0f;
+            if (kb.IsKeyDown(Keys.Up) || kb.IsKeyDown(Keys.W)) panDy += keyPanSpeed;
+            if (kb.IsKeyDown(Keys.Down) || kb.IsKeyDown(Keys.S)) panDy -= keyPanSpeed;
+            if (kb.IsKeyDown(Keys.Left) || kb.IsKeyDown(Keys.A)) panDx += keyPanSpeed;
+            if (kb.IsKeyDown(Keys.Right) || kb.IsKeyDown(Keys.D)) panDx -= keyPanSpeed;
+            if (panDx != 0f || panDy != 0f)
+                ApplyPanDelta(new Vector2(panDx, panDy));
+        }
 
         var leftClick = mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released;
         var rightClick = mouse.RightButton == ButtonState.Pressed && prevMouse.RightButton == ButtonState.Released;
@@ -186,6 +209,34 @@ public sealed class SkillTreeModalController
             return null;
         }
 
+        // Alternância entre abas: Arvore de Skills vs Atributos
+        if (leftClick && _tabTreeRect.Contains(mouse.X, mouse.Y))
+        {
+            ActiveTab = 0;
+            return null;
+        }
+        if (leftClick && _tabAttrRect.Contains(mouse.X, mouse.Y))
+        {
+            ActiveTab = 1;
+            return null;
+        }
+
+        // Cliques na aba de Atributos
+        if (ActiveTab == 1)
+        {
+            if (leftClick)
+            {
+                for (var a = 0; a < 6; a++)
+                {
+                    if (_attrPlusBtnRects[a].Contains(mouse.X, mouse.Y))
+                        return new AllocateAttributePointIntentPacket((byte)a, 1);
+                }
+                if (_attrRespecBtnRect.Contains(mouse.X, mouse.Y) && (hud.AttributesState?.SpentPoints ?? 0) > 0)
+                    return new RespecAttributesIntentPacket();
+            }
+            return null;
+        }
+
         if (leftClick && _recenterBtnRect.Contains(mouse.X, mouse.Y))
         {
             ResetCamera();
@@ -198,6 +249,16 @@ public sealed class SkillTreeModalController
 
         if (leftClick && _respecBtnRect.Contains(mouse.X, mouse.Y) && tree.AllocatedNodeOrBridgeIds.Count > 0)
             return new RespecTreeIntentPacket();
+
+        // Botões rápidos de equipar skill ativa já alocada na Hotbar [1..8]
+        if (leftClick && !string.IsNullOrEmpty(_equipHotbarSkillId))
+        {
+            for (var s = 0; s < 8; s++)
+            {
+                if (_equipHotbarBtnRects[s].Contains(mouse.X, mouse.Y))
+                    return hud.SetHotbarSlotBinding(s, HotbarSlotKind.Skill, _equipHotbarSkillId);
+            }
+        }
 
         if (leftClick && _selectedId is not null && _allocateBtnRect.Contains(mouse.X, mouse.Y))
         {
@@ -255,6 +316,10 @@ public sealed class SkillTreeModalController
 
         _renderedNodes.Clear();
         _allocateBtnRect = Rectangle.Empty;
+        _attrRespecBtnRect = Rectangle.Empty;
+        _equipHotbarSkillId = null;
+        Array.Clear(_attrPlusBtnRects);
+        Array.Clear(_equipHotbarBtnRects);
 
         // Fundo escurecido
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 195));
@@ -269,15 +334,43 @@ public sealed class SkillTreeModalController
 
         DrawPanel(sb, sprites, mx, my, mw, mh, new Color(18, 20, 28), new Color(214, 176, 94));
 
-        // Cabeçalho
-        font.DrawOutlined(sb, "ARVORE DE HABILIDADES RADIAL", mx + 16, my + 12, new Color(255, 224, 140), scale: 2);
-
         var mouse = Mouse.GetState();
+
+        // Abas superiores: [ARVORE DE SKILLS] vs [ATRIBUTOS]
+        var treePtsAvail = hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
+        var attrPtsAvail = hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
+
+        _tabTreeRect = new Rectangle(mx + 16, my + 10, 232, 32);
+        var tabTreeHover = _tabTreeRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, _tabTreeRect.X, _tabTreeRect.Y, _tabTreeRect.Width, _tabTreeRect.Height,
+            ActiveTab == 0 ? new Color(62, 54, 32) : (tabTreeHover ? new Color(46, 50, 66) : new Color(28, 31, 42)),
+            ActiveTab == 0 ? new Color(245, 208, 105) : new Color(95, 105, 128));
+        var treeTabText = treePtsAvail > 0 ? $"ARVORE DE SKILLS (+{treePtsAvail})" : "ARVORE DE SKILLS";
+        font.DrawOutlined(sb, treeTabText, _tabTreeRect.X + 12, _tabTreeRect.Y + 11,
+            ActiveTab == 0 ? new Color(255, 232, 145) : new Color(195, 205, 225), scale: 1);
+
+        _tabAttrRect = new Rectangle(_tabTreeRect.Right + 8, my + 10, 196, 32);
+        var tabAttrHover = _tabAttrRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, _tabAttrRect.X, _tabAttrRect.Y, _tabAttrRect.Width, _tabAttrRect.Height,
+            ActiveTab == 1 ? new Color(36, 64, 78) : (tabAttrHover ? new Color(46, 50, 66) : new Color(28, 31, 42)),
+            ActiveTab == 1 ? new Color(110, 230, 255) : new Color(95, 105, 128));
+        var attrTabText = attrPtsAvail > 0 ? $"ATRIBUTOS (+{attrPtsAvail})" : "ATRIBUTOS [P]";
+        font.DrawOutlined(sb, attrTabText, _tabAttrRect.X + 12, _tabAttrRect.Y + 11,
+            ActiveTab == 1 ? new Color(150, 242, 255) : new Color(195, 205, 225), scale: 1);
+
         _closeBtnRect = new Rectangle(mx + mw - 122, my + 10, 108, 30);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
             closeHover ? new Color(115, 38, 44) : new Color(70, 28, 34), new Color(225, 105, 105));
         font.DrawOutlined(sb, "FECHAR [K]", _closeBtnRect.X + 18, _closeBtnRect.Y + 10, Color.White, scale: 1);
+
+        if (ActiveTab == 1)
+        {
+            _recenterBtnRect = Rectangle.Empty;
+            _respecBtnRect = Rectangle.Empty;
+            DrawAttributesTab(sb, font, sprites, hud, mx, my, mw, mh, mouse);
+            return;
+        }
 
         _recenterBtnRect = new Rectangle(_closeBtnRect.X - 134, my + 10, 126, 30);
         var recenterHover = _recenterBtnRect.Contains(mouse.X, mouse.Y);
@@ -298,8 +391,8 @@ public sealed class SkillTreeModalController
             ? hud.Content.Glossary.Resolve(vocDef.NameKey)
             : tree.VocationId;
         var availPts = Math.Max(0, tree.MaxSkillPoints - tree.SpentPoints);
-        var subLine = $"Vocacao: {vocName}  |  Pontos: {tree.SpentPoints}/{tree.MaxSkillPoints} (Livres: {availPts})";
-        font.DrawOutlined(sb, subLine, mx + 16, my + 40, availPts > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 2);
+        var subLine = $"Vocacao: {vocName}  |  Pontos de Skill: {tree.SpentPoints}/{tree.MaxSkillPoints} (Livres: {availPts})";
+        font.DrawOutlined(sb, subLine, mx + 16, my + 48, availPts > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
 
         // Botão de Respec
         _respecBtnRect = new Rectangle(_recenterBtnRect.X - 160, my + 10, 152, 30);
@@ -311,8 +404,8 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 10,
             canRespec ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
 
-        // Área principal sem abas: Esquerda = Canvas Radial Único | Direita = Painel de Descrição com Fonte Grande
-        var contentTop = my + 66;
+        // Área principal da Árvore Radial
+        var contentTop = my + 68;
         var contentH = mh - (contentTop - my) - 34;
         var detailW = Math.Clamp((int)(mw * 0.34f), 340, 440);
         var canvasW = mw - detailW - 42;
@@ -717,16 +810,51 @@ public sealed class SkillTreeModalController
                 var skName = hud.Content.Skills.TryGetValue(nodeDef.GrantedSkillId, out var sk)
                     ? hud.Content.Glossary.Resolve(sk.NameKey)
                     : nodeDef.GrantedSkillId;
-                DrawWrappedText(sb, font, $"Skill: {skName}", x, ref y, maxTextW, new Color(255, 202, 118), scale: 2, maxY: contentBottomLimit);
+                DrawWrappedText(sb, font, $"Skill Ativa: {skName}", x, ref y, maxTextW, new Color(255, 202, 118), scale: 2, maxY: contentBottomLimit);
                 y += 6;
             }
 
-            if (nodeDef.BonusMaxHp != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxHp} Vida Max", x, y, new Color(130, 240, 155), scale: 2); y += 20; }
-            if (nodeDef.BonusMaxResource != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusMaxResource} Energia Max", x, y, new Color(120, 205, 255), scale: 2); y += 20; }
-            if (nodeDef.BonusAttackPower != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusAttackPower} Ataque", x, y, new Color(255, 175, 130), scale: 2); y += 20; }
-            if (nodeDef.BonusDefense != 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.BonusDefense} Defesa", x, y, new Color(185, 215, 255), scale: 2); y += 20; }
-            if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F0}% Dano", x, y, new Color(255, 210, 110), scale: 2); y += 20; }
+            var effectLabel = DescribeMechanicalEffectTag(nodeDef.TargetModifierTag);
+            if (!string.IsNullOrEmpty(effectLabel) && y < contentBottomLimit - 18)
+            {
+                DrawWrappedText(sb, font, $"Efeito: {effectLabel}", x, ref y, maxTextW, new Color(130, 242, 195), scale: 2, maxY: contentBottomLimit);
+                y += 6;
+            }
+
+            if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F1}% Potencia Skill", x, y, new Color(255, 210, 110), scale: 2); y += 20; }
             if (nodeDef.CooldownReductionMs > 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 2); y += 20; }
+
+            // Botões rápidos de equipar na Hotbar quando a skill ativa já está alocada
+            if (allocatedSet.Contains(nodeDef.NodeId) && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 54)
+            {
+                _equipHotbarSkillId = nodeDef.GrantedSkillId;
+                y += 8;
+                font.DrawOutlined(sb, "EQUIPAR NA HOTBAR:", x, y, new Color(255, 224, 140), scale: 1);
+                y += 16;
+                var slotBtnW = Math.Max(32, (maxTextW - 21) / 4);
+                for (var s = 0; s < 8; s++)
+                {
+                    var col = s % 4;
+                    var row = s / 4;
+                    var bx = x + (col * (slotBtnW + 7));
+                    var by = y + (row * 28);
+                    var bRect = new Rectangle(bx, by, slotBtnW, 24);
+                    _equipHotbarBtnRects[s] = bRect;
+                    var isBoundHere = s < hud.Hotbar.Count &&
+                        hud.Hotbar[s].Kind == HotbarSlotKind.Skill &&
+                        string.Equals(hud.Hotbar[s].TargetId, nodeDef.GrantedSkillId, StringComparison.Ordinal);
+                    var bHover = bRect.Contains(mouse.X, mouse.Y);
+                    DrawPanel(sb, sprites, bRect.X, bRect.Y, bRect.Width, bRect.Height,
+                        isBoundHere ? new Color(46, 98, 56) : (bHover ? new Color(56, 66, 88) : new Color(32, 36, 48)),
+                        isBoundHere ? new Color(130, 245, 160) : (bHover ? new Color(235, 200, 115) : new Color(95, 104, 125)));
+                    var keyLbl = s < hud.Hotbar.Count
+                        ? TibiaClientHudState.FormatKeyLabel(hud.Hotbar[s].BoundKey == Keys.None ? TibiaClientHudState.GetDefaultHotbarKey(s) : hud.Hotbar[s].BoundKey)
+                        : $"F{s + 1}";
+                    var lblW = font.MeasureWidth(keyLbl, 1);
+                    font.DrawOutlined(sb, keyLbl, bRect.X + ((bRect.Width - lblW) / 2), bRect.Y + 7,
+                        isBoundHere ? new Color(165, 255, 185) : Color.White, scale: 1);
+                }
+            }
         }
         else if (bridgeDef is not null)
         {
@@ -769,6 +897,122 @@ public sealed class SkillTreeModalController
             var tw = font.MeasureWidth(err, 2);
             font.DrawOutlined(sb, err, x + Math.Max(6, (maxTextW - tw) / 2), btnY + 12, new Color(255, 165, 165), scale: 2);
         }
+    }
+
+    private void DrawAttributesTab(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        TibiaClientHudState hud,
+        int mx,
+        int my,
+        int mw,
+        int mh,
+        MouseState mouse)
+    {
+        var attrs = hud.AttributesState;
+        var level = attrs?.Level ?? hud.SelfLevel;
+        var spent = attrs?.SpentPoints ?? 0;
+        var maxPts = attrs?.MaxAttributePoints ?? Math.Clamp(level, 1, 100);
+        var avail = Math.Max(0, maxPts - spent);
+
+        var subLine = $"Nivel {level}  |  Pontos de Atributo: {spent}/{maxPts} (Livres: {avail})  |  +1 Ponto por Nivel";
+        font.DrawOutlined(sb, subLine, mx + 16, my + 48, avail > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
+
+        var contentTop = my + 70;
+        var contentH = mh - (contentTop - my) - 34;
+        var rightW = Math.Clamp((int)(mw * 0.36f), 320, 420);
+        var leftW = mw - rightW - 42;
+        var leftRect = new Rectangle(mx + 16, contentTop, leftW, contentH);
+        var rightRect = new Rectangle(leftRect.Right + 10, contentTop, rightW, contentH);
+
+        DrawPanel(sb, sprites, leftRect.X, leftRect.Y, leftRect.Width, leftRect.Height, new Color(16, 19, 27), new Color(100, 145, 195));
+        DrawPanel(sb, sprites, rightRect.X, rightRect.Y, rightRect.Width, rightRect.Height, new Color(22, 25, 34), new Color(165, 136, 78));
+
+        font.DrawOutlined(sb, "ATRIBUTOS DO PERSONAGEM", leftRect.X + 16, leftRect.Y + 14, new Color(255, 224, 140), scale: 2);
+
+        (StatAttribute Attr, string Name, int Val, string Bonus, Color Col)[] rows =
+        [
+            (StatAttribute.Might, "FORCA (Might)", attrs?.Might ?? 0, "+4 Ataque Base, +1% Dano", new Color(255, 155, 115)),
+            (StatAttribute.Fortitude, "VIGOR (Fortitude)", attrs?.Fortitude ?? 0, "+25 Vida Max, +2 Defesa", new Color(130, 240, 155)),
+            (StatAttribute.Focus, "FOCO (Focus)", attrs?.Focus ?? 0, "+15 Energia Max, +2% Potencia Skill", new Color(120, 210, 255)),
+            (StatAttribute.Willpower, "VONTADE (Willpower)", attrs?.Willpower ?? 0, "+1 Regen Energia/s, -15ms Recarga", new Color(195, 155, 255)),
+            (StatAttribute.Agility, "AGILIDADE (Agility)", attrs?.Agility ?? 0, "+Velocidade de Passo, +1 Defesa", new Color(255, 235, 125)),
+            (StatAttribute.Precision, "PRECISAO (Precision)", attrs?.Precision ?? 0, "+1.5% Critico, +2 Ataque Base", new Color(255, 120, 165))
+        ];
+
+        var rowH = Math.Clamp((leftRect.Height - 72) / 6, 54, 78);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var r = rows[i];
+            var ry = leftRect.Y + 48 + (i * rowH);
+            var card = new Rectangle(leftRect.X + 14, ry, leftRect.Width - 28, rowH - 8);
+            DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(26, 30, 42), new Color(75, 86, 110));
+
+            font.DrawOutlined(sb, $"{r.Name}: {r.Val}", card.X + 14, card.Y + 8, r.Col, scale: 2);
+            font.DrawOutlined(sb, r.Bonus, card.X + 14, card.Y + 30, new Color(195, 208, 228), scale: 1);
+
+            var plusBtn = new Rectangle(card.Right - 96, card.Y + ((card.Height - 34) / 2), 84, 34);
+            _attrPlusBtnRects[i] = plusBtn;
+            var canAdd = avail > 0;
+            var hover = plusBtn.Contains(mouse.X, mouse.Y);
+            DrawPanel(sb, sprites, plusBtn.X, plusBtn.Y, plusBtn.Width, plusBtn.Height,
+                canAdd ? (hover ? new Color(50, 138, 84) : new Color(34, 96, 58)) : new Color(34, 36, 44),
+                canAdd ? new Color(135, 250, 170) : new Color(80, 85, 98));
+            font.DrawOutlined(sb, "+1 PT", plusBtn.X + 16, plusBtn.Y + 10, canAdd ? Color.White : new Color(120, 125, 138), scale: 2);
+        }
+
+        // Resumo de status derivados no painel direito
+        var rx = rightRect.X + 16;
+        var ry2 = rightRect.Y + 14;
+        font.DrawOutlined(sb, "STATUS DE COMBATE", rx, ry2, new Color(255, 224, 140), scale: 2);
+        ry2 += 34;
+
+        var self = hud.Entities.GetValueOrDefault(hud.SelfEntityId);
+        font.DrawOutlined(sb, $"Vida Max: {self?.MaxHp ?? 0}", rx, ry2, new Color(130, 240, 155), scale: 2); ry2 += 26;
+        font.DrawOutlined(sb, $"Energia Max: {hud.SelfMaxResource}", rx, ry2, new Color(120, 210, 255), scale: 2); ry2 += 26;
+        font.DrawOutlined(sb, $"Ataque Base: {attrs?.AttackPower ?? 0}", rx, ry2, new Color(255, 175, 130), scale: 2); ry2 += 26;
+        font.DrawOutlined(sb, $"Defesa: {attrs?.Defense ?? 0}", rx, ry2, new Color(185, 215, 255), scale: 2); ry2 += 26;
+        var critPct = (attrs?.CritChancePermille ?? 100) / 10.0;
+        font.DrawOutlined(sb, $"Critico: {critPct:F1}%", rx, ry2, new Color(255, 215, 110), scale: 2); ry2 += 26;
+        font.DrawOutlined(sb, $"Reducao CD: -{attrs?.CooldownReductionMs ?? 0}ms", rx, ry2, new Color(165, 235, 255), scale: 2); ry2 += 26;
+        font.DrawOutlined(sb, $"Regen Energia: +{attrs?.EnergyRegenPerSec ?? 5}/s", rx, ry2, new Color(160, 245, 210), scale: 2); ry2 += 36;
+
+        var note = "Atributos agora sao separados da Arvore de Skills: voce ganha 1 ponto de Atributo e 1 ponto de Skill por nivel.";
+        DrawWrappedText(sb, font, note, rx, ref ry2, rightRect.Width - 32, new Color(180, 195, 218), scale: 1, maxY: rightRect.Bottom - 62);
+
+        // Botão de Reset de Atributos
+        _attrRespecBtnRect = new Rectangle(rx, rightRect.Bottom - 50, rightRect.Width - 32, 38);
+        var canResetAttr = spent > 0 && hud.Gold >= 100;
+        var resetHover = _attrRespecBtnRect.Contains(mouse.X, mouse.Y);
+        DrawPanel(sb, sprites, _attrRespecBtnRect.X, _attrRespecBtnRect.Y, _attrRespecBtnRect.Width, _attrRespecBtnRect.Height,
+            canResetAttr ? (resetHover ? new Color(115, 86, 30) : new Color(78, 58, 24)) : new Color(36, 38, 46),
+            canResetAttr ? new Color(245, 205, 95) : new Color(85, 90, 105));
+        var resetTxt = "RESETAR ATRIBUTOS (100g)";
+        var resetW = font.MeasureWidth(resetTxt, 1);
+        font.DrawOutlined(sb, resetTxt, _attrRespecBtnRect.X + ((_attrRespecBtnRect.Width - resetW) / 2), _attrRespecBtnRect.Y + 14,
+            canResetAttr ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
+
+        font.DrawOutlined(sb, "Clique em [+1 PT] para evoluir seus status | [K] Fecha | [P] Alterna aba", mx + 16, my + mh - 22, new Color(165, 178, 200), scale: 1);
+    }
+
+    private static string DescribeMechanicalEffectTag(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+            return string.Empty;
+        if (tag.Contains("effect_lifesteal", StringComparison.OrdinalIgnoreCase)) return "Sifao Vital (Roubo de Vida em skills)";
+        if (tag.Contains("effect_energy_leech", StringComparison.OrdinalIgnoreCase)) return "Fluxo Vampiro (Recupera Energia ao acertar)";
+        if (tag.Contains("effect_crit_surge", StringComparison.OrdinalIgnoreCase)) return "Foco Letal (+Chance de Critico)";
+        if (tag.Contains("effect_dot_burn", StringComparison.OrdinalIgnoreCase)) return "Queimadura Residual (Dano periodico)";
+        if (tag.Contains("effect_slow_chill", StringComparison.OrdinalIgnoreCase)) return "Pressao Paralisante (Desacelera alvo)";
+        if (tag.Contains("effect_shield_on_cast", StringComparison.OrdinalIgnoreCase)) return "Egide de Conjuracao (Escudo ao lancar skill)";
+        if (tag.Contains("effect_execute_low_hp", StringComparison.OrdinalIgnoreCase)) return "Sentenca Final (+Dano abaixo de 35% HP)";
+        if (tag.Contains("effect_cd_haste", StringComparison.OrdinalIgnoreCase)) return "Cadencia Acelerada (Reducao de Recarga)";
+        if (tag.Contains("effect_aoe_amplification", StringComparison.OrdinalIgnoreCase)) return "Ressonancia de Area (+Potencia em area)";
+        if (tag.Contains("effect_thorns_reflect", StringComparison.OrdinalIgnoreCase)) return "Contra-Fluxo Reativo (Reflete dano sofrido)";
+        if (tag.Contains("effect_dash_momentum", StringComparison.OrdinalIgnoreCase)) return "Impulso Tatico (Velocidade apos conjurar)";
+        if (tag.Contains("effect_mark_detonator", StringComparison.OrdinalIgnoreCase)) return "Catalisador de Selos (+Dano em alvos marcados)";
+        return string.Empty;
     }
 
     private static float GetNodeBaseRadius(SkillTreeNodeKind kind) => kind switch

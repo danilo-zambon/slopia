@@ -31,7 +31,10 @@ public sealed record CharacterRecord(
     int PrimaryResource = 100,
     int MaxPrimaryResource = 100,
     ushort OutfitId = 128,
-    byte DisplayMode = 0);
+    byte DisplayMode = 0,
+    CharacterAttributeAllocation? AllocatedAttributes = null,
+    IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
+    AutoCombatConfigWireData? AutoCombatConfig = null);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -61,7 +64,10 @@ public sealed record CharacterPersistenceSnapshot(
     int PrimaryResource = 100,
     int MaxPrimaryResource = 100,
     ushort OutfitId = 128,
-    byte DisplayMode = 0);
+    byte DisplayMode = 0,
+    CharacterAttributeAllocation? AllocatedAttributes = null,
+    IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
+    AutoCombatConfigWireData? AutoCombatConfig = null);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -70,7 +76,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 6;
+    private const int CurrentSchemaVersion = 7;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -328,6 +334,21 @@ public sealed class RelationalAccountStore : IAsyncDisposable
 
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
+            cmd.CommandText = "PRAGMA user_version = 6;";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 6;
+        }
+
+        if (version < 7)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "allocated_attributes_json", "TEXT NOT NULL DEFAULT '{}'");
+            EnsureColumnExists(conn, tx, "characters", "hotbar_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "auto_combat_json", "TEXT NOT NULL DEFAULT '{}'");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
             cmd.ExecuteNonQuery();
             tx.Commit();
@@ -520,7 +541,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.CommandText = """
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
-                   fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json
+                   fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json,
+                   allocated_attributes_json, hotbar_json, auto_combat_json
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -531,6 +553,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             var inds = JsonSerializer.Deserialize<List<string>>(r.GetString(16)) ?? [];
             var allocs = JsonSerializer.Deserialize<List<string>>(r.GetString(17)) ?? [];
             var displayMode = ParseDisplayModeFromSettingsJson(r.IsDBNull(24) ? "{}" : r.GetString(24));
+            var attrs = ParseAllocatedAttributesJson(r.IsDBNull(25) ? "{}" : r.GetString(25));
+            var hotbar = ParseHotbarJson(r.IsDBNull(26) ? "[]" : r.GetString(26));
+            var autoCombat = ParseAutoCombatJson(r.IsDBNull(27) ? "{}" : r.GetString(27));
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -554,7 +579,10 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 r.GetInt32(21),
                 r.GetInt32(22),
                 (ushort)Math.Clamp(r.GetInt32(23), 1, ushort.MaxValue),
-                displayMode));
+                displayMode,
+                attrs,
+                hotbar,
+                autoCombat));
         }
 
         return list;
@@ -991,6 +1019,80 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         return 0;
     }
 
+    public async Task SaveCharacterHotbarAsync(string characterId, IReadOnlyList<HotbarSlotWireEntry> slots, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE characters SET hotbar_json = $hotbar, updated_at_utc = $now WHERE character_id = $id;";
+        cmd.Parameters.AddWithValue("$hotbar", JsonSerializer.Serialize(slots));
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", characterId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task SaveCharacterAutoCombatAsync(string characterId, AutoCombatConfigWireData config, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE characters SET auto_combat_json = $cfg, updated_at_utc = $now WHERE character_id = $id;";
+        cmd.Parameters.AddWithValue("$cfg", JsonSerializer.Serialize(config));
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", characterId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public static CharacterAttributeAllocation ParseAllocatedAttributesJson(string json)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(json) || json == "{}")
+                return new CharacterAttributeAllocation();
+            return JsonSerializer.Deserialize<CharacterAttributeAllocation>(json) ?? new CharacterAttributeAllocation();
+        }
+        catch
+        {
+            return new CharacterAttributeAllocation();
+        }
+    }
+
+    public static List<HotbarSlotWireEntry> ParseHotbarJson(string json)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(json) || json == "[]")
+                return [];
+            return JsonSerializer.Deserialize<List<HotbarSlotWireEntry>>(json) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public static AutoCombatConfigWireData ParseAutoCombatJson(string json)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(json) || json == "{}")
+                return new AutoCombatConfigWireData(false, [], false, 65, false, 50);
+            var parsed = JsonSerializer.Deserialize<AutoCombatConfigWireData>(json);
+            if (parsed is null)
+                return new AutoCombatConfigWireData(false, [], false, 65, false, 50);
+            return parsed with
+            {
+                SkillPriorityOrder = parsed.SkillPriorityOrder ?? [],
+                HpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.HpPotionThresholdPercent, 10, 95),
+                MpPotionThresholdPercent = (byte)Math.Clamp((int)parsed.MpPotionThresholdPercent, 10, 95)
+            };
+        }
+        catch
+        {
+            return new AutoCombatConfigWireData(false, [], false, 65, false, 50);
+        }
+    }
+
     public void EnqueueFullCharacterCheckpoint(CharacterPersistenceSnapshot snapshot)
     {
         _writeBehindQueue.Writer.TryWrite(ct => PersistFullCharacterCheckpointAsync(snapshot, ct));
@@ -1022,6 +1124,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     max_primary_resource = $maxRes,
                     outfit_id = $outfit,
                     settings_json = $settings,
+                    allocated_attributes_json = $attrs,
+                    hotbar_json = $hotbar,
+                    auto_combat_json = $autoCombat,
                     updated_at_utc = $now
                 WHERE character_id = $id;
                 """;
@@ -1044,6 +1149,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$maxRes", snapshot.MaxPrimaryResource);
             cmd.Parameters.AddWithValue("$outfit", (int)snapshot.OutfitId);
             cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(snapshot.DisplayMode));
+            cmd.Parameters.AddWithValue("$attrs", JsonSerializer.Serialize(snapshot.AllocatedAttributes ?? new CharacterAttributeAllocation()));
+            cmd.Parameters.AddWithValue("$hotbar", JsonSerializer.Serialize(snapshot.HotbarSlots ?? []));
+            cmd.Parameters.AddWithValue("$autoCombat", JsonSerializer.Serialize(snapshot.AutoCombatConfig ?? new AutoCombatConfigWireData(false, [], false, 65, false, 50)));
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
             await cmd.ExecuteNonQueryAsync(ct);

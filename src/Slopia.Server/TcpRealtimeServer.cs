@@ -172,6 +172,18 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                                 await _accountStore.SaveCharacterDisplayModeAsync(boundCharacterId, safeMode, ct);
                             break;
 
+                        case UpdateHotbarIntentPacket hotbarUpd when boundEntityId != 0:
+                            _worldLoop.EnqueueIntent(boundEntityId, hotbarUpd);
+                            if (_accountStore is not null && boundCharacterId is not null)
+                                await _accountStore.SaveCharacterHotbarAsync(boundCharacterId, hotbarUpd.Slots, ct);
+                            break;
+
+                        case UpdateAutoCombatConfigIntentPacket autoCfgUpd when boundEntityId != 0:
+                            _worldLoop.EnqueueIntent(boundEntityId, autoCfgUpd);
+                            if (_accountStore is not null && boundCharacterId is not null)
+                                await _accountStore.SaveCharacterAutoCombatAsync(boundCharacterId, autoCfgUpd.Config, ct);
+                            break;
+
                         default:
                             if (boundEntityId != 0)
                                 _worldLoop.EnqueueIntent(boundEntityId, packet);
@@ -454,8 +466,14 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             OutfitId = chosen.OutfitId == 0 ? (ushort)128 : chosen.OutfitId,
             Stance = Enum.IsDefined(chosen.Stance) ? chosen.Stance : FightStance.Balanced,
             Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand,
-            DisplayMode = (byte)Math.Clamp((int)chosen.DisplayMode, 0, 2)
+            DisplayMode = (byte)Math.Clamp((int)chosen.DisplayMode, 0, 2),
+            AllocatedAttributes = chosen.AllocatedAttributes ?? new CharacterAttributeAllocation()
         };
+
+        if (chosen.HotbarSlots is { Count: > 0 })
+            actor.SavedHotbarSlots.AddRange(chosen.HotbarSlots);
+        if (chosen.AutoCombatConfig is not null)
+            actor.AutoCombatConfig = chosen.AutoCombatConfig;
 
         if (_accountStore is not null)
         {
@@ -498,6 +516,9 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             new EnterWorldPacket(entityId, _worldLoop.CurrentTick, 20, actualPos, _worldLoop.CurrentContent.ContentHash),
             ct);
         await session.SendPacketAsync(new CharacterSettingsSyncPacket(actor.DisplayMode), ct);
+        await session.SendPacketAsync(_worldLoop.BuildAttributesSyncPacket(actor), ct);
+        await session.SendPacketAsync(new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList()), ct);
+        await session.SendPacketAsync(new AutoCombatConfigSyncPacket(actor.AutoCombatConfig), ct);
 
         await DispatchTickOutboxAsync(initialOutbox, ct);
         return (entityId, chosen.CharacterId);

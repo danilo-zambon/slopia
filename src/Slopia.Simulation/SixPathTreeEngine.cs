@@ -35,6 +35,53 @@ public sealed record AssembledCharacterTree(
     public int TotalVisibleBridges => VisibleBridgesById.Count;
 }
 
+public sealed record CharacterAttributeAllocation(
+    int Might = 0,
+    int Fortitude = 0,
+    int Focus = 0,
+    int Willpower = 0,
+    int Agility = 0,
+    int Precision = 0)
+{
+    public int TotalSpent => Math.Max(0, Might) + Math.Max(0, Fortitude) + Math.Max(0, Focus)
+        + Math.Max(0, Willpower) + Math.Max(0, Agility) + Math.Max(0, Precision);
+
+    public int Get(StatAttribute attr) => attr switch
+    {
+        StatAttribute.Might => Might,
+        StatAttribute.Fortitude => Fortitude,
+        StatAttribute.Focus => Focus,
+        StatAttribute.Willpower => Willpower,
+        StatAttribute.Agility => Agility,
+        StatAttribute.Precision => Precision,
+        _ => 0
+    };
+
+    public CharacterAttributeAllocation WithAdded(StatAttribute attr, int delta) => attr switch
+    {
+        StatAttribute.Might => this with { Might = Math.Max(0, Might + delta) },
+        StatAttribute.Fortitude => this with { Fortitude = Math.Max(0, Fortitude + delta) },
+        StatAttribute.Focus => this with { Focus = Math.Max(0, Focus + delta) },
+        StatAttribute.Willpower => this with { Willpower = Math.Max(0, Willpower + delta) },
+        StatAttribute.Agility => this with { Agility = Math.Max(0, Agility + delta) },
+        StatAttribute.Precision => this with { Precision = Math.Max(0, Precision + delta) },
+        _ => this
+    };
+}
+
+public sealed record AggregatedTreeMechanicalEffects(
+    double LifestealRatio,
+    int EnergyLeechOnHit,
+    double CritChanceBonus,
+    int BurnDotDamagePerTick,
+    int SlowOnHitTicks,
+    int ShieldOnCastAmount,
+    double ExecuteLowHpDamageBonus,
+    double AoeDamageBonus,
+    double ThornsReflectRatio,
+    int HasteOnCastTicks,
+    double MarkComboDamageBonus);
+
 public sealed record AggregatedSixPathBuildStats(
     string VocationId,
     int Level,
@@ -97,8 +144,87 @@ public static class SixPathTreeEngine
     public static int ComputeMaxSkillPointsForLevel(int level, CharacterTreeRulesDefinition rules)
     {
         var clamped = Math.Clamp(level, 1, 100);
-        // Progresso linear suave até atingir exatamente MaxLevelSkillPoints (150) no nível 100
+        // 1 ponto de habilidade por nível (até MaxLevelSkillPoints = 100 no nível 100)
         return Math.Clamp((int)Math.Floor(clamped * (rules.MaxLevelSkillPoints / 100.0)), 1, rules.MaxLevelSkillPoints);
+    }
+
+    public static int ComputeMaxAttributePointsForLevel(int level, CharacterTreeRulesDefinition? rules = null)
+    {
+        var maxPts = rules?.MaxLevelAttributePoints ?? 100;
+        var clamped = Math.Clamp(level, 1, 100);
+        return Math.Clamp((int)Math.Floor(clamped * (maxPts / 100.0)), 1, maxPts);
+    }
+
+    /// <summary>
+    /// Agrega todos os efeitos mecânicos reais dos nós passivos, modificadores, keystones e pontes alocados na árvore.
+    /// Nenhum nó da árvore serve apenas para status puro: cada nó ativa efeitos tangíveis em combate.
+    /// </summary>
+    public static AggregatedTreeMechanicalEffects AggregateTreeMechanicalEffects(
+        AssembledCharacterTree tree,
+        IReadOnlyCollection<string> allocatedIds)
+    {
+        double lifesteal = 0;
+        int energyLeech = 0;
+        double critBonus = 0;
+        int burnDot = 0;
+        int slowTicks = 0;
+        int shieldOnCast = 0;
+        double executeBonus = 0;
+        double aoeBonus = 0;
+        double thorns = 0;
+        int hasteTicks = 0;
+        double markCombo = 0;
+
+        foreach (var id in allocatedIds)
+        {
+            if (tree.NodesById.TryGetValue(id, out var node))
+            {
+                var tierScale = 1.0 + Math.Max(0, node.Tier - 1) * 0.15;
+                var kindScale = node.Kind == SkillTreeNodeKind.Keystone ? 2.0 : (node.Kind == SkillTreeNodeKind.Modifier ? 1.35 : 1.0);
+                var mult = tierScale * kindScale;
+                var tag = node.TargetModifierTag ?? string.Empty;
+
+                if (tag.Contains("effect_lifesteal", StringComparison.OrdinalIgnoreCase))
+                    lifesteal += 0.025 * mult;
+                else if (tag.Contains("effect_energy_leech", StringComparison.OrdinalIgnoreCase))
+                    energyLeech += Math.Max(1, (int)Math.Round(2.0 * mult));
+                else if (tag.Contains("effect_crit_surge", StringComparison.OrdinalIgnoreCase))
+                    critBonus += 0.02 * mult;
+                else if (tag.Contains("effect_dot_burn", StringComparison.OrdinalIgnoreCase))
+                    burnDot += Math.Max(2, (int)Math.Round(3.0 * mult));
+                else if (tag.Contains("effect_slow_chill", StringComparison.OrdinalIgnoreCase))
+                    slowTicks += Math.Max(6, (int)Math.Round(10.0 * mult));
+                else if (tag.Contains("effect_shield_on_cast", StringComparison.OrdinalIgnoreCase))
+                    shieldOnCast += Math.Max(6, (int)Math.Round(10.0 * mult));
+                else if (tag.Contains("effect_execute_low_hp", StringComparison.OrdinalIgnoreCase))
+                    executeBonus += 0.04 * mult;
+                else if (tag.Contains("effect_aoe_amplification", StringComparison.OrdinalIgnoreCase))
+                    aoeBonus += 0.03 * mult;
+                else if (tag.Contains("effect_thorns_reflect", StringComparison.OrdinalIgnoreCase))
+                    thorns += 0.03 * mult;
+                else if (tag.Contains("effect_dash_momentum", StringComparison.OrdinalIgnoreCase))
+                    hasteTicks += Math.Max(6, (int)Math.Round(10.0 * mult));
+                else if (tag.Contains("effect_mark_detonator", StringComparison.OrdinalIgnoreCase))
+                    markCombo += 0.035 * mult;
+            }
+            else if (tree.VisibleBridgesById.TryGetValue(id, out var brInst))
+            {
+                markCombo += Math.Max(0.02, (brInst.Bridge.ComboBonusMultiplier - 1.0) * 0.5);
+            }
+        }
+
+        return new AggregatedTreeMechanicalEffects(
+            LifestealRatio: Math.Min(0.35, Math.Round(lifesteal, 4)),
+            EnergyLeechOnHit: Math.Min(35, energyLeech),
+            CritChanceBonus: Math.Min(0.45, Math.Round(critBonus, 4)),
+            BurnDotDamagePerTick: Math.Min(80, burnDot),
+            SlowOnHitTicks: Math.Min(80, slowTicks),
+            ShieldOnCastAmount: Math.Min(240, shieldOnCast),
+            ExecuteLowHpDamageBonus: Math.Min(0.60, Math.Round(executeBonus, 4)),
+            AoeDamageBonus: Math.Min(0.50, Math.Round(aoeBonus, 4)),
+            ThornsReflectRatio: Math.Min(0.35, Math.Round(thorns, 4)),
+            HasteOnCastTicks: Math.Min(80, hasteTicks),
+            MarkComboDamageBonus: Math.Min(0.60, Math.Round(markCombo, 4)));
     }
 
     public static int ComputeRespecGoldCost(int allocatedNodeCount, int previousRespecCount, CharacterTreeRulesDefinition rules)

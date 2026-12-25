@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using Slopia.Content;
 using Slopia.Contracts;
 
@@ -68,13 +69,15 @@ public sealed record ChatLogLine(
 public enum HotbarSlotKind : byte
 {
     Skill = 0,
-    ItemTemplate = 1
+    ItemTemplate = 1,
+    Empty = 2
 }
 
 public sealed record HotbarSlotBinding(
     byte SlotIndex,
     HotbarSlotKind Kind,
-    string TargetId);
+    string TargetId,
+    Keys BoundKey = Keys.None);
 
 public sealed record HudEnergyAuraView(
     bool Visible,
@@ -212,8 +215,13 @@ public sealed class TibiaClientHudState
     }
     public Dictionary<string, SecondaryMeterWireEntry> SecondaryMeters { get; } = new(StringComparer.Ordinal);
     public CharacterTreeSyncPacket? TreeState { get; private set; }
+    public CharacterAttributesSyncPacket? AttributesState { get; private set; }
+    public AutoCombatConfigWireData AutoCombatConfig { get; private set; } = new(false, [], false, 65, false, 50);
+    public List<string> UnlockedTreeSkillIds { get; } = [];
     public List<string> ActiveOverrideSkillBar { get; } = [];
     public bool IsSkillBarLockedByOverride { get; private set; }
+    private List<HotbarSlotBinding>? _savedHotbarBeforeOverride;
+    private bool _hasPersistedHotbarLoaded;
     public Vector2 CameraShakeOffsetPx { get; private set; }
     private double _cameraShakeRemainingSec;
     private byte _cameraShakeIntensityPx;
@@ -255,20 +263,307 @@ public sealed class TibiaClientHudState
         RebuildDefaultHotbar();
     }
 
+    public static Keys GetDefaultHotbarKey(int slotIndex) => slotIndex switch
+    {
+        0 => Keys.F1,
+        1 => Keys.F2,
+        2 => Keys.F3,
+        3 => Keys.F4,
+        4 => Keys.F5,
+        5 => Keys.F6,
+        6 => Keys.F7,
+        7 => Keys.F8,
+        _ => Keys.None
+    };
+
+    public static string FormatKeyLabel(Keys key) => key switch
+    {
+        Keys.None => "-",
+        Keys.D0 => "0",
+        Keys.D1 => "1",
+        Keys.D2 => "2",
+        Keys.D3 => "3",
+        Keys.D4 => "4",
+        Keys.D5 => "5",
+        Keys.D6 => "6",
+        Keys.D7 => "7",
+        Keys.D8 => "8",
+        Keys.D9 => "9",
+        Keys.OemTilde => "~",
+        Keys.OemMinus => "-",
+        Keys.OemPlus => "=",
+        Keys.Space => "SPC",
+        _ => key.ToString().ToUpperInvariant()
+    };
+
+    public static bool IsAllowedHotbarKey(Keys key)
+    {
+        if (key is Keys.None or Keys.Escape or Keys.Enter or Keys.Tab or Keys.Back or Keys.Delete
+            or Keys.LeftShift or Keys.RightShift or Keys.LeftControl or Keys.RightControl
+            or Keys.LeftAlt or Keys.RightAlt or Keys.LeftWindows or Keys.RightWindows
+            or Keys.W or Keys.A or Keys.S or Keys.D or Keys.Q or Keys.E or Keys.Z or Keys.C
+            or Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.K or Keys.F11)
+        {
+            return false;
+        }
+        return (key >= Keys.F1 && key <= Keys.F12)
+            || (key >= Keys.D0 && key <= Keys.D9)
+            || (key >= Keys.A && key <= Keys.Z)
+            || (key >= Keys.NumPad0 && key <= Keys.NumPad9)
+            || key is Keys.Space or Keys.OemMinus or Keys.OemPlus;
+    }
+
     public void RebuildDefaultHotbar()
     {
         Hotbar.Clear();
         var skills = Content.Skills.Values.Take(5).ToList();
         byte slot = 0;
         foreach (var sk in skills)
-            Hotbar.Add(new HotbarSlotBinding(slot++, HotbarSlotKind.Skill, sk.Id));
+            Hotbar.Add(new HotbarSlotBinding(slot, HotbarSlotKind.Skill, sk.Id, GetDefaultHotbarKey(slot++)));
 
         string[] defaultConsumables = ["vital_elixir_flask", "ether_draught_flask", "frostfire_field_rune"];
         foreach (var itemTmpl in defaultConsumables)
         {
             if (slot < 8 && Content.Items.ContainsKey(itemTmpl))
-                Hotbar.Add(new HotbarSlotBinding(slot++, HotbarSlotKind.ItemTemplate, itemTmpl));
+                Hotbar.Add(new HotbarSlotBinding(slot, HotbarSlotKind.ItemTemplate, itemTmpl, GetDefaultHotbarKey(slot++)));
         }
+
+        while (slot < 8)
+            Hotbar.Add(new HotbarSlotBinding(slot, HotbarSlotKind.Empty, string.Empty, GetDefaultHotbarKey(slot++)));
+    }
+
+    public IReadOnlyList<string> GetAllAvailableCastableSkillIds()
+    {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sid in UnlockedTreeSkillIds)
+        {
+            if (Content.Skills.ContainsKey(sid) && seen.Add(sid))
+                list.Add(sid);
+        }
+        foreach (var sid in ActiveEquippedItemSkillIds)
+        {
+            if (Content.Skills.ContainsKey(sid) && seen.Add(sid))
+                list.Add(sid);
+        }
+        return list;
+    }
+
+    public UpdateHotbarIntentPacket SetHotbarSlotBinding(int slotIndex, HotbarSlotKind kind, string targetId)
+    {
+        EnsureHotbarSlotCapacity();
+        if (slotIndex is >= 0 and < 8)
+        {
+            var cur = Hotbar[slotIndex];
+            var key = cur.BoundKey == Keys.None ? GetDefaultHotbarKey(slotIndex) : cur.BoundKey;
+            Hotbar[slotIndex] = new HotbarSlotBinding((byte)slotIndex, kind, kind == HotbarSlotKind.Empty ? string.Empty : targetId, key);
+            _hasPersistedHotbarLoaded = true;
+        }
+        return BuildUpdateHotbarPacket();
+    }
+
+    public UpdateHotbarIntentPacket SetHotbarSlotKey(int slotIndex, Keys newKey)
+    {
+        EnsureHotbarSlotCapacity();
+        if (slotIndex is >= 0 and < 8 && IsAllowedHotbarKey(newKey))
+        {
+            for (var i = 0; i < Hotbar.Count; i++)
+            {
+                if (i != slotIndex && Hotbar[i].BoundKey == newKey)
+                    Hotbar[i] = Hotbar[i] with { BoundKey = Keys.None };
+            }
+            Hotbar[slotIndex] = Hotbar[slotIndex] with { BoundKey = newKey };
+            _hasPersistedHotbarLoaded = true;
+        }
+        return BuildUpdateHotbarPacket();
+    }
+
+    public UpdateHotbarIntentPacket BuildUpdateHotbarPacket()
+    {
+        EnsureHotbarSlotCapacity();
+        var entries = Hotbar
+            .Select(h => new HotbarSlotWireEntry(h.SlotIndex, (byte)h.Kind, h.TargetId ?? string.Empty, (int)h.BoundKey))
+            .ToList();
+        return new UpdateHotbarIntentPacket(entries);
+    }
+
+    private void EnsureHotbarSlotCapacity()
+    {
+        while (Hotbar.Count < 8)
+        {
+            var idx = (byte)Hotbar.Count;
+            Hotbar.Add(new HotbarSlotBinding(idx, HotbarSlotKind.Empty, string.Empty, GetDefaultHotbarKey(idx)));
+        }
+    }
+
+    private void RefreshUnlockedTreeSkillsAndSyncHotbar()
+    {
+        UnlockedTreeSkillIds.Clear();
+        if (TreeState is not null)
+        {
+            var allocSet = new HashSet<string>(TreeState.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var varId in TreeState.AssignedVariantIds)
+            {
+                if (!Content.TreeVariants.TryGetValue(varId, out var variant))
+                    continue;
+                foreach (var node in variant.Nodes)
+                {
+                    if (allocSet.Contains(node.NodeId) &&
+                        !string.IsNullOrWhiteSpace(node.GrantedSkillId) &&
+                        Content.Skills.ContainsKey(node.GrantedSkillId) &&
+                        seen.Add(node.GrantedSkillId))
+                    {
+                        UnlockedTreeSkillIds.Add(node.GrantedSkillId);
+                    }
+                }
+            }
+        }
+
+        SyncOwnedSkillsIntoHotbar();
+    }
+
+    private void SyncOwnedSkillsIntoHotbar()
+    {
+        var targetBar = ActiveOverrideSkillBar.Count > 0 && _savedHotbarBeforeOverride is not null
+            ? _savedHotbarBeforeOverride
+            : Hotbar;
+
+        while (targetBar.Count < 8)
+        {
+            var idx = (byte)targetBar.Count;
+            targetBar.Add(new HotbarSlotBinding(idx, HotbarSlotKind.Empty, string.Empty, GetDefaultHotbarKey(idx)));
+        }
+
+        var ownedTree = new HashSet<string>(UnlockedTreeSkillIds, StringComparer.Ordinal);
+        var ownedItem = new HashSet<string>(ActiveEquippedItemSkillIds, StringComparer.Ordinal);
+
+        // 1. Remove skills de árvore/item que o personagem não possui mais (ex.: após Respec ou desequipar item)
+        for (var i = 0; i < targetBar.Count; i++)
+        {
+            var slot = targetBar[i];
+            if (slot.Kind != HotbarSlotKind.Skill)
+                continue;
+            if (!Content.Skills.TryGetValue(slot.TargetId, out var sk))
+            {
+                targetBar[i] = slot with { Kind = HotbarSlotKind.Empty, TargetId = string.Empty };
+                continue;
+            }
+            if (sk.Scope == SkillScope.Item && !ownedItem.Contains(sk.Id))
+            {
+                targetBar[i] = slot with { Kind = HotbarSlotKind.Empty, TargetId = string.Empty };
+            }
+            else if (sk.Scope == SkillScope.Tree && TreeState is not null && !ownedTree.Contains(sk.Id))
+            {
+                targetBar[i] = slot with { Kind = HotbarSlotKind.Empty, TargetId = string.Empty };
+            }
+        }
+
+        // 2. Insere automaticamente skills recém-desbloqueadas (da árvore ou de itens equipados) nos primeiros slots vazios
+        var alreadyBound = new HashSet<string>(
+            targetBar.Where(s => s.Kind == HotbarSlotKind.Skill && !string.IsNullOrEmpty(s.TargetId)).Select(s => s.TargetId),
+            StringComparer.Ordinal);
+
+        foreach (var sid in GetAllAvailableCastableSkillIds())
+        {
+            if (alreadyBound.Contains(sid))
+                continue;
+            var freeIdx = targetBar.FindIndex(s => s.Kind == HotbarSlotKind.Empty);
+            if (freeIdx < 0)
+                break;
+            var cur = targetBar[freeIdx];
+            targetBar[freeIdx] = cur with { Kind = HotbarSlotKind.Skill, TargetId = sid };
+            alreadyBound.Add(sid);
+        }
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoCombat()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoCombatEnabled = !AutoCombatConfig.AutoCombatEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoHpPotion()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoHpPotionEnabled = !AutoCombatConfig.AutoHpPotionEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoMpPotion()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoMpPotionEnabled = !AutoCombatConfig.AutoMpPotionEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket AdjustHpPotionThreshold(int delta)
+    {
+        var next = (byte)Math.Clamp(AutoCombatConfig.HpPotionThresholdPercent + delta, 10, 95);
+        AutoCombatConfig = AutoCombatConfig with { HpPotionThresholdPercent = next };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket AdjustMpPotionThreshold(int delta)
+    {
+        var next = (byte)Math.Clamp(AutoCombatConfig.MpPotionThresholdPercent + delta, 10, 95);
+        AutoCombatConfig = AutoCombatConfig with { MpPotionThresholdPercent = next };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket AddAutoCombatSkill(string skillId)
+    {
+        var list = AutoCombatConfig.SkillPriorityOrder.ToList();
+        if (!string.IsNullOrWhiteSpace(skillId) && !list.Contains(skillId, StringComparer.Ordinal))
+            list.Add(skillId);
+        AutoCombatConfig = AutoCombatConfig with { SkillPriorityOrder = list };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket RemoveAutoCombatSkill(string skillId)
+    {
+        var list = AutoCombatConfig.SkillPriorityOrder.Where(s => !string.Equals(s, skillId, StringComparison.Ordinal)).ToList();
+        AutoCombatConfig = AutoCombatConfig with { SkillPriorityOrder = list };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket MoveAutoCombatSkill(int index, int delta)
+    {
+        var list = AutoCombatConfig.SkillPriorityOrder.ToList();
+        var target = index + delta;
+        if (index >= 0 && index < list.Count && target >= 0 && target < list.Count)
+        {
+            (list[index], list[target]) = (list[target], list[index]);
+            AutoCombatConfig = AutoCombatConfig with { SkillPriorityOrder = list };
+        }
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    /// <summary>
+    /// TAB: marca o inimigo não-jogador (monstro) vivo mais próximo no mesmo andar como alvo travado,
+    /// idêntico a clicar com o botão direito sobre ele.
+    /// </summary>
+    public ulong SelectNearestNonPlayerEnemyTarget()
+    {
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        if (self is null)
+            return 0UL;
+
+        var nearest = Entities.Values
+            .Where(e => e.EntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && e.LogicalPos.Z == self.LogicalPos.Z)
+            .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
+            .ThenBy(e =>
+            {
+                long dx = e.LogicalPos.X - self.LogicalPos.X;
+                long dy = e.LogicalPos.Y - self.LogicalPos.Y;
+                return (dx * dx) + (dy * dy);
+            })
+            .ThenBy(e => e.EntityId)
+            .FirstOrDefault();
+
+        if (nearest is null)
+            return 0UL;
+
+        LockedTargetId = nearest.EntityId;
+        return nearest.EntityId;
     }
 
     public void ArmCrosshairForSkill(string skillId)
@@ -305,7 +600,12 @@ public sealed class TibiaClientHudState
         SecondaryMeters.Clear();
         ActiveOverrideSkillBar.Clear();
         IsSkillBarLockedByOverride = false;
+        _savedHotbarBeforeOverride = null;
+        _hasPersistedHotbarLoaded = false;
         TreeState = null;
+        AttributesState = null;
+        UnlockedTreeSkillIds.Clear();
+        AutoCombatConfig = new AutoCombatConfigWireData(false, [], false, 65, false, 50);
         ActiveVfx.Clear();
         Projectiles.Clear();
         Splats.Clear();
@@ -507,6 +807,8 @@ public sealed class TibiaClientHudState
                     else
                         BackpackItems.Add(it);
                 }
+                if (TreeState is not null || ActiveEquippedItemSkillIds.Count > 0)
+                    SyncOwnedSkillsIntoHotbar();
                 break;
 
             case CorpseSpawnPacket cs:
@@ -541,25 +843,70 @@ public sealed class TibiaClientHudState
                 IsSkillBarLockedByOverride = sbo.LockedUntilCondition;
                 if (ActiveOverrideSkillBar.Count > 0)
                 {
-                    var preservedItems = Hotbar.Where(h => h.Kind != HotbarSlotKind.Skill).ToList();
+                    _savedHotbarBeforeOverride ??= Hotbar.ToList();
+                    var preservedItems = _savedHotbarBeforeOverride.Where(h => h.Kind == HotbarSlotKind.ItemTemplate).ToList();
                     Hotbar.Clear();
                     byte idxSlot = 0;
                     foreach (var sid in ActiveOverrideSkillBar.Take(5))
-                        Hotbar.Add(new HotbarSlotBinding(idxSlot++, HotbarSlotKind.Skill, sid));
+                        Hotbar.Add(new HotbarSlotBinding(idxSlot, HotbarSlotKind.Skill, sid, GetDefaultHotbarKey(idxSlot++)));
                     foreach (var itemSlot in preservedItems)
                     {
                         if (idxSlot < 8)
-                            Hotbar.Add(itemSlot with { SlotIndex = idxSlot++ });
+                            Hotbar.Add(itemSlot with { SlotIndex = idxSlot, BoundKey = GetDefaultHotbarKey(idxSlot++) });
                     }
+                    EnsureHotbarSlotCapacity();
                 }
-                else
+                else if (_savedHotbarBeforeOverride is not null)
+                {
+                    Hotbar.Clear();
+                    Hotbar.AddRange(_savedHotbarBeforeOverride);
+                    _savedHotbarBeforeOverride = null;
+                    SyncOwnedSkillsIntoHotbar();
+                }
+                else if (!_hasPersistedHotbarLoaded)
                 {
                     RebuildDefaultHotbar();
+                    SyncOwnedSkillsIntoHotbar();
                 }
                 break;
 
             case CharacterTreeSyncPacket treeSync:
                 TreeState = treeSync;
+                RefreshUnlockedTreeSkillsAndSyncHotbar();
+                break;
+
+            case CharacterAttributesSyncPacket attrSync:
+                AttributesState = attrSync;
+                break;
+
+            case CharacterHotbarSyncPacket hotbarSync:
+                if (hotbarSync.Slots.Count > 0)
+                {
+                    _hasPersistedHotbarLoaded = true;
+                    var target = ActiveOverrideSkillBar.Count > 0 && _savedHotbarBeforeOverride is not null
+                        ? _savedHotbarBeforeOverride
+                        : Hotbar;
+                    target.Clear();
+                    for (byte i = 0; i < 8; i++)
+                    {
+                        var wire = hotbarSync.Slots.FirstOrDefault(s => s.SlotIndex == i);
+                        if (wire is not null)
+                        {
+                            var kind = Enum.IsDefined((HotbarSlotKind)wire.Kind) ? (HotbarSlotKind)wire.Kind : HotbarSlotKind.Empty;
+                            var key = Enum.IsDefined((Keys)wire.KeyCode) ? (Keys)wire.KeyCode : GetDefaultHotbarKey(i);
+                            target.Add(new HotbarSlotBinding(i, kind, wire.TargetId ?? string.Empty, key));
+                        }
+                        else
+                        {
+                            target.Add(new HotbarSlotBinding(i, HotbarSlotKind.Empty, string.Empty, GetDefaultHotbarKey(i)));
+                        }
+                    }
+                    SyncOwnedSkillsIntoHotbar();
+                }
+                break;
+
+            case AutoCombatConfigSyncPacket autoSync:
+                AutoCombatConfig = autoSync.Config;
                 break;
 
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:
@@ -669,6 +1016,9 @@ public sealed class TibiaClientHudState
             return null;
 
         var binding = Hotbar[slotIndex];
+        if (binding.Kind == HotbarSlotKind.Empty || string.IsNullOrWhiteSpace(binding.TargetId))
+            return null;
+
         var self = Entities.GetValueOrDefault(SelfEntityId);
         var facing = self?.Facing ?? GridDirection.South;
         TileCoord? targetTile = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt)

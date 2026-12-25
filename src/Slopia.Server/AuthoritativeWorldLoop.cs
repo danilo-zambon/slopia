@@ -93,6 +93,18 @@ public sealed partial class LiveActorState
     public AssembledCharacterTree? AssembledTree { get; set; }
     public HashSet<string> AllocatedTreeNodes { get; } = new(StringComparer.Ordinal);
     public int RespecCount { get; set; }
+    public CharacterAttributeAllocation AllocatedAttributes { get; set; } = new();
+    public List<HotbarSlotWireEntry> SavedHotbarSlots { get; } = [];
+    public AutoCombatConfigWireData AutoCombatConfig { get; set; } = new(false, [], false, 65, false, 50);
+    public HashSet<string> UnlockedTreeSkillIds { get; } = new(StringComparer.Ordinal);
+    public double TreeDamageMultiplierBonus { get; set; }
+    public int TreeCooldownReductionMs { get; set; }
+    public int TreeEnergyRegenPerSecond { get; set; }
+    public AggregatedTreeMechanicalEffects TreeEffects { get; set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    public double AttributeDamageMultiplierBonus { get; set; }
+    public int AttributeCooldownReductionMs { get; set; }
+    public double AttributeCritChanceBonus { get; set; }
+    public int AttributeEnergyRegenBonus { get; set; }
     public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
     public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
@@ -141,6 +153,7 @@ public sealed partial class AuthoritativeWorldLoop
     public ItemOwnershipLedger ItemLedger { get; } = new();
     private readonly ConcurrentQueue<(ulong ActorEntityId, IWirePacket Intent)> _inbound = new();
     private readonly HashSet<ulong> _bufferedMoveActorIds = [];
+    private readonly HashSet<ulong> _autoCombatActorIds = [];
     private readonly Dictionary<ulong, LiveActorState> _actors = [];
     private readonly List<ScheduledRespawn> _pendingRespawns = [];
     private readonly List<TemporaryWallInstance> _temporaryWalls = [];
@@ -157,6 +170,7 @@ public sealed partial class AuthoritativeWorldLoop
     private ulong _nextObjectSeq;
 
     public ulong CurrentTick { get; private set; }
+    public bool EnforceTreeSkillUnlock { get; set; } = true;
     public WorldReplayRecorder? ActiveReplayRecorder { get; set; }
     public WorldGrid3D Grid => _grid;
     public DeterministicRng Rng => _rng;
@@ -282,7 +296,10 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.PrimaryResource,
                 actor.MaxPrimaryResource,
                 actor.OutfitId,
-                actor.DisplayMode);
+                actor.DisplayMode,
+                actor.AllocatedAttributes,
+                actor.SavedHotbarSlots.ToList(),
+                actor.AutoCombatConfig);
         }
     }
 
@@ -324,6 +341,11 @@ public sealed partial class AuthoritativeWorldLoop
                 ActiveReplayRecorder?.RecordSpawn(CurrentTick, actor, desiredPos, baseStepTicks, outbox is not null);
 
             _actors[actor.EntityId] = actor;
+            if (IsHumanPlayer(actor) &&
+                (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled))
+            {
+                _autoCombatActorIds.Add(actor.EntityId);
+            }
             _aoi.Upsert(actor.EntityId, freePos);
 
             if (IsHumanPlayer(actor))
@@ -351,6 +373,9 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (!_actors.Remove(entityId, out _))
                 return;
+
+            _bufferedMoveActorIds.Remove(entityId);
+            _autoCombatActorIds.Remove(entityId);
 
             if (!_isExecutingTick)
                 ActiveReplayRecorder?.RecordExternalDespawn(CurrentTick, entityId, outbox is not null);
@@ -544,6 +569,22 @@ public sealed partial class AuthoritativeWorldLoop
                     HandleRespecTreeIntent(actor, content, outbox);
                     break;
 
+                case AllocateAttributePointIntentPacket allocAttr:
+                    HandleAllocateAttributePointIntent(actor, allocAttr, content, outbox);
+                    break;
+
+                case RespecAttributesIntentPacket:
+                    HandleRespecAttributesIntent(actor, content, outbox);
+                    break;
+
+                case UpdateHotbarIntentPacket hotbarUpd:
+                    HandleUpdateHotbarIntent(actor, hotbarUpd, outbox);
+                    break;
+
+                case UpdateAutoCombatConfigIntentPacket autoCfgUpd:
+                    HandleUpdateAutoCombatConfigIntent(actor, autoCfgUpd, outbox);
+                    break;
+
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
                 {
                     var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
@@ -565,6 +606,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepStaggeredNaturalRegen(outbox);
 
         StepMonstersAndSummonsRealtimeAi(content, outbox);
+        StepPlayerAutoCombatAndPotions(content, outbox);
         StepAutoAttacks(outbox);
         StepScheduledRespawns(outbox);
         StepPendingCombatLogouts(outbox);
@@ -1327,6 +1369,15 @@ public sealed partial class AuthoritativeWorldLoop
         if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
             return;
 
+        // Skills de árvore exigem o nó correspondente alocado (ou override/empréstimo temporário ativo) quando o personagem possui árvore montada.
+        if (skill.Scope == SkillScope.Tree && IsHumanPlayer(actor) && !IsSkillAllowedForHumanCast(actor, skill))
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(1, "Voce precisa desbloquear esta skill na Arvore de Skills [K].")));
+            return;
+        }
+
         // Expansão de Domínio exige Evolução III e não pode ser conjurada sob Queima de Individualidade ou Exaustão.
         if (skill.Targeting == SpatialTargetingMode.SpatialDomain && !CanCastSpatialDomain(actor, content))
             return;
@@ -1533,9 +1584,26 @@ public sealed partial class AuthoritativeWorldLoop
 
         var exhaustDef = content.ExhaustGroups[skill.ExhaustGroupId];
         var exhaustTicks = SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
-        var effectiveCooldownMs = (int)Math.Max(100, Math.Round(skill.CooldownMs * (1.0 - Math.Clamp(actor.ItemSynergyCooldownReductionRatio, 0.0, 0.45))));
+        var flatCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
+        var baseCdAfterFlat = Math.Max(100, skill.CooldownMs - flatCdrMs);
+        var effectiveCooldownMs = (int)Math.Max(100, Math.Round(baseCdAfterFlat * (1.0 - Math.Clamp(actor.ItemSynergyCooldownReductionRatio, 0.0, 0.45))));
         var cooldownTicks = SimClock.MsToTicks(effectiveCooldownMs);
         var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
+
+        // Efeitos passivos de conjuração da árvore (Escudo ao Conjurar / Impulso Tático)
+        if (IsHumanPlayer(actor))
+        {
+            if (actor.TreeEffects.ShieldOnCastAmount > 0)
+            {
+                actor.ShieldHp = Math.Max(actor.ShieldHp, actor.TreeEffects.ShieldOnCastAmount);
+                actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + 80);
+            }
+            if (actor.TreeEffects.HasteOnCastTicks > 0)
+            {
+                actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, 1.25);
+                actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + (ulong)actor.TreeEffects.HasteOnCastTicks);
+            }
+        }
 
         actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
         actor.ExhaustUntilTick[skill.ExhaustGroupId] = CurrentTick + exhaustTicks;
@@ -1724,7 +1792,14 @@ public sealed partial class AuthoritativeWorldLoop
         IReadOnlyList<LiveActorState> hitTargets,
         List<OutboundEnvelope> outbox)
     {
-        var ampMult = Math.Max(1.0, actor.NextCastPotencyAmplifier) * Math.Max(1.0, actor.ItemSynergySkillPotencyMultiplier);
+        var isAoeSkill = affectedTiles.Count > 1;
+        var treeAndAttrDmgMult = 1.0
+            + Math.Max(0.0, actor.TreeDamageMultiplierBonus)
+            + Math.Max(0.0, actor.AttributeDamageMultiplierBonus)
+            + (isAoeSkill ? Math.Max(0.0, actor.TreeEffects.AoeDamageBonus) : 0.0);
+        var ampMult = Math.Max(1.0, actor.NextCastPotencyAmplifier) * Math.Max(1.0, actor.ItemSynergySkillPotencyMultiplier) * treeAndAttrDmgMult;
+        var procBurnApplied = false;
+        var procEnergyLeeched = false;
         foreach (var op in skill.Effects)
         {
             switch (op.Op)
@@ -1733,7 +1808,14 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
-                        var rawDmg = (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * (0.92 + (_rng.NextDouble01() * 0.16)));
+                        var perTargetMult = 1.0;
+                        if (actor.TreeEffects.ExecuteLowHpDamageBonus > 0 && victim.MaxHp > 0 && (victim.Hp * 100L) <= (victim.MaxHp * 35L))
+                            perTargetMult += actor.TreeEffects.ExecuteLowHpDamageBonus;
+                        if (actor.TreeEffects.MarkComboDamageBonus > 0 && victim.ActiveMarksUntilTick.Values.Any(u => CurrentTick < u))
+                            perTargetMult += actor.TreeEffects.MarkComboDamageBonus;
+
+                        var rawDmg = (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * perTargetMult * (0.92 + (_rng.NextDouble01() * 0.16)));
+                        var hpBefore = victim.Hp;
                         ApplyDamage(
                             actor,
                             victim,
@@ -1741,6 +1823,32 @@ public sealed partial class AuthoritativeWorldLoop
                             op.Element,
                             outbox,
                             attackLayer: actor.AdaptationUnlockedPenetration ? DamageLayerKind.AstralSoul : DamageLayerKind.Physical);
+
+                        var dealt = Math.Max(0, hpBefore - victim.Hp);
+                        // Sifão Vital (Lifesteal) da árvore
+                        if (dealt > 0 && actor.TreeEffects.LifestealRatio > 0 && actor.Hp > 0 && !actor.ForbidSelfHealFromVow)
+                        {
+                            var leechHp = Math.Max(1, (int)Math.Round(dealt * actor.TreeEffects.LifestealRatio));
+                            actor.Hp = Math.Min(actor.MaxHp, actor.Hp + leechHp);
+                        }
+                        // Fluxo Vampiro (Energy Leech) da árvore
+                        if (!procEnergyLeeched && dealt > 0 && actor.TreeEffects.EnergyLeechOnHit > 0)
+                        {
+                            actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + actor.TreeEffects.EnergyLeechOnHit);
+                            procEnergyLeeched = true;
+                        }
+                        // Queimadura Residual (DoT) da árvore
+                        if (!procBurnApplied && victim.Hp > 0 && actor.TreeEffects.BurnDotDamagePerTick > 0)
+                        {
+                            victim.ActiveDots.Add(new PeriodicDotInstance(actor.EntityId, actor.TreeEffects.BurnDotDamagePerTick, DamageElement.Thermal, 20, CurrentTick + 20, CurrentTick + 60));
+                            procBurnApplied = true;
+                        }
+                        // Pressão Paralisante (Slow) da árvore
+                        if (victim.Hp > 0 && actor.TreeEffects.SlowOnHitTicks > 0)
+                        {
+                            victim.ActiveSpeedEffectMultiplier = Math.Min(victim.ActiveSpeedEffectMultiplier, 0.72);
+                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + (ulong)actor.TreeEffects.SlowOnHitTicks);
+                        }
                     }
                     break;
                 }
@@ -2563,7 +2671,8 @@ public sealed partial class AuthoritativeWorldLoop
         var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules) * attacker.OffenseAllocationMultiplier;
         var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules) * target.DefenseAllocationMultiplier;
 
-        var isCrit = _rng.NextDouble01() < 0.10;
+        var effectiveCritChance = Math.Clamp(0.10 + attacker.AttributeCritChanceBonus + attacker.TreeEffects.CritChanceBonus, 0.05, 0.90);
+        var isCrit = _rng.NextDouble01() < effectiveCritChance;
         var mult = isCrit ? 1.50 : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
@@ -2665,6 +2774,14 @@ public sealed partial class AuthoritativeWorldLoop
             outbox.Add(new OutboundEnvelope(
                 target.EntityId,
                 new VitalsAndCooldownDeltaPacket(target.EntityId, target.Hp, target.MaxHp, target.PrimaryResource, target.MaxPrimaryResource, null, 0, null, 0)));
+        }
+
+        // Contra-Fluxo Reativo (Thorns Reflect) da árvore de skills
+        if (allowParry && finalDmg > 0 && target.Hp > 0 && target.TreeEffects.ThornsReflectRatio > 0 &&
+            attacker.EntityId != target.EntityId && attacker.Hp > 0)
+        {
+            var reflectDmg = Math.Max(1, (int)Math.Round(finalDmg * target.TreeEffects.ThornsReflectRatio));
+            ApplyDamage(target, attacker, reflectDmg, DamageElement.Physical, outbox, allowParry: false);
         }
 
         if (parried && target.Hp > 0 && attacker.EntityId != target.EntityId && attacker.Hp > 0)
@@ -2951,6 +3068,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             ApplyAggregatedVocationAndTreeStats(player, _contentStore.Current);
             EmitCharacterTreeSync(player, _contentStore.Current, outbox);
+            EmitCharacterAttributesSync(player, outbox);
             outbox.Add(new OutboundEnvelope(
                 player.EntityId,
                 new VitalsAndCooldownDeltaPacket(
@@ -3011,7 +3129,8 @@ public sealed partial class AuthoritativeWorldLoop
             var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
             var hpRegen = inPz ? 8 : 2;
-            var resRegen = CurrentTick < actor.PowerNullifiedUntilTick ? 0 : (inPz ? 10 : 5);
+            var baseResRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
+            var resRegen = CurrentTick < actor.PowerNullifiedUntilTick ? 0 : (inPz ? baseResRegen + 5 : baseResRegen);
 
             StepEnergySystemsPerSecond(actor, _contentStore.Current, outbox);
 

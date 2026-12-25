@@ -62,6 +62,8 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly TcpGameClient _net = new();
     private readonly TibiaClientHudState _hud;
     private readonly SkillTreeModalController _skillTreeModal = new();
+    private readonly HotbarSlotConfigModalController _hotbarConfigModal = new();
+    private readonly AutoCombatModalController _autoCombatModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
@@ -256,6 +258,18 @@ public sealed class SlopiaRealtimeGame : Game
                 HandleEscMenuInput(mouse);
             }
         }
+        else if (_hud.InWorld && _hotbarConfigModal.IsOpen)
+        {
+            var hbPkt = _hotbarConfigModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
+            if (hbPkt is not null)
+                _ = _net.SendAsync(hbPkt);
+        }
+        else if (_hud.InWorld && _autoCombatModal.IsOpen)
+        {
+            var acPkt = _autoCombatModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
+            if (acPkt is not null)
+                _ = _net.SendAsync(acPkt);
+        }
         else if (_hud.InWorld && _skillTreeModal.IsOpen)
         {
             var treePkt = _skillTreeModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
@@ -328,6 +342,8 @@ public sealed class SlopiaRealtimeGame : Game
         _settingsMenuOpen = false;
         _displayModeDropdownOpen = false;
         _skillTreeModal.Close();
+        _hotbarConfigModal.Close();
+        _autoCombatModal.Close();
         await _net.DisconnectAsync();
         _hud.ResetSession();
         _loginScreen.ResetToAuthForm(message, isError: false);
@@ -389,11 +405,29 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // Atalho [K] abre/fecha a janela da Skill Tree (6 Caminhos)
+        // Atalho [K] abre/fecha a janela da Skill Tree; [P] abre aba de Atributos; [O] abre Combate Automático
         if (IsNewKeyPress(kb, Keys.K))
         {
-            _skillTreeModal.Toggle();
+            _skillTreeModal.Toggle(targetTab: 0);
             return;
+        }
+        if (IsNewKeyPress(kb, Keys.P))
+        {
+            _skillTreeModal.Toggle(targetTab: 1);
+            return;
+        }
+        if (IsNewKeyPress(kb, Keys.O))
+        {
+            _autoCombatModal.Toggle();
+            return;
+        }
+
+        // Atalho [TAB]: trava alvo no inimigo (não-jogador) mais próximo (idêntico a clicar com botão direito nele)
+        if (IsNewKeyPress(kb, Keys.Tab))
+        {
+            var nearestEnemyId = _hud.SelectNearestNonPlayerEnemyTarget();
+            if (nearestEnemyId != 0)
+                _ = _net.SendAsync(new SetTargetIntentPacket(nearestEnemyId));
         }
 
         // 1. Movimento 8-direcional com Input Buffering / Pipelining para 150 ms de latência
@@ -428,12 +462,16 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. Hotkeys 1..8 e F1..F8 (skills, poções e runas)
+        // 2. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 quando não remapeado)
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
-        Keys[] fnKeys = [Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7, Keys.F8];
-        for (var i = 0; i < 8; i++)
+        var explicitlyBoundKeys = new HashSet<Keys>(_hud.Hotbar.Where(h => h.BoundKey != Keys.None).Select(h => h.BoundKey));
+        for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
         {
-            if (IsNewKeyPress(kb, numKeys[i]) || IsNewKeyPress(kb, fnKeys[i]))
+            var slot = _hud.Hotbar[i];
+            var primaryKey = slot.BoundKey != Keys.None ? slot.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
+            var isDefaultFn = primaryKey == TibiaClientHudState.GetDefaultHotbarKey(i);
+            var secondaryNumPressed = isDefaultFn && !explicitlyBoundKeys.Contains(numKeys[i]) && IsNewKeyPress(kb, numKeys[i]);
+            if ((primaryKey != Keys.None && IsNewKeyPress(kb, primaryKey)) || secondaryNumPressed)
             {
                 var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
                 if (hotPkt is not null)
@@ -502,14 +540,24 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // 4B. Clique na Hotbar (1..8)
-        if (leftClick && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= mapH && mouse.Y < mapH + HotbarHeight)
+        // 4B. Clique na Hotbar (1..8): Esquerdo = Usar | Direito = Configurar Skill/Item e Atalho
+        if ((leftClick || rightClick) && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= mapH && mouse.Y < mapH + HotbarHeight)
         {
             var slotW = (mapW - 16) / 8;
             var slotIdx = (mouse.X - 8) / Math.Max(1, slotW);
-            var pkt = _hud.TriggerHotbarSlot(slotIdx, preferCrosshairOnTileItems: true);
-            if (pkt is not null)
-                _ = _net.SendAsync(pkt);
+            if (slotIdx is >= 0 and < 8)
+            {
+                if (rightClick)
+                {
+                    _hotbarConfigModal.Open(slotIdx);
+                }
+                else
+                {
+                    var pkt = _hud.TriggerHotbarSlot(slotIdx, preferCrosshairOnTileItems: true);
+                    if (pkt is not null)
+                        _ = _net.SendAsync(pkt);
+                }
+            }
             return;
         }
 
@@ -537,11 +585,41 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void HandleSidebarMouseClick(MouseState mouse, bool leftClick, bool rightClick, int sideX)
     {
-        // 0. Botão da Skill Tree (y = 104..126, x = sideX + 134 .. sideX + SidebarWidth - 12)
-        if (leftClick && mouse.Y is >= 104 and <= 126 && mouse.X >= sideX + 134 && mouse.X <= sideX + SidebarWidth - 12)
+        // 0. Botões de Skill Tree [K] e Atributos [P]
+        if (leftClick && GetSkillTreeBtnRect(sideX).Contains(mouse.X, mouse.Y))
         {
-            _skillTreeModal.Toggle();
+            _skillTreeModal.Toggle(targetTab: 0);
             return;
+        }
+        if (leftClick && GetAttributesBtnRect(sideX).Contains(mouse.X, mouse.Y))
+        {
+            _skillTreeModal.Toggle(targetTab: 1);
+            return;
+        }
+
+        // 0B. Barra rápida de Combate Automático e Auto-Poções (y = 318..340)
+        if (leftClick)
+        {
+            if (GetAutoToggleBtnRect(sideX).Contains(mouse.X, mouse.Y))
+            {
+                _ = _net.SendAsync(_hud.ToggleAutoCombat());
+                return;
+            }
+            if (GetAutoHpBtnRect(sideX).Contains(mouse.X, mouse.Y))
+            {
+                _ = _net.SendAsync(_hud.ToggleAutoHpPotion());
+                return;
+            }
+            if (GetAutoMpBtnRect(sideX).Contains(mouse.X, mouse.Y))
+            {
+                _ = _net.SendAsync(_hud.ToggleAutoMpPotion());
+                return;
+            }
+            if (GetAutoConfigBtnRect(sideX).Contains(mouse.X, mouse.Y))
+            {
+                _autoCombatModal.Toggle();
+                return;
+            }
         }
 
         // 1. Grade 3x3 de Equipamentos (y = 200..314, x = sideX + 12 .. sideX + 126) -> Desequipar
@@ -581,12 +659,12 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 3. Battle List (y = 352..544) -> Target Lock ou disparo direto com Crosshair armado!
-        if (leftClick && mouse.Y is >= 352 and < 544 && mouse.X >= sideX + 12 && mouse.X <= sideX + SidebarWidth - 12)
+        // 3. Battle List (y = 362..530) -> Target Lock ou disparo direto com Crosshair armado!
+        if (leftClick && mouse.Y is >= 362 and < 530 && mouse.X >= sideX + 12 && mouse.X <= sideX + SidebarWidth - 12)
         {
             var battleList = _hud.GetBattleListEntities();
-            var idx = (mouse.Y - 352) / 24;
-            if (idx >= 0 && idx < battleList.Count)
+            var idx = (mouse.Y - 362) / 24;
+            if (idx >= 0 && idx < Math.Min(7, battleList.Count))
             {
                 var chosen = battleList[idx];
                 if (_hud.IsCrosshairArmed)
@@ -668,6 +746,10 @@ public sealed class SlopiaRealtimeGame : Game
 
             if (_skillTreeModal.IsOpen)
                 _skillTreeModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+            if (_autoCombatModal.IsOpen)
+                _autoCombatModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+            if (_hotbarConfigModal.IsOpen)
+                _hotbarConfigModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
         }
 
         if (_settingsMenuOpen)
@@ -677,6 +759,13 @@ public sealed class SlopiaRealtimeGame : Game
 
         base.Draw(gameTime);
     }
+
+    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 134, 104, 96, 22);
+    private static Rectangle GetAttributesBtnRect(int sideX) => new(sideX + 234, 104, 96, 22);
+    private static Rectangle GetAutoToggleBtnRect(int sideX) => new(sideX + 12, 318, 90, 22);
+    private static Rectangle GetAutoHpBtnRect(int sideX) => new(sideX + 106, 318, 56, 22);
+    private static Rectangle GetAutoMpBtnRect(int sideX) => new(sideX + 166, 318, 56, 22);
+    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 226, 318, 104, 22);
 
     private static Rectangle GetStanceButtonRect(int sideX, int index) =>
         new(sideX + 136, 200 + (index * 38), 94, 34);
@@ -1140,7 +1229,9 @@ public sealed class SlopiaRealtimeGame : Game
             var bx = 8 + (i * slotW);
             var by = mapH + 6;
             var waitSec = gcdRem;
-            var label = b.TargetId;
+            var label = "VAZIO";
+            var boundKey = b.BoundKey != Keys.None ? b.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
+            var keyLabel = TibiaClientHudState.FormatKeyLabel(boundKey);
 
             if (b.Kind == HotbarSlotKind.Skill && _hud.Content.Skills.TryGetValue(b.TargetId, out var sk))
             {
@@ -1164,10 +1255,17 @@ public sealed class SlopiaRealtimeGame : Game
                 sb.Draw(iTex, new Rectangle(bx + 5, by + 5, 32, 32), Color.White);
                 label = $"x{qty}";
             }
+            else
+            {
+                waitSec = 0;
+                DrawPanel(sb, sprites, bx, by, slotW - 4, HotbarHeight - 12, new Color(26, 28, 36), new Color(75, 80, 96));
+                label = "Dir:Edit";
+            }
 
             if (label.Length > 10) label = label[..10];
-            font.DrawOutlined(sb, $"F{i + 1}", bx + 42, by + 6, new Color(255, 224, 140), scale: 1);
-            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, bx + 42, by + 22, waitSec > 0.05 ? new Color(255, 120, 120) : Color.White, scale: 1);
+            var textX = b.Kind == HotbarSlotKind.Empty ? bx + 8 : bx + 42;
+            font.DrawOutlined(sb, $"[{keyLabel}]", textX, by + 6, new Color(255, 224, 140), scale: 1);
+            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, textX, by + 22, waitSec > 0.05 ? new Color(255, 120, 120) : (b.Kind == HotbarSlotKind.Empty ? new Color(135, 145, 165) : Color.White), scale: 1);
         }
     }
 
@@ -1230,15 +1328,28 @@ public sealed class SlopiaRealtimeGame : Game
         font.DrawOutlined(sb, $"Cap: {freeCap}/{_hud.MaxCapacityOz} oz", infoX, 86, freeCap < 30 ? new Color(255, 115, 115) : new Color(165, 225, 255), scale: 1);
 
         var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
-        var treeBtnRect = new Rectangle(infoX, 104, SidebarWidth - 146, 22);
-        var treeHover = treeBtnRect.Contains(Mouse.GetState().X, Mouse.GetState().Y);
+        var availAttrPts = _hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
+        var curMouse = Mouse.GetState();
+
+        var treeBtnRect = GetSkillTreeBtnRect(sideX);
+        var treeHover = treeBtnRect.Contains(curMouse.X, curMouse.Y);
         var treeBg = availTreePts > 0
             ? (treeHover ? new Color(92, 74, 28) : new Color(68, 54, 22))
             : (treeHover ? new Color(54, 60, 76) : new Color(38, 42, 54));
         var treeBorder = availTreePts > 0 ? new Color(245, 210, 95) : new Color(125, 145, 185);
         DrawPanel(sb, sprites, treeBtnRect.X, treeBtnRect.Y, treeBtnRect.Width, treeBtnRect.Height, treeBg, treeBorder);
-        var treeBtnLabel = availTreePts > 0 ? $"SKILL TREE [K] (+{availTreePts})" : "SKILL TREE [K]";
+        var treeBtnLabel = availTreePts > 0 ? $"SKILLS +{availTreePts}" : "SKILLS [K]";
         font.DrawOutlined(sb, treeBtnLabel, treeBtnRect.X + 8, treeBtnRect.Y + 6, availTreePts > 0 ? new Color(255, 234, 150) : Color.White, scale: 1);
+
+        var attrBtnRect = GetAttributesBtnRect(sideX);
+        var attrHover = attrBtnRect.Contains(curMouse.X, curMouse.Y);
+        var attrBg = availAttrPts > 0
+            ? (attrHover ? new Color(36, 92, 110) : new Color(28, 68, 86))
+            : (attrHover ? new Color(54, 60, 76) : new Color(38, 42, 54));
+        var attrBorder = availAttrPts > 0 ? new Color(115, 235, 255) : new Color(125, 145, 185);
+        DrawPanel(sb, sprites, attrBtnRect.X, attrBtnRect.Y, attrBtnRect.Width, attrBtnRect.Height, attrBg, attrBorder);
+        var attrBtnLabel = availAttrPts > 0 ? $"ATRIB +{availAttrPts}" : "ATRIB [P]";
+        font.DrawOutlined(sb, attrBtnLabel, attrBtnRect.X + 8, attrBtnRect.Y + 6, availAttrPts > 0 ? new Color(150, 245, 255) : Color.White, scale: 1);
 
         // 2. Barras de Vida e Energia
         var hp = self?.Hp ?? 0;
@@ -1300,13 +1411,40 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, chases[i].Label, rect.X + 16, rect.Y + 20, Color.White, scale: 1);
         }
 
-        // 4. Battle List Clicável
-        font.DrawOutlined(sb, "BATTLE LIST", sideX + 12, 334, new Color(235, 198, 112), scale: 1);
+        // 3B. Barra Rápida de Combate Automático + Auto-HP + Auto-MP + Config [O]
+        var autoCfg = _hud.AutoCombatConfig;
+        var autoToggleRect = GetAutoToggleBtnRect(sideX);
+        DrawPanel(sb, sprites, autoToggleRect.X, autoToggleRect.Y, autoToggleRect.Width, autoToggleRect.Height,
+            autoCfg.AutoCombatEnabled ? new Color(38, 96, 56) : new Color(36, 39, 48),
+            autoCfg.AutoCombatEnabled ? new Color(130, 245, 160) : new Color(85, 90, 105));
+        font.DrawOutlined(sb, autoCfg.AutoCombatEnabled ? "AUTO: ON" : "AUTO: OFF", autoToggleRect.X + 10, autoToggleRect.Y + 6, Color.White, scale: 1);
+
+        var autoHpRect = GetAutoHpBtnRect(sideX);
+        DrawPanel(sb, sprites, autoHpRect.X, autoHpRect.Y, autoHpRect.Width, autoHpRect.Height,
+            autoCfg.AutoHpPotionEnabled ? new Color(116, 36, 40) : new Color(36, 39, 48),
+            autoCfg.AutoHpPotionEnabled ? new Color(255, 130, 130) : new Color(85, 90, 105));
+        font.DrawOutlined(sb, autoCfg.AutoHpPotionEnabled ? "HP:ON" : "HP:--", autoHpRect.X + 8, autoHpRect.Y + 6, Color.White, scale: 1);
+
+        var autoMpRect = GetAutoMpBtnRect(sideX);
+        DrawPanel(sb, sprites, autoMpRect.X, autoMpRect.Y, autoMpRect.Width, autoMpRect.Height,
+            autoCfg.AutoMpPotionEnabled ? new Color(36, 70, 124) : new Color(36, 39, 48),
+            autoCfg.AutoMpPotionEnabled ? new Color(130, 205, 255) : new Color(85, 90, 105));
+        font.DrawOutlined(sb, autoCfg.AutoMpPotionEnabled ? "MP:ON" : "MP:--", autoMpRect.X + 8, autoMpRect.Y + 6, Color.White, scale: 1);
+
+        var autoCfgRect = GetAutoConfigBtnRect(sideX);
+        var autoCfgHover = autoCfgRect.Contains(sidebarMouse.X, sidebarMouse.Y);
+        DrawPanel(sb, sprites, autoCfgRect.X, autoCfgRect.Y, autoCfgRect.Width, autoCfgRect.Height,
+            autoCfgHover ? new Color(64, 58, 40) : new Color(42, 44, 56),
+            autoCfgHover ? new Color(245, 210, 115) : new Color(145, 130, 88));
+        font.DrawOutlined(sb, "AUTO CFG [O]", autoCfgRect.X + 8, autoCfgRect.Y + 6, new Color(255, 232, 150), scale: 1);
+
+        // 4. Battle List Clicável (TAB trava o inimigo mais próximo)
+        font.DrawOutlined(sb, "BATTLE LIST [TAB: ALVO]", sideX + 12, 346, new Color(235, 198, 112), scale: 1);
         var battleList = _hud.GetBattleListEntities();
-        for (var i = 0; i < Math.Min(8, battleList.Count); i++)
+        for (var i = 0; i < Math.Min(7, battleList.Count); i++)
         {
             var ent = battleList[i];
-            var ey = 352 + (i * 24);
+            var ey = 362 + (i * 24);
             var isLocked = ent.EntityId == _hud.LockedTargetId;
             DrawPanel(sb, sprites, sideX + 12, ey, SidebarWidth - 24, 21, isLocked ? new Color(75, 28, 28) : new Color(38, 41, 50), isLocked ? new Color(245, 65, 65) : new Color(75, 80, 95));
             var markTag = ent.AggressorMark == PvpAggressorMark.SerialAggressor ? "[!!] " : (ent.AggressorMark == PvpAggressorMark.Aggressor ? "[!] " : string.Empty);

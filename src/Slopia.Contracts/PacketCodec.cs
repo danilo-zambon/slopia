@@ -411,6 +411,47 @@ public static class PacketCodec
                 WriteString(w, p.MetadataTag ?? string.Empty);
                 break;
 
+            case AllocateAttributePointIntentPacket p:
+                WriteByte(w, p.AttributeCode);
+                WriteUInt16(w, p.Amount);
+                break;
+
+            case RespecAttributesIntentPacket:
+                break;
+
+            case UpdateHotbarIntentPacket p:
+                WriteHotbarEntries(w, p.Slots);
+                break;
+
+            case CharacterHotbarSyncPacket p:
+                WriteHotbarEntries(w, p.Slots);
+                break;
+
+            case UpdateAutoCombatConfigIntentPacket p:
+                WriteAutoCombatConfig(w, p.Config);
+                break;
+
+            case AutoCombatConfigSyncPacket p:
+                WriteAutoCombatConfig(w, p.Config);
+                break;
+
+            case CharacterAttributesSyncPacket p:
+                WriteInt32(w, p.Level);
+                WriteInt32(w, p.SpentPoints);
+                WriteInt32(w, p.MaxAttributePoints);
+                WriteInt32(w, p.Might);
+                WriteInt32(w, p.Fortitude);
+                WriteInt32(w, p.Focus);
+                WriteInt32(w, p.Willpower);
+                WriteInt32(w, p.Agility);
+                WriteInt32(w, p.Precision);
+                WriteInt32(w, p.AttackPower);
+                WriteInt32(w, p.Defense);
+                WriteInt32(w, p.CritChancePermille);
+                WriteInt32(w, p.CooldownReductionMs);
+                WriteInt32(w, p.EnergyRegenPerSec);
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -790,9 +831,99 @@ public static class PacketCodec
                 return new PerceptualProjectionDeltaPacket(kind, subj, dur, tiles, meta);
             }
 
+            case PacketOpcode.AllocateAttributePointIntent:
+                return new AllocateAttributePointIntentPacket(r.ReadByte(), r.ReadUInt16());
+
+            case PacketOpcode.RespecAttributesIntent:
+                return new RespecAttributesIntentPacket();
+
+            case PacketOpcode.UpdateHotbarIntent:
+                return new UpdateHotbarIntentPacket(ReadHotbarEntries(ref r));
+
+            case PacketOpcode.CharacterHotbarSync:
+                return new CharacterHotbarSyncPacket(ReadHotbarEntries(ref r));
+
+            case PacketOpcode.UpdateAutoCombatConfigIntent:
+                return new UpdateAutoCombatConfigIntentPacket(ReadAutoCombatConfig(ref r));
+
+            case PacketOpcode.AutoCombatConfigSync:
+                return new AutoCombatConfigSyncPacket(ReadAutoCombatConfig(ref r));
+
+            case PacketOpcode.CharacterAttributesSync:
+                return new CharacterAttributesSyncPacket(
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32());
+
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
+    }
+
+    private static void WriteHotbarEntries(IBufferWriter<byte> w, IReadOnlyList<HotbarSlotWireEntry> slots)
+    {
+        var count = Math.Min(16, slots.Count);
+        WriteInt32(w, count);
+        for (var i = 0; i < count; i++)
+        {
+            var s = slots[i];
+            WriteByte(w, s.SlotIndex);
+            WriteByte(w, s.Kind);
+            WriteString(w, s.TargetId ?? string.Empty);
+            WriteInt32(w, s.KeyCode);
+        }
+    }
+
+    private static IReadOnlyList<HotbarSlotWireEntry> ReadHotbarEntries(ref SpanReader r)
+    {
+        var count = r.ReadInt32();
+        if (count < 0 || count > 16)
+            throw new InvalidDataException($"Quantidade inválida de slots na hotbar: {count}");
+        var list = new List<HotbarSlotWireEntry>(count);
+        for (var i = 0; i < count; i++)
+            list.Add(new HotbarSlotWireEntry(r.ReadByte(), r.ReadByte(), r.ReadString(), r.ReadInt32()));
+        return list;
+    }
+
+    private static void WriteAutoCombatConfig(IBufferWriter<byte> w, AutoCombatConfigWireData cfg)
+    {
+        WriteBool(w, cfg.AutoCombatEnabled);
+        var skills = cfg.SkillPriorityOrder ?? [];
+        var count = Math.Min(32, skills.Count);
+        WriteInt32(w, count);
+        for (var i = 0; i < count; i++)
+            WriteString(w, skills[i] ?? string.Empty);
+        WriteBool(w, cfg.AutoHpPotionEnabled);
+        WriteByte(w, cfg.HpPotionThresholdPercent);
+        WriteBool(w, cfg.AutoMpPotionEnabled);
+        WriteByte(w, cfg.MpPotionThresholdPercent);
+    }
+
+    private static AutoCombatConfigWireData ReadAutoCombatConfig(ref SpanReader r)
+    {
+        var enabled = r.ReadBool();
+        var count = r.ReadInt32();
+        if (count < 0 || count > 32)
+            throw new InvalidDataException($"Quantidade inválida de skills na rotação automática: {count}");
+        var order = new List<string>(count);
+        for (var i = 0; i < count; i++)
+            order.Add(r.ReadString());
+        var autoHp = r.ReadBool();
+        var hpPct = r.ReadByte();
+        var autoMp = r.ReadBool();
+        var mpPct = r.ReadByte();
+        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct);
     }
 
     private static void WriteVisualSpec(IBufferWriter<byte> w, SkillVisualSpec v)

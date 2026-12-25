@@ -48,6 +48,20 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void ApplyAggregatedVocationAndTreeStats(LiveActorState actor, ImmutableWorldContent content)
     {
+        var attrs = actor.AllocatedAttributes;
+        var attrHp = attrs.Fortitude * 25;
+        var attrDef = (attrs.Fortitude * 2) + attrs.Agility;
+        var attrEnergy = attrs.Focus * 15;
+        var attrAtk = (attrs.Might * 4) + (attrs.Precision * 2);
+        var attrAgi = attrs.Agility;
+
+        actor.Might = attrs.Might;
+        actor.Agility = attrAgi + actor.EquippedBonusAgility;
+        actor.AttributeDamageMultiplierBonus = (attrs.Might * 0.01) + (attrs.Focus * 0.02);
+        actor.AttributeCooldownReductionMs = attrs.Willpower * 15;
+        actor.AttributeCritChanceBonus = Math.Min(0.45, attrs.Precision * 0.015);
+        actor.AttributeEnergyRegenBonus = attrs.Willpower;
+
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
             return;
 
@@ -56,15 +70,336 @@ public sealed partial class AuthoritativeWorldLoop
             actor.Level,
             actor.AllocatedTreeNodes,
             content);
+        var mech = SixPathTreeEngine.AggregateTreeMechanicalEffects(
+            actor.AssembledTree,
+            actor.AllocatedTreeNodes);
 
-        actor.MaxHp = stats.MaxHp + actor.EquippedBonusMaxHp;
+        actor.MaxHp = stats.MaxHp + attrHp + actor.EquippedBonusMaxHp;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
-        actor.MaxPrimaryResource = stats.MaxEnergy;
+        actor.MaxPrimaryResource = stats.MaxEnergy + attrEnergy;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
-        actor.BaseAttackPower = stats.AttackPower + actor.EquippedBonusAttack;
-        actor.BaseDefense = stats.Defense + actor.EquippedBonusDefense;
+        actor.BaseAttackPower = stats.AttackPower + attrAtk + actor.EquippedBonusAttack;
+        actor.BaseDefense = stats.Defense + attrDef + actor.EquippedBonusDefense;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
+
+        actor.TreeDamageMultiplierBonus = stats.TotalDamageMultiplierBonus;
+        actor.TreeCooldownReductionMs = stats.TotalCooldownReductionMs;
+        actor.TreeEnergyRegenPerSecond = stats.EnergyRegenPerSecond;
+        actor.TreeEffects = mech;
+
+        actor.UnlockedTreeSkillIds.Clear();
+        actor.BaseUnlockedSkillBar.Clear();
+        foreach (var sid in stats.GrantedSkillIds)
+        {
+            actor.UnlockedTreeSkillIds.Add(sid);
+            actor.BaseUnlockedSkillBar.Add(sid);
+        }
+    }
+
+    public CharacterAttributesSyncPacket BuildAttributesSyncPacket(LiveActorState actor)
+    {
+        var attrs = actor.AllocatedAttributes;
+        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(actor.Level, _contentStore.Current.TreeRules);
+        var totalCritPermille = (int)Math.Round(Math.Clamp(0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.0, 0.90) * 1000.0);
+        var totalCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
+        var totalRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
+
+        return new CharacterAttributesSyncPacket(
+            actor.Level,
+            attrs.TotalSpent,
+            maxPts,
+            attrs.Might,
+            attrs.Fortitude,
+            attrs.Focus,
+            attrs.Willpower,
+            attrs.Agility,
+            attrs.Precision,
+            actor.BaseAttackPower,
+            actor.BaseDefense,
+            totalCritPermille,
+            totalCdrMs,
+            totalRegen);
+    }
+
+    private void EmitCharacterAttributesSync(LiveActorState actor, List<OutboundEnvelope> outbox)
+    {
+        outbox.Add(new OutboundEnvelope(actor.EntityId, BuildAttributesSyncPacket(actor)));
+    }
+
+    private void HandleAllocateAttributePointIntent(
+        LiveActorState actor,
+        AllocateAttributePointIntentPacket intent,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (!Enum.IsDefined((StatAttribute)intent.AttributeCode))
+            return;
+
+        var attr = (StatAttribute)intent.AttributeCode;
+        var amount = Math.Max(1, (int)intent.Amount);
+        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(actor.Level, content.TreeRules);
+        var available = maxPts - actor.AllocatedAttributes.TotalSpent;
+        if (available <= 0)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Sem pontos de atributo livres ({actor.AllocatedAttributes.TotalSpent}/{maxPts}).")));
+            return;
+        }
+
+        var toSpend = Math.Min(amount, available);
+        actor.AllocatedAttributes = actor.AllocatedAttributes.WithAdded(attr, toSpend);
+
+        if (actor.AssembledTree is not null && content.Vocations.ContainsKey(actor.VocationId))
+        {
+            ApplyAggregatedVocationAndTreeStats(actor, content);
+        }
+        else
+        {
+            // Fallback para atores sem árvore montada
+            var prevHp = actor.MaxHp;
+            var prevRes = actor.MaxPrimaryResource;
+            if (attr == StatAttribute.Fortitude) { actor.MaxHp += 25 * toSpend; actor.BaseDefense += 2 * toSpend; }
+            else if (attr == StatAttribute.Focus) { actor.MaxPrimaryResource += 15 * toSpend; }
+            else if (attr == StatAttribute.Might) { actor.BaseAttackPower += 4 * toSpend; }
+            else if (attr == StatAttribute.Agility) { actor.Agility += toSpend; actor.BaseDefense += toSpend; }
+            else if (attr == StatAttribute.Precision) { actor.BaseAttackPower += 2 * toSpend; }
+            actor.Hp = Math.Min(actor.MaxHp, actor.Hp + Math.Max(0, actor.MaxHp - prevHp));
+            actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + Math.Max(0, actor.MaxPrimaryResource - prevRes));
+            ApplyAggregatedVocationAndTreeStats(actor, content);
+        }
+
+        EmitCharacterAttributesSync(actor, outbox);
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+    }
+
+    private void HandleRespecAttributesIntent(
+        LiveActorState actor,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (actor.AllocatedAttributes.TotalSpent <= 0)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Nenhum ponto de atributo alocado para redistribuir.")));
+            return;
+        }
+
+        const int respecAttrCost = 100;
+        if (actor.Gold < respecAttrCost)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Ouro insuficiente para redistribuir atributos ({actor.Gold}/{respecAttrCost}g).")));
+            return;
+        }
+
+        actor.Gold -= respecAttrCost;
+        actor.AllocatedAttributes = new CharacterAttributeAllocation();
+        ApplyAggregatedVocationAndTreeStats(actor, content);
+
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Atributos redistribuídos por {respecAttrCost} ouro.")));
+        EmitCharacterAttributesSync(actor, outbox);
+        SendInventorySync(actor, outbox);
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+    }
+
+    private static void HandleUpdateHotbarIntent(
+        LiveActorState actor,
+        UpdateHotbarIntentPacket intent,
+        List<OutboundEnvelope> outbox)
+    {
+        actor.SavedHotbarSlots.Clear();
+        foreach (var s in intent.Slots.Take(12))
+        {
+            if (s.SlotIndex >= 12)
+                continue;
+            actor.SavedHotbarSlots.Add(s with { TargetId = s.TargetId ?? string.Empty });
+        }
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList())));
+    }
+
+    private void HandleUpdateAutoCombatConfigIntent(
+        LiveActorState actor,
+        UpdateAutoCombatConfigIntentPacket intent,
+        List<OutboundEnvelope> outbox)
+    {
+        var cfg = intent.Config;
+        var cleanOrder = (cfg.SkillPriorityOrder ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.Ordinal)
+            .Take(24)
+            .ToList();
+
+        actor.AutoCombatConfig = new AutoCombatConfigWireData(
+            cfg.AutoCombatEnabled,
+            cleanOrder,
+            cfg.AutoHpPotionEnabled,
+            (byte)Math.Clamp((int)cfg.HpPotionThresholdPercent, 10, 95),
+            cfg.AutoMpPotionEnabled,
+            (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 95));
+
+        if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled)
+            _autoCombatActorIds.Add(actor.EntityId);
+        else
+            _autoCombatActorIds.Remove(actor.EntityId);
+
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new AutoCombatConfigSyncPacket(actor.AutoCombatConfig)));
+    }
+
+    private void StepPlayerAutoCombatAndPotions(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        if (_autoCombatActorIds.Count == 0)
+            return;
+
+        var activeIds = new List<ulong>(_autoCombatActorIds);
+        activeIds.Sort();
+
+        for (var idx = 0; idx < activeIds.Count; idx++)
+        {
+            var actorId = activeIds[idx];
+            if (!_actors.TryGetValue(actorId, out var actor) || !IsHumanPlayer(actor))
+            {
+                _autoCombatActorIds.Remove(actorId);
+                continue;
+            }
+            if (actor.Hp <= 0)
+                continue;
+
+            var cfg = actor.AutoCombatConfig;
+            if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled)
+                continue;
+
+            if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
+                continue;
+
+            // 1. Auto-Poção de Vida (independente do combate automático)
+            if (cfg.AutoHpPotionEnabled &&
+                CurrentTick >= actor.NextItemUseAllowedTick &&
+                actor.MaxHp > 0 &&
+                (actor.Hp * 100L) <= (actor.MaxHp * (long)cfg.HpPotionThresholdPercent))
+            {
+                var hpPotion = FindBestCarriedConsumable(actor, content, requireHp: true, requireResource: false);
+                if (hpPotion is not null)
+                    HandleUseItemIntent(actor, new UseItemIntentPacket(hpPotion.InstanceId, actor.EntityId, null), content, outbox);
+            }
+
+            // 2. Auto-Poção de Mana/Energia (independente do combate automático e da poção de vida)
+            if (cfg.AutoMpPotionEnabled &&
+                CurrentTick >= actor.NextItemUseAllowedTick &&
+                actor.MaxPrimaryResource > 0 &&
+                (actor.PrimaryResource * 100L) <= (actor.MaxPrimaryResource * (long)cfg.MpPotionThresholdPercent))
+            {
+                var mpPotion = FindBestCarriedConsumable(actor, content, requireHp: false, requireResource: true);
+                if (mpPotion is not null)
+                    HandleUseItemIntent(actor, new UseItemIntentPacket(mpPotion.InstanceId, actor.EntityId, null), content, outbox);
+            }
+
+            // 3. Combate Automático com Fila Prioritária de Skills
+            if (!cfg.AutoCombatEnabled || cfg.SkillPriorityOrder.Count == 0)
+                continue;
+            if (CurrentTick < actor.GlobalCooldownUntilTick ||
+                CurrentTick < actor.BerserkLossOfControlUntilTick ||
+                CurrentTick < actor.PuppeteerUntilTick)
+                continue;
+            if (actor.LockedTargetEntityId == 0 ||
+                !_actors.TryGetValue(actor.LockedTargetEntityId, out var target) ||
+                target.Hp <= 0 ||
+                target.EntityId == actor.EntityId)
+                continue;
+
+            var casterBody = _grid.GetEntity(actor.EntityId);
+            var targetBody = _grid.GetEntity(target.EntityId);
+            if (casterBody is null || targetBody is null || !casterBody.Position.IsSameFloor(targetBody.Position))
+                continue;
+
+            var dist = casterBody.Position.ChebyshevDistance2D(targetBody.Position);
+            var facing = GridDirectionExtensions.FromVector(
+                targetBody.Position.X - casterBody.Position.X,
+                targetBody.Position.Y - casterBody.Position.Y,
+                casterBody.Facing);
+
+            for (var sIdx = 0; sIdx < cfg.SkillPriorityOrder.Count; sIdx++)
+            {
+                var skillId = cfg.SkillPriorityOrder[sIdx];
+                if (!content.Skills.TryGetValue(skillId, out var skill))
+                    continue;
+                if (SkillKillSwitch.IsSkillDisabled(skill.Id))
+                    continue;
+                if (!IsSkillAllowedForHumanCast(actor, skill))
+                    continue;
+                if (IsSkillConsideredOffensive(skill) && _grid.IsProtectionZone(casterBody.Position))
+                    continue;
+                if (actor.PrimaryResource < skill.ResourceCost)
+                    continue;
+                if (actor.ExhaustUntilTick.TryGetValue(skill.ExhaustGroupId, out var exUntil) && CurrentTick < exUntil)
+                    continue;
+                if (actor.SkillCooldownUntilTick.TryGetValue(skill.Id, out var skUntil) && CurrentTick < skUntil)
+                    continue;
+
+                var maxRange = skill.Targeting switch
+                {
+                    SpatialTargetingMode.Self or SpatialTargetingMode.CenteredMask => Math.Max(2, skill.RangeSqm),
+                    SpatialTargetingMode.SpatialDomain => Math.Max(4, skill.RangeSqm),
+                    _ => Math.Max(1, skill.RangeSqm > 0 ? skill.RangeSqm : 1)
+                };
+                if (dist > maxRange)
+                    continue;
+
+                var prevGcd = actor.GlobalCooldownUntilTick;
+                HandleUseSkillIntent(actor, new UseSkillIntentPacket(skill.Id, facing, target.EntityId, targetBody.Position), content, outbox);
+                if (actor.GlobalCooldownUntilTick > prevGcd)
+                    break;
+            }
+        }
+    }
+
+    private static OwnedItemStack? FindBestCarriedConsumable(
+        LiveActorState actor,
+        ImmutableWorldContent content,
+        bool requireHp,
+        bool requireResource)
+    {
+        OwnedItemStack? best = null;
+        var bestScore = 0;
+        for (var i = 0; i < actor.CarriedItems.Count; i++)
+        {
+            var item = actor.CarriedItems[i];
+            if (item.Quantity <= 0 || item.EquippedSlot.HasValue)
+                continue;
+            if (!content.Items.TryGetValue(item.TemplateId, out var tmpl) || tmpl.Slot != EquipmentSlotKind.Consumable)
+                continue;
+            if (requireHp && tmpl.RestoreHpAmount <= 0)
+                continue;
+            if (requireResource && tmpl.RestoreResourceAmount <= 0)
+                continue;
+
+            var score = requireHp ? tmpl.RestoreHpAmount : tmpl.RestoreResourceAmount;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = item;
+            }
+        }
+        return best;
+    }
+
+    private bool IsSkillAllowedForHumanCast(LiveActorState actor, SpatialSkillDefinition skill)
+    {
+        if (skill.Scope == SkillScope.Item)
+            return actor.ActiveEquippedItemSkillIds.Contains(skill.Id);
+
+        if (!EnforceTreeSkillUnlock || actor.AssembledTree is null)
+            return true;
+
+        if (actor.UnlockedTreeSkillIds.Contains(skill.Id))
+            return true;
+        if (actor.ActiveOverrideSkillIds.Contains(skill.Id))
+            return true;
+        if (actor.DynamicMutatedSkillVaultUntilTick.TryGetValue(skill.Id, out var until) && CurrentTick < until)
+            return true;
+
+        return false;
     }
 
     private void HandleAllocateTreeNodeIntent(
@@ -94,6 +429,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         ApplyAggregatedVocationAndTreeStats(actor, content);
         EmitCharacterTreeSync(actor, content, outbox);
+        EmitCharacterAttributesSync(actor, outbox);
         outbox.Add(new OutboundEnvelope(
             actor.EntityId,
             new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
@@ -129,6 +465,7 @@ public sealed partial class AuthoritativeWorldLoop
         ApplyAggregatedVocationAndTreeStats(actor, content);
         outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Pontos redistribuídos por {goldPaid} ouro.")));
         EmitCharacterTreeSync(actor, content, outbox);
+        EmitCharacterAttributesSync(actor, outbox);
         SendInventorySync(actor, outbox);
         outbox.Add(new OutboundEnvelope(
             actor.EntityId,

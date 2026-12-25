@@ -28,12 +28,22 @@ public sealed class VocationsAndTreeSchemaTests
         Assert.NotNull(payload.Vocations);
         Assert.Equal(26, payload.Vocations!.Count);
         Assert.NotNull(payload.TreeRules);
-        Assert.Equal(150, payload.TreeRules!.MaxLevelSkillPoints);
+        Assert.Equal(100, payload.TreeRules!.MaxLevelSkillPoints);
+        Assert.Equal(100, payload.TreeRules.MaxLevelAttributePoints);
         Assert.Equal(6, payload.TreeRules.TotalPaths);
         Assert.Equal(75, payload.TreeRules.ExpectedNodesPerVariant);
 
         var content = ContentBundleCompiler.LoadFromDirectory(FindDataDir());
         Assert.Equal(26, content.Vocations.Count);
+        Assert.All(content.TreeVariants.Values.SelectMany(v => v.Nodes), n =>
+        {
+            Assert.Equal(0, n.BonusMaxHp);
+            Assert.Equal(0, n.BonusMaxResource);
+            Assert.Equal(0, n.BonusAttackPower);
+            Assert.Equal(0, n.BonusDefense);
+            Assert.True(!string.IsNullOrWhiteSpace(n.GrantedSkillId) || !string.IsNullOrWhiteSpace(n.TargetModifierTag),
+                $"Nó '{n.NodeId}' não possui skill nem efeito mecânico.");
+        });
         Assert.All(content.Vocations.Values, v =>
         {
             Assert.True(v.BaseMaxHp > 0);

@@ -23,6 +23,10 @@ public enum PacketOpcode : byte
     RespecTreeIntent = 0x12,
     DeleteCharacterIntent = 0x13,
     UpdateCharacterSettingsIntent = 0x14,
+    AllocateAttributePointIntent = 0x15,
+    RespecAttributesIntent = 0x16,
+    UpdateHotbarIntent = 0x17,
+    UpdateAutoCombatConfigIntent = 0x18,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -49,7 +53,10 @@ public enum PacketOpcode : byte
     SecondaryMetersDelta = 0x95,
     PerceptualProjectionDelta = 0x96,
     CharacterTreeSync = 0x97,
-    CharacterSettingsSync = 0x98
+    CharacterSettingsSync = 0x98,
+    CharacterAttributesSync = 0x99,
+    CharacterHotbarSync = 0x9A,
+    AutoCombatConfigSync = 0x9B
 }
 
 public interface IWirePacket
@@ -435,4 +442,75 @@ public sealed record PerceptualProjectionDeltaPacket(
     string MetadataTag) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.PerceptualProjectionDelta;
+}
+
+// --- Atributos Separados, Hotbar Personalizável e Combate Automático ---
+
+public sealed record HotbarSlotWireEntry(
+    byte SlotIndex,
+    byte Kind, // 0 = Skill, 1 = ItemTemplate, 2 = Empty
+    string TargetId,
+    int KeyCode);
+
+public sealed record AutoCombatConfigWireData(
+    bool AutoCombatEnabled,
+    IReadOnlyList<string> SkillPriorityOrder,
+    bool AutoHpPotionEnabled,
+    byte HpPotionThresholdPercent,
+    bool AutoMpPotionEnabled,
+    byte MpPotionThresholdPercent);
+
+public sealed record AllocateAttributePointIntentPacket(
+    byte AttributeCode,
+    ushort Amount = 1) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.AllocateAttributePointIntent;
+}
+
+public sealed record RespecAttributesIntentPacket() : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.RespecAttributesIntent;
+}
+
+public sealed record UpdateHotbarIntentPacket(
+    IReadOnlyList<HotbarSlotWireEntry> Slots) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.UpdateHotbarIntent;
+}
+
+public sealed record UpdateAutoCombatConfigIntentPacket(
+    AutoCombatConfigWireData Config) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.UpdateAutoCombatConfigIntent;
+}
+
+public sealed record CharacterAttributesSyncPacket(
+    int Level,
+    int SpentPoints,
+    int MaxAttributePoints,
+    int Might,
+    int Fortitude,
+    int Focus,
+    int Willpower,
+    int Agility,
+    int Precision,
+    int AttackPower,
+    int Defense,
+    int CritChancePermille,
+    int CooldownReductionMs,
+    int EnergyRegenPerSec) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CharacterAttributesSync;
+}
+
+public sealed record CharacterHotbarSyncPacket(
+    IReadOnlyList<HotbarSlotWireEntry> Slots) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CharacterHotbarSync;
+}
+
+public sealed record AutoCombatConfigSyncPacket(
+    AutoCombatConfigWireData Config) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.AutoCombatConfigSync;
 }

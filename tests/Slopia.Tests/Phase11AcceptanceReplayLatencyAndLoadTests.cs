@@ -29,7 +29,8 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
             var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: matchSeed)
             {
                 ActiveReplayRecorder = recorder,
-                PvpFeatureFlagOverride = true
+                PvpFeatureFlagOverride = true,
+                EnforceTreeSkillUnlock = false
             };
             StarterRegionMapBuilder.PopulateStarterRegion(loop.Grid);
 

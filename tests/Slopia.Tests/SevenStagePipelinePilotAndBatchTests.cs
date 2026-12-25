@@ -195,6 +195,7 @@ public sealed class SevenStagePipelinePilotAndBatchTests(ITestOutputHelper outpu
 
             var inds = new[] { "ind_proporcao_corte", "ind_veia_infinita", "ind_trama_voto" };
             var seed = SixPathTreeEngine.DeriveDeterministicTreeSeed("pilot_hero", "espadachim_espiritual", inds);
+            world.EnforceTreeSkillUnlock = false;
             Assert.True(world.InitializeCharacterVocationAndTree(player, "espadachim_espiritual", inds, seed));
             Assert.True(world.TrySpawnActor(player, new TileCoord(5, 5, 0), 4));
 
