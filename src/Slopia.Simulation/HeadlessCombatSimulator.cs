@@ -299,4 +299,109 @@ public static class HeadlessCombatSimulator
             return new(skill.Id, DefaultHorizonTicks, 0, 0, 0, 0, 0, 0, false, $"Exceção no simulador headless: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Testa automaticamente todos os combos de pontes visíveis de uma árvore montada em 20 Hz,
+    /// verificando ausência de ciclos infinitos, respeito ao cooldown interno e profundidade máxima de cascata.
+    /// </summary>
+    public static BridgeComboSimulationResult SimulateBridgeCombos(
+        AssembledCharacterTree tree,
+        ImmutableWorldContent content)
+    {
+        var bridges = tree.VisibleBridgesById.Values.Select(b => b.Bridge).ToList();
+        if (bridges.Count == 0)
+            return new BridgeComboSimulationResult(0, 0, 0, 0, false, true, null);
+
+        var cycleCheck = SixPathTreeEngine.DetectBridgeCycles(bridges);
+        if (cycleCheck.HasCycle)
+        {
+            return new BridgeComboSimulationResult(
+                bridges.Count, 0, 0, 0, true, false,
+                $"Ciclo infinito detectado nas pontes: {string.Join(" -> ", cycleCheck.CyclePaths[0])}");
+        }
+
+        // Simula 200 ticks (10s a 20 Hz) disparando marcadores disponíveis e verificando cascatas de pontes
+        var activeMarkers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in tree.Paths)
+        {
+            foreach (var m in path.AvailableMarkers)
+                activeMarkers.Add(m);
+        }
+
+        var nextReadyTick = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        var triggeredByBridge = new Dictionary<string, int>(StringComparer.Ordinal);
+        var totalTriggers = 0;
+        var maxObservedDepth = 0;
+
+        for (ulong tick = 1; tick <= 200; tick += 10)
+        {
+            var waveDepth = 0;
+            var progressed = true;
+
+            while (progressed && waveDepth < content.TreeRules.MaxBridgeChainDepth + 1)
+            {
+                progressed = false;
+                var firedInWave = false;
+                var newlyEmitted = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var br in bridges)
+                {
+                    if (nextReadyTick.TryGetValue(br.BridgeId, out var readyAt) && tick < readyAt)
+                        continue;
+
+                    if (br.RequiredLeftMarkers.All(activeMarkers.Contains) &&
+                        br.RequiredRightMarkers.All(activeMarkers.Contains))
+                    {
+                        var candidateDepth = waveDepth + 1;
+                        if (candidateDepth > br.MaxChainDepth || candidateDepth > content.TreeRules.MaxBridgeChainDepth)
+                            continue;
+
+                        firedInWave = true;
+                        totalTriggers++;
+                        triggeredByBridge[br.BridgeId] = triggeredByBridge.GetValueOrDefault(br.BridgeId) + 1;
+                        nextReadyTick[br.BridgeId] = tick + Math.Max((ushort)10, SimClock.MsToTicks(br.InternalCooldownMs));
+
+                        foreach (var em in br.EmittedMarkers)
+                        {
+                            if (activeMarkers.Add(em))
+                                newlyEmitted.Add(em);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(br.TriggeredSkillId) &&
+                            content.Skills.TryGetValue(br.TriggeredSkillId, out var sk))
+                        {
+                            var sim = SimulateSkill(sk, content.TileMasks);
+                            if (!sim.Passed)
+                            {
+                                return new BridgeComboSimulationResult(
+                                    bridges.Count, triggeredByBridge.Count, totalTriggers, maxObservedDepth, false, false,
+                                    $"Skill de ponte '{br.TriggeredSkillId}' falhou no simulador: {sim.FailureReason}");
+                            }
+                        }
+                    }
+                }
+
+                if (firedInWave)
+                {
+                    waveDepth++;
+                    maxObservedDepth = Math.Max(maxObservedDepth, waveDepth);
+                    progressed = newlyEmitted.Count > 0;
+                }
+            }
+        }
+
+        var passed = triggeredByBridge.Count == bridges.Count && maxObservedDepth <= content.TreeRules.MaxBridgeChainDepth;
+        var reason = passed
+            ? null
+            : $"Nem todas as pontes visíveis puderam ser acionadas ({triggeredByBridge.Count}/{bridges.Count}) ou profundidade excedida ({maxObservedDepth}).";
+
+        return new BridgeComboSimulationResult(
+            bridges.Count,
+            triggeredByBridge.Count,
+            totalTriggers,
+            maxObservedDepth,
+            false,
+            passed,
+            reason);
+    }
 }

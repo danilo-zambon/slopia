@@ -1,0 +1,882 @@
+using System.Security.Cryptography;
+using System.Text;
+using Slopia.Content;
+
+namespace Slopia.Simulation;
+
+public sealed record AssignedTreePath(
+    int PathIndex,
+    string IndividualityId,
+    string VariantId,
+    TreeVariantDefinition Variant,
+    IReadOnlySet<string> AvailableMarkers);
+
+public sealed record VisibleBridgeInstance(
+    int OwnerPathIndex,
+    int PartnerPathIndex,
+    string OwnerVariantId,
+    string PartnerVariantId,
+    BridgeNodeDefinition Bridge);
+
+public sealed record AssembledCharacterTree(
+    ulong TreeSeed,
+    string VocationId,
+    IReadOnlyList<string> IndividualityIds,
+    IReadOnlyList<AssignedTreePath> Paths,
+    IReadOnlyDictionary<string, VariantTreeNodeDefinition> NodesById,
+    IReadOnlyDictionary<string, int> NodePathIndexById,
+    IReadOnlyDictionary<string, VisibleBridgeInstance> VisibleBridgesById,
+    IReadOnlyList<string> CenterRootNodeIds,
+    IReadOnlyList<string> ValidationErrors)
+{
+    public bool IsValid => ValidationErrors.Count == 0;
+    public int TotalBaseNodes => NodesById.Count;
+    public int TotalVisibleBridges => VisibleBridgesById.Count;
+}
+
+public sealed record AggregatedSixPathBuildStats(
+    string VocationId,
+    int Level,
+    int SpentPoints,
+    int MaxSkillPoints,
+    int MaxHp,
+    int MaxEnergy,
+    int AttackPower,
+    int Defense,
+    int EnergyRegenPerSecond,
+    EnergyBehaviorKind EnergyBehavior,
+    int EnergyGainOnHit,
+    double TotalDamageMultiplierBonus,
+    int TotalCooldownReductionMs,
+    IReadOnlyList<string> GrantedSkillIds,
+    IReadOnlyList<string> ActiveBridgeIds,
+    IReadOnlySet<string> ActiveMarkers);
+
+public sealed record BridgeCycleCheckResult(
+    bool HasCycle,
+    IReadOnlyList<IReadOnlyList<string>> CyclePaths);
+
+public sealed record BridgeComboSimulationResult(
+    int VisibleBridgeCount,
+    int TestedBridgeCount,
+    int TriggeredCombos,
+    int MaxObservedChainDepth,
+    bool HasCycle,
+    bool Passed,
+    string? FailureReason);
+
+public sealed record CharacterSimilarityReport(
+    int SimulatedCharacters,
+    int InvalidTrees,
+    int CharactersWithUnreachableNodes,
+    int CharactersWithBridgeCycles,
+    int IdenticalBuildPairs,
+    int TotalPairsCompared,
+    double MeanIndividualityJaccard,
+    double MeanVariantJaccard,
+    double MeanAllocatedNodeJaccard,
+    double P50AllocatedNodeJaccard,
+    double P95AllocatedNodeJaccard,
+    double MaxAllocatedNodeJaccard,
+    int DistinctVocationsUsed,
+    int DistinctIndividualitiesUsed,
+    int DistinctVariantsUsed);
+
+/// <summary>
+/// Motor determinístico da Árvore Completa de 6 Caminhos, 26 Vocações, Pontes por Marcadores e Anti-Loop:
+/// - Personagem possui 1 Vocação (26 classes) + 2 a 6 Individualidades + semente salva no servidor;
+/// - Sempre monta exatamente 6 caminhos partindo do centro (1..3 caminhos por individualidade, sem repetir variante,
+///   respeitando exclusivamente as variantes aprovadas disponíveis);
+/// - Pontes (6..10 por variante) só aparecem quando o personagem pode usar ambos os lados por marcadores;
+/// - Proíbe laços infinitos (detecção de ciclos em grafo direcionado de marcadores);
+/// - Orçamento limitado a 150 pontos (em ~450 nós) e redistribuição (Respec) com custo configurável em dados.
+/// </summary>
+public static class SixPathTreeEngine
+{
+    public static int ComputeMaxSkillPointsForLevel(int level, CharacterTreeRulesDefinition rules)
+    {
+        var clamped = Math.Clamp(level, 1, 100);
+        // Progresso linear suave até atingir exatamente MaxLevelSkillPoints (150) no nível 100
+        return Math.Clamp((int)Math.Floor(clamped * (rules.MaxLevelSkillPoints / 100.0)), 1, rules.MaxLevelSkillPoints);
+    }
+
+    public static int ComputeRespecGoldCost(int allocatedNodeCount, int previousRespecCount, CharacterTreeRulesDefinition rules)
+    {
+        if (allocatedNodeCount <= 0)
+            return 0;
+        return rules.BaseRespecGoldCost
+            + Math.Max(0, previousRespecCount) * rules.RespecGoldCostPerPreviousRespec
+            + allocatedNodeCount * rules.RespecGoldCostPerAllocatedNode;
+    }
+
+    public static ulong DeriveDeterministicTreeSeed(string characterId, string vocationId, IReadOnlyList<string> individualityIds, ulong serverSalt = 0)
+    {
+        var canonical = $"{characterId}|{vocationId}|{string.Join(",", individualityIds.OrderBy(i => i, StringComparer.Ordinal))}|{serverSalt}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
+        return BitConverter.ToUInt64(hash, 0);
+    }
+
+    /// <summary>
+    /// Monta deterministicamente a Árvore Completa de 6 Caminhos a partir da semente salva.
+    /// </summary>
+    public static AssembledCharacterTree AssembleCharacterTree(
+        string vocationId,
+        IReadOnlyList<string> individualityIds,
+        ulong treeSeed,
+        ImmutableWorldContent content)
+    {
+        var rules = content.TreeRules;
+        var errors = new List<string>();
+
+        if (!content.Vocations.ContainsKey(vocationId))
+            errors.Add($"Vocação '{vocationId}' inexistente no catálogo.");
+
+        var distinctInds = individualityIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+
+        if (distinctInds.Count < rules.MinIndividualities || distinctInds.Count > rules.MaxIndividualities)
+            errors.Add($"Personagem deve ter entre {rules.MinIndividualities} e {rules.MaxIndividualities} individualidades distintas (recebido: {distinctInds.Count}).");
+
+        var approvedVariantsByInd = new Dictionary<string, List<TreeVariantDefinition>>(StringComparer.Ordinal);
+        var totalApprovedCapacity = 0;
+
+        foreach (var indId in distinctInds)
+        {
+            if (!content.Individualities.TryGetValue(indId, out var ind))
+            {
+                errors.Add($"Individualidade '{indId}' inexistente.");
+                continue;
+            }
+
+            var approved = ind.VariantIds
+                .Where(vid => content.TreeVariants.TryGetValue(vid, out var v) && v.IsApproved)
+                .Select(vid => content.TreeVariants[vid])
+                .OrderBy(v => v.VariantId, StringComparer.Ordinal)
+                .ToList();
+
+            if (approved.Count == 0)
+            {
+                errors.Add($"Individualidade '{indId}' não possui nenhuma variante aprovada.");
+                continue;
+            }
+
+            approvedVariantsByInd[indId] = approved;
+            totalApprovedCapacity += Math.Min(rules.MaxPathsPerIndividuality, approved.Count);
+        }
+
+        if (totalApprovedCapacity < rules.TotalPaths)
+            errors.Add($"Capacidade total de variantes aprovadas ({totalApprovedCapacity}) é insuficiente para preencher os {rules.TotalPaths} caminhos.");
+
+        if (errors.Count > 0)
+        {
+            return new AssembledCharacterTree(
+                treeSeed, vocationId, distinctInds, [],
+                new Dictionary<string, VariantTreeNodeDefinition>(),
+                new Dictionary<string, int>(),
+                new Dictionary<string, VisibleBridgeInstance>(),
+                [], errors);
+        }
+
+        var rng = new DeterministicRng(treeSeed);
+
+        // 1. Distribuir os 6 caminhos entre as N individualidades (cada uma ocupa 1..min(3, aprovadas))
+        var pathCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var indId in distinctInds)
+            pathCounts[indId] = rules.MinPathsPerIndividuality;
+
+        var remainingPaths = rules.TotalPaths - distinctInds.Count * rules.MinPathsPerIndividuality;
+        while (remainingPaths > 0)
+        {
+            var eligible = distinctInds
+                .Where(id => pathCounts[id] < Math.Min(rules.MaxPathsPerIndividuality, approvedVariantsByInd[id].Count))
+                .ToList();
+
+            if (eligible.Count == 0)
+            {
+                errors.Add("Impossível distribuir todos os 6 caminhos sem violar limite de variantes aprovadas.");
+                break;
+            }
+
+            var chosen = eligible[rng.NextInt(0, eligible.Count)];
+            pathCounts[chosen]++;
+            remainingPaths--;
+        }
+
+        // 2. Sortear variantes sem repetição para cada individualidade e embaralhar a ordem radial dos 6 caminhos
+        var rawPaths = new List<(string IndId, TreeVariantDefinition Variant)>(rules.TotalPaths);
+        foreach (var indId in distinctInds)
+        {
+            var pool = new List<TreeVariantDefinition>(approvedVariantsByInd[indId]);
+            var need = pathCounts[indId];
+            for (var k = 0; k < need; k++)
+            {
+                var idx = rng.NextInt(0, pool.Count);
+                rawPaths.Add((indId, pool[idx]));
+                pool.RemoveAt(idx);
+            }
+        }
+
+        // Fisher-Yates determinístico para posicionar os 6 caminhos ao redor do centro
+        for (var i = rawPaths.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (rawPaths[i], rawPaths[j]) = (rawPaths[j], rawPaths[i]);
+        }
+
+        var paths = new List<AssignedTreePath>(rules.TotalPaths);
+        var nodesById = new Dictionary<string, VariantTreeNodeDefinition>(StringComparer.Ordinal);
+        var nodePathIndexById = new Dictionary<string, int>(StringComparer.Ordinal);
+        var centerRootNodeIds = new List<string>();
+
+        for (var p = 0; p < rawPaths.Count; p++)
+        {
+            var (indId, variant) = rawPaths[p];
+            var markers = new HashSet<string>(variant.SignatureMarkers, StringComparer.Ordinal);
+            foreach (var node in variant.Nodes)
+            {
+                foreach (var pm in node.ProducedMarkers)
+                    markers.Add(pm);
+
+                if (!nodesById.TryAdd(node.NodeId, node))
+                    errors.Add($"Nó duplicado '{node.NodeId}' na árvore montada.");
+                else
+                    nodePathIndexById[node.NodeId] = p;
+
+                if (node.ParentNodeIds.Count == 0)
+                    centerRootNodeIds.Add(node.NodeId);
+            }
+
+            paths.Add(new AssignedTreePath(p, indId, variant.VariantId, variant, markers));
+        }
+
+        // 3. Filtrar pontes: só aparecem se o personagem puder usar os dois lados por marcadores
+        var visibleBridges = new Dictionary<string, VisibleBridgeInstance>(StringComparer.Ordinal);
+        foreach (var ownerPath in paths)
+        {
+            foreach (var bridge in ownerPath.Variant.Bridges)
+            {
+                if (!bridge.RequiredLeftMarkers.All(ownerPath.AvailableMarkers.Contains))
+                    continue;
+
+                // Busca outro caminho (da mesma individualidade se permitido, ou de outra) que forneça os marcadores da direita
+                AssignedTreePath? partner = null;
+                foreach (var candidate in paths)
+                {
+                    if (candidate.PathIndex == ownerPath.PathIndex)
+                        continue;
+                    if (!bridge.AllowSameIndividuality &&
+                        string.Equals(candidate.IndividualityId, ownerPath.IndividualityId, StringComparison.Ordinal))
+                        continue;
+                    if (bridge.RequiredRightMarkers.All(candidate.AvailableMarkers.Contains))
+                    {
+                        partner = candidate;
+                        break;
+                    }
+                }
+
+                if (partner is null)
+                    continue;
+
+                visibleBridges[bridge.BridgeId] = new VisibleBridgeInstance(
+                    ownerPath.PathIndex,
+                    partner.PathIndex,
+                    ownerPath.VariantId,
+                    partner.VariantId,
+                    bridge);
+            }
+        }
+
+        // 4. Verificação de integridade: zero nós inalcançáveis (BFS a partir do centro) e zero ciclos em pontes
+        var unreachable = FindUnreachableIds(nodesById, visibleBridges, centerRootNodeIds);
+        if (unreachable.Count > 0)
+            errors.Add($"Árvore contém {unreachable.Count} nó(s)/ponte(s) inalcançáveis a partir do centro.");
+
+        var cycleCheck = DetectBridgeCycles(visibleBridges.Values.Select(b => b.Bridge).ToList());
+        if (cycleCheck.HasCycle)
+            errors.Add($"Ciclo infinito detectado nas pontes visíveis ({cycleCheck.CyclePaths.Count} ciclo(s)).");
+
+        return new AssembledCharacterTree(
+            treeSeed,
+            vocationId,
+            distinctInds,
+            paths,
+            nodesById,
+            nodePathIndexById,
+            visibleBridges,
+            centerRootNodeIds,
+            errors);
+    }
+
+    /// <summary>
+    /// Verifica alcançabilidade completa por BFS a partir do centro (todos os ~450 nós + todas as pontes visíveis).
+    /// </summary>
+    public static IReadOnlyList<string> FindUnreachableIds(
+        IReadOnlyDictionary<string, VariantTreeNodeDefinition> nodesById,
+        IReadOnlyDictionary<string, VisibleBridgeInstance> visibleBridgesById,
+        IReadOnlyList<string> centerRootNodeIds)
+    {
+        var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var node in nodesById.Values)
+        {
+            foreach (var pid in node.ParentNodeIds)
+            {
+                if (!childrenByParent.TryGetValue(pid, out var list))
+                {
+                    list = [];
+                    childrenByParent[pid] = list;
+                }
+                list.Add(node.NodeId);
+            }
+        }
+
+        var visited = new HashSet<string>(centerRootNodeIds, StringComparer.Ordinal);
+        var queue = new Queue<string>(centerRootNodeIds);
+        while (queue.Count > 0)
+        {
+            var curr = queue.Dequeue();
+            if (!childrenByParent.TryGetValue(curr, out var kids))
+                continue;
+            foreach (var kid in kids)
+            {
+                if (visited.Add(kid))
+                    queue.Enqueue(kid);
+            }
+        }
+
+        var unreachable = new List<string>();
+        foreach (var nodeId in nodesById.Keys)
+        {
+            if (!visited.Contains(nodeId))
+                unreachable.Add(nodeId);
+        }
+
+        foreach (var (bridgeId, bridge) in visibleBridgesById)
+        {
+            if (!visited.Contains(bridge.Bridge.AnchorNodeId))
+                unreachable.Add(bridgeId);
+        }
+
+        return unreachable;
+    }
+
+    /// <summary>
+    /// Detecta ciclos direcionados no grafo de pontes (EmittedMarkers -> RequiredLeft/RightMarkers).
+    /// Garante impossibilidade de laços infinitos em combos de pontes.
+    /// </summary>
+    public static BridgeCycleCheckResult DetectBridgeCycles(IReadOnlyList<BridgeNodeDefinition> bridges)
+    {
+        if (bridges.Count == 0)
+            return new BridgeCycleCheckResult(false, []);
+
+        var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var a in bridges)
+        {
+            var edges = new List<string>();
+            if (a.EmittedMarkers.Count > 0)
+            {
+                var emitted = new HashSet<string>(a.EmittedMarkers, StringComparer.Ordinal);
+                foreach (var b in bridges)
+                {
+                    if (b.RequiredLeftMarkers.Any(emitted.Contains) || b.RequiredRightMarkers.Any(emitted.Contains))
+                        edges.Add(b.BridgeId);
+                }
+            }
+            adj[a.BridgeId] = edges;
+        }
+
+        // DFS 3-cores: 0 = unvisited, 1 = visiting, 2 = visited
+        var color = new Dictionary<string, int>(StringComparer.Ordinal);
+        var stack = new List<string>();
+        var cycles = new List<IReadOnlyList<string>>();
+
+        void Dfs(string u)
+        {
+            color[u] = 1;
+            stack.Add(u);
+            foreach (var v in adj[u])
+            {
+                var c = color.GetValueOrDefault(v, 0);
+                if (c == 1)
+                {
+                    var idx = stack.IndexOf(v);
+                    if (idx >= 0)
+                    {
+                        var cycle = stack.Skip(idx).Append(v).ToList();
+                        cycles.Add(cycle);
+                    }
+                }
+                else if (c == 0)
+                {
+                    Dfs(v);
+                }
+            }
+            stack.RemoveAt(stack.Count - 1);
+            color[u] = 2;
+        }
+
+        foreach (var b in bridges)
+        {
+            if (color.GetValueOrDefault(b.BridgeId, 0) == 0)
+                Dfs(b.BridgeId);
+        }
+
+        return new BridgeCycleCheckResult(cycles.Count > 0, cycles);
+    }
+
+    /// <summary>
+    /// Tenta alocar um nó base ou uma ponte visível respeitando nível, conectividade a partir do centro e limite de 150 pontos.
+    /// </summary>
+    public static bool TryAllocateNodeOrBridge(
+        AssembledCharacterTree tree,
+        string targetId,
+        int characterLevel,
+        ISet<string> allocatedIds,
+        CharacterTreeRulesDefinition rules,
+        out int pointsSpent,
+        out string? failureReason)
+    {
+        pointsSpent = 0;
+        failureReason = null;
+
+        if (!tree.IsValid)
+        {
+            failureReason = "Árvore do personagem inválida.";
+            return false;
+        }
+
+        if (allocatedIds.Contains(targetId))
+        {
+            failureReason = "Nó ou ponte já alocado.";
+            return false;
+        }
+
+        var maxPoints = ComputeMaxSkillPointsForLevel(characterLevel, rules);
+        var currentSpent = ComputeSpentPoints(tree, allocatedIds);
+
+        if (tree.NodesById.TryGetValue(targetId, out var node))
+        {
+            if (characterLevel < node.RequiredLevel)
+            {
+                failureReason = $"Requer nível {node.RequiredLevel}.";
+                return false;
+            }
+            if (node.ParentNodeIds.Count > 0 && !node.ParentNodeIds.Any(allocatedIds.Contains))
+            {
+                failureReason = "Exige ao menos um nó pai conectado alocado.";
+                return false;
+            }
+            if (currentSpent + node.PointCost > maxPoints)
+            {
+                failureReason = $"Orçamento de pontos excedido ({currentSpent + node.PointCost}/{maxPoints}).";
+                return false;
+            }
+
+            allocatedIds.Add(targetId);
+            pointsSpent = node.PointCost;
+            return true;
+        }
+
+        if (tree.VisibleBridgesById.TryGetValue(targetId, out var bridgeInst))
+        {
+            var br = bridgeInst.Bridge;
+            if (characterLevel < br.RequiredLevel)
+            {
+                failureReason = $"Ponte requer nível {br.RequiredLevel}.";
+                return false;
+            }
+            if (!allocatedIds.Contains(br.AnchorNodeId))
+            {
+                failureReason = $"Ponte exige nó âncora '{br.AnchorNodeId}' alocado.";
+                return false;
+            }
+            if (currentSpent + br.PointCost > maxPoints)
+            {
+                failureReason = $"Orçamento de pontos excedido ({currentSpent + br.PointCost}/{maxPoints}).";
+                return false;
+            }
+
+            allocatedIds.Add(targetId);
+            pointsSpent = br.PointCost;
+            return true;
+        }
+
+        failureReason = "Nó ou ponte inexistente ou indisponível nesta árvore.";
+        return false;
+    }
+
+    public static int ComputeSpentPoints(AssembledCharacterTree tree, IEnumerable<string> allocatedIds)
+    {
+        var spent = 0;
+        foreach (var id in allocatedIds)
+        {
+            if (tree.NodesById.TryGetValue(id, out var node))
+                spent += node.PointCost;
+            else if (tree.VisibleBridgesById.TryGetValue(id, out var br))
+                spent += br.Bridge.PointCost;
+        }
+        return spent;
+    }
+
+    /// <summary>
+    /// Executa redistribuição (Respec) cobrando o custo em ouro definido em dados.
+    /// </summary>
+    public static bool TryPaidRespec(
+        ISet<string> allocatedIds,
+        ref int currentGold,
+        ref int respecCount,
+        CharacterTreeRulesDefinition rules,
+        out int goldPaid,
+        out string? failureReason)
+    {
+        goldPaid = 0;
+        failureReason = null;
+
+        if (allocatedIds.Count == 0)
+        {
+            failureReason = "Nenhum nó alocado para redistribuir.";
+            return false;
+        }
+
+        var cost = ComputeRespecGoldCost(allocatedIds.Count, respecCount, rules);
+        if (currentGold < cost)
+        {
+            failureReason = $"Ouro insuficiente para redistribuir ({currentGold}/{cost}).";
+            return false;
+        }
+
+        currentGold -= cost;
+        respecCount++;
+        allocatedIds.Clear();
+        goldPaid = cost;
+        return true;
+    }
+
+    /// <summary>
+    /// Agrega atributos da Vocação (26 classes) + nós e pontes alocados na Árvore Completa.
+    /// </summary>
+    public static AggregatedSixPathBuildStats AggregateCharacterStats(
+        AssembledCharacterTree tree,
+        int characterLevel,
+        IReadOnlyCollection<string> allocatedIds,
+        ImmutableWorldContent content)
+    {
+        var vocation = content.Vocations[tree.VocationId];
+        var clampedLv = Math.Clamp(characterLevel, 1, 100);
+        var maxHp = vocation.BaseMaxHp + (clampedLv - 1) * vocation.HpPerLevel;
+        var maxEnergy = vocation.BaseMaxEnergy + (clampedLv - 1) * vocation.EnergyPerLevel;
+        var atk = vocation.BaseAttackPower + (clampedLv - 1) * 2;
+        var def = vocation.BaseDefense + (clampedLv - 1);
+        var dmgMult = 0.0;
+        var cdrMs = 0;
+        var spent = 0;
+        var skills = new List<string>();
+        var bridges = new List<string>();
+        var markers = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var id in allocatedIds)
+        {
+            if (tree.NodesById.TryGetValue(id, out var node))
+            {
+                spent += node.PointCost;
+                maxHp += node.BonusMaxHp;
+                maxEnergy += node.BonusMaxResource;
+                atk += node.BonusAttackPower;
+                def += node.BonusDefense;
+                dmgMult += node.DamageMultiplierBonus;
+                cdrMs += node.CooldownReductionMs;
+                if (!string.IsNullOrWhiteSpace(node.GrantedSkillId))
+                    skills.Add(node.GrantedSkillId);
+                foreach (var pm in node.ProducedMarkers)
+                    markers.Add(pm);
+            }
+            else if (tree.VisibleBridgesById.TryGetValue(id, out var brInst))
+            {
+                spent += brInst.Bridge.PointCost;
+                dmgMult += Math.Max(0, brInst.Bridge.ComboBonusMultiplier - 1.0) * 0.25;
+                bridges.Add(brInst.Bridge.BridgeId);
+                foreach (var em in brInst.Bridge.EmittedMarkers)
+                    markers.Add(em);
+            }
+        }
+
+        return new AggregatedSixPathBuildStats(
+            vocation.Id,
+            clampedLv,
+            spent,
+            ComputeMaxSkillPointsForLevel(clampedLv, content.TreeRules),
+            maxHp,
+            maxEnergy,
+            atk,
+            def,
+            vocation.EnergyRegenPerSecond,
+            vocation.EnergyBehavior,
+            vocation.EnergyGainOnHit,
+            Math.Round(dmgMult, 4),
+            cdrMs,
+            skills.Distinct(StringComparer.Ordinal).ToList(),
+            bridges,
+            markers);
+    }
+
+    /// <summary>
+    /// Simula N personagens (ex.: 1.000) com escolhas realistas de vocação, 2..6 individualidades,
+    /// alocação conectada de até 150 pontos e gera relatório quantitativo de similaridade (Jaccard).
+    /// </summary>
+    public static CharacterSimilarityReport SimulatePopulationAndMeasureSimilarity(
+        int characterCount,
+        ImmutableWorldContent content,
+        ulong masterSeed = 0x510F1A2026UL)
+    {
+        var rng = new DeterministicRng(masterSeed);
+        var rules = content.TreeRules;
+        var vocList = content.Vocations.Values.OrderBy(v => v.Id, StringComparer.Ordinal).ToList();
+        var indList = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+
+        var invalidTrees = 0;
+        var unreachableChars = 0;
+        var cycleChars = 0;
+
+        var usedVocations = new HashSet<string>(StringComparer.Ordinal);
+        var usedInds = new HashSet<string>(StringComparer.Ordinal);
+        var usedVariants = new HashSet<string>(StringComparer.Ordinal);
+
+        var indSets = new List<HashSet<string>>(characterCount);
+        var variantSets = new List<HashSet<string>>(characterCount);
+        var allocatedSets = new List<HashSet<string>>(characterCount);
+
+        for (var i = 0; i < characterCount; i++)
+        {
+            var voc = vocList[rng.NextInt(0, vocList.Count)];
+            var indCount = rng.NextInt(rules.MinIndividualities, rules.MaxIndividualities + 1);
+
+            // Sorteia 2..6 individualidades distintas ponderadas por RollWeight
+            var chosenInds = PickWeightedDistinct(indList, indCount, rng);
+            var treeSeed = DeriveDeterministicTreeSeed($"sim_char_{i}", voc.Id, chosenInds, masterSeed);
+            var tree = AssembleCharacterTree(voc.Id, chosenInds, treeSeed, content);
+
+            if (!tree.IsValid)
+                invalidTrees++;
+
+            var unreachable = FindUnreachableIds(tree.NodesById, tree.VisibleBridgesById, tree.CenterRootNodeIds);
+            if (unreachable.Count > 0)
+                unreachableChars++;
+
+            var cycles = DetectBridgeCycles(tree.VisibleBridgesById.Values.Select(b => b.Bridge).ToList());
+            if (cycles.HasCycle)
+                cycleChars++;
+
+            usedVocations.Add(voc.Id);
+            foreach (var ind in chosenInds) usedInds.Add(ind);
+            foreach (var p in tree.Paths) usedVariants.Add(p.VariantId);
+
+            // Simula alocação conectada realista de até 150 pontos (priorizando 2..4 caminhos favoritos + pontes)
+            var allocated = SimulateRealisticBuildAllocation(tree, 100, rules, rng);
+
+            indSets.Add(new HashSet<string>(chosenInds, StringComparer.Ordinal));
+            variantSets.Add(new HashSet<string>(tree.Paths.Select(p => p.VariantId), StringComparer.Ordinal));
+            allocatedSets.Add(allocated);
+        }
+
+        // Comparação par-a-par completa (para 1.000 personagens = 499.500 pares; roda em ~150ms)
+        var totalPairs = 0;
+        var identicalPairs = 0;
+        double sumIndJac = 0;
+        double sumVarJac = 0;
+        double sumAllocJac = 0;
+        var allocJaccards = new List<double>(characterCount * (characterCount - 1) / 2);
+
+        for (var a = 0; a < characterCount; a++)
+        {
+            for (var b = a + 1; b < characterCount; b++)
+            {
+                totalPairs++;
+                var ij = Jaccard(indSets[a], indSets[b]);
+                var vj = Jaccard(variantSets[a], variantSets[b]);
+                var aj = Jaccard(allocatedSets[a], allocatedSets[b]);
+
+                sumIndJac += ij;
+                sumVarJac += vj;
+                sumAllocJac += aj;
+                allocJaccards.Add(aj);
+
+                if (aj >= 0.9999 && vj >= 0.9999)
+                    identicalPairs++;
+            }
+        }
+
+        allocJaccards.Sort();
+        var p50 = allocJaccards.Count > 0 ? allocJaccards[allocJaccards.Count / 2] : 0;
+        var p95 = allocJaccards.Count > 0 ? allocJaccards[(int)(allocJaccards.Count * 0.95)] : 0;
+        var max = allocJaccards.Count > 0 ? allocJaccards[^1] : 0;
+
+        return new CharacterSimilarityReport(
+            characterCount,
+            invalidTrees,
+            unreachableChars,
+            cycleChars,
+            identicalPairs,
+            totalPairs,
+            Math.Round(sumIndJac / Math.Max(1, totalPairs), 4),
+            Math.Round(sumVarJac / Math.Max(1, totalPairs), 4),
+            Math.Round(sumAllocJac / Math.Max(1, totalPairs), 4),
+            Math.Round(p50, 4),
+            Math.Round(p95, 4),
+            Math.Round(max, 4),
+            usedVocations.Count,
+            usedInds.Count,
+            usedVariants.Count);
+    }
+
+    private static HashSet<string> SimulateRealisticBuildAllocation(
+        AssembledCharacterTree tree,
+        int level,
+        CharacterTreeRulesDefinition rules,
+        DeterministicRng rng)
+    {
+        var allocated = new HashSet<string>(StringComparer.Ordinal);
+        if (!tree.IsValid || tree.CenterRootNodeIds.Count == 0)
+            return allocated;
+
+        // Mapa de filhos para expansão em fronteira conectada
+        var childrenByParent = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var node in tree.NodesById.Values)
+        {
+            foreach (var pid in node.ParentNodeIds)
+            {
+                if (!childrenByParent.TryGetValue(pid, out var list))
+                {
+                    list = [];
+                    childrenByParent[pid] = list;
+                }
+                list.Add(node.NodeId);
+            }
+        }
+
+        var bridgesByAnchor = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (bid, inst) in tree.VisibleBridgesById)
+        {
+            if (!bridgesByAnchor.TryGetValue(inst.Bridge.AnchorNodeId, out var list))
+            {
+                list = [];
+                bridgesByAnchor[inst.Bridge.AnchorNodeId] = list;
+            }
+            list.Add(bid);
+        }
+
+        // Escolhe 2 a 4 caminhos preferidos para criar builds com foco distinto
+        var preferredPathCount = rng.NextInt(2, 5);
+        var preferredPaths = new HashSet<int>();
+        while (preferredPaths.Count < preferredPathCount)
+            preferredPaths.Add(rng.NextInt(0, tree.Paths.Count));
+
+        var frontier = new List<string>(tree.CenterRootNodeIds);
+        var maxPoints = ComputeMaxSkillPointsForLevel(level, rules);
+        var spent = 0;
+
+        while (spent < maxPoints && frontier.Count > 0)
+        {
+            // Filtra candidatos acessíveis e dentro do orçamento restante
+            var affordable = new List<string>();
+            foreach (var cand in frontier)
+            {
+                if (allocated.Contains(cand))
+                    continue;
+                if (tree.NodesById.TryGetValue(cand, out var n) && n.RequiredLevel <= level && spent + n.PointCost <= maxPoints)
+                    affordable.Add(cand);
+                else if (tree.VisibleBridgesById.TryGetValue(cand, out var b) && b.Bridge.RequiredLevel <= level && spent + b.Bridge.PointCost <= maxPoints)
+                    affordable.Add(cand);
+            }
+
+            if (affordable.Count == 0)
+                break;
+
+            // Dá peso maior a caminhos preferidos e a pontes disponíveis
+            var preferredCandidates = affordable
+                .Where(id =>
+                    tree.VisibleBridgesById.ContainsKey(id) ||
+                    (tree.NodePathIndexById.TryGetValue(id, out var pi) && preferredPaths.Contains(pi)))
+                .ToList();
+
+            var pool = preferredCandidates.Count > 0 && rng.NextDouble01() < 0.80 ? preferredCandidates : affordable;
+            var pick = pool[rng.NextInt(0, pool.Count)];
+
+            if (TryAllocateNodeOrBridge(tree, pick, level, allocated, rules, out var cost, out _))
+            {
+                spent += cost;
+                frontier.Remove(pick);
+
+                if (childrenByParent.TryGetValue(pick, out var kids))
+                {
+                    foreach (var kid in kids)
+                    {
+                        if (!allocated.Contains(kid) && !frontier.Contains(kid))
+                            frontier.Add(kid);
+                    }
+                }
+                if (bridgesByAnchor.TryGetValue(pick, out var brs))
+                {
+                    foreach (var br in brs)
+                    {
+                        if (!allocated.Contains(br) && !frontier.Contains(br))
+                            frontier.Add(br);
+                    }
+                }
+            }
+            else
+            {
+                frontier.Remove(pick);
+            }
+        }
+
+        return allocated;
+    }
+
+    private static List<string> PickWeightedDistinct(
+        IReadOnlyList<IndividualityDefinition> all,
+        int count,
+        DeterministicRng rng)
+    {
+        var pool = new List<IndividualityDefinition>(all);
+        var result = new List<string>(count);
+        for (var i = 0; i < count && pool.Count > 0; i++)
+        {
+            var totalWeight = pool.Sum(p => p.RollWeight);
+            var roll = rng.NextDouble01() * totalWeight;
+            var acc = 0.0;
+            var pickedIdx = pool.Count - 1;
+            for (var j = 0; j < pool.Count; j++)
+            {
+                acc += pool[j].RollWeight;
+                if (roll <= acc)
+                {
+                    pickedIdx = j;
+                    break;
+                }
+            }
+            result.Add(pool[pickedIdx].Id);
+            pool.RemoveAt(pickedIdx);
+        }
+        return result;
+    }
+
+    private static double Jaccard(HashSet<string> a, HashSet<string> b)
+    {
+        if (a.Count == 0 && b.Count == 0)
+            return 1.0;
+
+        var intersection = 0;
+        var smaller = a.Count <= b.Count ? a : b;
+        var larger = a.Count <= b.Count ? b : a;
+        foreach (var item in smaller)
+        {
+            if (larger.Contains(item))
+                intersection++;
+        }
+
+        var union = a.Count + b.Count - intersection;
+        return union == 0 ? 0.0 : (double)intersection / union;
+    }
+}
