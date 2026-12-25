@@ -515,10 +515,19 @@ public sealed partial class AuthoritativeWorldLoop
                 case SetTargetIntentPacket target:
                     if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
                         break;
-                    actor.LockedTargetEntityId =
-                        target.TargetEntityId != actor.EntityId && _actors.ContainsKey(target.TargetEntityId)
-                            ? target.TargetEntityId
-                            : 0UL;
+                    if (target.TargetEntityId != actor.EntityId &&
+                        _actors.TryGetValue(target.TargetEntityId, out var lockedTarget) &&
+                        lockedTarget.Hp > 0 &&
+                        _grid.GetEntity(actor.EntityId) is { } selfTargetBody &&
+                        _grid.GetEntity(lockedTarget.EntityId) is { } destTargetBody &&
+                        selfTargetBody.Position.IsSameFloor(destTargetBody.Position))
+                    {
+                        actor.LockedTargetEntityId = target.TargetEntityId;
+                    }
+                    else
+                    {
+                        actor.LockedTargetEntityId = 0UL;
+                    }
                     break;
 
                 case SetCombatModesIntentPacket modes:
@@ -665,6 +674,20 @@ public sealed partial class AuthoritativeWorldLoop
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
 
+        // Monstros nunca pisam em escadas (evita bloqueio de transição e teleporte/sumiço acidental de inimigos)
+        if (actor.IsMonster && !actor.IsSummon)
+        {
+            for (var fy = 0; fy < bodyBefore.FootprintH; fy++)
+            {
+                for (var fx = 0; fx < bodyBefore.FootprintW; fx++)
+                {
+                    var footTile = _grid.GetTerrain(new TileCoord(intended.X + fx, intended.Y + fy, intended.Z));
+                    if (footTile is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp)
+                        return false;
+                }
+            }
+        }
+
         if (BlocksStepByElasticTether(actor, intended))
             return false;
 
@@ -712,17 +735,20 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         var steppedTerrain = _grid.GetTerrain(to);
-        if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
+        if (IsHumanPlayer(actor))
         {
-            var lower = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z - 1)), actor.FootprintW, actor.FootprintH);
-            if (_grid.TryTeleportEntity(actor.EntityId, lower))
-                to = lower;
-        }
-        else if (steppedTerrain == TerrainTileKind.StairsUp && to.Z < WorldGrid3D.MaxZ)
-        {
-            var upper = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z + 1)), actor.FootprintW, actor.FootprintH);
-            if (_grid.TryTeleportEntity(actor.EntityId, upper))
-                to = upper;
+            if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
+            {
+                var lower = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z - 1)), actor.FootprintW, actor.FootprintH);
+                if (_grid.TryTeleportEntity(actor.EntityId, lower))
+                    to = lower;
+            }
+            else if (steppedTerrain == TerrainTileKind.StairsUp && to.Z < WorldGrid3D.MaxZ)
+            {
+                var upper = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z + 1)), actor.FootprintW, actor.FootprintH);
+                if (_grid.TryTeleportEntity(actor.EntityId, upper))
+                    to = upper;
+            }
         }
 
         _aoi.Upsert(actor.EntityId, to);
@@ -734,7 +760,26 @@ public sealed partial class AuthoritativeWorldLoop
         }
         else
         {
-            BroadcastToAoiPlayers(from, new EntityDespawnPacket(actor.EntityId), outbox, excludeEntityId: actor.EntityId);
+            // Ao trocar de andar: limpa o alvo travado deste ator e de qualquer entidade no andar antigo que o mirava,
+            // remove o ID do KnownAoiEntities de observadores anteriores (evitando entidades permanentemente invisíveis)
+            // e envia um EntitySpawnPacket atualizado para o próprio jogador sincronizar o novo Z imediatamente!
+            actor.LockedTargetEntityId = 0;
+            foreach (var other in _actors.Values)
+            {
+                if (other.EntityId == actor.EntityId)
+                    continue;
+                if (other.LockedTargetEntityId == actor.EntityId)
+                    other.LockedTargetEntityId = 0;
+                if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(actor.EntityId))
+                    outbox.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(actor.EntityId)));
+            }
+
+            if (IsHumanPlayer(actor))
+            {
+                actor.KnownAoiEntities.Add(actor.EntityId);
+                outbox.Add(new OutboundEnvelope(actor.EntityId, BuildSpawnPacket(actor, body)));
+            }
+
             BroadcastSpawnToNearbyPlayers(actor, to, outbox);
         }
 
@@ -839,7 +884,10 @@ public sealed partial class AuthoritativeWorldLoop
             var pBody = _grid.GetEntity(player.EntityId);
             var tBody = _grid.GetEntity(target.EntityId);
             if (pBody is null || tBody is null || !pBody.Position.IsSameFloor(tBody.Position))
+            {
+                player.LockedTargetEntityId = 0;
                 continue;
+            }
 
             if (_grid.IsProtectionZone(tBody.Position))
                 continue;
@@ -1448,6 +1496,12 @@ public sealed partial class AuthoritativeWorldLoop
 
         var targetEntityId = cast.TargetEntityId != 0 ? cast.TargetEntityId : actor.LockedTargetEntityId;
         var primaryTarget = targetEntityId != 0 ? _actors.GetValueOrDefault(targetEntityId) : null;
+        if (primaryTarget is not null &&
+            _grid.GetEntity(primaryTarget.EntityId) is { } primaryTargetBody &&
+            !body.Position.IsSameFloor(primaryTargetBody.Position))
+        {
+            primaryTarget = null;
+        }
 
         if (!EvaluateActivationConditions(actor, body.Position, primaryTarget, skill.Conditions, skill.BindingVow?.Id))
             return;
@@ -2335,6 +2389,8 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var bPos = _grid.GetEntity(boss.EntityId)?.Position ?? boss.HomeSpawn;
+            if (bt.LockedWarningTiles.Count == 0 || !bPos.IsSameFloor(bt.LockedWarningTiles[0]))
+                continue;
             BroadcastToAoiPlayers(bPos, new TileEffectVfxPacket(skill.Id, bt.Visual, 10, bt.LockedWarningTiles), outbox);
 
             var hitVictims = new List<LiveActorState>();
@@ -2566,7 +2622,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     actor.ActiveDots[i] = dot with { NextTick = CurrentTick + Math.Max((ushort)1, dot.IntervalTicks) };
                     var source = _actors.GetValueOrDefault(dot.SourceEntityId) ?? actor;
-                    ApplyDamage(source, actor, dot.DamagePerTick, dot.Element, outbox, allowParry: false);
+                    ApplyDamage(source, actor, dot.DamagePerTick, dot.Element, outbox, allowParry: false, requireSameFloor: false);
                     if (actor.Hp <= 0)
                         break;
                 }
@@ -2576,14 +2632,19 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void CollectTargetsInTiles(LiveActorState caster, IReadOnlyList<TileCoord> tiles, bool isOffensive, List<LiveActorState> results)
     {
+        var casterPos = _grid.GetEntity(caster.EntityId)?.Position;
         var seen = new HashSet<ulong>();
         foreach (var tile in tiles)
         {
+            if (casterPos.HasValue && !casterPos.Value.IsSameFloor(tile))
+                continue;
             if (isOffensive && _grid.IsProtectionZone(tile))
                 continue;
 
             if (_grid.GetOccupyingEntityId(tile) is { } id && id != caster.EntityId && seen.Add(id) && _actors.TryGetValue(id, out var target) && target.Hp > 0)
             {
+                if (_grid.GetEntity(target.EntityId) is { } targetBody && !targetBody.Position.IsSameFloor(tile))
+                    continue;
                 if (caster.IsMonster && target.IsMonster && !caster.IsSummon && !target.IsSummon)
                     continue;
                 if (target.IsSummon && target.OwnerEntityId == caster.EntityId)
@@ -2616,7 +2677,10 @@ public sealed partial class AuthoritativeWorldLoop
             var aBody = _grid.GetEntity(attacker.EntityId);
             var tBody = _grid.GetEntity(target.EntityId);
             if (aBody is null || tBody is null || !aBody.Position.IsSameFloor(tBody.Position))
+            {
+                attacker.LockedTargetEntityId = 0;
                 continue;
+            }
 
             if (!CanActorOffensivelyTarget(attacker, target))
                 continue;
@@ -2656,10 +2720,20 @@ public sealed partial class AuthoritativeWorldLoop
         DamageLayerKind attackLayer = DamageLayerKind.Physical,
         bool isDomainSureHit = false,
         bool isReflectableProjectile = false,
-        IReadOnlyList<string>? perceptionCuttableTags = null)
+        IReadOnlyList<string>? perceptionCuttableTags = null,
+        bool requireSameFloor = true)
     {
         if (target.Hp <= 0)
             return;
+
+        // Proteção absoluta contra ataques entre andares diferentes (Z distinto)
+        if (requireSameFloor && attacker.EntityId != target.EntityId)
+        {
+            var atkBody = _grid.GetEntity(attacker.EntityId);
+            var tgtBody = _grid.GetEntity(target.EntityId);
+            if (atkBody is not null && tgtBody is not null && !atkBody.Position.IsSameFloor(tgtBody.Position))
+                return;
+        }
 
         var content = _contentStore.Current;
         if (!TryPreProcessIncomingDamageComposable(
@@ -3063,7 +3137,20 @@ public sealed partial class AuthoritativeWorldLoop
         EmitCharacterTreeSync(victim, contentOnDeath, outbox);
         EmitCharacterAttributesSync(victim, outbox);
 
-        BroadcastToAoiPlayers(oldPos, new EntityDespawnPacket(victim.EntityId), outbox, excludeEntityId: victim.EntityId);
+        foreach (var other in _actors.Values)
+        {
+            if (other.EntityId == victim.EntityId)
+                continue;
+            if (other.LockedTargetEntityId == victim.EntityId)
+                other.LockedTargetEntityId = 0;
+            if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(victim.EntityId))
+                outbox.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(victim.EntityId)));
+        }
+        if (_grid.GetEntity(victim.EntityId) is { } respawnBody)
+        {
+            victim.KnownAoiEntities.Add(victim.EntityId);
+            outbox.Add(new OutboundEnvelope(victim.EntityId, BuildSpawnPacket(victim, respawnBody)));
+        }
         SendViewportIfMovedFar(victim, respawnPos, force: true, outbox);
         SyncObserverAoi(victim, outbox);
         BroadcastSpawnToNearbyPlayers(victim, respawnPos, outbox);
@@ -3198,11 +3285,17 @@ public sealed partial class AuthoritativeWorldLoop
             if (aiActor.MonsterTemplateId is not null)
                 content.Monsters.TryGetValue(aiActor.MonsterTemplateId, out tmpl);
 
-            // Regra de Leash: se arrastado além de LeashRadiusSqm do HomeSpawn, reseta alvo e retorna ao posto!
-            if (mBody.Position.IsSameFloor(aiActor.HomeSpawn) &&
-                mBody.Position.ChebyshevDistance2D(aiActor.HomeSpawn) > aiActor.LeashRadiusSqm)
+            // Regra de Leash:
+            // - Bosses (e monstros presos em outro andar ou muito distantes): retornam ao HomeSpawn e restauram HP;
+            // - Monstros comuns que excedem LeashRadiusSqm: soltam o alvo e caminham de volta ao posto sem "sumir do nada" na frente do jogador!
+            var sameFloorAsHome = mBody.Position.IsSameFloor(aiActor.HomeSpawn);
+            var distFromHome = mBody.Position.ChebyshevDistance2D(aiActor.HomeSpawn);
+            var mustTeleportHome = !sameFloorAsHome ||
+                (aiActor.IsBoss && distFromHome > aiActor.LeashRadiusSqm) ||
+                (!aiActor.IsBoss && distFromHome > aiActor.LeashRadiusSqm + 14);
+
+            if (mustTeleportHome)
             {
-                var oldPos = mBody.Position;
                 aiActor.LockedTargetEntityId = 0;
                 aiActor.Hp = aiActor.MaxHp;
                 var homeFree = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, aiActor.HomeSpawn, aiActor.FootprintW, aiActor.FootprintH);
@@ -3211,11 +3304,21 @@ public sealed partial class AuthoritativeWorldLoop
                     _aoi.Upsert(aiActor.EntityId, homeFree);
                     foreach (var obs in _actors.Values)
                     {
+                        if (obs.LockedTargetEntityId == aiActor.EntityId)
+                            obs.LockedTargetEntityId = 0;
                         if (IsHumanPlayer(obs) && obs.KnownAoiEntities.Remove(aiActor.EntityId))
                             outbox.Add(new OutboundEnvelope(obs.EntityId, new EntityDespawnPacket(aiActor.EntityId)));
                     }
                     BroadcastSpawnToNearbyPlayers(aiActor, homeFree, outbox);
                 }
+                continue;
+            }
+
+            if (!aiActor.IsBoss && distFromHome > aiActor.LeashRadiusSqm)
+            {
+                aiActor.LockedTargetEntityId = 0;
+                if (CurrentTick >= mBody.NextStepAllowedTick)
+                    TryStepToward(aiActor, aiActor.HomeSpawn, outbox);
                 continue;
             }
 
@@ -3248,7 +3351,7 @@ public sealed partial class AuthoritativeWorldLoop
                     if (!_actors.TryGetValue(candidateId, out var p) || (p.IsMonster && !p.IsSummon) || p.Hp <= 0)
                         continue;
                     var pb = _grid.GetEntity(p.EntityId);
-                    if (pb is null || _grid.IsProtectionZone(pb.Position) || !CanObserverPerceiveActor(aiActor, p))
+                    if (pb is null || !pb.Position.IsSameFloor(mBody.Position) || _grid.IsProtectionZone(pb.Position) || !CanObserverPerceiveActor(aiActor, p))
                         continue;
                     var effectiveAggro = (int)Math.Round(aiActor.AggroRadiusSqm * GetActorCurseAggroMultiplier(p));
                     var d = mBody.Position.ChebyshevDistance2D(pb.Position);
@@ -3273,7 +3376,12 @@ public sealed partial class AuthoritativeWorldLoop
             if (target is null)
                 continue;
 
-            var targetBody = _grid.GetEntity(target.EntityId)!;
+            var targetBody = _grid.GetEntity(target.EntityId);
+            if (targetBody is null || !mBody.Position.IsSameFloor(targetBody.Position) || _grid.IsProtectionZone(targetBody.Position))
+            {
+                aiActor.LockedTargetEntityId = 0;
+                continue;
+            }
             var dist = mBody.Position.ChebyshevDistance2D(targetBody.Position);
             var isFleeingLowHp = tmpl is { FleeBelowHpPercent: > 0 } &&
                 aiActor.Hp <= Math.Max(1, (int)Math.Round(aiActor.MaxHp * tmpl.FleeBelowHpPercent));
@@ -3282,17 +3390,25 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 if (isFleeingLowHp)
                 {
-                    // Foge com pouca vida ("creature runs in low health")
-                    TryStepAwayFrom(aiActor, targetBody.Position, outbox);
+                    // Foge com pouca vida ("creature runs in low health") sem ultrapassar o raio de leash
+                    if (distFromHome < Math.Max(4, aiActor.LeashRadiusSqm - 1))
+                        TryStepAwayFrom(aiActor, targetBody.Position, outbox);
                 }
                 else if (dist > aiActor.PreferredAiRangeSqm)
                 {
                     var stepped = TryStepToward(aiActor, targetBody.Position, outbox);
-                    // Se bloqueado por body-block e possui TargetSwitchChance, troca para adversário adjacente acessível!
+                    // Se bloqueado por body-block e possui TargetSwitchChance, troca para adversário adjacente acessível no mesmo andar!
                     if (!stepped && tmpl is { TargetSwitchChance: > 0 })
                     {
                         var adjacentAlt = _aoi.QueryViewport(mBody.Position, aiActor.AggroRadiusSqm, aiActor.AggroRadiusSqm)
-                            .Where(id => id != target.EntityId && _actors.TryGetValue(id, out var a) && (!a.IsMonster || a.IsSummon) && a.Hp > 0)
+                            .Where(id => id != target.EntityId &&
+                                         _actors.TryGetValue(id, out var a) &&
+                                         (!a.IsMonster || a.IsSummon) &&
+                                         a.Hp > 0 &&
+                                         _grid.GetEntity(a.EntityId) is { } ab &&
+                                         ab.Position.IsSameFloor(mBody.Position) &&
+                                         !_grid.IsProtectionZone(ab.Position) &&
+                                         CanObserverPerceiveActor(aiActor, a))
                             .Select(id => _actors[id])
                             .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(mBody.Position) ?? 99)
                             .FirstOrDefault();
@@ -3308,10 +3424,21 @@ public sealed partial class AuthoritativeWorldLoop
                 }
                 else if (aiActor.PreferredAiRangeSqm >= 2 && dist < aiActor.PreferredAiRangeSqm)
                 {
-                    // Mantém distância ideal (kiting contínuo para criaturas à distância)
-                    TryStepAwayFrom(aiActor, targetBody.Position, outbox);
+                    // Mantém distância ideal (kiting contínuo para criaturas à distância) sem cruzar o raio de leash
+                    if (distFromHome < Math.Max(4, aiActor.LeashRadiusSqm - 1))
+                        TryStepAwayFrom(aiActor, targetBody.Position, outbox);
                 }
             }
+
+            // Revalida andar e distância após eventual movimento antes de telegraph ou skills
+            mBody = _grid.GetEntity(aiActor.EntityId);
+            targetBody = _grid.GetEntity(target.EntityId);
+            if (mBody is null || targetBody is null || !mBody.Position.IsSameFloor(targetBody.Position) || _grid.IsProtectionZone(targetBody.Position))
+            {
+                aiActor.LockedTargetEntityId = 0;
+                continue;
+            }
+            dist = mBody.Position.ChebyshevDistance2D(targetBody.Position);
 
             // Boss com Telegraph Espacial: trava os tiles no chão com antecedência permitindo esquiva posicional!
             if (aiActor.IsBoss &&
@@ -3390,16 +3517,39 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
+        if (_grid.GetEntity(owner.EntityId) is { } currentOwnerBody && !sBody.Position.IsSameFloor(currentOwnerBody.Position))
+        {
+            summon.LockedTargetEntityId = 0;
+            var followPos = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, currentOwnerBody.Position, summon.FootprintW, summon.FootprintH);
+            if (_grid.TryTeleportEntity(summon.EntityId, followPos))
+            {
+                _aoi.Upsert(summon.EntityId, followPos);
+                foreach (var obs in _actors.Values)
+                {
+                    if (IsHumanPlayer(obs) && obs.KnownAoiEntities.Remove(summon.EntityId))
+                        outbox.Add(new OutboundEnvelope(obs.EntityId, new EntityDespawnPacket(summon.EntityId)));
+                }
+                BroadcastSpawnToNearbyPlayers(summon, followPos, outbox);
+            }
+            return;
+        }
+
         if (summon.CurrentSummonCommand is SummonCommandKind.DefendOwner or SummonCommandKind.Intercept &&
             _grid.GetEntity(owner.EntityId) is { } ownerBody)
         {
             var threat = _aoi.QueryViewport(ownerBody.Position, 6, 6)
-                .Where(id => id != owner.EntityId && id != summon.EntityId && _actors.TryGetValue(id, out var a) && a.Hp > 0 && CanActorOffensivelyTarget(owner, a))
+                .Where(id => id != owner.EntityId &&
+                             id != summon.EntityId &&
+                             _actors.TryGetValue(id, out var a) &&
+                             a.Hp > 0 &&
+                             _grid.GetEntity(a.EntityId) is { } ab &&
+                             ab.Position.IsSameFloor(sBody.Position) &&
+                             CanActorOffensivelyTarget(owner, a))
                 .Select(id => _actors[id])
                 .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(ownerBody.Position) ?? 99)
                 .FirstOrDefault();
 
-            if (threat is not null && _grid.GetEntity(threat.EntityId) is { } thBody)
+            if (threat is not null && _grid.GetEntity(threat.EntityId) is { } thBody && sBody.Position.IsSameFloor(thBody.Position))
             {
                 summon.LockedTargetEntityId = threat.EntityId;
                 if (sBody.Position.ChebyshevDistance2D(thBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
@@ -3411,12 +3561,18 @@ public sealed partial class AuthoritativeWorldLoop
         if (summon.CurrentSummonCommand != SummonCommandKind.AttackTarget || summon.LockedTargetEntityId == 0)
             summon.LockedTargetEntityId = owner.LockedTargetEntityId;
 
-        if (summon.LockedTargetEntityId != 0 && _actors.TryGetValue(summon.LockedTargetEntityId, out var target) && _grid.GetEntity(target.EntityId) is { } tBody)
+        if (summon.LockedTargetEntityId != 0 &&
+            _actors.TryGetValue(summon.LockedTargetEntityId, out var target) &&
+            _grid.GetEntity(target.EntityId) is { } tBody &&
+            sBody.Position.IsSameFloor(tBody.Position))
         {
             if (sBody.Position.ChebyshevDistance2D(tBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
                 TryStepToward(summon, tBody.Position, outbox);
         }
-        else if (_grid.GetEntity(owner.EntityId) is { } oBody && sBody.Position.ChebyshevDistance2D(oBody.Position) > 2 && CurrentTick >= sBody.NextStepAllowedTick)
+        else if (_grid.GetEntity(owner.EntityId) is { } oBody &&
+                 sBody.Position.IsSameFloor(oBody.Position) &&
+                 sBody.Position.ChebyshevDistance2D(oBody.Position) > 2 &&
+                 CurrentTick >= sBody.NextStepAllowedTick)
         {
             TryStepToward(summon, oBody.Position, outbox);
         }

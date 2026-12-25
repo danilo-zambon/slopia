@@ -1,4 +1,6 @@
 using Microsoft.Xna.Framework.Input;
+using Slopia.Client.Graphics;
+using Slopia.Client.Sprites;
 using Slopia.Client.UI;
 using Slopia.Content;
 using Slopia.Contracts;
@@ -504,5 +506,318 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         var decSync = Assert.IsType<CharacterSettingsSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(sync)));
         Assert.Equal((byte)1, decSync.DisplayMode);
         Assert.Equal((byte)0, decSync.FontSize);
+    }
+
+    [Fact]
+    public void AutoCombat_CastsTemporaryOverrideSkills_OnlyWhenTriggeringSkillIsInAutoCombatQueue()
+    {
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        var tempSkillA = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
+        var tempSkillB = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.Id != tempSkillA.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
+        var fillerSkill = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.Id != tempSkillA.Id && s.Id != tempSkillB.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30);
+
+        var overrideTriggerSkill = tempSkillA with
+        {
+            Id = "test_temp_form_override",
+            Targeting = SpatialTargetingMode.Self,
+            ExhaustGroupId = "special",
+            TileMaskId = null,
+            RangeSqm = 1,
+            ResourceCost = 5,
+            CooldownMs = 8000,
+            RequiresLineOfSight = false,
+            Conditions = [],
+            BindingVow = null,
+            Visual = tempSkillA.Visual with
+            {
+                PrimaryColorHex = "#12AB34",
+                SecondaryColorHex = "#3456EF",
+                AccentColorHex = "#FFEE11",
+                Seed = 999881
+            },
+            ComposablePieces =
+            [
+                new ComposableSkillPiece(
+                    ComposablePieceKind.P07_LoadoutFormAndBodyOverride,
+                    LoadoutOverride: new LoadoutFormOverrideSpec(
+                        FormOrLoadoutId: "test_form_bar",
+                        TargetScope: OverrideTargetScope.Self,
+                        DurationMs: 6000,
+                        ReplacementSkillIds: [tempSkillA.Id, tempSkillB.Id],
+                        MinCastsBeforeUnlock: 1))
+            ]
+        };
+
+        var payloadWithTest = basePayload with { Skills = [.. basePayload.Skills, overrideTriggerSkill] };
+        var content = ContentBundleCompiler.BuildImmutableSnapshot(payloadWithTest, "test_override_hash", revision: 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content))
+        {
+            EnforceTreeSkillUnlock = false
+        };
+
+        var hero = new LiveActorState
+        {
+            EntityId = 200,
+            CharacterId = "char_override_auto",
+            Name = "OverrideHero",
+            Level = 20,
+            Hp = 500,
+            MaxHp = 500,
+            PrimaryResource = 300,
+            MaxPrimaryResource = 300
+        };
+        var target = new LiveActorState
+        {
+            EntityId = 201,
+            CharacterId = "mon_override_dummy",
+            Name = "Dummy",
+            IsMonster = true,
+            Hp = 5000,
+            MaxHp = 5000
+        };
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(10, 10, 0)));
+        Assert.True(loop.TrySpawnActor(target, new TileCoord(11, 10, 0)));
+
+        // CASO 1: overrideTriggerSkill ESTA na fila do Combate Automático ->
+        // Combate Automático lança overrideTriggerSkill e em seguida lança automaticamente tempSkillA (da barra substituta)!
+        loop.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(target.EntityId));
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(true, [overrideTriggerSkill.Id, fillerSkill.Id], false, 65, false, 50)));
+
+        var triggeredOverride = false;
+        var autoCastTempSkill = false;
+        for (var t = 0; t < 45; t++)
+        {
+            var outbox = loop.StepSingleTick();
+            if (outbox.Any(e => e.Packet is VitalsAndCooldownDeltaPacket v && v.TriggeredSkillId == overrideTriggerSkill.Id))
+                triggeredOverride = true;
+            if (outbox.Any(e => e.Packet is VitalsAndCooldownDeltaPacket v && v.TriggeredSkillId == tempSkillA.Id))
+                autoCastTempSkill = true;
+        }
+
+        Assert.True(triggeredOverride, "Combate automático deve conjurar a skill de transformação configurada na fila.");
+        Assert.True(autoCastTempSkill, "Combate automático deve lançar automaticamente as skills temporárias substitutas quando a skill de origem está na fila.");
+
+        // CASO 2: overrideTriggerSkill NAO está na fila do Combate Automático (só fillerSkill está na fila).
+        // Jogador conjura overrideTriggerSkill manualmente -> barra fica temporariamente substituída, mas Combate Automático NÃO deve lançar tempSkillA nem tempSkillB!
+        var hero2 = new LiveActorState
+        {
+            EntityId = 210,
+            CharacterId = "char_override_manual",
+            Name = "ManualOverrideHero",
+            Level = 20,
+            Hp = 500,
+            MaxHp = 500,
+            PrimaryResource = 300,
+            MaxPrimaryResource = 300
+        };
+        Assert.True(loop.TrySpawnActor(hero2, new TileCoord(12, 10, 0)));
+        loop.EnqueueIntent(hero2.EntityId, new SetTargetIntentPacket(target.EntityId));
+        loop.EnqueueIntent(hero2.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(true, [fillerSkill.Id], false, 65, false, 50)));
+        // Conjura a skill de substituição manualmente
+        loop.EnqueueIntent(hero2.EntityId, new UseSkillIntentPacket(overrideTriggerSkill.Id, GridDirection.West, target.EntityId, null));
+        _ = loop.StepSingleTick();
+
+        Assert.Contains(tempSkillA.Id, hero2.ActiveOverrideSkillIds);
+        Assert.Equal(overrideTriggerSkill.Id, hero2.ActiveOverrideSourceSkillId);
+
+        var castTempWhenNotInAuto = false;
+        for (var t = 0; t < 40; t++)
+        {
+            var outbox = loop.StepSingleTick();
+            if (outbox.Any(e => e.TargetEntityId == hero2.EntityId && e.Packet is VitalsAndCooldownDeltaPacket v &&
+                                (v.TriggeredSkillId == tempSkillA.Id || v.TriggeredSkillId == tempSkillB.Id)))
+            {
+                castTempWhenNotInAuto = true;
+            }
+        }
+
+        Assert.False(castTempWhenNotInAuto, "Combate automático NÃO deve lançar skills substitutas se a skill que causou o efeito não estiver configurada no combate automático.");
+    }
+
+    [Fact]
+    public void CrossFloorCombat_MonstersNeverAttackOrAggroAcrossDifferentFloors_AndStairsSyncPlayerZ()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var grid = new WorldGrid3D();
+        StarterRegionMapBuilder.PopulateStarterRegion(grid);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), grid, rngSeed: 777);
+
+        var hero = new LiveActorState
+        {
+            EntityId = 300,
+            CharacterId = "char_floor_test",
+            Name = "FloorHero",
+            Level = 15,
+            Hp = 500,
+            MaxHp = 500,
+            PrimaryResource = 200,
+            MaxPrimaryResource = 200
+        };
+        var undergroundMob = new LiveActorState
+        {
+            EntityId = 301,
+            CharacterId = "mon_z_minus_1",
+            Name = "UndergroundMob",
+            IsMonster = true,
+            MonsterTemplateId = "ruin_sentinel",
+            HomeSpawn = new TileCoord(21, 0, -1),
+            Hp = 600,
+            MaxHp = 600,
+            BaseAttackPower = 55,
+            AutoAttackRangeSqm = 4,
+            AutoAttackIntervalTicks = 10,
+            PreferredAiRangeSqm = 4,
+            AggroRadiusSqm = 8
+        };
+
+        var spawnOutbox = new List<OutboundEnvelope>();
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(21, 0, 0), outbox: spawnOutbox));
+        Assert.True(loop.TrySpawnActor(undergroundMob, new TileCoord(21, 0, -1), outbox: spawnOutbox));
+        loop.SyncObserverAoi(hero, spawnOutbox);
+
+        var hud = new TibiaClientHudState(content);
+        hud.ApplyServerPacket(new EnterWorldPacket(hero.EntityId, 1, 20, new TileCoord(21, 0, 0), content.ContentHash), 0.0);
+        foreach (var env in spawnOutbox.Where(e => e.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(env.Packet, 0.0);
+
+        Assert.Equal((sbyte)0, hud.Entities[hero.EntityId].LogicalPos.Z);
+        Assert.DoesNotContain(undergroundMob.EntityId, hud.Entities.Keys);
+
+        // Mesmo exatamente nas mesmas coordenadas (21, 0), em andares diferentes (Z=0 vs Z=-1),
+        // o monstro nunca pode dar aggro nem causar dano, e travar alvo entre andares deve ser recusado.
+        loop.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(undergroundMob.EntityId));
+        for (var t = 0; t < 40; t++)
+        {
+            var ob = loop.StepSingleTick();
+            foreach (var env in ob.Where(e => e.TargetEntityId == hero.EntityId))
+                hud.ApplyServerPacket(env.Packet, t * 0.05);
+        }
+
+        Assert.Equal(0UL, hero.LockedTargetEntityId);
+        Assert.Equal(0UL, undergroundMob.LockedTargetEntityId);
+        Assert.Equal(500, hero.Hp);
+
+        // Agora o jogador pisa em StairsDown em (22, 0, 0) -> deve descer para Z=-1 e sincronizar seu próprio LogicalPos.Z no cliente!
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.East, 1));
+        var stairsOutbox = loop.StepSingleTick();
+
+        var newPos = loop.GetActorPosition(hero.EntityId);
+        Assert.NotNull(newPos);
+        Assert.Equal((sbyte)-1, newPos!.Value.Z);
+        Assert.Contains(stairsOutbox, e => e.TargetEntityId == hero.EntityId && e.Packet is EntitySpawnPacket sp && sp.EntityId == hero.EntityId && sp.Position.Z == -1);
+
+        foreach (var env in stairsOutbox.Where(e => e.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(env.Packet, 2.5);
+
+        Assert.Equal((sbyte)-1, hud.Entities[hero.EntityId].LogicalPos.Z);
+        Assert.Contains(undergroundMob.EntityId, hud.Entities.Keys);
+    }
+
+    [Fact]
+    public void Monsters_NeverUseStairs_NeverVanishOnGentleLeash_AndKeepAoiVisibilityConsistent()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var grid = new WorldGrid3D();
+        StarterRegionMapBuilder.PopulateStarterRegion(grid);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), grid, rngSeed: 888);
+
+        // 1. Monstro próximo de StairsDown (22, 0, 0) perseguindo jogador no lado oposto NÃO pode pisar na escada nem mudar de andar!
+        var hero = new LiveActorState { EntityId = 320, CharacterId = "chr_stairs_bait", Name = "BaitHero", Hp = 1500, MaxHp = 1500 };
+        var stalker = new LiveActorState
+        {
+            EntityId = 321,
+            CharacterId = "mon_near_stairs",
+            Name = "NearStairsMob",
+            IsMonster = true,
+            MonsterTemplateId = "feral_stalker",
+            HomeSpawn = new TileCoord(21, 0, 0),
+            LeashRadiusSqm = 8,
+            Hp = 300,
+            MaxHp = 300,
+            AggroRadiusSqm = 8,
+            PreferredAiRangeSqm = 1
+        };
+
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(23, 0, 0)));
+        Assert.True(loop.TrySpawnActor(stalker, new TileCoord(21, 0, 0)));
+        loop.SyncObserverAoi(hero, []);
+
+        for (var t = 0; t < 35; t++)
+            _ = loop.StepSingleTick();
+
+        var stalkerPos = loop.GetActorPosition(stalker.EntityId);
+        Assert.NotNull(stalkerPos);
+        Assert.Equal((sbyte)0, stalkerPos!.Value.Z);
+        Assert.NotEqual(new TileCoord(22, 0, 0), stalkerPos.Value);
+
+        // 2. Monstro comum que passa 2 sqm além de LeashRadiusSqm NÃO desaparece com EntityDespawnPacket: ele caminha de volta!
+        Assert.True(loop.Grid.TryTeleportEntity(stalker.EntityId, new TileCoord(31, 0, 0))); // 10 sqm de HomeSpawn (Leash=8)
+        var outboxAfterLeash = loop.StepSingleTick();
+        Assert.DoesNotContain(outboxAfterLeash, e => e.Packet is EntityDespawnPacket d && d.EntityId == stalker.EntityId);
+        Assert.Equal(0UL, stalker.LockedTargetEntityId);
+
+        // 3. Ao mudar de andar e voltar, KnownAoiEntities de observadores permanece consistente (sem entidades invisíveis!)
+        var watcher = new LiveActorState { EntityId = 322, CharacterId = "chr_watcher", Name = "Watcher", Hp = 500, MaxHp = 500 };
+        Assert.True(loop.TrySpawnActor(watcher, new TileCoord(21, 1, 0)));
+        var initWatchOut = new List<OutboundEnvelope>();
+        loop.SyncObserverAoi(watcher, initWatchOut);
+        Assert.Contains(hero.EntityId, watcher.KnownAoiEntities);
+
+        // Hero desce a escada em (22, 0, 0) -> watcher deve receber despawn E remover hero de KnownAoiEntities
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.West, 1));
+        var downOut = loop.StepSingleTick();
+        Assert.Equal((sbyte)-1, loop.GetActorPosition(hero.EntityId)!.Value.Z);
+        Assert.Contains(downOut, e => e.TargetEntityId == watcher.EntityId && e.Packet is EntityDespawnPacket d && d.EntityId == hero.EntityId);
+        Assert.DoesNotContain(hero.EntityId, watcher.KnownAoiEntities);
+
+        // Hero volta para Z=0 pela escada em (22, 0, -1) -> watcher DEVE receber novo EntitySpawnPacket do hero!
+        for (var wait = 0; wait < 8; wait++) _ = loop.StepSingleTick();
+        loop.EnqueueIntent(hero.EntityId, new MoveStepIntentPacket(GridDirection.North, 2));
+        var upOut = loop.StepSingleTick();
+        Assert.Equal((sbyte)0, loop.GetActorPosition(hero.EntityId)!.Value.Z);
+        Assert.Contains(upOut, e => e.TargetEntityId == watcher.EntityId && e.Packet is EntitySpawnPacket s && s.EntityId == hero.EntityId && s.Position.Z == 0);
+        Assert.Contains(hero.EntityId, watcher.KnownAoiEntities);
+    }
+
+    [Fact]
+    public void ClassicTibiaStairs_ResolveValidNativeSpritesInBothPacks()
+    {
+        Assert.Equal(StairsVisualPiece.StoneDown, GpuSpriteCache.ResolveStairsPiece(TerrainTileKind.StairsDown, 0, TerrainTileKind.Road));
+        Assert.Equal(StairsVisualPiece.WoodDown, GpuSpriteCache.ResolveStairsPiece(TerrainTileKind.StairsDown, 1, TerrainTileKind.WoodFloor));
+        Assert.Equal(StairsVisualPiece.StoneUp, GpuSpriteCache.ResolveStairsPiece(TerrainTileKind.StairsUp, -1, TerrainTileKind.DungeonFloor));
+        Assert.Equal(StairsVisualPiece.WoodUp, GpuSpriteCache.ResolveStairsPiece(TerrainTileKind.StairsUp, 1, TerrainTileKind.WoodFloor));
+
+        // Garante que nunca voltamos aos IDs bugados (4836 = vestido verde, 1385 = folha no otsp)
+        foreach (var piece in Enum.GetValues<StairsVisualPiece>())
+        {
+            Assert.DoesNotContain(4836, GpuSpriteCache.GetStairsItemIdCandidates(piece, isFullPack: true));
+            Assert.DoesNotContain(1385, GpuSpriteCache.GetStairsItemIdCandidates(piece, isFullPack: false));
+            Assert.DoesNotContain(429, GpuSpriteCache.GetStairsItemIdCandidates(piece, isFullPack: false));
+        }
+
+        // Valida sprites reais no pacote OTSP (sempre presente no repositório)
+        var otsp = SpritePackLoader.FallbackOtsp;
+        Assert.NotNull(otsp);
+        foreach (var piece in Enum.GetValues<StairsVisualPiece>())
+        {
+            var resolved = GpuSpriteCache.GetStairsItemIdCandidates(piece, isFullPack: false)
+                .Any(id => otsp!.TryComposeItem(id, out var w, out var h, out var rgba) && w >= 32 && h >= 32 && rgba.Length == w * h * 4);
+            Assert.True(resolved, $"OTSP deve resolver sprite válida para escada {piece}.");
+        }
+
+        // Valida sprites clássicas reais no pacote completo do Tibia (PixelArt/tibia1000) quando disponível
+        var full = SpritePackLoader.LocalPixelArt;
+        if (full is not null)
+        {
+            Assert.True(full.TryComposeItem(GpuSpriteCache.GetStairsItemIdCandidates(StairsVisualPiece.StoneDown, true)[0], out var dw, out var dh, out _));
+            Assert.Equal(32, dw);
+            Assert.Equal(32, dh);
+
+            Assert.True(full.TryComposeItem(GpuSpriteCache.GetStairsItemIdCandidates(StairsVisualPiece.StoneUp, true)[0], out var uw, out var uh, out _));
+            Assert.Equal(64, uw);
+            Assert.Equal(64, uh);
+        }
     }
 }

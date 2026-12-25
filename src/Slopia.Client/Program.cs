@@ -1163,6 +1163,23 @@ public sealed class SlopiaRealtimeGame : Game
                     var wallH = Math.Max(1, wallTex.Height / 32) * TilePx;
                     sb.Draw(wallTex, new Rectangle(sx + TilePx - wallW, sy + TilePx - wallH, wallW, wallH), Color.White);
                 }
+                else if (terrain is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp)
+                {
+                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
+                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
+                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
+                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
+
+                    var floorKind = GpuSpriteCache.ResolveStairsBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
+                    var baseGround = sprites.GetTerrainTexture(floorKind, 0);
+                    sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+
+                    var stairsPiece = GpuSpriteCache.ResolveStairsPiece(terrain, self.LogicalPos.Z, floorKind);
+                    var stairTex = sprites.GetStairsTexture(stairsPiece);
+                    var stairW = Math.Max(1, stairTex.Width / 32) * TilePx;
+                    var stairH = Math.Max(1, stairTex.Height / 32) * TilePx;
+                    sb.Draw(stairTex, new Rectangle(sx + TilePx - stairW, sy + TilePx - stairH, stairW, stairH), Color.White);
+                }
                 else if (terrain == TerrainTileKind.TreeBlocked)
                 {
                     var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);

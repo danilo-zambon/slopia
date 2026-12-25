@@ -18,7 +18,8 @@ public sealed record LoadoutOverrideFrame(
     int UpkeepPerSec,
     IReadOnlyList<string> PreviousOverrideSkills,
     bool PreviousRestrictFlag,
-    ulong ExpiresAtTick);
+    ulong ExpiresAtTick,
+    string? PreviousOverrideSourceSkillId = null);
 
 public sealed record ActiveAreaLawZoneInstance(
     ulong ZoneId,
@@ -116,7 +117,7 @@ public sealed partial class AuthoritativeWorldLoop
         switch (piece.Kind)
         {
             case ComposablePieceKind.P07_LoadoutFormAndBodyOverride when piece.LoadoutOverride is { } lo:
-                ExecuteLoadoutFormAndBodyOverride(actor, casterBody, primaryTarget, lo, hitTargets, content, outbox);
+                ExecuteLoadoutFormAndBodyOverride(actor, casterBody, skill.Id, primaryTarget, lo, hitTargets, content, outbox);
                 break;
 
             case ComposablePieceKind.P10_ServerRollContractAndRuleDomain when piece.RollContractRule is { } rc:
@@ -136,6 +137,7 @@ public sealed partial class AuthoritativeWorldLoop
     private void ExecuteLoadoutFormAndBodyOverride(
         LiveActorState actor,
         SpatialEntityBody casterBody,
+        string sourceSkillId,
         LiveActorState? primaryTarget,
         LoadoutFormOverrideSpec lo,
         List<LiveActorState> hitTargets,
@@ -179,8 +181,8 @@ public sealed partial class AuthoritativeWorldLoop
             var outfitA = actor.OutfitId;
             var outfitB = partner.OutfitId;
 
-            PushLoadoutOverrideFrame(actor, lo.FormOrLoadoutId, OverrideTargetScope.MutualBodyAndBarSwap, partner.EntityId, outfitB, 0, 1.0, 1.0, 1.0, 0, barB, 0, durTicks, outbox);
-            PushLoadoutOverrideFrame(partner, lo.FormOrLoadoutId, OverrideTargetScope.MutualBodyAndBarSwap, actor.EntityId, outfitA, 0, 1.0, 1.0, 1.0, 0, barA, 0, durTicks, outbox);
+            PushLoadoutOverrideFrame(actor, lo.FormOrLoadoutId, OverrideTargetScope.MutualBodyAndBarSwap, partner.EntityId, outfitB, 0, 1.0, 1.0, 1.0, 0, barB, 0, durTicks, outbox, sourceSkillId: sourceSkillId);
+            PushLoadoutOverrideFrame(partner, lo.FormOrLoadoutId, OverrideTargetScope.MutualBodyAndBarSwap, actor.EntityId, outfitA, 0, 1.0, 1.0, 1.0, 0, barA, 0, durTicks, outbox, sourceSkillId: sourceSkillId);
             partner.ControlDiminishingImmunityUntilTick = CurrentTick + durTicks + SimClock.MsToTicks(content.ContextPolicies.PvpControlDiminishingImmunityMs);
             return;
         }
@@ -221,7 +223,8 @@ public sealed partial class AuthoritativeWorldLoop
                     MinCastsLock: 0,
                     durTicks,
                     outbox,
-                    forceLockBar: lo.ReplacementSkillIds is { Count: > 0 });
+                    forceLockBar: lo.ReplacementSkillIds is { Count: > 0 },
+                    sourceSkillId: sourceSkillId);
 
                 victim.ControlDiminishingImmunityUntilTick = CurrentTick + durTicks + SimClock.MsToTicks(content.ContextPolicies.PvpControlDiminishingImmunityMs);
             }
@@ -250,7 +253,8 @@ public sealed partial class AuthoritativeWorldLoop
             lo.ReplacementSkillIds ?? [],
             lo.MinCastsBeforeUnlock,
             selfDurTicks,
-            outbox);
+            outbox,
+            sourceSkillId: sourceSkillId);
     }
 
     private void PushLoadoutOverrideFrame(
@@ -268,12 +272,14 @@ public sealed partial class AuthoritativeWorldLoop
         int MinCastsLock,
         ushort durationTicks,
         List<OutboundEnvelope> outbox,
-        bool forceLockBar = false)
+        bool forceLockBar = false,
+        string? sourceSkillId = null)
     {
         var prevOutfit = target.OutfitId;
         var prevW = target.FootprintW;
         var prevH = target.FootprintH;
         var prevBar = target.ActiveOverrideSkillIds.ToList();
+        var prevSourceSkillId = target.ActiveOverrideSourceSkillId;
         var prevRestrict = target.RestrictCastToOverrideBar;
 
         var atkDelta = (int)Math.Round(target.BaseAttackPower * (atkMult - 1.0));
@@ -299,6 +305,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             target.ActiveOverrideSkillIds.Clear();
             target.ActiveOverrideSkillIds.AddRange(replacementSkills);
+            target.ActiveOverrideSourceSkillId = sourceSkillId;
             target.RestrictCastToOverrideBar = MinCastsLock > 0 || forceLockBar;
             target.OverrideRemainingRequiredCasts = Math.Max(0, MinCastsLock);
 
@@ -323,7 +330,8 @@ public sealed partial class AuthoritativeWorldLoop
             upkeepPerSec,
             prevBar,
             prevRestrict,
-            CurrentTick + durationTicks));
+            CurrentTick + durationTicks,
+            prevSourceSkillId));
     }
 
     private void PopLoadoutOverrideFrame(LiveActorState actor, int index, List<OutboundEnvelope> outbox)
@@ -344,6 +352,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         actor.ActiveOverrideSkillIds.Clear();
         actor.ActiveOverrideSkillIds.AddRange(frame.PreviousOverrideSkills);
+        actor.ActiveOverrideSourceSkillId = frame.PreviousOverrideSourceSkillId;
         actor.RestrictCastToOverrideBar = frame.PreviousRestrictFlag;
         if (!actor.RestrictCastToOverrideBar)
             actor.OverrideRemainingRequiredCasts = 0;
@@ -433,7 +442,8 @@ public sealed partial class AuthoritativeWorldLoop
                     chosen.ReplacementSkillIds,
                     MinCastsLock: 1,
                     durTicks,
-                    outbox);
+                    outbox,
+                    sourceSkillId: skill.Id);
             }
 
             if (chosen.IsJackpotOrEmergency)

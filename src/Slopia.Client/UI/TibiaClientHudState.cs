@@ -655,6 +655,9 @@ public sealed class TibiaClientHudState
                 break;
 
             case EntitySpawnPacket sp:
+                var changedSelfFloor = sp.EntityId == SelfEntityId &&
+                    Entities.TryGetValue(SelfEntityId, out var prevSelf) &&
+                    prevSelf.LogicalPos.Z != sp.Position.Z;
                 Entities[sp.EntityId] = new ClientEntityView
                 {
                     EntityId = sp.EntityId,
@@ -672,6 +675,15 @@ public sealed class TibiaClientHudState
                     MaxHp = sp.MaxHp,
                     AggressorMark = sp.AggressorMark
                 };
+                if (changedSelfFloor)
+                {
+                    LockedTargetId = 0;
+                    ActiveVfx.Clear();
+                    Projectiles.Clear();
+                    Splats.Clear();
+                    _inFlightMoveSentAtSec.Clear();
+                    _bufferedNextDirection = null;
+                }
                 break;
 
             case EntityDespawnPacket dsp:

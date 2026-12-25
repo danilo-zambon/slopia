@@ -126,6 +126,7 @@ public sealed partial class LiveActorState
 
     // Lista opcional de barra substituída (P07 - expandida na Onda 2, já checada pelo validador de conjuração)
     public List<string> ActiveOverrideSkillIds { get; } = [];
+    public string? ActiveOverrideSourceSkillId { get; set; }
     public bool RestrictCastToOverrideBar { get; set; }
     public int OverrideRemainingRequiredCasts { get; set; }
 }
@@ -372,6 +373,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 actor.RestrictCastToOverrideBar = false;
                 actor.ActiveOverrideSkillIds.Clear();
+                actor.ActiveOverrideSourceSkillId = null;
                 if (IsHumanPlayer(actor))
                     outbox.Add(new OutboundEnvelope(actor.EntityId, new SkillBarOverrideDeltaPacket(actor.EntityId, string.Empty, false, [])));
             }

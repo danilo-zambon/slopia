@@ -14,6 +14,14 @@ public enum StoneWallPiece : byte
     Pillar = 3
 }
 
+public enum StairsVisualPiece : byte
+{
+    StoneDown = 0,
+    WoodDown = 1,
+    StoneUp = 2,
+    WoodUp = 3
+}
+
 /// <summary>
 /// Cache GPU de texturas:
 /// - Terrenos, paredes, objetos e outfits 4-direcionais vêm exclusivamente de SpritePackLoader (PixelArt/ + data/sprites/);
@@ -28,6 +36,7 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Texture2D _circleRing;
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
     private readonly Dictionary<StoneWallPiece, Texture2D> _stoneWallCache = [];
+    private readonly Dictionary<StairsVisualPiece, Texture2D> _stairsCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
@@ -159,6 +168,66 @@ public sealed class GpuSpriteCache : IDisposable
         return tex;
     }
 
+    /// <summary>
+    /// Escolhe o piso base sob uma escada coerente com o andar e vizinhos (masmorra, madeira, templo, estrada ou grama).
+    /// </summary>
+    public static TerrainTileKind ResolveStairsBaseFloor(
+        sbyte z,
+        TerrainTileKind north,
+        TerrainTileKind south,
+        TerrainTileKind west,
+        TerrainTileKind east) =>
+        ResolveWallBaseFloor(z, north, south, west, east);
+
+    /// <summary>
+    /// Resolve a variante visual clássica de escada estilo Tibia (pedra ou madeira, subindo ou descendo).
+    /// </summary>
+    public static StairsVisualPiece ResolveStairsPiece(TerrainTileKind stairsTerrain, sbyte z, TerrainTileKind baseFloor)
+    {
+        var isWoodContext = z > 0 || baseFloor == TerrainTileKind.WoodFloor;
+        if (stairsTerrain == TerrainTileKind.StairsDown)
+            return isWoodContext ? StairsVisualPiece.WoodDown : StairsVisualPiece.StoneDown;
+
+        return isWoodContext ? StairsVisualPiece.WoodUp : StairsVisualPiece.StoneUp;
+    }
+
+    /// <summary>
+    /// Retorna os Client Item IDs nativos de escadas clássicas do Tibia (1x1 para descer, 2x2 para subir)
+    /// tanto no pacote completo (tibia1000) quanto no fallback otsp.
+    /// </summary>
+    public static int[] GetStairsItemIdCandidates(StairsVisualPiece piece, bool isFullPack) => piece switch
+    {
+        StairsVisualPiece.StoneDown => isFullPack ? [428, 414, 412] : [997, 998, 995],
+        StairsVisualPiece.WoodDown => isFullPack ? [412, 433, 428] : [997, 998, 995],
+        StairsVisualPiece.StoneUp => isFullPack ? [1977, 1958, 1947] : [1005, 1006, 1009],
+        StairsVisualPiece.WoodUp => isFullPack ? [5258, 1958, 1977] : [1005, 1006, 1009],
+        _ => isFullPack ? [428, 414] : [997, 998]
+    };
+
+    public Texture2D GetStairsTexture(StairsVisualPiece piece)
+    {
+        if (_stairsCache.TryGetValue(piece, out var cached))
+            return cached;
+
+        Texture2D? tex = null;
+        if (_pack is not null)
+        {
+            var isFull = _pack.ItemCount >= 10000;
+            foreach (var id in GetStairsItemIdCandidates(piece, isFull))
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
+                {
+                    tex = RgbaBytesToTexture(rgba, w, h);
+                    break;
+                }
+            }
+        }
+
+        tex ??= GetTerrainTexture(piece is StairsVisualPiece.StoneUp or StairsVisualPiece.WoodUp ? TerrainTileKind.StairsUp : TerrainTileKind.StairsDown, 0);
+        _stairsCache[piece] = tex;
+        return tex;
+    }
+
     public Texture2D GetOutfitTexture(ushort requestedOutfitId, GridDirection facing, int walkPhase)
     {
         var tibiaDir = facing.ToCardinalFacing() switch
@@ -231,8 +300,8 @@ public sealed class GpuSpriteCache : IDisposable
                 TerrainTileKind.StoneWall => isFull ? [1450, 1294] : [935, 936, 159],
                 TerrainTileKind.WoodFloor => isFull ? [408, 356] : [171, 159],
                 TerrainTileKind.DungeonFloor => isFull ? [499, 410] : [165, 159],
-                TerrainTileKind.StairsDown => isFull ? [4836, 429, 499] : [429, 165],
-                TerrainTileKind.StairsUp => isFull ? [1958, 1385, 499] : [1385, 165],
+                TerrainTileKind.StairsDown => GetStairsItemIdCandidates(StairsVisualPiece.StoneDown, isFull),
+                TerrainTileKind.StairsUp => GetStairsItemIdCandidates(StairsVisualPiece.StoneUp, isFull),
                 TerrainTileKind.Lava => isFull ? [728, 727] : [2261, 159],
                 TerrainTileKind.TreeBlocked => isFull ? [3614, 3615, 2700] : [2584, 106],
                 _ => [106]
@@ -283,6 +352,7 @@ public sealed class GpuSpriteCache : IDisposable
     {
         foreach (var t in _terrainCache.Values) t.Dispose();
         foreach (var t in _stoneWallCache.Values) t.Dispose();
+        foreach (var t in _stairsCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();

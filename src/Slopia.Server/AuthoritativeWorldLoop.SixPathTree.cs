@@ -357,7 +357,10 @@ public sealed partial class AuthoritativeWorldLoop
             var casterBody = _grid.GetEntity(actor.EntityId);
             var targetBody = _grid.GetEntity(target.EntityId);
             if (casterBody is null || targetBody is null || !casterBody.Position.IsSameFloor(targetBody.Position))
+            {
+                actor.LockedTargetEntityId = 0;
                 continue;
+            }
 
             var dist = casterBody.Position.ChebyshevDistance2D(targetBody.Position);
             var facing = GridDirectionExtensions.FromVector(
@@ -365,12 +368,41 @@ public sealed partial class AuthoritativeWorldLoop
                 targetBody.Position.Y - casterBody.Position.Y,
                 casterBody.Facing);
 
-            for (var sIdx = 0; sIdx < cfg.SkillPriorityOrder.Count; sIdx++)
+            // Se uma skill da fila substituiu temporariamente as skills do personagem (P07/P10),
+            // expande suas skills temporárias exatamente na posição de prioridade dela!
+            IReadOnlyList<string> effectiveOrder = cfg.SkillPriorityOrder;
+            if (actor.ActiveOverrideSkillIds.Count > 0 &&
+                !string.IsNullOrWhiteSpace(actor.ActiveOverrideSourceSkillId) &&
+                cfg.SkillPriorityOrder.Contains(actor.ActiveOverrideSourceSkillId, StringComparer.Ordinal))
             {
-                var skillId = cfg.SkillPriorityOrder[sIdx];
+                var expanded = new List<string>(cfg.SkillPriorityOrder.Count + actor.ActiveOverrideSkillIds.Count);
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var sid in cfg.SkillPriorityOrder)
+                {
+                    if (string.Equals(sid, actor.ActiveOverrideSourceSkillId, StringComparison.Ordinal))
+                    {
+                        foreach (var ovId in actor.ActiveOverrideSkillIds)
+                        {
+                            if (!string.IsNullOrWhiteSpace(ovId) && seen.Add(ovId))
+                                expanded.Add(ovId);
+                        }
+                    }
+                    else if (seen.Add(sid))
+                    {
+                        expanded.Add(sid);
+                    }
+                }
+                effectiveOrder = expanded;
+            }
+
+            for (var sIdx = 0; sIdx < effectiveOrder.Count; sIdx++)
+            {
+                var skillId = effectiveOrder[sIdx];
                 if (!content.Skills.TryGetValue(skillId, out var skill))
                     continue;
                 if (SkillKillSwitch.IsSkillDisabled(skill.Id))
+                    continue;
+                if (actor.RestrictCastToOverrideBar && actor.ActiveOverrideSkillIds.Count > 0 && !actor.ActiveOverrideSkillIds.Contains(skill.Id))
                     continue;
                 if (!IsSkillAllowedForHumanCast(actor, skill))
                     continue;
