@@ -26,3 +26,10 @@
 - **Exclusividade estrita Árvore ↔ Item:** skills de item (`SkillScope.Item`) nunca aparecem em árvores e skills de árvore (`SkillScope.Tree`) nunca aparecem em itens — garantido tanto pelo `ContentSchemaValidator` quanto por triggers SQLite.
 - **Equipado e sem teto simultâneo:** skills de item funcionam apenas enquanto o item estiver equipado, sem limite artificial de skills de item ativas simultâneas.
 - **Grau do Item (`Grade4` a `SpecialGrade`):** habilita sinergias declarativas de equipamentos; itens de **`SpecialGrade`** são raros (`Épico`/`Lendário`) e exclusivos de Bosses/Raids.
+
+## 5. Energia, Cura Reversa, Crítico Especial, Domínio, Votos, Origens, Clãs, Maldições & Bestiário
+- **Energia:** recurso único com **Reserva**, **Saída** e **Controle**, Aprimoramento Corporal, Exaustão e uso próprio por vocação (`data/balance/energy_combat_systems.json`).
+- **Cura Reversa:** custo alto, Controle mínimo, recarga em segundos, afinidade em `clerigo`, `paladino` e `xama`; **nunca revive**.
+- **Golpe Crítico Especial ("Faísca Negra", provisório):** chance base `1%..3%` com teto, crescendo em sequência e concedendo **Zona** (em segundos).
+- **Expansão de Domínio (provisório) & Votos:** Evolução III, duração em segundos, acerto garantido, queima temporária da individualidade, contramedidas, confronto e 5 categorias de Votos com orçamento, slots e penalidade por quebra (`data/balance/domain_and_vows.json`).
+- **Origens (80/14/4/2), 10 Clãs, Graus/Missões, Véus (apenas Raids/Exames), Maldições (exorcismo/absorção com perda definitiva + fragmentos de boss), Bosses Adaptativos e Bestiário/Registro Público** (`data/world/origins_and_clans.json`, `grades_and_missions.json`, `curses_and_bestiary.json`).

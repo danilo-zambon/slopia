@@ -74,6 +74,24 @@ public sealed record HotbarSlotBinding(
     HotbarSlotKind Kind,
     string TargetId);
 
+public sealed record HudEnergyAuraView(
+    bool Visible,
+    Color AuraColor,
+    float Intensity,
+    bool InZoneState,
+    bool BodyReinforcementActive);
+
+public sealed record AwakeningScreenState(
+    bool IsOpen,
+    CharacterOriginKind Origin,
+    string OriginName,
+    string? ClanName,
+    PowerGrade Grade,
+    IReadOnlyList<string> IndividualityNames,
+    int EnergyReserve,
+    int EnergyOutput,
+    int EnergyControl);
+
 /// <summary>
 /// Estado completo e testável da interface estilo Tibia:
 /// - Minimapa multi-andar (memória de tiles explorados por Z = -3..+2)
@@ -119,6 +137,77 @@ public sealed class TibiaClientHudState
 
     public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> ExhaustUntilSec { get; } = new(StringComparer.Ordinal);
+    public HudEnergyAuraView EnergyAura { get; private set; } = new(true, new Color(80, 180, 255), 0.35f, false, false);
+    public List<string> ActiveStatusIcons { get; } = [];
+    public AwakeningScreenState? AwakeningScreen { get; private set; }
+
+    public void UpdateEnergyCombatHudState(
+        CharacterOriginKind origin,
+        int energyReserve,
+        int maxEnergyReserve,
+        bool bodyReinforcementActive,
+        bool inZoneState,
+        bool isEnergyExhausted,
+        bool isIndividualityBurnedOut,
+        DomainCountermeasureKind activeCountermeasure,
+        int activeVowCount)
+    {
+        ActiveStatusIcons.Clear();
+        if (inZoneState) ActiveStatusIcons.Add("icon_zone_state");
+        if (bodyReinforcementActive) ActiveStatusIcons.Add("icon_body_reinforcement");
+        if (isEnergyExhausted) ActiveStatusIcons.Add("icon_energy_exhaustion");
+        if (isIndividualityBurnedOut) ActiveStatusIcons.Add("icon_individuality_burnout");
+        if (activeCountermeasure != DomainCountermeasureKind.None) ActiveStatusIcons.Add("icon_domain_countermeasure");
+        if (activeVowCount > 0) ActiveStatusIcons.Add("icon_binding_vow");
+
+        if (origin == CharacterOriginKind.CelestialRestriction || maxEnergyReserve <= 0)
+        {
+            EnergyAura = new HudEnergyAuraView(false, Color.Transparent, 0f, false, false);
+            return;
+        }
+
+        var ratio = Math.Clamp((float)energyReserve / Math.Max(1, maxEnergyReserve), 0f, 1f);
+        var color = inZoneState
+            ? new Color(255, 64, 129)
+            : bodyReinforcementActive
+                ? new Color(120, 220, 255)
+                : isEnergyExhausted
+                    ? new Color(110, 110, 125)
+                    : new Color(80, 165, 255);
+        var intensity = inZoneState ? 1.0f : bodyReinforcementActive ? Math.Max(0.65f, ratio) : ratio * 0.55f;
+        EnergyAura = new HudEnergyAuraView(true, color, intensity, inZoneState, bodyReinforcementActive);
+    }
+
+    public void OpenAwakeningScreen(
+        CharacterOriginKind origin,
+        string? clanId,
+        PowerGrade grade,
+        IReadOnlyList<string> individualityIds,
+        int reserve,
+        int output,
+        int control)
+    {
+        var origDef = Content.OriginsAndClans.Origins.FirstOrDefault(o => o.Origin == origin);
+        var origName = origDef is not null ? Content.Glossary.Resolve(origDef.NameKey) : origin.ToString();
+        string? clanName = null;
+        if (!string.IsNullOrWhiteSpace(clanId))
+        {
+            var clan = Content.OriginsAndClans.Clans.FirstOrDefault(c => c.Id.Equals(clanId, StringComparison.Ordinal));
+            if (clan is not null) clanName = Content.Glossary.Resolve(clan.NameKey);
+        }
+
+        var indNames = individualityIds
+            .Select(id => Content.Individualities.TryGetValue(id, out var ind) ? Content.Glossary.Resolve(ind.NameKey) : id)
+            .ToList();
+
+        AwakeningScreen = new AwakeningScreenState(true, origin, origName, clanName, grade, indNames, reserve, output, control);
+    }
+
+    public void CloseAwakeningScreen()
+    {
+        if (AwakeningScreen is not null)
+            AwakeningScreen = AwakeningScreen with { IsOpen = false };
+    }
     public Dictionary<string, SecondaryMeterWireEntry> SecondaryMeters { get; } = new(StringComparer.Ordinal);
     public List<string> ActiveOverrideSkillBar { get; } = [];
     public bool IsSkillBarLockedByOverride { get; private set; }
