@@ -247,7 +247,9 @@ public sealed class TibiaClientHudState
     private double _lastConfirmedOrthoStepSec = 0.20;
     private double _nextMoveDispatchAllowedSec;
     private double _lastMoveDispatchAtSec = -10.0;
+    private double _firstStepFromStandstillAtSec = -10.0;
     private bool _isContinuousWalkPipelined;
+    private int _consecutiveAutoHoldSteps;
     private readonly Queue<double> _inFlightMoveSentAtSec = new();
     private GridDirection? _bufferedNextDirection;
 
@@ -620,7 +622,9 @@ public sealed class TibiaClientHudState
         ChatInputBuffer = string.Empty;
         _nextMoveDispatchAllowedSec = 0;
         _lastMoveDispatchAtSec = -10.0;
+        _firstStepFromStandstillAtSec = -10.0;
         _isContinuousWalkPipelined = false;
+        _consecutiveAutoHoldSteps = 0;
         _inFlightMoveSentAtSec.Clear();
         _bufferedNextDirection = null;
         CancelCrosshair();
@@ -683,6 +687,8 @@ public sealed class TibiaClientHudState
                     Splats.Clear();
                     _inFlightMoveSentAtSec.Clear();
                     _bufferedNextDirection = null;
+                    _consecutiveAutoHoldSteps = 0;
+                    _isContinuousWalkPipelined = false;
                 }
                 break;
 
@@ -985,25 +991,45 @@ public sealed class TibiaClientHudState
     /// <summary>
     /// Input Buffering / Pipelining:
     /// - Se a janela estiver aberta, despacha MoveStepIntentPacket imediatamente e atualiza Facing visual;
-    /// - Se o jogador pressionar uma direção no meio do passo, armazena 1 próximo passo no buffer para disparo automático
-    ///   75ms antes do término estimado (compensando 150ms RTT sem violar a autoridade do servidor!).
+    /// - Somente um NOVO toque de tecla (isFreshKeyPress = true) durante o passo armazena 1 próximo passo no buffer
+    ///   (ex.: virar esquina ou dar toque duplo), evitando que um toque simples de 1 SQM ande 2 SQMs ao soltar a tecla;
+    /// - Segurar a tecla continuamente (isFreshKeyPress = false) continua despachando sem travadas assim que a janela abre.
     /// </summary>
-    public MoveStepIntentPacket? RequestOrPumpBufferedMove(GridDirection? currentlyHeldOrTappedDir, double nowSec)
+    public MoveStepIntentPacket? RequestOrPumpBufferedMove(
+        GridDirection? currentlyHeldOrTappedDir,
+        double nowSec,
+        bool isFreshKeyPress = true)
     {
-        if (currentlyHeldOrTappedDir.HasValue)
+        if (currentlyHeldOrTappedDir.HasValue && isFreshKeyPress)
             _bufferedNextDirection = currentlyHeldOrTappedDir.Value;
 
-        if (!_bufferedNextDirection.HasValue)
+        if (!currentlyHeldOrTappedDir.HasValue)
+            _consecutiveAutoHoldSteps = 0;
+
+        if (!_bufferedNextDirection.HasValue && !currentlyHeldOrTappedDir.HasValue)
         {
             if (_isContinuousWalkPipelined && nowSec - _lastMoveDispatchAtSec > _lastConfirmedOrthoStepSec + 0.08)
+            {
                 _isContinuousWalkPipelined = false;
+                _consecutiveAutoHoldSteps = 0;
+            }
             return null;
         }
 
         if (nowSec < _nextMoveDispatchAllowedSec)
             return null;
 
-        var dir = _bufferedNextDirection.Value;
+        // Ao sair do repouso segurando a mesma tecla (sem novo toque), exige uma folga mínima de toque-vs-segurar (~155ms)
+        // para que um toque normal de 1 SQM (60–145ms) nunca dispare um 2º passo acidental antes da tecla ser solta.
+        if (!_bufferedNextDirection.HasValue && !isFreshKeyPress && _consecutiveAutoHoldSteps == 0)
+        {
+            var tapVsHoldGuardSec = Math.Min(0.155, _lastConfirmedOrthoStepSec * 0.85);
+            if (nowSec - _firstStepFromStandstillAtSec < tapVsHoldGuardSec)
+                return null;
+        }
+
+        var isAutoHold = !_bufferedNextDirection.HasValue && !isFreshKeyPress;
+        var dir = (_bufferedNextDirection ?? currentlyHeldOrTappedDir)!.Value;
         _bufferedNextDirection = null;
 
         if (Entities.TryGetValue(SelfEntityId, out var self))
@@ -1013,6 +1039,17 @@ public sealed class TibiaClientHudState
         var cadenceSec = _isContinuousWalkPipelined
             ? Math.Max(0.085, expectedStepSec)
             : Math.Max(0.085, expectedStepSec - LatencyPipelineLookaheadSec);
+
+        if (!_isContinuousWalkPipelined)
+        {
+            _firstStepFromStandstillAtSec = nowSec;
+            _consecutiveAutoHoldSteps = 0;
+        }
+        else if (isAutoHold)
+        {
+            _consecutiveAutoHoldSteps++;
+        }
+
         _isContinuousWalkPipelined = true;
         _lastMoveDispatchAtSec = nowSec;
         _nextMoveDispatchAllowedSec = nowSec + cadenceSec;

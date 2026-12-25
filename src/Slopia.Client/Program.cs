@@ -480,7 +480,15 @@ public sealed class SlopiaRealtimeGame : Game
             };
         }
 
-        var movePkt = _hud.RequestOrPumpBufferedMove(desiredDir, _nowSec);
+        var isFreshMovePress =
+            IsNewKeyPress(kb, Keys.W) || IsNewKeyPress(kb, Keys.Up) ||
+            IsNewKeyPress(kb, Keys.S) || IsNewKeyPress(kb, Keys.Down) ||
+            IsNewKeyPress(kb, Keys.A) || IsNewKeyPress(kb, Keys.Left) ||
+            IsNewKeyPress(kb, Keys.D) || IsNewKeyPress(kb, Keys.Right) ||
+            IsNewKeyPress(kb, Keys.Q) || IsNewKeyPress(kb, Keys.E) ||
+            IsNewKeyPress(kb, Keys.Z) || IsNewKeyPress(kb, Keys.C);
+
+        var movePkt = _hud.RequestOrPumpBufferedMove(desiredDir, _nowSec, isFreshMovePress);
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 

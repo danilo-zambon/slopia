@@ -820,4 +820,64 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             Assert.Equal(64, uh);
         }
     }
+
+    [Fact]
+    public void MovementInput_SingleTapNeverWalksTwoSqms_WhileHoldingStillWalksSmoothly()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var hud = new TibiaClientHudState(content);
+        hud.ApplyServerPacket(new EnterWorldPacket(1, 1, 20, new TileCoord(10, 10, 0), content.ContentHash), 0.0);
+        hud.ApplyServerPacket(new EntitySpawnPacket(1, "Hero", false, new TileCoord(10, 10, 0), GridDirection.South, 128, 1, 1, 100, 100), 0.0);
+
+        // 1. Toque simples de 120ms na tecla D (60 FPS): 1 frame fresh + 7 frames ainda segurando + solta
+        var sentCount = 0;
+        var first = hud.RequestOrPumpBufferedMove(GridDirection.East, nowSec: 0.000, isFreshKeyPress: true);
+        Assert.NotNull(first);
+        sentCount++;
+
+        // Servidor confirma passo #1 em 25ms (localhost)
+        hud.ApplyServerPacket(new EntityStepPacket(1, new TileCoord(10, 10, 0), new TileCoord(11, 10, 0), GridDirection.East, 4), nowSec: 0.025);
+
+        // Finger ainda sobre a tecla até 120ms (isFreshKeyPress = false)
+        for (var ms = 16; ms <= 120; ms += 16)
+        {
+            if (hud.RequestOrPumpBufferedMove(GridDirection.East, nowSec: ms / 1000.0, isFreshKeyPress: false) is not null)
+                sentCount++;
+        }
+
+        // Jogador solta a tecla em 125ms e espera até 400ms -> NUNCA pode disparar um 2º passo fantasma!
+        for (var ms = 136; ms <= 400; ms += 16)
+        {
+            if (hud.RequestOrPumpBufferedMove(null, nowSec: ms / 1000.0, isFreshKeyPress: false) is not null)
+                sentCount++;
+        }
+        Assert.Equal(1, sentCount);
+
+        // 2. Segurar a tecla continuamente (0.500s -> 1.000s) deve continuar andando de forma fluida e parar sem passo extra ao soltar!
+        var continuousCount = 0;
+        var s1 = hud.RequestOrPumpBufferedMove(GridDirection.South, nowSec: 0.500, isFreshKeyPress: true);
+        Assert.NotNull(s1);
+        continuousCount++;
+        hud.ApplyServerPacket(new EntityStepPacket(1, new TileCoord(11, 10, 0), new TileCoord(11, 11, 0), GridDirection.South, 4), nowSec: 0.520);
+
+        for (var ms = 516; ms <= 950; ms += 16)
+        {
+            var pkt = hud.RequestOrPumpBufferedMove(GridDirection.South, nowSec: ms / 1000.0, isFreshKeyPress: false);
+            if (pkt is not null)
+            {
+                continuousCount++;
+                hud.ApplyServerPacket(new EntityStepPacket(1, new TileCoord(11, 10 + continuousCount - 1, 0), new TileCoord(11, 10 + continuousCount, 0), GridDirection.South, 4), nowSec: (ms + 20) / 1000.0);
+            }
+        }
+        Assert.True(continuousCount >= 3, $"Segurar a tecla deve caminhar continuamente (enviados={continuousCount}).");
+
+        // Solta a tecla -> nenhum passo extra depois de soltar!
+        var countAtRelease = continuousCount;
+        for (var ms = 966; ms <= 1400; ms += 16)
+        {
+            if (hud.RequestOrPumpBufferedMove(null, nowSec: ms / 1000.0, isFreshKeyPress: false) is not null)
+                continuousCount++;
+        }
+        Assert.Equal(countAtRelease, continuousCount);
+    }
 }
