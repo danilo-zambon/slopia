@@ -46,6 +46,19 @@ public sealed class HotbarSlotConfigModalController
         IsCapturingKey = false;
     }
 
+    public string? GetHoveredSkillId(MouseState mouse)
+    {
+        if (!IsOpen)
+            return null;
+        for (var i = 0; i < _optionHits.Count; i++)
+        {
+            var opt = _optionHits[i];
+            if (opt.Kind == HotbarSlotKind.Skill && opt.Rect.Contains(mouse.X, mouse.Y))
+                return opt.TargetId;
+        }
+        return null;
+    }
+
     public IWirePacket? HandleInput(
         KeyboardState kb,
         KeyboardState prevKb,

@@ -593,4 +593,24 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.AllocatedTreeNodes.OrderBy(id => id, StringComparer.Ordinal).ToList(),
                 tree.VisibleBridgesById.Keys.OrderBy(id => id, StringComparer.Ordinal).ToList())));
     }
+
+    private static int CountAllocatedUpgradesForSkill(LiveActorState actor, string skillId)
+    {
+        var tree = actor.AssembledTree;
+        if (tree is null || actor.AllocatedTreeNodes.Count == 0 || string.IsNullOrWhiteSpace(skillId))
+            return 0;
+
+        var needle = $"skill:{skillId}|";
+        var count = 0;
+        foreach (var nodeId in actor.AllocatedTreeNodes)
+        {
+            if (tree.NodesById.TryGetValue(nodeId, out var node) &&
+                !string.IsNullOrWhiteSpace(node.TargetModifierTag) &&
+                node.TargetModifierTag.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
 }

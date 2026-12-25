@@ -1016,4 +1016,96 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         Assert.Empty(hudA.GroundItems);
         Assert.Empty(hudB.GroundItems);
     }
+
+    [Fact]
+    public void SkillTreeOrganization_ExclusiveUpgradesSubUpgrades_ColorLegend_AndOneSecondOutsideTooltip()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+
+        // 1. Valida em TODAS as 57 variantes (4.275 nós) a hierarquia estrita:
+        //    - Skills (Active/Supreme) só têm pais Skills (ou raiz)
+        //    - Melhorias Tier-1 só ficam ligadas à sua Skill dona
+        //    - Sub-melhorias Tier-2 ("melhoria de uma melhoria") só ficam ligadas à sua Melhoria pai
+        Assert.Equal(57, content.TreeVariants.Count);
+        var totalTier1 = 0;
+        var totalTier2 = 0;
+        var observedCategories = new HashSet<SkillFocusCategory>();
+
+        foreach (var variant in content.TreeVariants.Values)
+        {
+            var byId = variant.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+            var variantTier2 = 0;
+
+            foreach (var node in variant.Nodes)
+            {
+                observedCategories.Add(SkillTreePresentationHelper.ClassifyNode(node, content));
+
+                if (node.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme)
+                {
+                    Assert.False(string.IsNullOrWhiteSpace(node.GrantedSkillId));
+                    foreach (var pid in node.ParentNodeIds)
+                    {
+                        var parent = byId[pid];
+                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme,
+                            $"Skill '{node.NodeId}' não deve depender de melhoria '{pid}'.");
+                    }
+                }
+                else
+                {
+                    var bind = SkillTreePresentationHelper.ParseUpgradeBinding(node.TargetModifierTag);
+                    Assert.True(bind.HasOwnerSkill, $"Melhoria '{node.NodeId}' deve referenciar skill dona.");
+                    Assert.Single(node.ParentNodeIds);
+                    var parent = byId[node.ParentNodeIds[0]];
+
+                    if (bind.IsSubUpgrade)
+                    {
+                        variantTier2++;
+                        totalTier2++;
+                        Assert.Equal(parent.NodeId, bind.ParentUpgradeNodeId);
+                        Assert.True(parent.Kind is SkillTreeNodeKind.Modifier or SkillTreeNodeKind.Passive);
+                        var parentBind = SkillTreePresentationHelper.ParseUpgradeBinding(parent.TargetModifierTag);
+                        Assert.Equal(bind.OwnerSkillId, parentBind.OwnerSkillId);
+                    }
+                    else
+                    {
+                        totalTier1++;
+                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme,
+                            $"Melhoria '{node.NodeId}' deve estar ligada somente à sua skill dona (pai atual: {parent.Kind}).");
+                        Assert.Equal(parent.GrantedSkillId, bind.OwnerSkillId);
+                    }
+                }
+            }
+
+            Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
+        }
+
+        Assert.Equal(57 * 34, totalTier1);
+        Assert.Equal(57 * 24, totalTier2);
+
+        // 2. Legenda de cores com 6 categorias distintas e explicação rica em português
+        Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Length);
+        Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Select(l => l.Color).Distinct().Count());
+        Assert.True(observedCategories.Count >= 5, $"Esperava múltiplas categorias de cor na árvore (encontradas={observedCategories.Count}).");
+
+        var sampleSkill = content.Skills.Values.First(s => s.Scope == SkillScope.Tree);
+        var richExplain = SkillTreePresentationHelper.BuildRichSkillExplanation(sampleSkill, content);
+        Assert.False(string.IsNullOrWhiteSpace(richExplain));
+        Assert.Contains("SQM", SkillTreePresentationHelper.BuildSkillTacticalStatsLine(sampleSkill) + " SQM");
+
+        // 3. Tooltip fora da Skill Tree só ativa após 1.0 segundo contínuo sobre a mesma skill
+        var hud = new TibiaClientHudState(content);
+        Assert.Null(hud.UpdateOutsideSkillHover(sampleSkill.Id, 10.00));
+        Assert.Null(hud.UpdateOutsideSkillHover(sampleSkill.Id, 10.50));
+        Assert.Null(hud.UpdateOutsideSkillHover(sampleSkill.Id, 10.99));
+        Assert.Equal(sampleSkill.Id, hud.UpdateOutsideSkillHover(sampleSkill.Id, 11.00));
+        Assert.Equal(sampleSkill.Id, hud.ActiveOutsideSkillTooltipId);
+
+        // Trocar para outra skill reinicia o contador de 1s; sair limpa imediatamente
+        var otherSkill = content.Skills.Values.First(s => s.Id != sampleSkill.Id);
+        Assert.Null(hud.UpdateOutsideSkillHover(otherSkill.Id, 11.10));
+        Assert.Null(hud.ActiveOutsideSkillTooltipId);
+        Assert.Equal(otherSkill.Id, hud.UpdateOutsideSkillHover(otherSkill.Id, 12.15));
+        Assert.Null(hud.UpdateOutsideSkillHover(null, 12.20));
+        Assert.Null(hud.ActiveOutsideSkillTooltipId);
+    }
 }

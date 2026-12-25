@@ -33,6 +33,19 @@ public sealed class AutoCombatModalController
 
     private readonly List<(Rectangle UpRect, Rectangle DownRect, Rectangle RemoveRect, int Index, string SkillId)> _queueRowHits = [];
     private readonly List<(Rectangle AddRect, string SkillId)> _availRowHits = [];
+    private readonly List<(Rectangle RowRect, string SkillId)> _skillHoverHits = [];
+
+    public string? GetHoveredSkillId(MouseState mouse)
+    {
+        if (!IsOpen)
+            return null;
+        for (var i = 0; i < _skillHoverHits.Count; i++)
+        {
+            if (_skillHoverHits[i].RowRect.Contains(mouse.X, mouse.Y))
+                return _skillHoverHits[i].SkillId;
+        }
+        return null;
+    }
 
     public void Toggle()
     {
@@ -128,6 +141,7 @@ public sealed class AutoCombatModalController
 
         _queueRowHits.Clear();
         _availRowHits.Clear();
+        _skillHoverHits.Clear();
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 175));
 
         var pw = Math.Min(940, Math.Max(760, viewportW - 60));
@@ -227,6 +241,7 @@ public sealed class AutoCombatModalController
                 var downRect = new Rectangle(remRect.X - 30, rowRect.Y + 4, 26, 26);
                 var upRect = new Rectangle(downRect.X - 30, rowRect.Y + 4, 26, 26);
                 _queueRowHits.Add((upRect, downRect, remRect, qIdx, sid));
+                _skillHoverHits.Add((rowRect, sid));
 
                 DrawSmallButton(sb, font, sprites, upRect, "^", mouse);
                 DrawSmallButton(sb, font, sprites, downRect, "v", mouse);
@@ -261,6 +276,7 @@ public sealed class AutoCombatModalController
 
                 var addRect = new Rectangle(rowRect.Right - 58, rowRect.Y + 6, 52, 28);
                 _availRowHits.Add((addRect, sid));
+                _skillHoverHits.Add((rowRect, sid));
                 DrawSmallButton(sb, font, sprites, addRect, "+ADD", mouse, positive: true);
             }
         }

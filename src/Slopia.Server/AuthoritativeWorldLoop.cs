@@ -1677,11 +1677,15 @@ public sealed partial class AuthoritativeWorldLoop
 
         var exhaustDef = content.ExhaustGroups[skill.ExhaustGroupId];
         var exhaustTicks = SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
-        var flatCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
+        var boundSkillUpgrades = CountAllocatedUpgradesForSkill(actor, skill.Id);
+        var flatCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs + (boundSkillUpgrades * 30);
         var baseCdAfterFlat = Math.Max(100, skill.CooldownMs - flatCdrMs);
         var effectiveCooldownMs = (int)Math.Max(100, Math.Round(baseCdAfterFlat * (1.0 - Math.Clamp(actor.ItemSynergyCooldownReductionRatio, 0.0, 0.45))));
         var cooldownTicks = SimClock.MsToTicks(effectiveCooldownMs);
         var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
+
+        if (boundSkillUpgrades > 0)
+            actor.NextCastPotencyAmplifier = Math.Max(1.0, actor.NextCastPotencyAmplifier) * (1.0 + (boundSkillUpgrades * 0.04));
 
         // Efeitos passivos de conjuração da árvore (Escudo ao Conjurar / Impulso Tático)
         if (IsHumanPlayer(actor))

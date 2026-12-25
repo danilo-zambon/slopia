@@ -144,6 +144,11 @@ public sealed class TibiaClientHudState
     public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
     public string? RedScreenAlertText { get; private set; }
     public double RedScreenAlertUntilSec { get; private set; }
+
+    public const double SkillTooltipHoverDelaySec = 1.0;
+    private string? _hoveredOutsideSkillId;
+    private double _hoveredOutsideSkillSinceSec;
+    public string? ActiveOutsideSkillTooltipId { get; private set; }
     public Dictionary<TileCoord, TerrainTileKind> ExploredMinimap { get; } = [];
     public Dictionary<EquipmentSlotKind, InventoryItemWireEntry> EquippedSlots { get; } = [];
     public List<InventoryItemWireEntry> BackpackItems { get; } = [];
@@ -601,6 +606,33 @@ public sealed class TibiaClientHudState
         ArmedCrosshairItemId = null;
     }
 
+    /// <summary>
+    /// Rastreia o tempo de hover sobre uma skill fora da Skill Tree (Hotbar, Combate Automático, etc.).
+    /// Libera ActiveOutsideSkillTooltipId somente após 1.0 segundo contínuo sobre a mesma skill.
+    /// </summary>
+    public string? UpdateOutsideSkillHover(string? hoveredSkillId, double nowSec)
+    {
+        if (string.IsNullOrWhiteSpace(hoveredSkillId))
+        {
+            _hoveredOutsideSkillId = null;
+            ActiveOutsideSkillTooltipId = null;
+            return null;
+        }
+
+        if (!string.Equals(_hoveredOutsideSkillId, hoveredSkillId, StringComparison.Ordinal))
+        {
+            _hoveredOutsideSkillId = hoveredSkillId;
+            _hoveredOutsideSkillSinceSec = nowSec;
+            ActiveOutsideSkillTooltipId = null;
+            return null;
+        }
+
+        if (nowSec - _hoveredOutsideSkillSinceSec >= SkillTooltipHoverDelaySec)
+            ActiveOutsideSkillTooltipId = hoveredSkillId;
+
+        return ActiveOutsideSkillTooltipId;
+    }
+
     public void ResetSession()
     {
         InWorld = false;
@@ -611,6 +643,9 @@ public sealed class TibiaClientHudState
         GroundItems.Clear();
         RedScreenAlertText = null;
         RedScreenAlertUntilSec = 0;
+        _hoveredOutsideSkillId = null;
+        _hoveredOutsideSkillSinceSec = 0;
+        ActiveOutsideSkillTooltipId = null;
         ExploredMinimap.Clear();
         EquippedSlots.Clear();
         BackpackItems.Clear();

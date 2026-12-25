@@ -357,6 +357,24 @@ public sealed class SlopiaRealtimeGame : Game
             HandleRealtimeGameplayInput(kb, mouse);
         }
 
+        // Atualiza rastreador de hover de 1s sobre skills fora da Skill Tree (Hotbar, Auto-Combat, Config Hotbar)
+        string? hoveredOutsideSkill = null;
+        if (_hud.InWorld && !_skillTreeModal.IsOpen && !_settingsMenuOpen)
+        {
+            if (_hotbarConfigModal.IsOpen)
+                hoveredOutsideSkill = _hotbarConfigModal.GetHoveredSkillId(mouse);
+            else if (_autoCombatModal.IsOpen)
+                hoveredOutsideSkill = _autoCombatModal.GetHoveredSkillId(mouse);
+            else if (mouse.X >= 0 && mouse.X < CurrentMapWidth && mouse.Y >= CurrentMapHeight && mouse.Y < CurrentMapHeight + HotbarHeight)
+            {
+                var slotW = (CurrentMapWidth - 16) / 8;
+                var slotIdx = (mouse.X - 8) / Math.Max(1, slotW);
+                if (slotIdx is >= 0 and < 8 && slotIdx < _hud.Hotbar.Count && _hud.Hotbar[slotIdx].Kind == HotbarSlotKind.Skill)
+                    hoveredOutsideSkill = _hud.Hotbar[slotIdx].TargetId;
+            }
+        }
+        _hud.UpdateOutsideSkillHover(hoveredOutsideSkill, _nowSec);
+
         _prevKb = kb;
         _prevMouse = mouse;
         base.Update(gameTime);
@@ -929,11 +947,17 @@ public sealed class SlopiaRealtimeGame : Game
             DrawDraggedItemGhost(_sb, _font, _sprites);
 
             if (_skillTreeModal.IsOpen)
-                _skillTreeModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+                _skillTreeModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH, _nowSec);
             if (_autoCombatModal.IsOpen)
                 _autoCombatModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
             if (_hotbarConfigModal.IsOpen)
                 _hotbarConfigModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+
+            if (!_skillTreeModal.IsOpen && !_settingsMenuOpen && !string.IsNullOrEmpty(_hud.ActiveOutsideSkillTooltipId))
+            {
+                SkillTreePresentationHelper.DrawSkillHoverTooltip(
+                    _sb, _font, _sprites, _hud, _hud.ActiveOutsideSkillTooltipId, Mouse.GetState().Position, ViewportW, ViewportH);
+            }
         }
 
         if (_settingsMenuOpen)

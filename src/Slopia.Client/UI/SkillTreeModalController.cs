@@ -14,7 +14,9 @@ public readonly record struct RadialTreeNodePlacement(
     bool IsBridge,
     int PathIndex,
     SkillTreeNodeKind Kind,
-    SkillVisualSpec VisualSpec);
+    SkillVisualSpec VisualSpec,
+    SkillFocusCategory Category = SkillFocusCategory.MagicEnergyDamage,
+    bool IsSubUpgrade = false);
 
 /// <summary>
 /// Controlador e renderizador da janela modal interativa da Skill Tree Radial Unificada (estilo Path of Exile 2):
@@ -309,7 +311,8 @@ public sealed class SkillTreeModalController
         GpuSpriteCache sprites,
         TibiaClientHudState hud,
         int viewportW,
-        int viewportH)
+        int viewportH,
+        double nowSec = 0.0)
     {
         if (!IsOpen)
             return;
@@ -419,7 +422,8 @@ public sealed class SkillTreeModalController
         var allocatedSet = new HashSet<string>(tree.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
 
         DrawUnifiedRadialCanvas(sb, font, sprites, hud, tree, variantLookup, allocatedSet, mouse);
-        DrawDetailsPanel(sb, font, sprites, hud, detailRect, allocatedSet, mouse);
+        DrawCategoryLegend(sb, font, sprites, _canvasRect);
+        DrawDetailsPanel(sb, font, sprites, hud, detailRect, allocatedSet, mouse, nowSec);
 
         // Rodapé com controles
         var footer = "Ctrl+Scroll: Zoom | Clique do Scroll + Arrastar: Mover tela | Clique: Ver skill | Duplo clique/Dir.: Alocar | [R]: Centro";
@@ -485,11 +489,15 @@ public sealed class SkillTreeModalController
                 ResolveDepth(n.NodeId);
 
             // 2. Posiciona cada camada de profundidade herdando a coordenada lateral (lane) média dos pais
+            // e expandindo o raio automaticamente quando necessário para garantir 0 sobreposições!
             var laneById = new Dictionary<string, float>(StringComparer.Ordinal);
             var layers = entry.Variant.Nodes
                 .GroupBy(n => depthById[n.NodeId])
                 .OrderBy(g => g.Key)
                 .ToList();
+
+            var prevRadius = rootRadius - depthStep;
+            var sinHalfSector = MathF.Sin(sectorAngle * 0.5f);
 
             foreach (var layer in layers)
             {
@@ -502,37 +510,47 @@ public sealed class SkillTreeModalController
                             .Select(pid => laneById[pid])
                             .ToList();
                         var inheritedLane = parentLanes.Count > 0 ? parentLanes.Average() : 0f;
-                        return (Node: n, InheritedLane: inheritedLane);
+                        // Agrupa skill -> suas melhorias lado a lado na mesma faixa angular
+                        var kindOrder = n.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme ? 0 : 1;
+                        return (Node: n, InheritedLane: inheritedLane, KindOrder: kindOrder);
                     })
                     .OrderBy(x => x.InheritedLane)
+                    .ThenBy(x => x.KindOrder)
                     .ThenBy(x => x.Node.NodeId, StringComparer.Ordinal)
                     .ToList();
 
+                var count = nodesInLayer.Count;
+                var minRequiredSpacing = count <= 1 ? 0f : 44f;
+                var minRadiusForNonOverlap = count <= 1
+                    ? rootRadius
+                    : (((count - 1) * minRequiredSpacing) + 64f) / MathF.Max(0.25f, 2f * sinHalfSector);
+
                 var radius = depth == 0
                     ? rootRadius
-                    : firstBranchRadius + ((depth - 1) * depthStep);
+                    : MathF.Max(MathF.Max(firstBranchRadius, prevRadius + depthStep), minRadiusForNonOverlap);
+                prevRadius = radius;
 
-                var count = nodesInLayer.Count;
-                // Largura lateral disponível dentro do setor (mantém folga garantida entre caminhos vizinhos)
-                var maxHalfSectorChord = (radius * MathF.Sin(sectorAngle * 0.5f)) - 34f;
-                var desiredSpacing = count <= 1 ? 0f : Math.Clamp(58f + (depth * 1.4f), 54f, 82f);
+                var maxHalfSectorChord = (radius * sinHalfSector) - 28f;
+                var desiredSpacing = count <= 1 ? 0f : Math.Clamp(56f + (depth * 1.2f), 44f, 78f);
                 var totalSpan = (count - 1) * desiredSpacing;
                 if (totalSpan > maxHalfSectorChord * 2f && count > 1)
-                    desiredSpacing = Math.Max(40f, (maxHalfSectorChord * 2f) / (count - 1));
+                    desiredSpacing = Math.Max(42f, (maxHalfSectorChord * 2f) / (count - 1));
 
                 for (var j = 0; j < count; j++)
                 {
-                    var (node, _) = nodesInLayer[j];
+                    var (node, _, _) = nodesInLayer[j];
                     var centeredIndex = count == 1 ? 0f : j - ((count - 1) * 0.5f);
                     var lateralOffset = centeredIndex * desiredSpacing;
                     laneById[node.NodeId] = centeredIndex;
 
                     var pos = (dir * radius) + (perp * lateralOffset);
-                    var nodeRadius = GetNodeBaseRadius(node.Kind);
+                    var binding = SkillTreePresentationHelper.ParseUpgradeBinding(node.TargetModifierTag);
+                    var nodeRadius = GetNodeBaseRadius(node.Kind, binding.IsSubUpgrade);
+                    var category = SkillTreePresentationHelper.ClassifyNode(node, content);
                     var visual = ResolveNodeVisual(node, entry.Individuality.Id, pathIdx, content);
 
                     result[node.NodeId] = new RadialTreeNodePlacement(
-                        node.NodeId, pos, nodeRadius, IsBridge: false, pathIdx, node.Kind, visual);
+                        node.NodeId, pos, nodeRadius, IsBridge: false, pathIdx, node.Kind, visual, category, binding.IsSubUpgrade);
                 }
             }
         }
@@ -570,7 +588,7 @@ public sealed class SkillTreeModalController
 
             var visual = ResolveBridgeVisual(bridge);
             result[bid] = new RadialTreeNodePlacement(
-                bid, bridgePos, BaseRadius: 19f, IsBridge: true, pathIdx, SkillTreeNodeKind.Keystone, visual);
+                bid, bridgePos, BaseRadius: 17f, IsBridge: true, pathIdx, SkillTreeNodeKind.Keystone, visual, SkillFocusCategory.SummonDomainUtility, IsSubUpgrade: false);
         }
 
         return result;
@@ -629,19 +647,26 @@ public sealed class SkillTreeModalController
 
                     var bothAllocated = allocatedSet.Contains(node.NodeId) && allocatedSet.Contains(parentId);
                     var parentAllocated = allocatedSet.Contains(parentId);
-                    var lineCol = bothAllocated
-                        ? new Color(245, 208, 96)
-                        : parentAllocated
-                            ? new Color(75, 190, 230)
-                            : new Color(54, 60, 78);
+                    var isSkillBackbone = (node.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme) &&
+                        (parentPl.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme);
+                    var catCol = SkillTreePresentationHelper.GetCategoryColor(childPl.Category);
 
+                    var lineCol = bothAllocated
+                        ? new Color(250, 218, 102)
+                        : parentAllocated
+                            ? Color.Lerp(catCol, Color.White, 0.25f)
+                            : isSkillBackbone
+                                ? new Color(82, 92, 118)
+                                : catCol * 0.42f;
+
+                    var thickness = bothAllocated ? 3 : (isSkillBackbone ? 3 : 2);
                     DrawClippedLine(
                         sb,
                         sprites,
                         ToScreen(parentPl.WorldPosition),
                         childScreen,
                         lineCol,
-                        bothAllocated ? 3 : 2,
+                        thickness,
                         _canvasRect);
                 }
             }
@@ -708,25 +733,26 @@ public sealed class SkillTreeModalController
             var isSelected = string.Equals(_selectedId, pl.Id, StringComparison.Ordinal);
             var isHovered = Vector2.DistanceSquared(new Vector2(mouse.X, mouse.Y), screenPos) <= (screenR + 3f) * (screenR + 3f);
 
+            var catColor = SkillTreePresentationHelper.GetCategoryColor(pl.Category);
             var fill = isAllocated
-                ? new Color(36, 74, 46)
+                ? Color.Lerp(new Color(26, 32, 38), catColor, 0.36f)
                 : isAvailable
-                    ? (isHovered ? new Color(46, 86, 132) : new Color(28, 56, 92))
-                    : (isHovered ? new Color(42, 46, 62) : new Color(20, 23, 32));
+                    ? Color.Lerp(new Color(22, 26, 38), catColor, isHovered ? 0.38f : 0.24f)
+                    : Color.Lerp(new Color(16, 18, 26), catColor, isHovered ? 0.22f : 0.10f);
 
             var ringColor = isSelected
                 ? Color.White
                 : isAllocated
-                    ? new Color(248, 212, 98)
+                    ? catColor
                     : isAvailable
-                        ? new Color(90, 232, 255)
-                        : pl.IsBridge
-                            ? new Color(175, 115, 245)
-                            : GetKindColor(pl.Kind) * 0.78f;
+                        ? Color.Lerp(catColor, Color.White, 0.32f)
+                        : catColor * 0.62f;
 
-            // Halo externo quando selecionado ou com hover
+            // Halo externo dourado para nós alocados e branco/âmbar para selecionado/hover
+            if (isAllocated)
+                DrawCircleOrb(sb, sprites, screenPos, screenR + 2.5f, Color.Transparent, new Color(255, 218, 92), 1.0f);
             if (isSelected || isHovered)
-                DrawCircleOrb(sb, sprites, screenPos, screenR + 3f, Color.Transparent, isSelected ? Color.White : new Color(255, 226, 140), 1.0f);
+                DrawCircleOrb(sb, sprites, screenPos, screenR + (isAllocated ? 4.5f : 3f), Color.Transparent, isSelected ? Color.White : new Color(255, 234, 150), 1.0f);
 
             DrawCircleOrb(sb, sprites, screenPos, screenR, fill, ringColor, 1.0f);
 
@@ -745,6 +771,39 @@ public sealed class SkillTreeModalController
         }
     }
 
+    /// <summary>
+    /// Desenha a legenda de cores por foco/categoria no canto inferior esquerdo da Skill Tree.
+    /// </summary>
+    private static void DrawCategoryLegend(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, Rectangle canvasRect)
+    {
+        var items = SkillTreePresentationHelper.LegendItems;
+        var rowH = Math.Max(16, font.LineHeight(1) + 4);
+        var boxW = 228;
+        var boxH = 26 + (items.Length * rowH) + 36;
+        var lx = canvasRect.X + 10;
+        var ly = canvasRect.Bottom - boxH - 10;
+        if (ly < canvasRect.Y + 8)
+            return;
+
+        DrawPanel(sb, sprites, lx, ly, boxW, boxH, new Color(14, 16, 24, 232), new Color(165, 140, 82));
+        font.DrawOutlined(sb, "LEGENDA DA ARVORE", lx + 10, ly + 7, new Color(255, 226, 140), scale: 1);
+
+        var y = ly + 25;
+        foreach (var item in items)
+        {
+            sb.Draw(sprites.CircleFilled, new Rectangle(lx + 10, y + 1, 11, 11), item.Color);
+            sb.Draw(sprites.CircleRing, new Rectangle(lx + 10, y + 1, 11, 11), Color.White);
+            font.DrawOutlined(sb, $"{item.ColorName}: {item.ShortLabel}", lx + 27, y, item.Color, scale: 1);
+            y += rowH;
+        }
+
+        sb.Draw(sprites.WhitePixel, new Rectangle(lx + 8, y + 2, boxW - 16, 1), new Color(75, 82, 102));
+        y += 6;
+        font.DrawOutlined(sb, "Grande: Skill | Media: Melhoria", lx + 10, y, new Color(195, 205, 225), scale: 1);
+        y += 14;
+        font.DrawOutlined(sb, "Pequena: Sub-melhoria | Halo Ouro: Aloc.", lx + 10, y, new Color(255, 222, 110), scale: 1);
+    }
+
     private void DrawDetailsPanel(
         SpriteBatch sb,
         TibiaMiniFont font,
@@ -752,83 +811,144 @@ public sealed class SkillTreeModalController
         TibiaClientHudState hud,
         Rectangle rect,
         HashSet<string> allocatedSet,
-        MouseState mouse)
+        MouseState mouse,
+        double nowSec)
     {
         var x = rect.X + 14;
-        var y = rect.Y + 14;
+        var y = rect.Y + 12;
         var maxTextW = rect.Width - 28;
-        var contentBottomLimit = rect.Bottom - 62;
+        var contentBottomLimit = rect.Bottom - 58;
 
-        font.DrawOutlined(sb, "DETALHES DA SKILL", x, y, new Color(255, 224, 140), scale: 2);
-        y += 28;
+        font.DrawOutlined(sb, "DETALHES & PREVIEW", x, y, new Color(255, 224, 140), scale: 2);
+        y += 26;
 
-        if (_selectedId is null)
+        // Se nenhum nó estiver clicado, mostra o nó sob o mouse em tempo real
+        var inspectedId = _selectedId;
+        if (inspectedId is null && _canvasRect.Contains(mouse.X, mouse.Y))
         {
-            DrawWrappedText(sb, font, "Clique em uma bolinha da arvore para ler a descricao completa e alocar pontos.", x, ref y, maxTextW, new Color(200, 212, 232), scale: 2, maxY: contentBottomLimit);
-            y += 14;
-            font.DrawOutlined(sb, "CONTROLES:", x, y, new Color(245, 210, 115), scale: 2);
-            y += 24;
-            DrawWrappedText(sb, font, "Ctrl + Scroll: Zoom", x, ref y, maxTextW, new Color(150, 235, 255), scale: 2, maxY: contentBottomLimit);
-            DrawWrappedText(sb, font, "Clique Scroll + Arrastar: Mover", x, ref y, maxTextW, new Color(150, 235, 255), scale: 2, maxY: contentBottomLimit);
+            var pt = new Vector2(mouse.X, mouse.Y);
+            for (var i = _renderedNodes.Count - 1; i >= 0; i--)
+            {
+                var (nid, c, r, _) = _renderedNodes[i];
+                var hr = MathF.Max(10f, r + 3f);
+                if (Vector2.DistanceSquared(pt, c) <= hr * hr)
+                {
+                    inspectedId = nid;
+                    break;
+                }
+            }
+        }
+
+        if (inspectedId is null)
+        {
+            DrawWrappedText(sb, font, "Clique ou passe o mouse em qualquer no da arvore para assistir o preview animado da skill e ver todos os detalhes.", x, ref y, maxTextW, new Color(200, 212, 232), scale: 1, maxY: contentBottomLimit);
             y += 10;
-            font.DrawOutlined(sb, "CORES DOS NOS:", x, y, new Color(245, 210, 115), scale: 2);
-            y += 24;
-            font.DrawOutlined(sb, "Ouro: Alocado", x, y, new Color(255, 224, 110), scale: 2); y += 22;
-            font.DrawOutlined(sb, "Ciano: Disponivel", x, y, new Color(100, 230, 255), scale: 2); y += 22;
-            font.DrawOutlined(sb, "Escuro: Bloqueado", x, y, new Color(160, 168, 185), scale: 2);
+            font.DrawOutlined(sb, "ORGANIZACAO DA ARVORE:", x, y, new Color(245, 210, 115), scale: 1);
+            y += 18;
+            DrawWrappedText(sb, font, "- Skills se conectam apenas a outras Skills.", x, ref y, maxTextW, new Color(175, 225, 255), scale: 1, maxY: contentBottomLimit);
+            DrawWrappedText(sb, font, "- Melhorias ficam ligadas SOMENTE a skill que aprimoram.", x, ref y, maxTextW, new Color(160, 245, 195), scale: 1, maxY: contentBottomLimit);
+            DrawWrappedText(sb, font, "- Sub-melhorias ficam ligadas SOMENTE a melhoria pai.", x, ref y, maxTextW, new Color(255, 225, 140), scale: 1, maxY: contentBottomLimit);
+            y += 10;
+            font.DrawOutlined(sb, "CONTROLES:", x, y, new Color(245, 210, 115), scale: 1);
+            y += 18;
+            DrawWrappedText(sb, font, "Ctrl + Scroll: Zoom | Scroll + Arrastar: Mover | [R]: Centro", x, ref y, maxTextW, new Color(150, 235, 255), scale: 1, maxY: contentBottomLimit);
             return;
         }
 
-        var nodeDef = FindNode(hud, _selectedId);
-        var bridgeDef = nodeDef is null ? FindBridge(hud, _selectedId) : null;
+        var nodeDef = FindNode(hud, inspectedId);
+        var bridgeDef = nodeDef is null ? FindBridge(hud, inspectedId) : null;
+        var selfOutfit = hud.Entities.GetValueOrDefault(hud.SelfEntityId)?.OutfitId ?? (ushort)128;
 
         if (nodeDef is not null)
         {
-            var visual = ResolveNodeVisual(nodeDef, string.Empty, pathIndex: -1, hud.Content);
-            var previewRect = new Rectangle(x, y, 52, 52);
-            DrawPanel(sb, sprites, previewRect.X, previewRect.Y, previewRect.Width, previewRect.Height, new Color(16, 19, 28), GetKindColor(nodeDef.Kind));
-            sb.Draw(sprites.GetProceduralSkillVfxSheet(visual), new Rectangle(previewRect.X + 4, previewRect.Y + 4, 44, 44), new Rectangle(0, 0, 64, 64), Color.White);
+            var category = SkillTreePresentationHelper.ClassifyNode(nodeDef, hud.Content);
+            var catColor = SkillTreePresentationHelper.GetCategoryColor(category);
+            var binding = SkillTreePresentationHelper.ParseUpgradeBinding(nodeDef.TargetModifierTag);
 
-            var titleX = previewRect.Right + 10;
-            var titleW = maxTextW - 62;
-            var titleY = y;
+            SpatialSkillDefinition? previewSkill = null;
+            if (!string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId))
+                hud.Content.Skills.TryGetValue(nodeDef.GrantedSkillId, out previewSkill);
+            else if (binding.HasOwnerSkill)
+                hud.Content.Skills.TryGetValue(binding.OwnerSkillId!, out previewSkill);
+
+            // Título + Categoria
             var title = hud.Content.Glossary.Resolve(nodeDef.NameKey);
-            DrawWrappedText(sb, font, title, titleX, ref titleY, titleW, Color.White, scale: 2, maxY: contentBottomLimit);
-            y = Math.Max(previewRect.Bottom + 10, titleY + 6);
+            DrawWrappedText(sb, font, title, x, ref y, maxTextW, Color.White, scale: 2, maxY: contentBottomLimit);
+            y += 2;
 
-            font.DrawOutlined(sb, $"{TranslateKind(nodeDef.Kind)} | Tier {nodeDef.Tier}", x, y, GetKindColor(nodeDef.Kind), scale: 2);
-            y += 22;
-            font.DrawOutlined(sb, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel}", x, y, new Color(215, 225, 240), scale: 2);
-            y += 26;
+            var roleTag = nodeDef.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme
+                ? TranslateKind(nodeDef.Kind)
+                : binding.IsSubUpgrade
+                    ? "Melhoria de Melhoria"
+                    : "Melhoria de Skill";
+            font.DrawOutlined(sb, $"{roleTag} | {SkillTreePresentationHelper.GetCategoryLabel(category)}", x, y, catColor, scale: 1);
+            y += 16;
+            font.DrawOutlined(sb, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel} | Tier {nodeDef.Tier}", x, y, new Color(205, 218, 236), scale: 1);
+            y += 18;
 
-            var desc = hud.Content.Glossary.Resolve(nodeDef.DescriptionKey);
-            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(210, 220, 236), scale: 2, maxY: contentBottomLimit);
-            y += 10;
-
-            if (!string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 18)
+            // Pequeno Vídeo / Preview Animado em Tempo Real da Skill (e do efeito da melhoria!)
+            if (previewSkill is not null && y + 114 < contentBottomLimit)
             {
-                var skName = hud.Content.Skills.TryGetValue(nodeDef.GrantedSkillId, out var sk)
-                    ? hud.Content.Glossary.Resolve(sk.NameKey)
-                    : nodeDef.GrantedSkillId;
-                DrawWrappedText(sb, font, $"Skill Ativa: {skName}", x, ref y, maxTextW, new Color(255, 202, 118), scale: 2, maxY: contentBottomLimit);
-                y += 6;
+                var previewH = Math.Clamp((rect.Height / 5), 104, 128);
+                var previewRect = new Rectangle(x, y, maxTextW, previewH);
+                SkillTreePresentationHelper.DrawAnimatedSkillPreview(
+                    sb, font, sprites, hud.Content, previewRect, previewSkill, binding.EffectTag, selfOutfit, nowSec);
+                y = previewRect.Bottom + 8;
             }
 
-            var effectLabel = DescribeMechanicalEffectTag(nodeDef.TargetModifierTag);
-            if (!string.IsNullOrEmpty(effectLabel) && y < contentBottomLimit - 18)
+            // Vínculo hierárquico explícito (qual skill ou melhoria pai este nó aprimora)
+            if (binding.IsSubUpgrade && !string.IsNullOrWhiteSpace(binding.ParentUpgradeNodeId) && y < contentBottomLimit - 16)
             {
-                DrawWrappedText(sb, font, $"Efeito: {effectLabel}", x, ref y, maxTextW, new Color(130, 242, 195), scale: 2, maxY: contentBottomLimit);
-                y += 6;
+                var pNode = FindNode(hud, binding.ParentUpgradeNodeId);
+                var pName = pNode is not null ? hud.Content.Glossary.Resolve(pNode.NameKey) : binding.ParentUpgradeNodeId;
+                DrawWrappedText(sb, font, $"Aprimora melhoria: {pName}", x, ref y, maxTextW, new Color(255, 224, 130), scale: 1, maxY: contentBottomLimit);
+                y += 3;
+            }
+            if (previewSkill is not null && string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 16)
+            {
+                var ownerName = hud.Content.Glossary.Resolve(previewSkill.NameKey);
+                DrawWrappedText(sb, font, $"Exclusivo da skill: {ownerName}", x, ref y, maxTextW, new Color(135, 235, 255), scale: 1, maxY: contentBottomLimit);
+                y += 3;
             }
 
-            if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F1}% Potencia Skill", x, y, new Color(255, 210, 110), scale: 2); y += 20; }
-            if (nodeDef.CooldownReductionMs > 0 && y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 2); y += 20; }
+            // Explicação rica em português do que a skill / melhoria faz!
+            if (previewSkill is not null && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId))
+            {
+                var stats = SkillTreePresentationHelper.BuildSkillTacticalStatsLine(previewSkill);
+                DrawWrappedText(sb, font, stats, x, ref y, maxTextW, new Color(255, 218, 125), scale: 1, maxY: contentBottomLimit);
+                y += 4;
+                var richExplain = SkillTreePresentationHelper.BuildRichSkillExplanation(previewSkill, hud.Content);
+                DrawWrappedText(sb, font, richExplain, x, ref y, maxTextW, new Color(220, 230, 245), scale: 1, maxY: contentBottomLimit);
+            }
+            else
+            {
+                var desc = hud.Content.Glossary.Resolve(nodeDef.DescriptionKey);
+                DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(220, 230, 245), scale: 1, maxY: contentBottomLimit);
+                var effectLabel = DescribeMechanicalEffectTag(nodeDef.TargetModifierTag);
+                if (!string.IsNullOrEmpty(effectLabel) && y < contentBottomLimit - 16)
+                {
+                    y += 4;
+                    DrawWrappedText(sb, font, $"Efeito: {effectLabel}", x, ref y, maxTextW, new Color(130, 245, 195), scale: 1, maxY: contentBottomLimit);
+                }
+            }
+
+            if (nodeDef.DamageMultiplierBonus > 0.0001 && y < contentBottomLimit - 16)
+            {
+                y += 3;
+                font.DrawOutlined(sb, $"+{nodeDef.DamageMultiplierBonus * 100.0:F1}% Potencia", x, y, new Color(255, 210, 110), scale: 1);
+                y += 16;
+            }
+            if (nodeDef.CooldownReductionMs > 0 && y < contentBottomLimit - 16)
+            {
+                font.DrawOutlined(sb, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, y, new Color(165, 235, 255), scale: 1);
+                y += 16;
+            }
 
             // Botões rápidos de equipar na Hotbar quando a skill ativa já está alocada
-            if (allocatedSet.Contains(nodeDef.NodeId) && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 54)
+            if (allocatedSet.Contains(nodeDef.NodeId) && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 58)
             {
                 _equipHotbarSkillId = nodeDef.GrantedSkillId;
-                y += 8;
+                y += 6;
                 font.DrawOutlined(sb, "EQUIPAR NA HOTBAR:", x, y, new Color(255, 224, 140), scale: 1);
                 y += 16;
                 var slotBtnW = Math.Max(32, (maxTextW - 21) / 4);
@@ -837,8 +957,8 @@ public sealed class SkillTreeModalController
                     var col = s % 4;
                     var row = s / 4;
                     var bx = x + (col * (slotBtnW + 7));
-                    var by = y + (row * 28);
-                    var bRect = new Rectangle(bx, by, slotBtnW, 24);
+                    var by = y + (row * 26);
+                    var bRect = new Rectangle(bx, by, slotBtnW, 22);
                     _equipHotbarBtnRects[s] = bRect;
                     var isBoundHere = s < hud.Hotbar.Count &&
                         hud.Hotbar[s].Kind == HotbarSlotKind.Skill &&
@@ -851,7 +971,7 @@ public sealed class SkillTreeModalController
                         ? TibiaClientHudState.FormatKeyLabel(hud.Hotbar[s].BoundKey == Keys.None ? TibiaClientHudState.GetDefaultHotbarKey(s) : hud.Hotbar[s].BoundKey)
                         : $"F{s + 1}";
                     var lblW = font.MeasureWidth(keyLbl, 1);
-                    font.DrawOutlined(sb, keyLbl, bRect.X + ((bRect.Width - lblW) / 2), bRect.Y + 7,
+                    font.DrawOutlined(sb, keyLbl, bRect.X + ((bRect.Width - lblW) / 2), bRect.Y + 6,
                         isBoundHere ? new Color(165, 255, 185) : Color.White, scale: 1);
                 }
             }
@@ -861,41 +981,48 @@ public sealed class SkillTreeModalController
             var title = hud.Content.Glossary.Resolve(bridgeDef.NameKey);
             DrawWrappedText(sb, font, $"[PONTE] {title}", x, ref y, maxTextW, new Color(150, 240, 255), scale: 2, maxY: contentBottomLimit);
             y += 6;
-            font.DrawOutlined(sb, $"Custo: {bridgeDef.PointCost}pt | Nv.{bridgeDef.RequiredLevel}", x, y, new Color(215, 225, 240), scale: 2);
-            y += 26;
+            font.DrawOutlined(sb, $"Custo: {bridgeDef.PointCost}pt | Nv.{bridgeDef.RequiredLevel}", x, y, new Color(215, 225, 240), scale: 1);
+            y += 18;
             var desc = hud.Content.Glossary.Resolve(bridgeDef.DescriptionKey);
-            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(210, 220, 236), scale: 2, maxY: contentBottomLimit);
-            y += 10;
-            if (y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"Combo: +{bridgeDef.ComboBonusMultiplier * 100.0:F0}%", x, y, new Color(255, 215, 110), scale: 2); y += 22; }
-            if (y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"CD Interno: {bridgeDef.InternalCooldownMs}ms", x, y, new Color(165, 235, 255), scale: 2); }
+            DrawWrappedText(sb, font, desc, x, ref y, maxTextW, new Color(210, 220, 236), scale: 1, maxY: contentBottomLimit);
+            y += 8;
+            if (y < contentBottomLimit - 18) { font.DrawOutlined(sb, $"Combo: +{bridgeDef.ComboBonusMultiplier * 100.0:F0}% | CD: {bridgeDef.InternalCooldownMs}ms", x, y, new Color(255, 215, 110), scale: 1); }
         }
 
-        // Status / Botão de alocação na base do painel de detalhes
-        var btnY = rect.Bottom - 50;
-        if (allocatedSet.Contains(_selectedId))
+        // Status / Botão de alocação na base do painel de detalhes (quando um nó está selecionado)
+        var actionTargetId = _selectedId ?? inspectedId;
+        var btnY = rect.Bottom - 48;
+        if (allocatedSet.Contains(actionTargetId))
         {
-            DrawPanel(sb, sprites, x, btnY, maxTextW, 38, new Color(36, 84, 48), new Color(130, 240, 155));
+            DrawPanel(sb, sprites, x, btnY, maxTextW, 36, new Color(36, 84, 48), new Color(130, 240, 155));
             var txt = "NO JA ALOCADO";
             var tw = font.MeasureWidth(txt, 2);
-            font.DrawOutlined(sb, txt, x + ((maxTextW - tw) / 2), btnY + 12, new Color(165, 255, 185), scale: 2);
+            font.DrawOutlined(sb, txt, x + ((maxTextW - tw) / 2), btnY + 11, new Color(165, 255, 185), scale: 2);
         }
-        else if (CanAllocate(hud, _selectedId, out var reason))
+        else if (_selectedId is not null && CanAllocate(hud, _selectedId, out _))
         {
-            _allocateBtnRect = new Rectangle(x, btnY, maxTextW, 38);
+            _allocateBtnRect = new Rectangle(x, btnY, maxTextW, 36);
             var hover = _allocateBtnRect.Contains(mouse.X, mouse.Y);
             DrawPanel(sb, sprites, _allocateBtnRect.X, _allocateBtnRect.Y, _allocateBtnRect.Width, _allocateBtnRect.Height,
                 hover ? new Color(52, 118, 175) : new Color(36, 86, 136), new Color(110, 235, 255));
             var txt = "ALOCAR PONTO";
             var tw = font.MeasureWidth(txt, 2);
-            font.DrawOutlined(sb, txt, _allocateBtnRect.X + ((maxTextW - tw) / 2), _allocateBtnRect.Y + 12, Color.White, scale: 2);
+            font.DrawOutlined(sb, txt, _allocateBtnRect.X + ((maxTextW - tw) / 2), _allocateBtnRect.Y + 11, Color.White, scale: 2);
+        }
+        else if (CanAllocate(hud, actionTargetId, out var reason))
+        {
+            DrawPanel(sb, sprites, x, btnY, maxTextW, 36, new Color(30, 62, 92), new Color(100, 220, 255));
+            var txt = "CLIQUE PARA SELECIONAR";
+            var tw = font.MeasureWidth(txt, 1);
+            font.DrawOutlined(sb, txt, x + ((maxTextW - tw) / 2), btnY + 13, new Color(185, 240, 255), scale: 1);
         }
         else
         {
-            DrawPanel(sb, sprites, x, btnY, maxTextW, 38, new Color(46, 30, 34), new Color(180, 90, 95));
+            DrawPanel(sb, sprites, x, btnY, maxTextW, 36, new Color(46, 30, 34), new Color(180, 90, 95));
             var err = reason ?? "Bloqueado";
-            if (err.Length > 28) err = err[..28];
-            var tw = font.MeasureWidth(err, 2);
-            font.DrawOutlined(sb, err, x + Math.Max(6, (maxTextW - tw) / 2), btnY + 12, new Color(255, 165, 165), scale: 2);
+            if (err.Length > 32) err = err[..32];
+            var tw = font.MeasureWidth(err, 1);
+            font.DrawOutlined(sb, err, x + Math.Max(6, (maxTextW - tw) / 2), btnY + 13, new Color(255, 165, 165), scale: 1);
         }
     }
 
@@ -1015,13 +1142,13 @@ public sealed class SkillTreeModalController
         return string.Empty;
     }
 
-    private static float GetNodeBaseRadius(SkillTreeNodeKind kind) => kind switch
+    private static float GetNodeBaseRadius(SkillTreeNodeKind kind, bool isSubUpgrade = false) => kind switch
     {
-        SkillTreeNodeKind.Supreme => 22f,
-        SkillTreeNodeKind.Keystone => 19f,
+        SkillTreeNodeKind.Supreme => 20f,
         SkillTreeNodeKind.Active => 17f,
-        SkillTreeNodeKind.Modifier => 14f,
-        _ => 13f
+        SkillTreeNodeKind.Keystone => 14f,
+        SkillTreeNodeKind.Modifier => 13f,
+        _ => isSubUpgrade ? 11f : 13f
     };
 
     private static readonly (string Primary, string Secondary, string Accent)[] PathPalettes =
