@@ -25,7 +25,12 @@ public sealed record CharacterRecord(
     ulong TreeSeed = 0,
     IReadOnlyList<string>? IndividualityIds = null,
     IReadOnlyList<string>? AllocatedNodeIds = null,
-    int RespecCount = 0);
+    int RespecCount = 0,
+    FightStance Stance = FightStance.Balanced,
+    ChaseMode Chase = ChaseMode.Stand,
+    int PrimaryResource = 100,
+    int MaxPrimaryResource = 100,
+    ushort OutfitId = 128);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -49,7 +54,12 @@ public sealed record CharacterPersistenceSnapshot(
     IReadOnlyList<string> IndividualityIds,
     IReadOnlyList<string> AllocatedNodeIds,
     int RespecCount,
-    IReadOnlyList<OwnedItemStack> CarriedItems);
+    IReadOnlyList<OwnedItemStack> CarriedItems,
+    FightStance Stance = FightStance.Balanced,
+    ChaseMode Chase = ChaseMode.Stand,
+    int PrimaryResource = 100,
+    int MaxPrimaryResource = 100,
+    ushort OutfitId = 128);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -58,7 +68,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 5;
+    private const int CurrentSchemaVersion = 6;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -297,8 +307,26 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     PRIMARY KEY (character_id, skill_id)
                 );
 
-                PRAGMA user_version = {CurrentSchemaVersion};
+                PRAGMA user_version = 5;
                 """;
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 5;
+        }
+
+        if (version < 6)
+        {
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "fight_stance", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, tx, "characters", "chase_mode", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumnExists(conn, tx, "characters", "primary_resource", "INTEGER NOT NULL DEFAULT 100");
+            EnsureColumnExists(conn, tx, "characters", "max_primary_resource", "INTEGER NOT NULL DEFAULT 100");
+            EnsureColumnExists(conn, tx, "characters", "outfit_id", "INTEGER NOT NULL DEFAULT 128");
+            EnsureColumnExists(conn, tx, "characters", "settings_json", "TEXT NOT NULL DEFAULT '{}'");
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
             cmd.ExecuteNonQuery();
             tx.Commit();
         }
@@ -489,7 +517,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
-                   vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count
+                   vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
+                   fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -516,7 +545,12 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 unchecked((ulong)r.GetInt64(15)),
                 inds,
                 allocs,
-                r.GetInt32(18)));
+                r.GetInt32(18),
+                (FightStance)r.GetInt32(19),
+                (ChaseMode)r.GetInt32(20),
+                r.GetInt32(21),
+                r.GetInt32(22),
+                (ushort)Math.Clamp(r.GetInt32(23), 1, ushort.MaxValue)));
         }
 
         return list;
@@ -946,6 +980,11 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                         individualities_json = $inds,
                         allocated_nodes_json = $alloc,
                         respec_count = $respec,
+                        fight_stance = $stance,
+                        chase_mode = $chase,
+                        primary_resource = $res,
+                        max_primary_resource = $maxRes,
+                        outfit_id = $outfit,
                         updated_at_utc = $now
                     WHERE character_id = $id;
                     """;
@@ -962,6 +1001,11 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(snapshot.IndividualityIds));
                 cmd.Parameters.AddWithValue("$alloc", JsonSerializer.Serialize(snapshot.AllocatedNodeIds));
                 cmd.Parameters.AddWithValue("$respec", snapshot.RespecCount);
+                cmd.Parameters.AddWithValue("$stance", (int)snapshot.Stance);
+                cmd.Parameters.AddWithValue("$chase", (int)snapshot.Chase);
+                cmd.Parameters.AddWithValue("$res", snapshot.PrimaryResource);
+                cmd.Parameters.AddWithValue("$maxRes", snapshot.MaxPrimaryResource);
+                cmd.Parameters.AddWithValue("$outfit", (int)snapshot.OutfitId);
                 cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
                 cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
                 await cmd.ExecuteNonQueryAsync(ct);

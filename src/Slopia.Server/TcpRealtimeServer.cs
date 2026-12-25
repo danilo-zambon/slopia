@@ -433,9 +433,11 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             Gold = chosen.Gold,
             Hp = Math.Max(1, chosen.Hp),
             MaxHp = Math.Max(100, chosen.MaxHp),
-            PrimaryResource = 100,
-            MaxPrimaryResource = 100,
-            OutfitId = 128
+            PrimaryResource = Math.Clamp(chosen.PrimaryResource, 0, Math.Max(100, chosen.MaxPrimaryResource)),
+            MaxPrimaryResource = Math.Max(100, chosen.MaxPrimaryResource),
+            OutfitId = chosen.OutfitId == 0 ? (ushort)128 : chosen.OutfitId,
+            Stance = Enum.IsDefined(chosen.Stance) ? chosen.Stance : FightStance.Balanced,
+            Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand
         };
 
         if (_accountStore is not null)

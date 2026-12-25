@@ -130,12 +130,22 @@ public sealed class LoginWallsAndHudFixesTests
                 await client.SendAsync(new SelectCharacterPacket(afterCreate.Characters[0].CharacterId));
                 var enter = await WaitForPacketAsync<EnterWorldPacket>(client);
                 Assert.True(enter.SelfEntityId > 0);
+                _ = await WaitForPacketAsync<InventorySyncPacket>(client); // drena sync inicial do spawn
+
+                // Altera configurações do personagem (Postura Ofensiva + Seguir) e processa 1 tick
+                await client.SendAsync(new SetCombatModesIntentPacket(FightStance.Offensive, ChaseMode.Chase));
+                await Task.Delay(50);
+                var tickOutbox = loop.StepSingleTick();
+                await server.DispatchTickOutboxAsync(tickOutbox);
+                var updatedInv = await WaitForPacketAsync<InventorySyncPacket>(client);
+                Assert.Equal(FightStance.Offensive, updatedInv.Stance);
+                Assert.Equal(ChaseMode.Chase, updatedInv.Chase);
             }
 
             // Aguarda checkpoint assíncrono de desconexão ser gravado no SQLite
             await Task.Delay(200);
 
-            // 2. Reconecta apenas com Login (RegisterIfMissing: false) e confirma que o personagem salvo é retornado
+            // 2. Reconecta apenas com Login (RegisterIfMissing: false) e confirma que o personagem salvo E suas configurações persistem!
             await using (var client2 = new TcpGameClient())
             {
                 await client2.ConnectAsync("127.0.0.1", server.Port);
@@ -146,9 +156,26 @@ public sealed class LoginWallsAndHudFixesTests
                 Assert.Equal("Kaelen", auth2.Characters[0].Name);
                 Assert.Equal("guerreiro", auth2.Characters[0].VocationId);
 
-                // Exclui o personagem pela tela de seleção e confirma que a lista fica vazia
-                await client2.SendAsync(new DeleteCharacterIntentPacket(auth2.Characters[0].CharacterId));
-                var afterDelete = await WaitForPacketAsync<AuthResultPacket>(client2);
+                // Entra no mundo novamente e verifica que Postura=Offensive e Perseguição=Chase foram restaurados
+                await client2.SendAsync(new SelectCharacterPacket(auth2.Characters[0].CharacterId));
+                _ = await WaitForPacketAsync<EnterWorldPacket>(client2);
+                var restoredInv = await WaitForPacketAsync<InventorySyncPacket>(client2);
+                Assert.Equal(FightStance.Offensive, restoredInv.Stance);
+                Assert.Equal(ChaseMode.Chase, restoredInv.Chase);
+            }
+
+            await Task.Delay(150);
+
+            // 2b. Reconecta para excluir o personagem pela tela de seleção e confirmar que a lista fica vazia
+            await using (var client2b = new TcpGameClient())
+            {
+                await client2b.ConnectAsync("127.0.0.1", server.Port);
+                await client2b.SendAsync(new AuthenticateAccountPacket("danilo_login", "SenhaSegura#1", content.ContentHash, RegisterIfMissing: false));
+                var auth2b = await WaitForPacketAsync<AuthResultPacket>(client2b);
+                Assert.Single(auth2b.Characters);
+
+                await client2b.SendAsync(new DeleteCharacterIntentPacket(auth2b.Characters[0].CharacterId));
+                var afterDelete = await WaitForPacketAsync<AuthResultPacket>(client2b);
                 Assert.True(afterDelete.Success);
                 Assert.Empty(afterDelete.Characters);
             }

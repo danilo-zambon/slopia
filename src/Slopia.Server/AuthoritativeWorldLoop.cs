@@ -272,7 +272,12 @@ public sealed partial class AuthoritativeWorldLoop
                 indIds,
                 actor.AllocatedTreeNodes.OrderBy(id => id, StringComparer.Ordinal).ToList(),
                 actor.RespecCount,
-                items);
+                items,
+                actor.Stance,
+                actor.Chase,
+                actor.PrimaryResource,
+                actor.MaxPrimaryResource,
+                actor.OutfitId);
         }
     }
 
