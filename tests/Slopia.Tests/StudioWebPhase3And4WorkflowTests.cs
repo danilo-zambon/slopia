@@ -113,6 +113,33 @@ public sealed class StudioWebPhase3And4WorkflowTests
             var valJson = await validateResp.Content.ReadFromJsonAsync<JsonElement>();
             Assert.False(valJson.GetProperty("verdict").GetProperty("passedAllGates").GetBoolean());
 
+            // 6. Voltar status para PendingReview (independente de estar Approved ou Rejected) e aprovação em lote selecionada
+            var crimsonDetail = await client.GetFromJsonAsync<JsonElement>("/api/skills/crimson_wave_slash");
+            var crimsonVid = crimsonDetail.GetProperty("versionId").GetInt64();
+            var rejResp = await PostCsrf($"/api/skills/crimson_wave_slash/versions/{crimsonVid}/review", new { decision = "Rejected" });
+            Assert.Equal(HttpStatusCode.OK, rejResp.StatusCode);
+            var backPendingResp = await PostCsrf($"/api/skills/crimson_wave_slash/versions/{crimsonVid}/review", new { decision = "PendingReview" });
+            Assert.Equal(HttpStatusCode.OK, backPendingResp.StatusCode);
+            var backPendingJson = await backPendingResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PendingReview", backPendingJson.GetProperty("status").GetString());
+
+            // Filtro por status=PendingReview retorna a skill recém-revertida
+            var pendingList = await client.GetFromJsonAsync<JsonElement>("/api/skills?status=PendingReview");
+            Assert.Contains(pendingList.GetProperty("items").EnumerateArray(), it => it.GetProperty("skillId").GetString() == "crimson_wave_slash");
+
+            // Ação em lote selecionada: seleciona 2 skills e aprova ambas de uma vez, depois reverte ambas para PendingReview
+            var umbralDetail = await client.GetFromJsonAsync<JsonElement>("/api/skills/umbral_lance_bolt");
+            var umbralVid = umbralDetail.GetProperty("versionId").GetInt64();
+            var batchApproveSelected = await PostCsrf("/api/skills/batch-review", new { versionIds = new[] { crimsonVid, umbralVid }, decision = "Approved" });
+            Assert.Equal(HttpStatusCode.OK, batchApproveSelected.StatusCode);
+            var batchRes = await batchApproveSelected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(2, batchRes.GetProperty("updatedCount").GetInt32());
+
+            var batchRevert = await PostCsrf("/api/skills/batch-review", new { versionIds = new[] { crimsonVid, umbralVid }, decision = "PendingReview" });
+            Assert.Equal(HttpStatusCode.OK, batchRevert.StatusCode);
+            var batchRevertRes = await batchRevert.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(2, batchRevertRes.GetProperty("updatedCount").GetInt32());
+
             await app.StopAsync();
         }
         finally

@@ -44,6 +44,18 @@ public sealed record BatchSkillApprovalRequest(
     IReadOnlyList<long> VersionIds,
     string? Notes = null);
 
+public sealed record BatchSkillReviewRequest(
+    IReadOnlyList<long> VersionIds,
+    ReviewStatus Decision,
+    string? Notes = null);
+
+public sealed record BatchSkillReviewResult(
+    bool Ok,
+    string? Error,
+    int UpdatedCount,
+    IReadOnlyList<string> UpdatedSkillIds,
+    IReadOnlyList<string> FailedMessages);
+
 public sealed class StudioWorkflowService
 {
     private readonly StudioStateStore _store;
@@ -73,8 +85,8 @@ public sealed class StudioWorkflowService
         if (version is null || !version.SkillId.Equals(skillId, StringComparison.Ordinal))
             return (false, "Versão de skill não encontrada.", null);
 
-        if (req.Decision is not (ReviewStatus.Approved or ReviewStatus.Rejected or ReviewStatus.Deferred))
-            return (false, "Decisão inválida. Use Approved, Rejected ou Deferred.", null);
+        if (req.Decision is not (ReviewStatus.Approved or ReviewStatus.Rejected or ReviewStatus.Deferred or ReviewStatus.PendingReview))
+            return (false, "Decisão inválida. Use Approved, Rejected, Deferred ou PendingReview.", null);
 
         if (req.Decision == ReviewStatus.Approved)
         {
@@ -122,6 +134,56 @@ public sealed class StudioWorkflowService
             _store.UpdateSkillVersionReview(v.VersionId, ReviewStatus.Approved, reviewerUsername, req.Notes ?? "Aprovação em lote");
 
         return (true, null, versions.Count);
+    }
+
+    /// <summary>
+    /// Permite aplicar decisão em massa (Aprovar, Reprovar, Adiar ou Voltar para Pendente)
+    /// para múltiplas skills selecionadas pelo curador, mantendo a verificação dos 4 portões ao aprovar.
+    /// </summary>
+    public BatchSkillReviewResult BatchReviewSelectedSkills(BatchSkillReviewRequest req, string reviewerUsername)
+    {
+        if (req.VersionIds is null || req.VersionIds.Count == 0)
+            return new BatchSkillReviewResult(false, "Selecione ao menos uma skill.", 0, [], []);
+
+        if (req.Decision is not (ReviewStatus.Approved or ReviewStatus.Rejected or ReviewStatus.Deferred or ReviewStatus.PendingReview))
+            return new BatchSkillReviewResult(false, "Decisão inválida. Use Approved, Rejected, Deferred ou PendingReview.", 0, [], []);
+
+        var updatedIds = new List<string>();
+        var failedMessages = new List<string>();
+
+        foreach (var vid in req.VersionIds.Distinct())
+        {
+            var v = _store.GetSkillVersionById(vid);
+            if (v is null)
+            {
+                failedMessages.Add($"Versão {vid} não encontrada.");
+                continue;
+            }
+
+            if (req.Decision == ReviewStatus.Approved)
+            {
+                var inspected = _inspector.InspectSkill(v.SkillId, v.VersionId);
+                if (inspected is null || !inspected.AutoReview.PassedAllGates)
+                {
+                    var errs = inspected is null
+                        ? "Skill inválida."
+                        : string.Join("; ", inspected.AutoReview.Alerts.Where(a => a.Severity == "Error").Select(a => $"[{a.Category}] {a.Message}"));
+                    failedMessages.Add($"{v.SkillId}: {errs}");
+                    continue;
+                }
+            }
+
+            var defaultNote = req.Decision == ReviewStatus.PendingReview
+                ? "Retornada para Pendente em lote"
+                : $"Revisão em lote ({req.Decision})";
+            _store.UpdateSkillVersionReview(v.VersionId, req.Decision, reviewerUsername, req.Notes ?? defaultNote);
+            updatedIds.Add(v.SkillId);
+        }
+
+        if (updatedIds.Count == 0)
+            return new BatchSkillReviewResult(false, string.Join(" | ", failedMessages), 0, updatedIds, failedMessages);
+
+        return new BatchSkillReviewResult(true, failedMessages.Count > 0 ? string.Join(" | ", failedMessages) : null, updatedIds.Count, updatedIds, failedMessages);
     }
 
     public (bool Ok, string? Error, ConstellationNodeReviewRecord? Updated) ReviewConstellationNode(

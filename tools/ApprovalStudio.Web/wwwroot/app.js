@@ -5,6 +5,7 @@ const state = {
   skills: [],
   selectedSkillId: null,
   selectedDetail: null,
+  checkedVersionIds: new Set(),
   activeTab: 'review',
   vfxTimers: new Map(),
   editorDraft: null,
@@ -13,6 +14,19 @@ const state = {
   editorIsNew: false,
   lastDiff: null
 };
+
+const STATUS_LABELS = {
+  PendingReview: 'Pendente',
+  Approved: 'Aprovada',
+  Rejected: 'Reprovada',
+  Deferred: 'Adiada',
+  NeedsReformulation: 'Reformular',
+  Published: 'Publicada'
+};
+
+function formatStatusLabel(st) {
+  return STATUS_LABELS[st] || st;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -96,8 +110,8 @@ function populateFilterSelects() {
   };
   fill('fAnime', state.meta.animes, (a) => a.workCode, (a) => `${a.title} (${a.count})`, 'Anime (todos)');
   fill('fTree', state.meta.trees, (t) => t.id, (t) => t.name, 'Árvore (todas)');
-  fill('fRarity', state.meta.rarities, (r) => r.grade, (r) => `${r.grade} (${r.minPowerIndex}..${r.maxPowerIndex})`, 'Raridade (todas)');
-  fill('fStatus', state.meta.statuses, (s) => s, (s) => s, 'Situação (todas)');
+  fill('fRarity', state.meta.rarities, (r) => r.grade, (r) => `${r.grade} (${r.minPowerIndex}..${r.maxPowerIndex})`, 'Grau (todos)');
+  fill('fStatus', state.meta.statuses, (s) => s, (s) => formatStatusLabel(s), 'Status (todos)');
   fill('fIndividuality', state.meta.phenomena, (p) => p, (p) => p, 'Individualidade');
 }
 
@@ -129,38 +143,137 @@ async function loadSkills() {
 
   const res = await api(`/api/skills?${params.toString()}`);
   state.skills = res.items;
-  $('skillCountLabel').textContent = `${res.total} skills`;
+  $('skillCountLabel').textContent = `${res.total} skill${res.total === 1 ? '' : 's'}`;
+  syncStatusPills($('fStatus').value);
+  updateBatchSelectionBar();
   renderSkillList();
   if (state.skills.length > 0 && (!state.selectedSkillId || !state.skills.some((s) => s.skillId === state.selectedSkillId))) {
     await selectSkill(state.skills[0].skillId);
+  } else if (state.skills.length === 0) {
+    state.selectedSkillId = null;
+    state.selectedDetail = null;
+    $('skillDetailPane').innerHTML = '<div class="card"><p style="color:var(--muted)">Nenhuma skill encontrada para os filtros selecionados.</p></div>';
   }
 }
+
+function syncStatusPills(currentStatus) {
+  document.querySelectorAll('#statusPills button.pill').forEach((btn) => {
+    btn.classList.toggle('active', (btn.dataset.status || '') === (currentStatus || ''));
+  });
+}
+
+function updateBatchSelectionBar() {
+  const count = state.checkedVersionIds.size;
+  const bar = $('batchSelectionBar');
+  if (bar) {
+    bar.classList.toggle('hidden', count === 0);
+    $('batchSelectedCount').textContent = `${count} selecionada${count === 1 ? '' : 's'}`;
+  }
+  const chkAll = $('chkSelectAllVisible');
+  if (chkAll) {
+    chkAll.checked = state.skills.length > 0 && state.skills.every((s) => state.checkedVersionIds.has(s.versionId));
+  }
+}
+
+$('statusPills')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button.pill');
+  if (!btn) return;
+  $('fStatus').value = btn.dataset.status || '';
+  loadSkills();
+});
+
+$('btnClearFilters')?.addEventListener('click', () => {
+  ['fAnime', 'fTree', 'fRarity', 'fStatus', 'fIndividuality', 'fCharacter', 'fSearch'].forEach((id) => { $(id).value = ''; });
+  loadSkills();
+});
+
+$('chkSelectAllVisible')?.addEventListener('change', (e) => {
+  if (e.target.checked) {
+    state.skills.forEach((s) => state.checkedVersionIds.add(s.versionId));
+  } else {
+    state.skills.forEach((s) => state.checkedVersionIds.delete(s.versionId));
+  }
+  updateBatchSelectionBar();
+  renderSkillList();
+});
+
+$('btnClearSelection')?.addEventListener('click', () => {
+  state.checkedVersionIds.clear();
+  updateBatchSelectionBar();
+  renderSkillList();
+});
+
+async function runBatchReview(decision) {
+  const versionIds = Array.from(state.checkedVersionIds);
+  if (versionIds.length === 0) return;
+  try {
+    const res = await api('/api/skills/batch-review', {
+      method: 'POST',
+      body: JSON.stringify({ versionIds, decision })
+    });
+    const label = formatStatusLabel(decision);
+    showToast(`${res.updatedCount} skill(s) marcada(s) como ${label}.${res.error ? ` Avisos: ${res.error}` : ''}`);
+    state.checkedVersionIds.clear();
+    updateBatchSelectionBar();
+    const curId = state.selectedSkillId;
+    await loadSkills();
+    if (curId && state.skills.some((s) => s.skillId === curId)) {
+      await selectSkill(curId);
+    }
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+$('btnBatchApprove')?.addEventListener('click', () => runBatchReview('Approved'));
+$('btnBatchReject')?.addEventListener('click', () => runBatchReview('Rejected'));
+$('btnBatchPending')?.addEventListener('click', () => runBatchReview('PendingReview'));
 
 ['fAnime', 'fTree', 'fRarity', 'fStatus', 'fIndividuality'].forEach((id) => $(id).addEventListener('change', loadSkills));
 ['fSearch', 'fCharacter'].forEach((id) => $(id).addEventListener('input', () => { clearTimeout(window._ft); window._ft = setTimeout(loadSkills, 180); }));
 
 function statusBadge(st) {
   const cls = st === 'Published' || st === 'Approved' ? 'ok' : st === 'Rejected' ? 'danger' : 'warn';
-  return `<span class="badge ${cls}">${esc(st)}</span>`;
+  return `<span class="badge ${cls}">${esc(formatStatusLabel(st))}</span>`;
 }
 
 function renderSkillList() {
   const el = $('skillList');
-  el.innerHTML = state.skills.map((s) => `
-    <div class="skill-item ${s.skillId === state.selectedSkillId ? 'selected' : ''}" data-id="${esc(s.skillId)}">
-      <div class="row">
-        <strong>${esc(s.name)}</strong>
-        ${statusBadge(s.status)}
+  if (state.skills.length === 0) {
+    el.innerHTML = '<div style="padding:14px;color:var(--muted);text-align:center;">Nenhuma skill neste filtro.</div>';
+    return;
+  }
+  el.innerHTML = state.skills.map((s) => {
+    const isChecked = state.checkedVersionIds.has(s.versionId);
+    return `
+      <div class="skill-item ${s.skillId === state.selectedSkillId ? 'selected' : ''} ${isChecked ? 'checked' : ''}" data-id="${esc(s.skillId)}">
+        <input type="checkbox" class="skill-chk" data-vid="${s.versionId}" ${isChecked ? 'checked' : ''} title="Selecionar para ação em lote" />
+        <div class="skill-item-body">
+          <div class="row">
+            <strong>${esc(s.name)}</strong>
+            ${statusBadge(s.status)}
+          </div>
+          <div class="row meta">
+            <span>${esc(s.grade)} · PI ${s.powerIndex} · v${s.versionNumber}</span>
+            <span>${esc(s.animeTitle || s.powerSourceName)}</span>
+          </div>
+        </div>
       </div>
-      <div class="row meta">
-        <span>${esc(s.grade)} · PI ${s.powerIndex} · v${s.versionNumber}</span>
-        <span>${esc(s.animeTitle || s.powerSourceName)}</span>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 $('skillList').addEventListener('click', (e) => {
+  const chk = e.target.closest('input.skill-chk');
+  if (chk) {
+    e.stopPropagation();
+    const vid = Number(chk.dataset.vid);
+    if (chk.checked) state.checkedVersionIds.add(vid);
+    else state.checkedVersionIds.delete(vid);
+    updateBatchSelectionBar();
+    chk.closest('.skill-item')?.classList.toggle('checked', chk.checked);
+    return;
+  }
   const item = e.target.closest('.skill-item');
   if (item) selectSkill(item.dataset.id);
 });
@@ -250,9 +363,10 @@ function renderDetailPane(d, versionHistory) {
       </div>
 
       <div class="actions-bar">
-        <button class="ok" id="btnApprove">Aprovar (A)</button>
-        <button class="danger" id="btnReject">Rejeitar (R)</button>
-        <button class="warn" id="btnDefer">Deixar p/ Depois (D)</button>
+        <button class="ok" id="btnApprove">✓ Aprovar (A)</button>
+        <button class="danger" id="btnReject">✕ Reprovar (R)</button>
+        <button class="warn" id="btnPending">↺ Voltar p/ Pendente (P)</button>
+        <button id="btnDefer">Adiar (D)</button>
         <button id="btnEditManual">Editar Manualmente (E)</button>
         <button id="btnEditVfx">Editar VFX (V)</button>
         <button class="primary" id="btnTestArena">Testar na Arena 20 Hz (T)</button>
@@ -346,6 +460,7 @@ function renderDetailPane(d, versionHistory) {
   $('versionSelect').addEventListener('change', (e) => selectSkill(d.skillId, Number(e.target.value)));
   $('btnApprove').addEventListener('click', () => reviewCurrent('Approved'));
   $('btnReject').addEventListener('click', () => reviewCurrent('Rejected'));
+  $('btnPending').addEventListener('click', () => reviewCurrent('PendingReview'));
   $('btnDefer').addEventListener('click', () => reviewCurrent('Deferred'));
   $('btnSendSuggestion').addEventListener('click', sendSuggestion);
   $('btnEditManual').addEventListener('click', () => openInEditor(d, false));
@@ -787,6 +902,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); if (idx > 0) selectSkill(state.skills[idx - 1].skillId); }
   else if (e.key === 'a') { e.preventDefault(); reviewCurrent('Approved'); }
   else if (e.key === 'r') { e.preventDefault(); reviewCurrent('Rejected'); }
+  else if (e.key === 'p') { e.preventDefault(); reviewCurrent('PendingReview'); }
   else if (e.key === 'd') { e.preventDefault(); reviewCurrent('Deferred'); }
   else if (e.key === 'f') { e.preventDefault(); $('suggestionInput')?.focus(); }
   else if (e.key === 'e' || e.key === 'v') { e.preventDefault(); if (state.selectedDetail) openInEditor(state.selectedDetail, false); }

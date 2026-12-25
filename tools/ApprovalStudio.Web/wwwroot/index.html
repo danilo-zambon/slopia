@@ -42,23 +42,50 @@
     <!-- ABA 1: REVISÃO -->
     <section id="tab-review" class="workspace">
       <aside class="sidebar">
+        <div class="status-pills" id="statusPills" aria-label="Filtro rápido por status">
+          <button type="button" class="pill active" data-status="">Todas</button>
+          <button type="button" class="pill warn" data-status="PendingReview">Pendentes</button>
+          <button type="button" class="pill ok" data-status="Approved">Aprovadas</button>
+          <button type="button" class="pill danger" data-status="Rejected">Reprovadas</button>
+          <button type="button" class="pill" data-status="Deferred">Adiadas</button>
+          <button type="button" class="pill accent" data-status="Published">Publicadas</button>
+        </div>
         <div class="filters">
           <input id="fSearch" class="full" placeholder="Buscar skill, personagem ou técnica (/)" />
           <select id="fAnime"><option value="">Anime (todos)</option></select>
           <select id="fTree"><option value="">Árvore (todas)</option></select>
-          <select id="fRarity"><option value="">Raridade (todas)</option></select>
-          <select id="fStatus"><option value="">Situação (todas)</option></select>
+          <select id="fRarity"><option value="">Grau (todos)</option></select>
+          <select id="fStatus"><option value="">Status (todos)</option></select>
           <select id="fIndividuality"><option value="">Individualidade</option></select>
           <input id="fCharacter" placeholder="Personagem..." />
         </div>
-        <div style="padding:6px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);">
-          <span id="skillCountLabel">0 skills</span>
-          <button id="btnNewSkill" style="padding:3px 8px;font-size:11px;">+ Nova Skill</button>
+        <div class="list-toolbar">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <label class="select-all-label" title="Selecionar/desmarcar todas as skills visíveis">
+              <input type="checkbox" id="chkSelectAllVisible" />
+              <span id="skillCountLabel">0 skills</span>
+            </label>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <button id="btnClearFilters" title="Limpar filtros" style="padding:3px 7px;font-size:11px;">Limpar</button>
+            <button id="btnNewSkill" class="primary" style="padding:3px 8px;font-size:11px;">+ Nova Skill</button>
+          </div>
+        </div>
+        <div id="batchSelectionBar" class="batch-bar hidden">
+          <div class="batch-bar-head">
+            <strong id="batchSelectedCount">0 selecionadas</strong>
+            <button id="btnClearSelection" style="padding:2px 6px;font-size:11px;">Desmarcar</button>
+          </div>
+          <div class="batch-bar-actions">
+            <button id="btnBatchApprove" class="ok" style="flex:1;padding:4px 6px;font-size:11px;">✓ Aprovar</button>
+            <button id="btnBatchReject" class="danger" style="flex:1;padding:4px 6px;font-size:11px;">✕ Reprovar</button>
+            <button id="btnBatchPending" class="warn" style="flex:1;padding:4px 6px;font-size:11px;">↺ Pendente</button>
+          </div>
         </div>
         <div id="skillList" class="skill-list"></div>
       </aside>
       <main id="skillDetailPane" class="main-pane">
-        <div class="card"><p style="color:var(--muted)">Selecione uma skill na lista à esquerda.</p></div>
+        <div class="card"><p style="color:var(--muted)">Selecione uma skill na lista à esquerda ou marque várias para aprovar em lote.</p></div>
       </main>
     </section>
 
@@ -90,9 +117,10 @@
       <table>
         <tr><td><code>J</code> / <code>↓</code></td><td>Próxima skill</td></tr>
         <tr><td><code>K</code> / <code>↑</code></td><td>Skill anterior</td></tr>
-        <tr><td><code>A</code></td><td>Aprovar skill atual (1-a-1)</td></tr>
+        <tr><td><code>A</code></td><td>Aprovar skill atual</td></tr>
         <tr><td><code>R</code></td><td>Rejeitar skill atual</td></tr>
         <tr><td><code>D</code></td><td>Deixar para depois</td></tr>
+        <tr><td><code>P</code></td><td>Voltar skill atual para Pendente</td></tr>
         <tr><td><code>F</code></td><td>Focar campo de sugestão de melhoria</td></tr>
         <tr><td><code>E</code></td><td>Abrir no Editor Manual</td></tr>
         <tr><td><code>V</code></td><td>Abrir Editor Visual (VFX)</td></tr>

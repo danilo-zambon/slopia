@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ApprovalStudio.Web.Models;
@@ -20,8 +21,54 @@ public static class Program
 
         Console.WriteLine($"[ApprovalStudio.Web] Aplicativo privado iniciado em {listenUrl}");
         Console.WriteLine($"[ApprovalStudio.Web] Usuário bootstrap: {options.AdminUsername} | Banco privado: {Path.Combine(options.PrivateStateDirectory, "studio.db")}");
+
+        var noBrowser = string.Equals(Environment.GetEnvironmentVariable("SLOPIA_STUDIO_NO_BROWSER"), "1", StringComparison.OrdinalIgnoreCase);
+        if (!noBrowser)
+        {
+            app.Lifetime.ApplicationStarted.Register(() => TryOpenUrlInChrome(listenUrl));
+        }
+
         await app.RunAsync();
         return 0;
+    }
+
+    private static void TryOpenUrlInChrome(string url)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                string[] chromeCandidates =
+                [
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
+                ];
+
+                var chromeExe = chromeCandidates.FirstOrDefault(File.Exists);
+                if (chromeExe is not null)
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = chromeExe,
+                        Arguments = $"\"{url}\"",
+                        UseShellExecute = false
+                    });
+                    return;
+                }
+            }
+
+            // Fallback: abre no navegador padrão do sistema
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ApprovalStudio.Web] Aviso: não foi possível abrir o navegador automaticamente ({ex.Message}). Acesse manualmente: {url}");
+        }
     }
 
     public static WebApplication BuildStudioApp(StudioWebOptions options, string[]? urls = null)
@@ -287,6 +334,13 @@ public static class Program
             var session = (StudioSessionInfo)ctx.Items["StudioSession"]!;
             var (ok, err, count) = wf.BatchApproveSkills(req, session.Username);
             return ok ? Results.Ok(new { approvedCount = count }) : Results.BadRequest(new { error = err });
+        });
+
+        app.MapPost("/api/skills/batch-review", (BatchSkillReviewRequest req, HttpContext ctx, StudioWorkflowService wf) =>
+        {
+            var session = (StudioSessionInfo)ctx.Items["StudioSession"]!;
+            var result = wf.BatchReviewSelectedSkills(req, session.Username);
+            return result.Ok ? Results.Ok(result) : Results.BadRequest(new { error = result.Error, result });
         });
 
         app.MapPost("/api/skills/{skillId}/versions/{versionId:long}/suggest", async (
