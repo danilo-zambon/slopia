@@ -99,6 +99,7 @@ $('btnLogout').addEventListener('click', async () => {
 async function bootstrapStudio() {
   state.meta = await api('/api/catalog/metadata');
   populateFilterSelects();
+  $('fStatus').value = 'Published';
   await loadSkills();
 }
 
@@ -111,7 +112,8 @@ function populateFilterSelects() {
   fill('fAnime', state.meta.animes, (a) => a.workCode, (a) => `${a.title} (${a.count})`, 'Anime (todos)');
   fill('fTree', state.meta.trees, (t) => t.id, (t) => t.name, 'Árvore (todas)');
   fill('fRarity', state.meta.rarities, (r) => r.grade, (r) => `${r.grade} (${r.minPowerIndex}..${r.maxPowerIndex})`, 'Grau (todos)');
-  fill('fStatus', state.meta.statuses, (s) => s, (s) => formatStatusLabel(s), 'Status (todos)');
+  const visibleStatuses = (state.meta.statuses || []).filter((s) => s !== 'PendingReview');
+  fill('fStatus', visibleStatuses, (s) => s, (s) => formatStatusLabel(s), 'Status (todos)');
   fill('fIndividuality', state.meta.phenomena, (p) => p, (p) => p, 'Individualidade');
 }
 
@@ -183,7 +185,8 @@ $('statusPills')?.addEventListener('click', (e) => {
 });
 
 $('btnClearFilters')?.addEventListener('click', () => {
-  ['fAnime', 'fTree', 'fRarity', 'fStatus', 'fIndividuality', 'fCharacter', 'fSearch'].forEach((id) => { $(id).value = ''; });
+  ['fAnime', 'fTree', 'fRarity', 'fIndividuality', 'fCharacter', 'fSearch'].forEach((id) => { $(id).value = ''; });
+  $('fStatus').value = 'Published';
   loadSkills();
 });
 
