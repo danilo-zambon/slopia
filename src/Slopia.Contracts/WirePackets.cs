@@ -22,6 +22,7 @@ public enum PacketOpcode : byte
     AllocateTreeNodeIntent = 0x11,
     RespecTreeIntent = 0x12,
     DeleteCharacterIntent = 0x13,
+    UpdateCharacterSettingsIntent = 0x14,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -47,7 +48,8 @@ public enum PacketOpcode : byte
     SkillBarOverrideDelta = 0x94,
     SecondaryMetersDelta = 0x95,
     PerceptualProjectionDelta = 0x96,
-    CharacterTreeSync = 0x97
+    CharacterTreeSync = 0x97,
+    CharacterSettingsSync = 0x98
 }
 
 public interface IWirePacket
@@ -88,6 +90,11 @@ public sealed record SelectCharacterPacket(string CharacterId) : IWirePacket
 public sealed record DeleteCharacterIntentPacket(string CharacterId) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.DeleteCharacterIntent;
+}
+
+public sealed record UpdateCharacterSettingsIntentPacket(byte DisplayMode) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.UpdateCharacterSettingsIntent;
 }
 
 public sealed record MoveStepIntentPacket(GridDirection Direction, uint Sequence) : IWirePacket
@@ -201,6 +208,11 @@ public sealed record CharacterTreeSyncPacket(
     IReadOnlyList<string> VisibleBridgeIds) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CharacterTreeSync;
+}
+
+public sealed record CharacterSettingsSyncPacket(byte DisplayMode) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CharacterSettingsSync;
 }
 
 public sealed record PongPacket(ulong ClientTimestampMs, ulong ServerTick) : IWirePacket

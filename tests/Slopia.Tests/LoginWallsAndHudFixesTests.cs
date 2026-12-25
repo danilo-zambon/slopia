@@ -132,8 +132,9 @@ public sealed class LoginWallsAndHudFixesTests
                 Assert.True(enter.SelfEntityId > 0);
                 _ = await WaitForPacketAsync<InventorySyncPacket>(client); // drena sync inicial do spawn
 
-                // Altera configurações do personagem (Postura Ofensiva + Seguir) e processa 1 tick
+                // Altera configurações do personagem (Postura Ofensiva + Seguir + Tela Cheia=2) e processa 1 tick
                 await client.SendAsync(new SetCombatModesIntentPacket(FightStance.Offensive, ChaseMode.Chase));
+                await client.SendAsync(new UpdateCharacterSettingsIntentPacket(2));
                 await Task.Delay(50);
                 var tickOutbox = loop.StepSingleTick();
                 await server.DispatchTickOutboxAsync(tickOutbox);
@@ -156,9 +157,11 @@ public sealed class LoginWallsAndHudFixesTests
                 Assert.Equal("Kaelen", auth2.Characters[0].Name);
                 Assert.Equal("guerreiro", auth2.Characters[0].VocationId);
 
-                // Entra no mundo novamente e verifica que Postura=Offensive e Perseguição=Chase foram restaurados
+                // Entra no mundo novamente e verifica que Postura=Offensive, Perseguição=Chase e DisplayMode=2 (Tela Cheia) foram restaurados
                 await client2.SendAsync(new SelectCharacterPacket(auth2.Characters[0].CharacterId));
                 _ = await WaitForPacketAsync<EnterWorldPacket>(client2);
+                var restoredSettings = await WaitForPacketAsync<CharacterSettingsSyncPacket>(client2);
+                Assert.Equal((byte)2, restoredSettings.DisplayMode);
                 var restoredInv = await WaitForPacketAsync<InventorySyncPacket>(client2);
                 Assert.Equal(FightStance.Offensive, restoredInv.Stance);
                 Assert.Equal(ChaseMode.Chase, restoredInv.Chase);

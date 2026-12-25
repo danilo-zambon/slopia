@@ -30,7 +30,8 @@ public sealed record CharacterRecord(
     ChaseMode Chase = ChaseMode.Stand,
     int PrimaryResource = 100,
     int MaxPrimaryResource = 100,
-    ushort OutfitId = 128);
+    ushort OutfitId = 128,
+    byte DisplayMode = 0);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -59,7 +60,8 @@ public sealed record CharacterPersistenceSnapshot(
     ChaseMode Chase = ChaseMode.Stand,
     int PrimaryResource = 100,
     int MaxPrimaryResource = 100,
-    ushort OutfitId = 128);
+    ushort OutfitId = 128,
+    byte DisplayMode = 0);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -518,7 +520,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         cmd.CommandText = """
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
-                   fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id
+                   fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -528,6 +530,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
         {
             var inds = JsonSerializer.Deserialize<List<string>>(r.GetString(16)) ?? [];
             var allocs = JsonSerializer.Deserialize<List<string>>(r.GetString(17)) ?? [];
+            var displayMode = ParseDisplayModeFromSettingsJson(r.IsDBNull(24) ? "{}" : r.GetString(24));
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -550,7 +553,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 (ChaseMode)r.GetInt32(20),
                 r.GetInt32(21),
                 r.GetInt32(22),
-                (ushort)Math.Clamp(r.GetInt32(23), 1, ushort.MaxValue)));
+                (ushort)Math.Clamp(r.GetInt32(23), 1, ushort.MaxValue),
+                displayMode));
         }
 
         return list;
@@ -958,58 +962,92 @@ public sealed class RelationalAccountStore : IAsyncDisposable
     /// persiste posição, nível, XP, HP/MaxHP, ouro, árvore de 6 caminhos e inventário/equipamentos
     /// sem afetar itens armazenados no Depot.
     /// </summary>
+    public async Task SaveCharacterDisplayModeAsync(string characterId, byte displayMode, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE characters SET settings_json = $settings, updated_at_utc = $now WHERE character_id = $id;";
+        cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(displayMode));
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$id", characterId);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public static string SerializeSettingsJson(byte displayMode) =>
+        JsonSerializer.Serialize(new Dictionary<string, int> { ["displayMode"] = displayMode });
+
+    public static byte ParseDisplayModeFromSettingsJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+            if (doc.RootElement.TryGetProperty("displayMode", out var prop) && prop.TryGetInt32(out var val))
+                return (byte)Math.Clamp(val, 0, 2);
+        }
+        catch
+        {
+        }
+        return 0;
+    }
+
     public void EnqueueFullCharacterCheckpoint(CharacterPersistenceSnapshot snapshot)
     {
-        _writeBehindQueue.Writer.TryWrite(async ct =>
-        {
-            await using var conn = new SqliteConnection(_connectionString);
-            await conn.OpenAsync(ct);
-            await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+        _writeBehindQueue.Writer.TryWrite(ct => PersistFullCharacterCheckpointAsync(snapshot, ct));
+    }
 
-            await using (var cmd = conn.CreateCommand())
-            {
-                cmd.Transaction = tx;
-                cmd.CommandText = """
-                    UPDATE characters
-                    SET x = $x, y = $y, z = $z,
-                        level = $lvl, xp = $xp,
-                        hp = $hp, max_hp = $maxHp,
-                        gold = $gold,
-                        vocation_id = $voc,
-                        tree_seed = $seed,
-                        individualities_json = $inds,
-                        allocated_nodes_json = $alloc,
-                        respec_count = $respec,
-                        fight_stance = $stance,
-                        chase_mode = $chase,
-                        primary_resource = $res,
-                        max_primary_resource = $maxRes,
-                        outfit_id = $outfit,
-                        updated_at_utc = $now
-                    WHERE character_id = $id;
-                    """;
-                cmd.Parameters.AddWithValue("$x", snapshot.Position.X);
-                cmd.Parameters.AddWithValue("$y", snapshot.Position.Y);
-                cmd.Parameters.AddWithValue("$z", (int)snapshot.Position.Z);
-                cmd.Parameters.AddWithValue("$lvl", snapshot.Level);
-                cmd.Parameters.AddWithValue("$xp", snapshot.Xp);
-                cmd.Parameters.AddWithValue("$hp", snapshot.Hp);
-                cmd.Parameters.AddWithValue("$maxHp", snapshot.MaxHp);
-                cmd.Parameters.AddWithValue("$gold", snapshot.Gold);
-                cmd.Parameters.AddWithValue("$voc", snapshot.VocationId);
-                cmd.Parameters.AddWithValue("$seed", unchecked((long)snapshot.TreeSeed));
-                cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(snapshot.IndividualityIds));
-                cmd.Parameters.AddWithValue("$alloc", JsonSerializer.Serialize(snapshot.AllocatedNodeIds));
-                cmd.Parameters.AddWithValue("$respec", snapshot.RespecCount);
-                cmd.Parameters.AddWithValue("$stance", (int)snapshot.Stance);
-                cmd.Parameters.AddWithValue("$chase", (int)snapshot.Chase);
-                cmd.Parameters.AddWithValue("$res", snapshot.PrimaryResource);
-                cmd.Parameters.AddWithValue("$maxRes", snapshot.MaxPrimaryResource);
-                cmd.Parameters.AddWithValue("$outfit", (int)snapshot.OutfitId);
-                cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
-                cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
-                await cmd.ExecuteNonQueryAsync(ct);
-            }
+    public async ValueTask PersistFullCharacterCheckpointAsync(CharacterPersistenceSnapshot snapshot, CancellationToken ct = default)
+    {
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                UPDATE characters
+                SET x = $x, y = $y, z = $z,
+                    level = $lvl, xp = $xp,
+                    hp = $hp, max_hp = $maxHp,
+                    gold = $gold,
+                    vocation_id = $voc,
+                    tree_seed = $seed,
+                    individualities_json = $inds,
+                    allocated_nodes_json = $alloc,
+                    respec_count = $respec,
+                    fight_stance = $stance,
+                    chase_mode = $chase,
+                    primary_resource = $res,
+                    max_primary_resource = $maxRes,
+                    outfit_id = $outfit,
+                    settings_json = $settings,
+                    updated_at_utc = $now
+                WHERE character_id = $id;
+                """;
+            cmd.Parameters.AddWithValue("$x", snapshot.Position.X);
+            cmd.Parameters.AddWithValue("$y", snapshot.Position.Y);
+            cmd.Parameters.AddWithValue("$z", (int)snapshot.Position.Z);
+            cmd.Parameters.AddWithValue("$lvl", snapshot.Level);
+            cmd.Parameters.AddWithValue("$xp", snapshot.Xp);
+            cmd.Parameters.AddWithValue("$hp", snapshot.Hp);
+            cmd.Parameters.AddWithValue("$maxHp", snapshot.MaxHp);
+            cmd.Parameters.AddWithValue("$gold", snapshot.Gold);
+            cmd.Parameters.AddWithValue("$voc", snapshot.VocationId);
+            cmd.Parameters.AddWithValue("$seed", unchecked((long)snapshot.TreeSeed));
+            cmd.Parameters.AddWithValue("$inds", JsonSerializer.Serialize(snapshot.IndividualityIds));
+            cmd.Parameters.AddWithValue("$alloc", JsonSerializer.Serialize(snapshot.AllocatedNodeIds));
+            cmd.Parameters.AddWithValue("$respec", snapshot.RespecCount);
+            cmd.Parameters.AddWithValue("$stance", (int)snapshot.Stance);
+            cmd.Parameters.AddWithValue("$chase", (int)snapshot.Chase);
+            cmd.Parameters.AddWithValue("$res", snapshot.PrimaryResource);
+            cmd.Parameters.AddWithValue("$maxRes", snapshot.MaxPrimaryResource);
+            cmd.Parameters.AddWithValue("$outfit", (int)snapshot.OutfitId);
+            cmd.Parameters.AddWithValue("$settings", SerializeSettingsJson(snapshot.DisplayMode));
+            cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
 
             // Substitui apenas itens carregados ('inventory' e 'equipped'), preservando integralmente o 'depot'
             await using (var del = conn.CreateCommand())
@@ -1061,7 +1099,6 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             }
 
             await tx.CommitAsync(ct);
-        });
     }
 
     public async Task FlushPendingWritesAsync(CancellationToken ct = default)

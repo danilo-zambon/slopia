@@ -181,6 +181,14 @@ public static class PacketCodec
                 WriteString(w, p.CharacterId);
                 break;
 
+            case UpdateCharacterSettingsIntentPacket p:
+                WriteByte(w, p.DisplayMode);
+                break;
+
+            case CharacterSettingsSyncPacket p:
+                WriteByte(w, p.DisplayMode);
+                break;
+
             case CharacterTreeSyncPacket p:
                 WriteString(w, p.VocationId);
                 WriteUInt64(w, p.TreeSeed);
@@ -508,6 +516,12 @@ public static class PacketCodec
 
             case PacketOpcode.DeleteCharacterIntent:
                 return new DeleteCharacterIntentPacket(r.ReadString());
+
+            case PacketOpcode.UpdateCharacterSettingsIntent:
+                return new UpdateCharacterSettingsIntentPacket(r.ReadByte());
+
+            case PacketOpcode.CharacterSettingsSync:
+                return new CharacterSettingsSyncPacket(r.ReadByte());
 
             case PacketOpcode.CharacterTreeSync:
             {

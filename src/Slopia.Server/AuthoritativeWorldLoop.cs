@@ -62,6 +62,7 @@ public sealed partial class LiveActorState
     public HashSet<string> KnownAoiCorpses { get; } = new(StringComparer.Ordinal);
     public FightStance Stance { get; set; } = FightStance.Balanced;
     public ChaseMode Chase { get; set; } = ChaseMode.Stand;
+    public byte DisplayMode { get; set; }
     public ulong ManualMoveOverrideUntilTick { get; set; }
     public ulong GlobalCooldownUntilTick { get; set; }
     public double ActiveSpeedEffectMultiplier { get; set; } = 1.0;
@@ -277,7 +278,8 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.Chase,
                 actor.PrimaryResource,
                 actor.MaxPrimaryResource,
-                actor.OutfitId);
+                actor.OutfitId,
+                actor.DisplayMode);
         }
     }
 
@@ -471,6 +473,10 @@ public sealed partial class AuthoritativeWorldLoop
                     if (Enum.IsDefined(modes.Chase))
                         actor.Chase = modes.Chase;
                     SendInventorySync(actor, outbox);
+                    break;
+
+                case UpdateCharacterSettingsIntentPacket settings:
+                    actor.DisplayMode = (byte)Math.Clamp((int)settings.DisplayMode, 0, 2);
                     break;
 
                 case UseSkillIntentPacket cast:

@@ -165,6 +165,13 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                             (boundEntityId, boundCharacterId) = await HandleSelectCharacterAsync(session, authenticatedAccountId, selectChar.CharacterId, ct);
                             break;
 
+                        case UpdateCharacterSettingsIntentPacket settings when boundEntityId != 0:
+                            var safeMode = (byte)Math.Clamp((int)settings.DisplayMode, 0, 2);
+                            _worldLoop.EnqueueIntent(boundEntityId, new UpdateCharacterSettingsIntentPacket(safeMode));
+                            if (_accountStore is not null && boundCharacterId is not null)
+                                await _accountStore.SaveCharacterDisplayModeAsync(boundCharacterId, safeMode, ct);
+                            break;
+
                         default:
                             if (boundEntityId != 0)
                                 _worldLoop.EnqueueIntent(boundEntityId, packet);
@@ -202,7 +209,16 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
                 {
                     var snapshot = _worldLoop.CaptureCharacterPersistenceSnapshot(boundEntityId);
                     if (snapshot is not null)
-                        _accountStore.EnqueueFullCharacterCheckpoint(snapshot);
+                    {
+                        try
+                        {
+                            await _accountStore.PersistFullCharacterCheckpointAsync(snapshot, CancellationToken.None);
+                        }
+                        catch
+                        {
+                            _accountStore.EnqueueFullCharacterCheckpoint(snapshot);
+                        }
+                    }
                 }
 
                 if (_worldLoop.CanLogoutSafely(boundEntityId))
@@ -437,7 +453,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             MaxPrimaryResource = Math.Max(100, chosen.MaxPrimaryResource),
             OutfitId = chosen.OutfitId == 0 ? (ushort)128 : chosen.OutfitId,
             Stance = Enum.IsDefined(chosen.Stance) ? chosen.Stance : FightStance.Balanced,
-            Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand
+            Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand,
+            DisplayMode = (byte)Math.Clamp((int)chosen.DisplayMode, 0, 2)
         };
 
         if (_accountStore is not null)
@@ -480,6 +497,7 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         await session.SendPacketAsync(
             new EnterWorldPacket(entityId, _worldLoop.CurrentTick, 20, actualPos, _worldLoop.CurrentContent.ContentHash),
             ct);
+        await session.SendPacketAsync(new CharacterSettingsSyncPacket(actor.DisplayMode), ct);
 
         await DispatchTickOutboxAsync(initialOutbox, ct);
         return (entityId, chosen.CharacterId);

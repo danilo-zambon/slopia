@@ -132,7 +132,7 @@ public sealed class SlopiaRealtimeGame : Game
         }
     }
 
-    private void ApplyDisplayMode(WindowDisplayMode mode)
+    private void ApplyDisplayMode(WindowDisplayMode mode, bool syncToServer = true)
     {
         _displayMode = mode;
         _applyingDisplayMode = true;
@@ -188,6 +188,9 @@ public sealed class SlopiaRealtimeGame : Game
         {
             _applyingDisplayMode = false;
         }
+
+        if (syncToServer && _hud.InWorld)
+            _ = _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)mode));
     }
 
     private void ToggleFullscreen()
@@ -341,6 +344,11 @@ public sealed class SlopiaRealtimeGame : Game
 
                 case ContentVersionChangedPacket _:
                     _hud.UpdateContent(LoadLocalContentOrEmpty());
+                    break;
+
+                case CharacterSettingsSyncPacket settingsSync:
+                    if (Enum.IsDefined((WindowDisplayMode)settingsSync.DisplayMode))
+                        ApplyDisplayMode((WindowDisplayMode)settingsSync.DisplayMode, syncToServer: false);
                     break;
 
                 default:
@@ -783,7 +791,27 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         if (layout.ExitButton.Contains(mouse.X, mouse.Y))
-            Exit();
+            SaveAndExitGame();
+    }
+
+    private void SaveAndExitGame()
+    {
+        try
+        {
+            if (_hud.InWorld && _net.IsConnected)
+            {
+                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode))
+                    .Wait(TimeSpan.FromMilliseconds(300));
+            }
+            if (_net.IsConnected)
+            {
+                _net.DisconnectAsync().Wait(TimeSpan.FromMilliseconds(500));
+            }
+        }
+        catch
+        {
+        }
+        Exit();
     }
 
     private static string GetDisplayModeLabel(WindowDisplayMode mode) => mode switch
@@ -1403,6 +1431,26 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         return new ImmutableWorldContent("empty", 0, new GlossaryCatalog("pt-BR", new Dictionary<string, string>()), [], [], [], [], [], []);
+    }
+
+    protected override void OnExiting(object sender, ExitingEventArgs args)
+    {
+        try
+        {
+            if (_hud.InWorld && _net.IsConnected)
+            {
+                _net.SendAsync(new UpdateCharacterSettingsIntentPacket((byte)_displayMode))
+                    .Wait(TimeSpan.FromMilliseconds(250));
+            }
+            if (_net.IsConnected)
+            {
+                _net.DisconnectAsync().Wait(TimeSpan.FromMilliseconds(400));
+            }
+        }
+        catch
+        {
+        }
+        base.OnExiting(sender, args);
     }
 
     protected override void Dispose(bool disposing)
