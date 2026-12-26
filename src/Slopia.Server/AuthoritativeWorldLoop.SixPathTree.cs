@@ -240,9 +240,10 @@ public sealed partial class AuthoritativeWorldLoop
             cfg.AutoHpPotionEnabled,
             (byte)Math.Clamp((int)cfg.HpPotionThresholdPercent, 10, 99),
             cfg.AutoMpPotionEnabled,
-            (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 99));
+            (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 99),
+            cfg.AutoLootEnabled);
 
-        if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled)
+        if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled || actor.AutoCombatConfig.AutoLootEnabled)
             _autoCombatActorIds.Add(actor.EntityId);
         else
             _autoCombatActorIds.Remove(actor.EntityId);
@@ -270,7 +271,7 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var cfg = actor.AutoCombatConfig;
-            if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled)
+            if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled && !cfg.AutoLootEnabled)
                 continue;
 
             if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
@@ -333,6 +334,46 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         HandleUseItemIntent(actor, new UseItemIntentPacket(hpPotion.InstanceId, actor.EntityId, null), content, outbox);
                         actor.LastAutoPotionWasHp = true;
+                    }
+                }
+            }
+
+            // 2B. Auto-Loot por proximidade (saqueia automaticamente corpos adjacentes no mesmo andar com prioridade permitida)
+            if (cfg.AutoLootEnabled && _worldCorpses.Count > 0 && _grid.GetEntity(actor.EntityId) is { } lootActorBody)
+            {
+                List<string>? nearbyCorpseIds = null;
+                foreach (var corpse in _worldCorpses.Values)
+                {
+                    if (!lootActorBody.Position.IsSameFloor(corpse.Position) ||
+                        lootActorBody.Position.ChebyshevDistance2D(corpse.Position) > 1)
+                        continue;
+
+                    var hasPriority = string.IsNullOrEmpty(corpse.KillerCharacterId)
+                        || string.Equals(actor.CharacterId, corpse.KillerCharacterId, StringComparison.Ordinal)
+                        || (!string.IsNullOrEmpty(corpse.KillerPartyId) && corpse.KillerPartyId == actor.PartyId);
+                    if (CurrentTick < corpse.PriorityLootUntilTick && !hasPriority)
+                        continue;
+
+                    nearbyCorpseIds ??= [];
+                    nearbyCorpseIds.Add(corpse.CorpseId);
+                }
+
+                if (nearbyCorpseIds is not null)
+                {
+                    nearbyCorpseIds.Sort(StringComparer.Ordinal);
+                    foreach (var cid in nearbyCorpseIds)
+                    {
+                        var suppressNotice = CurrentTick < actor.LastAutoLootFullNoticeTick;
+                        if (TryLootWorldCorpse(cid, actor, out var autoGold, out var autoItems, outbox, bypassDistanceCheck: false, suppressCapFullNotice: suppressNotice))
+                        {
+                            outbox.Add(new OutboundEnvelope(
+                                actor.EntityId,
+                                new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns).")));
+                        }
+                        else if (_worldCorpses.ContainsKey(cid))
+                        {
+                            actor.LastAutoLootFullNoticeTick = CurrentTick + 100;
+                        }
                     }
                 }
             }

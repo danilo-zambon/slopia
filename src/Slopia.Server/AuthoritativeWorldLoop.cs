@@ -102,9 +102,10 @@ public sealed partial class LiveActorState
     public int RespecCount { get; set; }
     public CharacterAttributeAllocation AllocatedAttributes { get; set; } = new();
     public List<HotbarSlotWireEntry> SavedHotbarSlots { get; } = [];
-    public AutoCombatConfigWireData AutoCombatConfig { get; set; } = new(false, [], false, 65, false, 50);
+    public AutoCombatConfigWireData AutoCombatConfig { get; set; } = new(false, [], false, 65, false, 50, false);
     public bool LastAutoPotionWasHp { get; set; }
     public ulong LastAutoPotionEmptyNoticeTick { get; set; }
+    public ulong LastAutoLootFullNoticeTick { get; set; }
     public HashSet<string> UnlockedTreeSkillIds { get; } = new(StringComparer.Ordinal);
     public double TreeDamageMultiplierBonus { get; set; }
     public int TreeCooldownReductionMs { get; set; }
@@ -361,7 +362,7 @@ public sealed partial class AuthoritativeWorldLoop
 
             _actors[actor.EntityId] = actor;
             if (IsHumanPlayer(actor) &&
-                (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled))
+                (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled || actor.AutoCombatConfig.AutoLootEnabled))
             {
                 _autoCombatActorIds.Add(actor.EntityId);
             }
@@ -2582,7 +2583,9 @@ public sealed partial class AuthoritativeWorldLoop
         LiveActorState looter,
         out int goldLooted,
         out int itemsLooted,
-        List<OutboundEnvelope>? outbox = null)
+        List<OutboundEnvelope>? outbox = null,
+        bool bypassDistanceCheck = false,
+        bool suppressCapFullNotice = false)
     {
         goldLooted = 0;
         itemsLooted = 0;
@@ -2605,7 +2608,8 @@ public sealed partial class AuthoritativeWorldLoop
             return false;
 
         var lBody = _grid.GetEntity(looter.EntityId);
-        if (lBody is null || !lBody.Position.IsSameFloor(corpse.Position) || lBody.Position.ChebyshevDistance2D(corpse.Position) > 1)
+        var maxDist = bypassDistanceCheck ? AoiHalfWidthSqm : 1;
+        if (lBody is null || !lBody.Position.IsSameFloor(corpse.Position) || lBody.Position.ChebyshevDistance2D(corpse.Position) > maxDist)
             return false;
 
         var content = _contentStore.Current;
@@ -2665,8 +2669,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (goldLooted == 0 && itemsLooted == 0)
         {
-            if (unlootedDueToWeight.Count > 0 && outbox is not null && IsHumanPlayer(looter))
-                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) insuficiente para carregar o saque.")));
+            if (unlootedDueToWeight.Count > 0 && !suppressCapFullNotice && outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) ou mochila insuficiente para carregar o saque.")));
             return false;
         }
 
@@ -2677,8 +2681,8 @@ public sealed partial class AuthoritativeWorldLoop
         else
         {
             _worldCorpses[corpseId] = corpse with { DroppedGold = 0, DroppedItems = unlootedDueToWeight };
-            if (outbox is not null && IsHumanPlayer(looter))
-                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Parte do saque permaneceu no corpo por limite de peso (Cap).")));
+            if (!suppressCapFullNotice && outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Parte do saque permaneceu no corpo por limite de peso (Cap) ou mochila.")));
         }
 
         if (outbox is not null && IsHumanPlayer(looter))
@@ -3446,9 +3450,29 @@ public sealed partial class AuthoritativeWorldLoop
 
                     if (xpOwner is not null && IsHumanPlayer(xpOwner))
                     {
-                        outbox.Add(new OutboundEnvelope(
-                            xpOwner.EntityId,
-                            new SystemLogMessagePacket(1, $"Saque em corpo: {goldDrop} ouro, {itemsDrop.Count} item(ns).")));
+                        var autoLooted = false;
+                        if (xpOwner.Hp > 0 && xpOwner.AutoCombatConfig.AutoLootEnabled)
+                        {
+                            var suppressNotice = CurrentTick < xpOwner.LastAutoLootFullNoticeTick;
+                            autoLooted = TryLootWorldCorpse(mCorpseId, xpOwner, out var autoGold, out var autoItems, outbox, bypassDistanceCheck: true, suppressCapFullNotice: suppressNotice);
+                            if (autoLooted)
+                            {
+                                outbox.Add(new OutboundEnvelope(
+                                    xpOwner.EntityId,
+                                    new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns).")));
+                            }
+                            else if (_worldCorpses.ContainsKey(mCorpseId))
+                            {
+                                xpOwner.LastAutoLootFullNoticeTick = CurrentTick + 100;
+                            }
+                        }
+
+                        if (!autoLooted)
+                        {
+                            outbox.Add(new OutboundEnvelope(
+                                xpOwner.EntityId,
+                                new SystemLogMessagePacket(1, $"Saque em corpo: {goldDrop} ouro, {itemsDrop.Count} item(ns).")));
+                        }
                     }
                 }
 

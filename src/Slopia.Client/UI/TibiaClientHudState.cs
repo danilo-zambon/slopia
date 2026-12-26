@@ -513,6 +513,12 @@ public sealed class TibiaClientHudState
         return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
     }
 
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoLoot()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoLootEnabled = !AutoCombatConfig.AutoLootEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
     public UpdateAutoCombatConfigIntentPacket AdjustHpPotionThreshold(int delta)
     {
         var next = (byte)Math.Clamp(AutoCombatConfig.HpPotionThresholdPercent + delta, 10, 99);

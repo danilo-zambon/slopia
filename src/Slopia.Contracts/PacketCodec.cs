@@ -985,6 +985,7 @@ public static class PacketCodec
         WriteByte(w, cfg.HpPotionThresholdPercent);
         WriteBool(w, cfg.AutoMpPotionEnabled);
         WriteByte(w, cfg.MpPotionThresholdPercent);
+        WriteBool(w, cfg.AutoLootEnabled);
     }
 
     private static AutoCombatConfigWireData ReadAutoCombatConfig(ref SpanReader r)
@@ -1000,7 +1001,8 @@ public static class PacketCodec
         var hpPct = r.ReadByte();
         var autoMp = r.ReadBool();
         var mpPct = r.ReadByte();
-        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct);
+        var autoLoot = r.ReadBool();
+        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct, autoLoot);
     }
 
     private static void WriteVisualSpec(IBufferWriter<byte> w, SkillVisualSpec v)

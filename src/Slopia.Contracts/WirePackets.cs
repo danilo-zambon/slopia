@@ -464,7 +464,8 @@ public sealed record AutoCombatConfigWireData(
     bool AutoHpPotionEnabled,
     byte HpPotionThresholdPercent,
     bool AutoMpPotionEnabled,
-    byte MpPotionThresholdPercent);
+    byte MpPotionThresholdPercent,
+    bool AutoLootEnabled = false);
 
 public sealed record AllocateAttributePointIntentPacket(
     byte AttributeCode,

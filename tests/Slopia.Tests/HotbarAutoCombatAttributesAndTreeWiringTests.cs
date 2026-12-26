@@ -1315,4 +1315,137 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             }
         }
     }
+
+    [Fact]
+    public void AutoLoot_ToggleableOnOff_LootsOnKillAndProximity_RespectsPriority_AndPersists()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+
+        // 1. Round-trip binário e persistência JSON (incluindo retrocompatibilidade com JSON antigo sem AutoLootEnabled)
+        var wireCfg = new AutoCombatConfigWireData(false, ["sk_a"], true, 70, false, 45, AutoLootEnabled: true);
+        var encoded = PacketCodec.Encode(new UpdateAutoCombatConfigIntentPacket(wireCfg));
+        var decoded = PacketCodec.DecodeFrame(encoded);
+        var decIntent = Assert.IsType<UpdateAutoCombatConfigIntentPacket>(decoded);
+        Assert.True(decIntent.Config.AutoLootEnabled);
+
+        var parsedNew = RelationalAccountStore.ParseAutoCombatJson(System.Text.Json.JsonSerializer.Serialize(wireCfg));
+        Assert.True(parsedNew.AutoLootEnabled);
+        var parsedLegacy = RelationalAccountStore.ParseAutoCombatJson("{\"AutoCombatEnabled\":true,\"SkillPriorityOrder\":[],\"AutoHpPotionEnabled\":false,\"HpPotionThresholdPercent\":65,\"AutoMpPotionEnabled\":false,\"MpPotionThresholdPercent\":50}");
+        Assert.False(parsedLegacy.AutoLootEnabled);
+
+        // 2. Toggle no HUD do cliente (OFF -> ON -> OFF)
+        var hud = new TibiaClientHudState(content);
+        Assert.False(hud.AutoCombatConfig.AutoLootEnabled);
+        var onPkt = hud.ToggleAutoLoot();
+        Assert.True(onPkt.Config.AutoLootEnabled);
+        var offPkt = hud.ToggleAutoLoot();
+        Assert.False(offPkt.Config.AutoLootEnabled);
+
+        // 3. Ambiente de mundo real 20 Hz: Auto-Loot DESLIGADO não saqueia corpo
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 1337)
+        {
+            EnforceTreeSkillUnlock = false
+        };
+
+        var monsterTmpl = content.Monsters.Values.First(m => m.MaxGoldDrop > 0 && m.MinGoldDrop > 0);
+        var hero = new LiveActorState
+        {
+            EntityId = 700,
+            CharacterId = "chr_autoloot_hero",
+            Name = "LootHero",
+            Level = 30,
+            Might = 30,
+            Hp = 500,
+            MaxHp = 500,
+            PrimaryResource = 200,
+            MaxPrimaryResource = 200,
+            Gold = 0
+        };
+        var otherPlayer = new LiveActorState
+        {
+            EntityId = 701,
+            CharacterId = "chr_other_player",
+            Name = "OtherHero",
+            Level = 30,
+            Hp = 500,
+            MaxHp = 500
+        };
+        var mob1 = new LiveActorState
+        {
+            EntityId = 710,
+            CharacterId = "mob_loot_1",
+            Name = "Slime1",
+            IsMonster = true,
+            MonsterTemplateId = monsterTmpl.Id,
+            HomeSpawn = new TileCoord(11, 10, 0),
+            Hp = 1,
+            MaxHp = 100
+        };
+        var mobOther = new LiveActorState
+        {
+            EntityId = 711,
+            CharacterId = "mob_loot_other",
+            Name = "SlimeOther",
+            IsMonster = true,
+            MonsterTemplateId = monsterTmpl.Id,
+            HomeSpawn = new TileCoord(10, 11, 0),
+            Hp = 1,
+            MaxHp = 100
+        };
+
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(10, 10, 0)));
+        Assert.True(loop.TrySpawnActor(otherPlayer, new TileCoord(9, 11, 0)));
+        Assert.True(loop.TrySpawnActor(mob1, new TileCoord(11, 10, 0)));
+        Assert.True(loop.TrySpawnActor(mobOther, new TileCoord(10, 11, 0)));
+
+        // Hero mata mob1 com Auto-Loot DESLIGADO: corpo fica no chão, ouro continua 0
+        loop.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(mob1.EntityId));
+        loop.EnqueueIntent(otherPlayer.EntityId, new SetTargetIntentPacket(mobOther.EntityId));
+        for (var t = 0; t < 25; t++) _ = loop.StepSingleTick();
+
+        Assert.True(loop.WorldCorpses.Count >= 1, "Com Auto-Loot desligado o corpo do monstro deve permanecer no chao.");
+        var goldBeforeEnable = hero.Gold;
+        var itemsBeforeEnable = hero.CarriedItems.Count;
+
+        // 4. Liga Auto-Loot: saqueia automaticamente o corpo do próprio herói (adjacente), mas NÃO saqueia corpo com prioridade de outro jogador!
+        loop.EnqueueIntent(hero.EntityId, hud.ToggleAutoLoot());
+        var outOn = new List<OutboundEnvelope>();
+        for (var t = 0; t < 3; t++) outOn.AddRange(loop.StepSingleTick());
+
+        Assert.True(hero.Gold > goldBeforeEnable || hero.CarriedItems.Count > itemsBeforeEnable, "Ao ligar Auto-Loot, deve saquear automaticamente corpo adjacente proprio.");
+        Assert.Contains(outOn, e => e.TargetEntityId == hero.EntityId && e.Packet is SystemLogMessagePacket log && log.Message.Contains("Auto-Loot:", StringComparison.Ordinal));
+        Assert.Contains(loop.WorldCorpses.Values, c => c.KillerCharacterId == otherPlayer.CharacterId);
+
+        // 5. Abate à distância (4 SQMs) com Auto-Loot LIGADO: saqueia instantaneamente na morte!
+        var mobRanged = new LiveActorState
+        {
+            EntityId = 712,
+            CharacterId = "mob_loot_ranged",
+            Name = "SlimeRanged",
+            IsMonster = true,
+            MonsterTemplateId = monsterTmpl.Id,
+            HomeSpawn = new TileCoord(14, 10, 0),
+            Hp = 1,
+            MaxHp = 100
+        };
+        Assert.True(loop.TrySpawnActor(mobRanged, new TileCoord(14, 10, 0)));
+
+        var rangedSkill = content.Skills.Values.First(s =>
+            s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage && e.PotencyMultiplier > 0) &&
+            s.RangeSqm >= 4 &&
+            s.CastTimeMs == 0 &&
+            s.ResourceCost <= hero.PrimaryResource &&
+            (s.Targeting == SpatialTargetingMode.TargetLock || s.Targeting == SpatialTargetingMode.LinearProjectile));
+
+        var goldBeforeRanged = hero.Gold;
+        var itemsBeforeRanged = hero.CarriedItems.Sum(i => i.Quantity);
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket(rangedSkill.Id, GridDirection.East, mobRanged.EntityId, new TileCoord(14, 10, 0)));
+        var rangedOut = new List<OutboundEnvelope>();
+        for (var t = 0; t < 30; t++) rangedOut.AddRange(loop.StepSingleTick());
+
+        Assert.True(
+            hero.Gold > goldBeforeRanged || hero.CarriedItems.Sum(i => i.Quantity) > itemsBeforeRanged,
+            "Com Auto-Loot ligado, abater monstro a distancia deve saquear automaticamente no momento da morte.");
+        Assert.DoesNotContain(loop.WorldCorpses.Values, c => c.VictimCharacterId == mobRanged.CharacterId);
+    }
 }

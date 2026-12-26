@@ -22,6 +22,7 @@ public sealed class AutoCombatModalController
     private Rectangle _panelRect;
     private Rectangle _closeBtnRect;
     private Rectangle _toggleCombatRect;
+    private Rectangle _toggleLootRect;
     private Rectangle _toggleHpRect;
     private Rectangle _hpMinusRect;
     private Rectangle _hpPlusRect;
@@ -94,6 +95,8 @@ public sealed class AutoCombatModalController
 
         if (_toggleCombatRect.Contains(mouse.X, mouse.Y))
             return hud.ToggleAutoCombat();
+        if (_toggleLootRect.Contains(mouse.X, mouse.Y))
+            return hud.ToggleAutoLoot();
         if (_toggleHpRect.Contains(mouse.X, mouse.Y))
             return hud.ToggleAutoHpPotion();
         if (_hpMinusRect.Contains(mouse.X, mouse.Y))
@@ -155,7 +158,7 @@ public sealed class AutoCombatModalController
         var mouse = Mouse.GetState();
         var cfg = hud.AutoCombatConfig;
 
-        font.DrawOutlined(sb, "COMBATE AUTOMATICO E AUTO-POCOES", px + 16, py + 14, new Color(255, 224, 140), scale: 2);
+        font.DrawOutlined(sb, "COMBATE, POCOES E LOOT AUTOMATICO", px + 16, py + 14, new Color(255, 224, 140), scale: 2);
 
         _closeBtnRect = new Rectangle(px + pw - 134, py + 10, 118, 30);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
@@ -163,15 +166,22 @@ public sealed class AutoCombatModalController
             closeHover ? new Color(115, 38, 44) : new Color(72, 28, 34), new Color(225, 105, 105));
         font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 14, _closeBtnRect.Y + 9, Color.White, scale: 1);
 
-        // Linha 1: Switches independentes (Combate Auto, Auto-HP, Auto-MP)
+        // Linha 1: Switches independentes (Combate Auto + Auto-Loot)
         var topY = py + 52;
-        _toggleCombatRect = new Rectangle(px + 16, topY, pw - 32, 38);
+        var halfW = (pw - 42) / 2;
+        var mpStartX = px + 16 + halfW + 10;
+
+        _toggleCombatRect = new Rectangle(px + 16, topY, halfW, 38);
         DrawToggleButton(sb, font, sprites, _toggleCombatRect,
-            cfg.AutoCombatEnabled ? "COMBATE AUTOMATICO: LIGADO (Lanca skills na ordem abaixo)" : "COMBATE AUTOMATICO: DESLIGADO (Clique para ligar)",
+            cfg.AutoCombatEnabled ? "COMBATE AUTO: LIGADO" : "COMBATE AUTO: DESLIGADO",
             cfg.AutoCombatEnabled, new Color(36, 98, 56), new Color(130, 245, 160), mouse);
 
+        _toggleLootRect = new Rectangle(mpStartX, topY, halfW, 38);
+        DrawToggleButton(sb, font, sprites, _toggleLootRect,
+            cfg.AutoLootEnabled ? "AUTO-LOOT: LIGADO (Saque auto)" : "AUTO-LOOT: DESLIGADO (Clique p/ ligar)",
+            cfg.AutoLootEnabled, new Color(108, 82, 24), new Color(255, 220, 105), mouse);
+
         var potY = topY + 46;
-        var halfW = (pw - 42) / 2;
 
         // Bloco Auto-Poção de Vida
         _toggleHpRect = new Rectangle(px + 16, potY, halfW - 116, 36);
@@ -185,7 +195,6 @@ public sealed class AutoCombatModalController
         DrawSmallButton(sb, font, sprites, _hpPlusRect, "+5%", mouse);
 
         // Bloco Auto-Poção de Mana/Energia
-        var mpStartX = px + 16 + halfW + 10;
         _toggleMpRect = new Rectangle(mpStartX, potY, halfW - 116, 36);
         DrawToggleButton(sb, font, sprites, _toggleMpRect,
             cfg.AutoMpPotionEnabled ? $"AUTO MANA: ON ({cfg.MpPotionThresholdPercent}%)" : $"AUTO MANA: OFF ({cfg.MpPotionThresholdPercent}%)",

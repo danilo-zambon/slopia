@@ -775,6 +775,11 @@ public sealed class SlopiaRealtimeGame : Game
                 _ = _net.SendAsync(_hud.ToggleAutoMpPotion());
                 return;
             }
+            if (GetAutoLootBtnRect(sideX).Contains(mouse.X, mouse.Y))
+            {
+                _ = _net.SendAsync(_hud.ToggleAutoLoot());
+                return;
+            }
             if (GetAutoConfigBtnRect(sideX).Contains(mouse.X, mouse.Y))
             {
                 _autoCombatModal.Toggle();
@@ -991,10 +996,11 @@ public sealed class SlopiaRealtimeGame : Game
 
     private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 134, 102, 126, 26);
     private static Rectangle GetAttributesBtnRect(int sideX) => new(sideX + 264, 102, 128, 26);
-    private static Rectangle GetAutoToggleBtnRect(int sideX) => new(sideX + 12, 322, 98, 26);
-    private static Rectangle GetAutoHpBtnRect(int sideX) => new(sideX + 114, 322, 74, 26);
-    private static Rectangle GetAutoMpBtnRect(int sideX) => new(sideX + 192, 322, 74, 26);
-    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 270, 322, 122, 26);
+    private static Rectangle GetAutoToggleBtnRect(int sideX) => new(sideX + 12, 322, 74, 26);
+    private static Rectangle GetAutoHpBtnRect(int sideX) => new(sideX + 90, 322, 66, 26);
+    private static Rectangle GetAutoMpBtnRect(int sideX) => new(sideX + 160, 322, 66, 26);
+    private static Rectangle GetAutoLootBtnRect(int sideX) => new(sideX + 230, 322, 86, 26);
+    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 320, 322, 72, 26);
 
     private static Rectangle GetStanceButtonRect(int sideX, int index) =>
         new(sideX + 136, 204 + (index * 38), 124, 34);
@@ -1863,32 +1869,43 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, chases[i].Label, rect.X + 16, rect.Y + 20, Color.White, scale: 1);
         }
 
-        // 3B. Barra Rápida de Combate Automático + Auto-HP + Auto-MP + Config [O]
+        // 3B. Barra Rápida de Combate Automático + Auto-HP + Auto-MP + Auto-Loot + Config [O]
         var autoCfg = _hud.AutoCombatConfig;
         var autoToggleRect = GetAutoToggleBtnRect(sideX);
         DrawPanel(sb, sprites, autoToggleRect.X, autoToggleRect.Y, autoToggleRect.Width, autoToggleRect.Height,
             autoCfg.AutoCombatEnabled ? new Color(38, 96, 56) : new Color(36, 39, 48),
             autoCfg.AutoCombatEnabled ? new Color(130, 245, 160) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoCombatEnabled ? "AUTO: ON" : "AUTO:OFF", autoToggleRect.X + 8, autoToggleRect.Y + 7, Color.White, scale: 1);
+        var atkLbl = autoCfg.AutoCombatEnabled ? "ATK:ON" : "ATK:OFF";
+        font.DrawOutlined(sb, atkLbl, autoToggleRect.X + Math.Max(3, (autoToggleRect.Width - font.MeasureWidth(atkLbl, 1)) / 2), autoToggleRect.Y + 7, Color.White, scale: 1);
 
         var autoHpRect = GetAutoHpBtnRect(sideX);
         DrawPanel(sb, sprites, autoHpRect.X, autoHpRect.Y, autoHpRect.Width, autoHpRect.Height,
             autoCfg.AutoHpPotionEnabled ? new Color(116, 36, 40) : new Color(36, 39, 48),
             autoCfg.AutoHpPotionEnabled ? new Color(255, 130, 130) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoHpPotionEnabled ? $"HP:{autoCfg.HpPotionThresholdPercent}%" : "HP:OFF", autoHpRect.X + 6, autoHpRect.Y + 7, Color.White, scale: 1);
+        var hpLbl = autoCfg.AutoHpPotionEnabled ? $"HP:{autoCfg.HpPotionThresholdPercent}%" : "HP:OFF";
+        font.DrawOutlined(sb, hpLbl, autoHpRect.X + Math.Max(3, (autoHpRect.Width - font.MeasureWidth(hpLbl, 1)) / 2), autoHpRect.Y + 7, Color.White, scale: 1);
 
         var autoMpRect = GetAutoMpBtnRect(sideX);
         DrawPanel(sb, sprites, autoMpRect.X, autoMpRect.Y, autoMpRect.Width, autoMpRect.Height,
             autoCfg.AutoMpPotionEnabled ? new Color(36, 70, 124) : new Color(36, 39, 48),
             autoCfg.AutoMpPotionEnabled ? new Color(130, 205, 255) : new Color(85, 90, 105));
-        font.DrawOutlined(sb, autoCfg.AutoMpPotionEnabled ? $"MP:{autoCfg.MpPotionThresholdPercent}%" : "MP:OFF", autoMpRect.X + 6, autoMpRect.Y + 7, Color.White, scale: 1);
+        var mpLbl = autoCfg.AutoMpPotionEnabled ? $"MP:{autoCfg.MpPotionThresholdPercent}%" : "MP:OFF";
+        font.DrawOutlined(sb, mpLbl, autoMpRect.X + Math.Max(3, (autoMpRect.Width - font.MeasureWidth(mpLbl, 1)) / 2), autoMpRect.Y + 7, Color.White, scale: 1);
+
+        var autoLootRect = GetAutoLootBtnRect(sideX);
+        DrawPanel(sb, sprites, autoLootRect.X, autoLootRect.Y, autoLootRect.Width, autoLootRect.Height,
+            autoCfg.AutoLootEnabled ? new Color(108, 82, 24) : new Color(36, 39, 48),
+            autoCfg.AutoLootEnabled ? new Color(255, 220, 105) : new Color(85, 90, 105));
+        var lootLbl = autoCfg.AutoLootEnabled ? "LOOT:ON" : "LOOT:OFF";
+        font.DrawOutlined(sb, lootLbl, autoLootRect.X + Math.Max(3, (autoLootRect.Width - font.MeasureWidth(lootLbl, 1)) / 2), autoLootRect.Y + 7, autoCfg.AutoLootEnabled ? new Color(255, 240, 165) : Color.White, scale: 1);
 
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         var autoCfgHover = autoCfgRect.Contains(sidebarMouse.X, sidebarMouse.Y);
         DrawPanel(sb, sprites, autoCfgRect.X, autoCfgRect.Y, autoCfgRect.Width, autoCfgRect.Height,
             autoCfgHover ? new Color(64, 58, 40) : new Color(42, 44, 56),
             autoCfgHover ? new Color(245, 210, 115) : new Color(145, 130, 88));
-        font.DrawOutlined(sb, "AUTO CFG [O]", autoCfgRect.X + 8, autoCfgRect.Y + 7, new Color(255, 232, 150), scale: 1);
+        var cfgLbl = "CFG [O]";
+        font.DrawOutlined(sb, cfgLbl, autoCfgRect.X + Math.Max(3, (autoCfgRect.Width - font.MeasureWidth(cfgLbl, 1)) / 2), autoCfgRect.Y + 7, new Color(255, 232, 150), scale: 1);
 
         // 4. Battle List Clicável (TAB alterna entre inimigos próximos)
         font.DrawOutlined(sb, "BATTLE LIST [TAB: ALVO]", sideX + 12, 354, new Color(235, 198, 112), scale: 1);
