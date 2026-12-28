@@ -54,7 +54,7 @@ public static class EconomyPvpAndWorldRules
     public const ushort PvpCombatLockTicks = 600; // 30 segundos a 20 Hz
     public const ushort KillerLootPriorityTicks = 200; // 10 segundos de prioridade
     public const ushort CorpseExpirationTicks = 6000; // 5 minutos
-    public const int MaxBackpackSlots = 40; // 8x5 slots na mochila do inventário
+    public const int MaxBackpackSlots = 60; // 10x6 slots na mochila do inventário
 
     public static (int BuyPrice, int SellPrice) QuoteNpcItemPrices(
         int baseGoldValue,

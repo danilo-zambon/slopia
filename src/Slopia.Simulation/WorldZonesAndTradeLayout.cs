@@ -80,7 +80,7 @@ public static class WorldZonesAndTradeLayout
             OutfitId: 130,
             NpcPosition: new TileCoord(-69, -5, 0),
             CounterTiles: [new TileCoord(-70, -4, 0), new TileCoord(-69, -4, 0), new TileCoord(-68, -4, 0)],
-            CounterShowcaseSpriteIds: [2874, 2875, 3191], // Poção Vida, Poção Mana, Runa
+            CounterShowcaseSpriteIds: [239, 238, 7643], // Poção Vida Grande, Mana Grande, Vida Extra Grande
             AcceptedSlots: [EquipmentSlotKind.Consumable]),
         new(
             NpcId: "npc_shop_weapons",

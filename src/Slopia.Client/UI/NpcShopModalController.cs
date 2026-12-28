@@ -21,7 +21,7 @@ public sealed class NpcShopModalController
     private Rectangle _buyListRect;
     private Rectangle _sellListRect;
 
-    private readonly List<(Rectangle Buy1Rect, Rectangle Buy5Rect, string TemplateId)> _buyHits = [];
+    private readonly List<(Rectangle Buy1Rect, Rectangle Buy5Rect, Rectangle Buy20Rect, string TemplateId)> _buyHits = [];
     private readonly List<(Rectangle SellRect, string InstanceId, int Qty)> _sellHits = [];
 
     public IWirePacket? HandleInput(
@@ -68,6 +68,8 @@ public sealed class NpcShopModalController
                 return new NpcShopActionIntentPacket(shop.NpcId, ActionKind: 1, h.TemplateId, Quantity: 1);
             if (!h.Buy5Rect.IsEmpty && h.Buy5Rect.Contains(mouse.X, mouse.Y))
                 return new NpcShopActionIntentPacket(shop.NpcId, ActionKind: 1, h.TemplateId, Quantity: 5);
+            if (!h.Buy20Rect.IsEmpty && h.Buy20Rect.Contains(mouse.X, mouse.Y))
+                return new NpcShopActionIntentPacket(shop.NpcId, ActionKind: 1, h.TemplateId, Quantity: 20);
         }
 
         for (var i = 0; i < _sellHits.Count; i++)
@@ -148,22 +150,35 @@ public sealed class NpcShopModalController
             if (tmpl is not null)
                 sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(rowRect.X + 6, rowRect.Y + 7, 32, 32), Color.White);
 
-            var shortName = itemName.Length > 24 ? itemName[..24] : itemName;
+            var shortName = itemName.Length > 26 ? itemName[..26] : itemName;
             font.DrawOutlined(sb, shortName, rowRect.X + 44, rowRect.Y + 6, Color.White, scale: 1);
+            var effectSuffix = tmpl is null
+                ? ""
+                : tmpl.RestoreHpAmount > 0 && tmpl.RestoreResourceAmount > 0
+                    ? $" | +{tmpl.RestoreHpAmount}HP +{tmpl.RestoreResourceAmount}MP"
+                    : tmpl.RestoreHpAmount > 0
+                        ? $" | +{tmpl.RestoreHpAmount} HP"
+                        : tmpl.RestoreResourceAmount > 0
+                            ? $" | +{tmpl.RestoreResourceAmount} MP"
+                            : "";
             var statsTxt = tmpl is not null
-                ? $"{offer.BuyPriceGold}g | {tmpl.WeightOz}oz"
+                ? $"{offer.BuyPriceGold}g | {tmpl.WeightOz}oz{effectSuffix}"
                 : $"{offer.BuyPriceGold}g";
             font.DrawOutlined(sb, statsTxt, rowRect.X + 44, rowRect.Y + 24, hud.Gold >= offer.BuyPriceGold ? new Color(255, 224, 120) : new Color(255, 115, 115), scale: 1);
 
             var isConsumable = tmpl is not null && tmpl.Slot == EquipmentSlotKind.Consumable;
-            var buy1Rect = new Rectangle(rowRect.Right - 72, rowRect.Y + 8, 66, 28);
-            var buy5Rect = isConsumable ? new Rectangle(buy1Rect.X - 42, rowRect.Y + 8, 38, 28) : Rectangle.Empty;
-            _buyHits.Add((buy1Rect, buy5Rect, offer.ItemTemplateId));
+            var buy1Rect = new Rectangle(rowRect.Right - 64, rowRect.Y + 8, 58, 28);
+            var buy5Rect = isConsumable ? new Rectangle(buy1Rect.X - 36, rowRect.Y + 8, 32, 28) : Rectangle.Empty;
+            var buy20Rect = isConsumable ? new Rectangle(buy5Rect.X - 40, rowRect.Y + 8, 36, 28) : Rectangle.Empty;
+            _buyHits.Add((buy1Rect, buy5Rect, buy20Rect, offer.ItemTemplateId));
 
             var canBuy1 = hud.Gold >= offer.BuyPriceGold;
-            DrawBtn(sb, font, sprites, buy1Rect, "COMPRAR", canBuy1, positive: true, mouse);
+            DrawBtn(sb, font, sprites, buy1Rect, "x1", canBuy1, positive: true, mouse);
             if (isConsumable)
+            {
                 DrawBtn(sb, font, sprites, buy5Rect, "x5", hud.Gold >= offer.BuyPriceGold * 5, positive: true, mouse);
+                DrawBtn(sb, font, sprites, buy20Rect, "x20", hud.Gold >= offer.BuyPriceGold * 20, positive: true, mouse);
+            }
         }
 
         // Coluna Direita: Vender itens compatíveis da mochila

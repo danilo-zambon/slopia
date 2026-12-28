@@ -38,14 +38,14 @@ public sealed class SlopiaRealtimeGame : Game
         GroundItem = 2
     }
 
-    private const int BackpackCols = 8;
-    private const int BackpackRows = 5;
-    private const int BackpackSlotCount = BackpackCols * BackpackRows; // 40 slots
+    private const int BackpackCols = 10;
+    private const int BackpackRows = 6;
+    private const int BackpackSlotCount = BackpackCols * BackpackRows; // 60 slots
     private const int BackpackOriginY = 590;
-    private const int BackpackCellStepX = 47;
-    private const int BackpackCellStepY = 44;
-    private const int BackpackCellW = 44;
-    private const int BackpackCellH = 41;
+    private const int BackpackCellStepX = 38;
+    private const int BackpackCellStepY = 42;
+    private const int BackpackCellW = 35;
+    private const int BackpackCellH = 39;
 
     private const int SwMaximize = 3;
     private const int SwRestore = 9;
@@ -2198,9 +2198,9 @@ public sealed class SlopiaRealtimeGame : Game
                 var item = _hud.BackpackItems[slotIdx];
                 if (_hud.Content.Items.TryGetValue(item.TemplateId, out var tmpl))
                 {
-                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 6, iy + 4, 32, 32), isBeingDragged ? new Color(255, 255, 255, 120) : Color.White);
+                    sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(ix + 2, iy + 3, 30, 30), isBeingDragged ? new Color(255, 255, 255, 120) : Color.White);
                     if (item.Quantity > 1)
-                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 18, iy + 24, new Color(255, 230, 145), scale: 1);
+                        font.DrawOutlined(sb, $"x{item.Quantity}", ix + 6, iy + 23, new Color(255, 230, 145), scale: 1);
                 }
             }
         }

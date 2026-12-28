@@ -2914,7 +2914,7 @@ public sealed partial class AuthoritativeWorldLoop
             if (tmpl is null)
                 return;
 
-            var qty = Math.Clamp((int)req.Quantity, 1, tmpl.Slot == EquipmentSlotKind.Consumable ? 20 : 1);
+            var qty = Math.Clamp((int)req.Quantity, 1, tmpl.Slot == EquipmentSlotKind.Consumable ? 100 : 1);
             var (buyUnit, _) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(tmpl.BaseGoldValue, currentStock: 10, targetStock: 10, playerReputation: 0);
             var totalCost = buyUnit * qty;
 

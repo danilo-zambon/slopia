@@ -886,13 +886,44 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
 
-        // 1. Capacidade (Cap) aumentada e 40 slots de mochila
-        Assert.Equal(1200, content.CombatRules.BaseCapacityOz);
-        Assert.Equal(50, content.CombatRules.CapacityPerLevelOz);
-        Assert.Equal(30, content.CombatRules.CapacityPerMightOz);
-        Assert.Equal(40, EconomyPvpAndWorldRules.MaxBackpackSlots);
-        Assert.Equal(1200, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(1, 0, content.CombatRules));
-        Assert.Equal(1800, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(10, 5, content.CombatRules));
+        // 1. Capacidade (Cap) aumentada e 60 slots de mochila (10x6)
+        Assert.Equal(3000, content.CombatRules.BaseCapacityOz);
+        Assert.Equal(120, content.CombatRules.CapacityPerLevelOz);
+        Assert.Equal(60, content.CombatRules.CapacityPerMightOz);
+        Assert.Equal(60, EconomyPvpAndWorldRules.MaxBackpackSlots);
+        Assert.Equal(3000, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(1, 0, content.CombatRules));
+        Assert.Equal(4380, EconomyPvpAndWorldRules.CalculateMaxCapacityOz(10, 5, content.CombatRules));
+
+        // 1B. Quatro tamanhos de poção de Vida e de Mana (Pequena, Média, Grande e Extra Grande), todas mais leves e disponíveis no NPC Alquimista!
+        string[] hpPotionIds = ["vital_elixir_flask", "vital_elixir_medium", "vital_elixir_large", "vital_elixir_extra_large"];
+        string[] mpPotionIds = ["ether_draught_flask", "ether_draught_medium", "ether_draught_large", "ether_draught_extra_large"];
+        var prevHpHeal = 0;
+        var prevMpHeal = 0;
+        var potionsStall = WorldZonesAndTradeLayout.FindStallByNpcId("npc_shop_potions")!;
+        var stallCatalogIds = WorldZonesAndTradeLayout.GetStallItems(potionsStall, content).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var id in hpPotionIds)
+        {
+            Assert.True(content.Items.TryGetValue(id, out var p), $"Poção de Vida '{id}' ausente no catálogo.");
+            Assert.Contains(id, stallCatalogIds);
+            Assert.True(p.RestoreHpAmount > prevHpHeal, $"Poção '{id}' deveria curar mais que o tamanho anterior ({p.RestoreHpAmount} <= {prevHpHeal}).");
+            Assert.InRange(p.WeightOz, 1, 10);
+            Assert.NotEqual(p.NameKey, content.Glossary.Resolve(p.NameKey));
+            prevHpHeal = p.RestoreHpAmount;
+        }
+        foreach (var id in mpPotionIds)
+        {
+            Assert.True(content.Items.TryGetValue(id, out var p), $"Poção de Mana '{id}' ausente no catálogo.");
+            Assert.Contains(id, stallCatalogIds);
+            Assert.True(p.RestoreResourceAmount > prevMpHeal, $"Poção '{id}' deveria restaurar mais mana que o tamanho anterior ({p.RestoreResourceAmount} <= {prevMpHeal}).");
+            Assert.InRange(p.WeightOz, 1, 10);
+            Assert.NotEqual(p.NameKey, content.Glossary.Resolve(p.NameKey));
+            prevMpHeal = p.RestoreResourceAmount;
+        }
+        Assert.Equal(3, content.Items["vital_elixir_flask"].WeightOz);
+        Assert.Equal(3, content.Items["ether_draught_flask"].WeightOz);
+        Assert.Equal(850, content.Items["vital_elixir_extra_large"].RestoreHpAmount);
+        Assert.Equal(720, content.Items["ether_draught_extra_large"].RestoreResourceAmount);
 
         // 2. Codec round-trip dos novos pacotes de item no chão
         IWirePacket[] groundPackets =
@@ -1447,5 +1478,101 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             hero.Gold > goldBeforeRanged || hero.CarriedItems.Sum(i => i.Quantity) > itemsBeforeRanged,
             "Com Auto-Loot ligado, abater monstro a distancia deve saquear automaticamente no momento da morte.");
         Assert.DoesNotContain(loop.WorldCorpses.Values, c => c.VictimCharacterId == mobRanged.CharacterId);
+    }
+
+    [Fact]
+    public void FourPotionSizes_HealExactAmounts_LightweightCarry_ShopBuy20_AndAutoPotionPrioritizesLargest()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var grid = new WorldGrid3D();
+        StarterRegionMapBuilder.PopulateStarterRegion(grid);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), grid, rngSeed: 8821);
+        loop.PopulateTrainingAndTradeWorldEntities();
+
+        var hero = new LiveActorState
+        {
+            EntityId = 801,
+            CharacterId = "hero_potions_4tier",
+            Name = "AlquimistaTeste",
+            Level = 10,
+            HighestLevelReached = 10,
+            Gold = 25000,
+            Hp = 200,
+            MaxHp = 2000,
+            PrimaryResource = 100,
+            MaxPrimaryResource = 1500
+        };
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(-69, -3, 0)));
+
+        // 1. Compra x20 Poções de Vida Extra Grandes (9 oz cada = 180 oz) no NPC Alquimista Lira
+        loop.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket("npc_shop_potions", 1, "vital_elixir_extra_large", 20));
+        loop.StepSingleTick();
+        var xlHpStack = hero.CarriedItems.FirstOrDefault(i => i.TemplateId == "vital_elixir_extra_large");
+        Assert.NotNull(xlHpStack);
+        Assert.Equal(20, xlHpStack!.Quantity);
+        Assert.Equal(180, EconomyPvpAndWorldRules.CalculateCarriedWeightOz(hero.CarriedItems, content.Items));
+
+        // 2. Testa cura exata dos 4 tamanhos de Poção de Vida (95, 240, 480, 850 HP)
+        (string Id, int ExpectedHeal)[] hpTiers =
+        [
+            ("vital_elixir_flask", 95),
+            ("vital_elixir_medium", 240),
+            ("vital_elixir_large", 480),
+            ("vital_elixir_extra_large", 850)
+        ];
+        foreach (var (id, expectedHeal) in hpTiers)
+        {
+            hero.CarriedItems.Clear();
+            hero.CarriedItems.Add(new OwnedItemStack($"hp_{id}", id, 1, null));
+            hero.Hp = 100;
+            hero.NextItemUseAllowedTick = 0;
+            loop.EnqueueIntent(hero.EntityId, new UseItemIntentPacket(id, hero.EntityId, null));
+            loop.StepSingleTick();
+            Assert.Equal(100 + expectedHeal, hero.Hp);
+        }
+
+        // 3. Testa restauração exata dos 4 tamanhos de Poção de Mana (85, 200, 400, 720 MP)
+        (string Id, int ExpectedMp)[] mpTiers =
+        [
+            ("ether_draught_flask", 85),
+            ("ether_draught_medium", 200),
+            ("ether_draught_large", 400),
+            ("ether_draught_extra_large", 720)
+        ];
+        foreach (var (id, expectedMp) in mpTiers)
+        {
+            hero.CarriedItems.Clear();
+            hero.CarriedItems.Add(new OwnedItemStack($"mp_{id}", id, 1, null));
+            hero.PrimaryResource = 50;
+            hero.NextItemUseAllowedTick = 0;
+            loop.EnqueueIntent(hero.EntityId, new UseItemIntentPacket(id, hero.EntityId, null));
+            loop.StepSingleTick();
+            Assert.Equal(50 + expectedMp, hero.PrimaryResource);
+        }
+
+        // 4. Auto-Poção com vários tamanhos na mochila escolhe primeiro a Extra Grande (+850 HP / +720 MP)!
+        hero.CarriedItems.Clear();
+        hero.CarriedItems.Add(new OwnedItemStack("hp_s", "vital_elixir_flask", 2, null));
+        hero.CarriedItems.Add(new OwnedItemStack("hp_xl", "vital_elixir_extra_large", 1, null));
+        hero.CarriedItems.Add(new OwnedItemStack("mp_s", "ether_draught_flask", 2, null));
+        hero.CarriedItems.Add(new OwnedItemStack("mp_xl", "ether_draught_extra_large", 1, null));
+        hero.Hp = 300;
+        hero.PrimaryResource = 100;
+        hero.NextItemUseAllowedTick = 0;
+        hero.LastAutoPotionWasHp = false;
+
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(false, [], true, 70, true, 70, false)));
+        loop.StepSingleTick();
+
+        Assert.Equal(1150, hero.Hp); // 300 + 850 (Extra Grande!)
+        Assert.DoesNotContain(hero.CarriedItems, i => i.TemplateId == "vital_elixir_extra_large");
+        Assert.Contains(hero.CarriedItems, i => i.TemplateId == "vital_elixir_flask" && i.Quantity == 2);
+
+        // Avança cooldown e consome a Poção de Mana Extra Grande (+720 MP, mais eventual regen passivo de PZ)!
+        for (var t = 0; t < 25; t++)
+            loop.StepSingleTick();
+        Assert.InRange(hero.PrimaryResource, 820, 860); // 100 + 720 (+ regen passivo)
+        Assert.DoesNotContain(hero.CarriedItems, i => i.TemplateId == "ether_draught_extra_large");
     }
 }
