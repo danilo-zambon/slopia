@@ -1155,17 +1155,41 @@ public static partial class LayeredWorldGeneratorV2
                 RichTileCell.PackVariantAndLight(0, 6), TileSemanticFlags.StarterSafeRegion), regionFilter);
         }
 
-        // Doca fluvial ao sul da capital se houver porto no mundo completo
+        // Enseada portuária real a Sudeste da muralha da capital (afastada 18 SQMs da estrada Sul!)
+        // Água real (7×4) + píer de madeira entrando na enseada + barco ancorado sobre água real!
         TileCoord? capitalDock = null;
         if (!ctx.IsPlayableSliceMode)
         {
-            capitalDock = new TileCoord(0, bounds.MaxY + 3, 0);
-            SetCellRespectingLock(ctx, new TileCoord(0, bounds.MaxY + 2, 0), new RichTileCell(
-                TerrainTileKind.BridgeWood, BiomeKind.Fields, TilePropKind.None, 0, TileSemanticFlags.BridgeSpan), regionFilter);
+            var coveMinX = 15;
+            var coveMaxX = 21;
+            var coveMinY = bounds.MaxY + 3; // 27
+            var coveMaxY = bounds.MaxY + 6; // 30
+            for (var wy = coveMinY; wy <= coveMaxY; wy++)
+            {
+                for (var wx = coveMinX; wx <= coveMaxX; wx++)
+                {
+                    if (!ctx.InBounds2D(wx, wy)) continue;
+                    var (ix, iy) = ctx.ToIndex(wx, wy);
+                    ctx.IsWaterMask[ix, iy] = true;
+                    ctx.SurfaceTopZ[ix, iy] = 0;
+                    ClearUpperTerrainAbove(ctx, wx, wy, 1, regionFilter);
+                    SetCellRespectingLock(ctx, new TileCoord(wx, wy, 0), new RichTileCell(
+                        TerrainTileKind.Water, BiomeKind.Fields, TilePropKind.None, 0, TileSemanticFlags.StarterSafeRegion), regionFilter);
+                }
+            }
+
+            // Píer limpo saindo da margem seca (18, 26) para dentro da enseada (18, 27), com barco ao lado em água real (19, 27)
+            var pierApproach = new TileCoord(18, bounds.MaxY + 2, 0);
+            capitalDock = new TileCoord(18, bounds.MaxY + 3, 0);
+            SetCellRespectingLock(ctx, pierApproach, new RichTileCell(
+                TerrainTileKind.BridgeWood, BiomeKind.Fields, TilePropKind.None, 0,
+                TileSemanticFlags.BridgeSpan | TileSemanticFlags.StarterSafeRegion), regionFilter);
             SetCellRespectingLock(ctx, capitalDock.Value, new RichTileCell(
-                TerrainTileKind.BridgeWood, BiomeKind.Fields, TilePropKind.None, 0, TileSemanticFlags.BridgeSpan), regionFilter);
-            SetCellRespectingLock(ctx, new TileCoord(1, bounds.MaxY + 3, 0), new RichTileCell(
-                TerrainTileKind.Water, BiomeKind.Fields, TilePropKind.BoatHull, 0, TileSemanticFlags.BridgeSpan), regionFilter);
+                TerrainTileKind.BridgeWood, BiomeKind.Fields, TilePropKind.None, 0,
+                TileSemanticFlags.BridgeSpan | TileSemanticFlags.StarterSafeRegion), regionFilter);
+            SetCellRespectingLock(ctx, new TileCoord(19, bounds.MaxY + 3, 0), new RichTileCell(
+                TerrainTileKind.Water, BiomeKind.Fields, TilePropKind.BoatHull, 0,
+                TileSemanticFlags.BridgeSpan | TileSemanticFlags.StarterSafeRegion), regionFilter);
         }
 
         var npcs = new List<(string NpcId, string RoleTag, TileCoord Position)>
@@ -1275,15 +1299,47 @@ public static partial class LayeredWorldGeneratorV2
         TileCoord? dock = null;
         if (hasHarbor)
         {
-            dock = new TileCoord(bounds.MinX - 2, center.Y, 0);
-            SetCellRespectingLock(ctx, new TileCoord(bounds.MinX - 1, center.Y, 0), new RichTileCell(
-                TerrainTileKind.BridgeWood, ctx.SurfaceBiome[ctx.ToIndex(bounds.MinX - 1, center.Y).Ix, ctx.ToIndex(bounds.MinX - 1, center.Y).Iy],
-                TilePropKind.None, 0, TileSemanticFlags.BridgeSpan), regionFilter);
+            // Enseada portuária real a Sudoeste da muralha (longe do portão Oeste!), com água contínua + píer + barco
+            var coveMinX = bounds.MinX - 5;
+            var coveMaxX = bounds.MinX - 2;
+            var coveMinY = center.Y + 5;
+            var coveMaxY = center.Y + 8;
+            for (var wy = coveMinY; wy <= coveMaxY; wy++)
+            {
+                for (var wx = coveMinX; wx <= coveMaxX; wx++)
+                {
+                    if (!ctx.InBounds2D(wx, wy)) continue;
+                    var (ix, iy) = ctx.ToIndex(wx, wy);
+                    ctx.IsWaterMask[ix, iy] = true;
+                    ctx.SurfaceTopZ[ix, iy] = 0;
+                    ClearUpperTerrainAbove(ctx, wx, wy, 1, regionFilter);
+                    SetCellRespectingLock(ctx, new TileCoord(wx, wy, 0), new RichTileCell(
+                        TerrainTileKind.Water, CellBiomeAt(wx, wy), TilePropKind.None, 0, TileSemanticFlags.None), regionFilter);
+                }
+            }
+
+            // Acesso seco ao píer vindo da borda sul/oeste (garante que (dock.X, dock.Y - 1) seja 100% caminhável!)
+            var pierApproach = new TileCoord(bounds.MinX - 3, center.Y + 4, 0);
+            dock = new TileCoord(bounds.MinX - 3, center.Y + 5, 0);
+            for (var wx = bounds.MinX - 3; wx <= bounds.MinX - 1; wx++)
+            {
+                if (!ctx.InBounds2D(wx, center.Y + 4)) continue;
+                var (aix, aiy) = ctx.ToIndex(wx, center.Y + 4);
+                ctx.IsWaterMask[aix, aiy] = false;
+                ctx.SurfaceTopZ[aix, aiy] = 0;
+                ClearUpperTerrainAbove(ctx, wx, center.Y + 4, 1, regionFilter);
+                SetCellRespectingLock(ctx, new TileCoord(wx, center.Y + 4, 0), new RichTileCell(
+                    wx == pierApproach.X ? TerrainTileKind.BridgeWood : outerGround,
+                    CellBiomeAt(wx, center.Y + 4),
+                    TilePropKind.None,
+                    0,
+                    wx == pierApproach.X ? TileSemanticFlags.BridgeSpan : TileSemanticFlags.None), regionFilter);
+            }
             SetCellRespectingLock(ctx, dock.Value, new RichTileCell(
-                TerrainTileKind.BridgeWood, ctx.SurfaceBiome[ctx.ToIndex(dock.Value.X, dock.Value.Y).Ix, ctx.ToIndex(dock.Value.X, dock.Value.Y).Iy],
+                TerrainTileKind.BridgeWood, CellBiomeAt(dock.Value.X, dock.Value.Y),
                 TilePropKind.None, 0, TileSemanticFlags.BridgeSpan), regionFilter);
-            SetCellRespectingLock(ctx, new TileCoord(bounds.MinX - 3, center.Y, 0), new RichTileCell(
-                TerrainTileKind.Water, ctx.SurfaceBiome[ctx.ToIndex(bounds.MinX - 3, center.Y).Ix, ctx.ToIndex(bounds.MinX - 3, center.Y).Iy],
+            SetCellRespectingLock(ctx, new TileCoord(dock.Value.X - 1, dock.Value.Y, 0), new RichTileCell(
+                TerrainTileKind.Water, CellBiomeAt(dock.Value.X - 1, dock.Value.Y),
                 TilePropKind.BoatHull, 0, TileSemanticFlags.BridgeSpan), regionFilter);
         }
 
@@ -1330,20 +1386,24 @@ public static partial class LayeredWorldGeneratorV2
             if (best is not { } lmPos || !seenBiomes.Add(bSpec.Biome))
                 continue;
 
-            // Pequena clareira cerimonial 5x5 em torno do Marco Visual Único
+            // Pequena clareira cerimonial orgânica em diamante em torno do Marco Visual Único (sem retângulo artificial!)
             for (var dy = -2; dy <= 2; dy++)
             {
                 for (var dx = -2; dx <= 2; dx++)
                 {
+                    if (Math.Abs(dx) + Math.Abs(dy) > 3)
+                        continue;
                     var c = new TileCoord(lmPos.X + dx, lmPos.Y + dy, lmPos.Z);
                     if (!ctx.InBounds2D(c.X, c.Y)) continue;
                     var (cix, ciy) = ctx.ToIndex(c.X, c.Y);
                     if (ctx.SurfaceTopZ[cix, ciy] != lmPos.Z) continue;
                     var cur = ctx.Grid.GetRichCell(c);
-                    if (WorldCoherenceValidator.IsRamp(cur.Ground)) continue;
+                    if (WorldCoherenceValidator.IsRamp(cur.Ground) ||
+                        (cur.SemanticFlags & (TileSemanticFlags.RoadCorridor | TileSemanticFlags.BridgeSpan)) != 0)
+                        continue;
 
                     var prop = (dx == 0 && dy == 0) ? bSpec.LandmarkCenterProp
-                        : (Math.Abs(dx) == 2 && Math.Abs(dy) == 2) ? TilePropKind.FlameLamppost
+                        : (Math.Abs(dx) == 1 && Math.Abs(dy) == 2) ? TilePropKind.FlameLamppost
                         : (dx == 0 && dy == 2) ? TilePropKind.Signpost
                         : TilePropKind.None;
                     var light = prop == TilePropKind.FlameLamppost ? 6 : (dx == 0 && dy == 0 ? 4 : 0);
@@ -1391,21 +1451,47 @@ public static partial class LayeredWorldGeneratorV2
             return dy >= 0 ? capitalSouthExit : capitalNorthExit;
         }
 
-        // Conecta todas as cidades regionais à capital com estradas pavimentadas de 3 SQMs e pontes completas sobre água
+        // 0) Garante avenidas pavimentadas de 3 SQMs saindo limpas dos 4 portões da Capital (N, S, L, O)
+        TileCoord[][] capitalBoulevards =
+        [
+            Enumerable.Range(1, 7).Select(i => new TileCoord(capital.TempleSpawn.X, capital.Bounds.MinY - i, 0)).ToArray(),
+            Enumerable.Range(1, 10).Select(i => new TileCoord(capital.TempleSpawn.X, capital.Bounds.MaxY + i, 0)).ToArray(),
+            Enumerable.Range(1, 7).Select(i => new TileCoord(capital.Bounds.MaxX + i, capital.TempleSpawn.Y, 0)).ToArray(),
+            Enumerable.Range(1, 7).Select(i => new TileCoord(capital.Bounds.MinX - i, capital.TempleSpawn.Y, 0)).ToArray()
+        ];
+        foreach (var blvd in capitalBoulevards)
+            PaintRoadPathWithBridges(ctx, blvd.ToList(), TerrainTileKind.CobbleRoad, halfWidth: 1, regionFilter);
+
+        // 1) Rodovias principais pavimentadas (CobbleRoad, 3 SQMs) ligando a Capital às cidades regionais
         for (var i = 1; i < ctx.Document.Cities.Count; i++)
         {
             var dstCity = ctx.Document.Cities[i];
-            var dstGate = new TileCoord(dstCity.TempleSpawn.X, dstCity.Bounds.MaxY + 1, 0);
-            CarveOrganicRoadAStar(ctx, PickBestCapitalExit(dstGate), dstGate, TerrainTileKind.CobbleRoad, halfWidth: 1, regionFilter);
+            var dstGate = PickBestCityGate(dstCity, capital.TempleSpawn);
+            CarveOrganicRoadAStar(ctx, PickBestCapitalExit(dstGate), dstGate, TerrainTileKind.CobbleRoad, halfWidth: 1, regionFilter, branchToExistingRoad: false);
         }
 
-        // Conecta marcos visuais próximos no térreo com trilhas naturais de terra batida
+        // 2) Ramais curtos de terra batida (3 SQMs) dos Marcos Visuais até a estrada mais próxima (sem criar teia paralela!)
         foreach (var lm in ctx.Document.Landmarks.Where(l => l.Center.Z == 0))
         {
             var target = new TileCoord(lm.Center.X, lm.Center.Y + 3, 0);
             if (ctx.InBounds2D(target.X, target.Y))
-                CarveOrganicRoadAStar(ctx, PickBestCapitalExit(target), target, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
+                CarveOrganicRoadAStar(ctx, PickBestCapitalExit(target), target, TerrainTileKind.Dirt, halfWidth: 1, regionFilter, branchToExistingRoad: true);
         }
+    }
+
+    internal static TileCoord PickBestCityGate(BakedCitySpec city, TileCoord towards)
+    {
+        var dx = towards.X - city.TempleSpawn.X;
+        var dy = towards.Y - city.TempleSpawn.Y;
+        if (Math.Abs(dx) > Math.Abs(dy))
+        {
+            return dx >= 0
+                ? new TileCoord(city.Bounds.MaxX + 2, city.TempleSpawn.Y, 0)
+                : new TileCoord(city.Bounds.MinX - 2, city.TempleSpawn.Y, 0);
+        }
+        return dy >= 0
+            ? new TileCoord(city.TempleSpawn.X, city.Bounds.MaxY + 2, 0)
+            : new TileCoord(city.TempleSpawn.X, city.Bounds.MinY - 2, 0);
     }
 
     internal static bool CarveOrganicRoadAStar(
@@ -1414,78 +1500,180 @@ public static partial class LayeredWorldGeneratorV2
         TileCoord goal,
         TerrainTileKind roadTerrain,
         int halfWidth,
-        WorldRect2D? regionFilter)
+        WorldRect2D? regionFilter,
+        bool branchToExistingRoad = false)
     {
         if (!ctx.InBounds2D(start.X, start.Y) || !ctx.InBounds2D(goal.X, goal.Y))
             return false;
 
-        // Waypoint intermediário suavemente deslocado para quebrar retas longas artificiais!
+        if (branchToExistingRoad)
+        {
+            // Ramal curto: parte do destino (hunt/dungeon/marco) e conecta-se à estrada existente mais próxima ou ao portão da cidade!
+            var branchPath = FindSurfaceRoadPath(ctx, goal, start, stopAtExistingRoad: true);
+            PaintRoadPathWithBridges(ctx, branchPath, roadTerrain, halfWidth, regionFilter);
+            if (branchPath.Count == 0)
+                return false;
+            var endCell = ctx.Grid.GetRichCell(branchPath[^1]);
+            return Manhattan(branchPath[^1], start) <= 2 ||
+                   (endCell.SemanticFlags & TileSemanticFlags.RoadCorridor) != 0;
+        }
+
+        // Rodovia troncal longa (Cidade -> Cidade): curva suave única via waypoint limpo (sem zigue-zague!)
         var midX = (start.X + goal.X) / 2;
         var midY = (start.Y + goal.Y) / 2;
-        var perpX = -(goal.Y - start.Y) / 7;
-        var perpY = (goal.X - start.X) / 7;
+        var perpX = -(goal.Y - start.Y) / 9;
+        var perpY = (goal.X - start.X) / 9;
         var wp = new TileCoord(
-            Math.Clamp(midX + Math.Clamp(perpX, -18, 18), -ctx.HalfExtent + 6, ctx.HalfExtent - 6),
-            Math.Clamp(midY + Math.Clamp(perpY, -18, 18), -ctx.HalfExtent + 6, ctx.HalfExtent - 6),
+            Math.Clamp(midX + Math.Clamp(perpX, -14, 14), -ctx.HalfExtent + 8, ctx.HalfExtent - 8),
+            Math.Clamp(midY + Math.Clamp(perpY, -14, 14), -ctx.HalfExtent + 8, ctx.HalfExtent - 8),
             0);
 
-        var (wpIx, wpIy) = ctx.ToIndex(wp.X, wp.Y);
-        if (Manhattan(start, goal) > 12 && ctx.SurfaceTopZ[wpIx, wpIy] == 0 && !ctx.Grid.GetRichCell(wp).IsInsideStructure)
+        if (Manhattan(start, goal) > 42 && HasCleanDryRoadFootprint(ctx, wp.X, wp.Y))
         {
-            var seg1 = FindSurfaceRoadPath(ctx, start, wp);
-            var seg2 = FindSurfaceRoadPath(ctx, wp, goal);
-            PaintRoadPathWithBridges(ctx, seg1, roadTerrain, halfWidth, regionFilter);
-            PaintRoadPathWithBridges(ctx, seg2, roadTerrain, halfWidth, regionFilter);
+            var seg1 = FindSurfaceRoadPath(ctx, start, wp, stopAtExistingRoad: false);
+            var seg2 = FindSurfaceRoadPath(ctx, wp, goal, stopAtExistingRoad: false);
+            var combined = new List<TileCoord>(seg1.Count + seg2.Count);
+            combined.AddRange(seg1);
+            if (seg2.Count > 1)
+                combined.AddRange(seg2.Skip(1));
+            PaintRoadPathWithBridges(ctx, combined, roadTerrain, halfWidth, regionFilter);
             return seg1.Count > 0 && seg2.Count > 0 &&
                    Manhattan(seg1[^1], wp) <= 1 && Manhattan(seg2[^1], goal) <= 1;
         }
         else
         {
-            var direct = FindSurfaceRoadPath(ctx, start, goal);
+            var direct = FindSurfaceRoadPath(ctx, start, goal, stopAtExistingRoad: false);
             PaintRoadPathWithBridges(ctx, direct, roadTerrain, halfWidth, regionFilter);
             return direct.Count > 0 && Manhattan(direct[^1], goal) <= 1;
         }
     }
 
-    private static List<TileCoord> FindSurfaceRoadPath(WorldGenPipelineContext ctx, TileCoord start, TileCoord goal)
+    private static bool IsLiquidTileRaw(WorldGenPipelineContext ctx, int wx, int wy)
     {
-        var open = new PriorityQueue<TileCoord, int>();
-        var cameFrom = new Dictionary<TileCoord, TileCoord>();
-        var gScore = new Dictionary<TileCoord, int> { [start] = 0 };
-        open.Enqueue(start, Manhattan(start, goal));
+        if (!ctx.InBounds2D(wx, wy)) return false;
+        var (ix, iy) = ctx.ToIndex(wx, wy);
+        var g = ctx.Grid.GetTerrain(new TileCoord(wx, wy, 0));
+        if (g is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
+            return false;
+        return ctx.IsWaterMask[ix, iy] || g is TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall;
+    }
+
+    internal static bool IsRealLiquidBody(WorldGenPipelineContext ctx, int startX, int startY, int minTiles = 10)
+    {
+        if (!IsLiquidTileRaw(ctx, startX, startY))
+            return false;
+        var (six, siy) = ctx.ToIndex(startX, startY);
+        if (ctx.IsRiverMask[six, siy])
+            return true;
+
+        var visited = new HashSet<(int X, int Y)> { (startX, startY) };
+        var q = new Queue<(int X, int Y)>();
+        q.Enqueue((startX, startY));
+        while (q.Count > 0 && visited.Count < minTiles)
+        {
+            var cur = q.Dequeue();
+            foreach (var (dx, dy) in Cardinal4)
+            {
+                var nx = cur.X + dx;
+                var ny = cur.Y + dy;
+                if (!visited.Contains((nx, ny)) && IsLiquidTileRaw(ctx, nx, ny))
+                {
+                    visited.Add((nx, ny));
+                    if (visited.Count >= minTiles)
+                        return true;
+                    q.Enqueue((nx, ny));
+                }
+            }
+        }
+        return visited.Count >= minTiles;
+    }
+
+    private static bool HasCleanDryRoadFootprint(WorldGenPipelineContext ctx, int cx, int cy)
+    {
+        for (var dy = -2; dy <= 2; dy++)
+        {
+            for (var dx = -2; dx <= 2; dx++)
+            {
+                var wx = cx + dx;
+                var wy = cy + dy;
+                if (!ctx.InBounds2D(wx, wy)) return false;
+                var (ix, iy) = ctx.ToIndex(wx, wy);
+                if (ctx.SurfaceTopZ[ix, iy] > 0 || IsLiquidTileRaw(ctx, wx, wy))
+                    return false;
+                var cell = ctx.Grid.GetRichCell(new TileCoord(wx, wy, 0));
+                if (cell.IsInsideStructure ||
+                    cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.TownStone or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                        or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp or TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor ||
+                    WorldCoherenceValidator.IsRamp(cell.Ground))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<TileCoord> FindSurfaceRoadPath(
+        WorldGenPipelineContext ctx,
+        TileCoord start,
+        TileCoord goal,
+        bool stopAtExistingRoad)
+    {
+        // A* suave com penalidade de curva (elimina escadinha E,S,E,S!), folga 3x3 de paredes/montanhas/margens
+        // e travessias retas perpendiculares sobre rios reais!
+        var roadSeed = (int)(ctx.Seed & 0x7FFFFFFF) ^ 0x2468ACE1;
+        var open = new PriorityQueue<(TileCoord Pos, int Dir), int>();
+        var cameFrom = new Dictionary<(TileCoord Pos, int Dir), (TileCoord Pos, int Dir)>();
+        var gScore = new Dictionary<(TileCoord Pos, int Dir), int>();
+
+        var startState = (Pos: start, Dir: 4);
+        gScore[startState] = 0;
+        open.Enqueue(startState, Manhattan(start, goal) * 10);
 
         var expanded = 0;
-        const int maxExpand = 45_000;
-        TileCoord closest = start;
+        const int maxExpand = 120_000;
+        var bestState = startState;
         var closestDist = Manhattan(start, goal);
 
         while (open.Count > 0 && expanded++ < maxExpand)
         {
             var cur = open.Dequeue();
-            var dGoal = Manhattan(cur, goal);
+            var dGoal = Manhattan(cur.Pos, goal);
             if (dGoal < closestDist)
             {
                 closestDist = dGoal;
-                closest = cur;
+                bestState = cur;
             }
-            if (cur == goal || dGoal <= 1)
+            if (cur.Pos == goal || dGoal <= 1)
             {
-                closest = cur;
+                bestState = cur;
                 break;
             }
 
-            var curG = gScore[cur];
-            foreach (var (dx, dy) in Cardinal4)
+            if (stopAtExistingRoad && Manhattan(cur.Pos, start) >= 4)
             {
-                var nx = cur.X + dx;
-                var ny = cur.Y + dy;
-                if (nx < -ctx.HalfExtent || nx > ctx.HalfExtent || ny < -ctx.HalfExtent || ny > ctx.HalfExtent)
+                var curCell = ctx.Grid.GetRichCell(cur.Pos);
+                if ((curCell.SemanticFlags & TileSemanticFlags.RoadCorridor) != 0 &&
+                    curCell.Ground is TerrainTileKind.CobbleRoad or TerrainTileKind.Road or TerrainTileKind.Dirt)
+                {
+                    bestState = cur;
+                    break;
+                }
+            }
+
+            var curG = gScore[cur];
+            var curIsWater = IsLiquidTileRaw(ctx, cur.Pos.X, cur.Pos.Y);
+
+            for (var dirIdx = 0; dirIdx < 4; dirIdx++)
+            {
+                var (dx, dy) = Cardinal4[dirIdx];
+                var nx = cur.Pos.X + dx;
+                var ny = cur.Pos.Y + dy;
+                if (nx < -ctx.HalfExtent + 2 || nx > ctx.HalfExtent - 2 || ny < -ctx.HalfExtent + 2 || ny > ctx.HalfExtent - 2)
                     continue;
 
                 var next = new TileCoord(nx, ny, 0);
                 var cell = ctx.Grid.GetRichCell(next);
 
-                // JAMAIS atravessa estruturas, paredes, portas, escadas, rampas ou buracos!
+                // JAMAIS atravessa estruturas, paredes, portas, escadas, rampas ou buracos (nem encosta em escadas)!
                 if (cell.IsInsideStructure ||
                     cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
                         or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp or TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor ||
@@ -1494,55 +1682,170 @@ public static partial class LayeredWorldGeneratorV2
                     continue;
                 }
 
+                var adjStairs = false;
+                foreach (var (sdx, sdy) in Cardinal4)
+                {
+                    var sg = ctx.Grid.GetTerrain(new TileCoord(nx + sdx, ny + sdy, 0));
+                    if (sg is TerrainTileKind.StairsUp or TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown)
+                    {
+                        adjStairs = true;
+                        break;
+                    }
+                }
+                if (adjStairs)
+                    continue;
+
                 var (nix, niy) = ctx.ToIndex(nx, ny);
                 if (ctx.SurfaceTopZ[nix, niy] > 0)
                     continue; // Contorna montanhas pelo vale
 
+                var nextIsWater = IsLiquidTileRaw(ctx, nx, ny);
                 var stepCost = 10;
-                if (cell.Ground is TerrainTileKind.Road or TerrainTileKind.CobbleRoad or TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
-                    stepCost = 4; // Reaproveita estradas e pontes existentes!
-                else if (ctx.IsWaterMask[nix, niy] || cell.Ground is TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava)
-                    stepCost = 42; // Só cruza água em travessia curta de ponte!
-
-                // Ruído orgânico determinístico no custo para curvas naturais suaves
-                stepCost += (Math.Abs((nx * 73 + ny * 37) % 5));
-
-                var tentative = curG + stepCost;
-                if (!gScore.TryGetValue(next, out var prevG) || tentative < prevG)
+                if (cell.Ground is TerrainTileKind.CobbleRoad or TerrainTileKind.Road or TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
                 {
-                    gScore[next] = tentative;
-                    cameFrom[next] = cur;
-                    open.Enqueue(next, tentative + (Manhattan(next, goal) * 10));
+                    stepCost = 3; // Reaproveita estradas e pontes existentes!
+                }
+                else if (nextIsWater)
+                {
+                    stepCost = 38; // Só cruza água no ponto mais estreito!
+                }
+
+                // Penalidade forte de curva: mantém retas naturais e travessias de ponte perfeitamente retas!
+                if (cur.Dir != 4 && cur.Dir != dirIdx)
+                {
+                    stepCost += (curIsWater || nextIsWater) ? 95 : 18;
+                }
+
+                // Folga 3×3 longe de montanhas, estruturas, escadas e margens de rio (evita estrangulamento e tábuas na beira!)
+                var nearEndpoint = Manhattan(next, start) <= 4 || Manhattan(next, goal) <= 4;
+                if (!nearEndpoint)
+                {
+                    var touchesObstacle = false;
+                    var touchesRealWater = false;
+                    foreach (var (odx, ody) in Neighbor8)
+                    {
+                        var ox = nx + odx;
+                        var oy = ny + ody;
+                        if (!ctx.InBounds2D(ox, oy)) continue;
+                        var (oix, oiy) = ctx.ToIndex(ox, oy);
+                        if (ctx.SurfaceTopZ[oix, oiy] > 0)
+                        {
+                            touchesObstacle = true;
+                        }
+                        else
+                        {
+                            var oc = ctx.Grid.GetRichCell(new TileCoord(ox, oy, 0));
+                            if (oc.IsInsideStructure ||
+                                oc.Ground is TerrainTileKind.StoneWall or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                                    or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp or TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor ||
+                                WorldCoherenceValidator.IsRamp(oc.Ground))
+                            {
+                                touchesObstacle = true;
+                            }
+                            else if (!nextIsWater && (ctx.IsRiverMask[oix, oiy] || oc.Ground is TerrainTileKind.Water or TerrainTileKind.Lava))
+                            {
+                                touchesRealWater = true;
+                            }
+                        }
+                    }
+
+                    if (touchesObstacle)
+                        stepCost += 46;
+                    if (touchesRealWater && !curIsWater)
+                        stepCost += 28;
+                }
+
+                // Suavidade macro de baixa frequência (curvas naturais de 20-35 SQMs, ZERO tremor por tile!)
+                stepCost += (int)(Fbm2D(nx * 0.024f, ny * 0.024f, roadSeed, 2) * 3.5f);
+
+                var nextState = (Pos: next, Dir: dirIdx);
+                var tentative = curG + stepCost;
+                if (!gScore.TryGetValue(nextState, out var prevG) || tentative < prevG)
+                {
+                    gScore[nextState] = tentative;
+                    cameFrom[nextState] = cur;
+                    open.Enqueue(nextState, tentative + (Manhattan(next, goal) * 10));
                 }
             }
         }
 
         var path = new List<TileCoord>();
-        var trace = closest;
-        path.Add(trace);
+        var trace = bestState;
+        path.Add(trace.Pos);
         while (cameFrom.TryGetValue(trace, out var parent))
         {
             trace = parent;
-            path.Add(trace);
+            path.Add(trace.Pos);
         }
         path.Reverse();
         return path;
     }
 
-    private static void PaintRoadPathWithBridges(
+    internal static void PaintRoadPathWithBridges(
         WorldGenPipelineContext ctx,
         List<TileCoord> path,
         TerrainTileKind roadTerrain,
         int halfWidth,
         WorldRect2D? regionFilter)
     {
+        if (path.Count == 0)
+            return;
+
         // Todas as estradas têm exatamente 3 SQMs de largura (-1..+1)
         halfWidth = Math.Max(1, halfWidth);
-        foreach (var center in path)
+
+        // Passo 1: classifica cada passo do eixo central como Ponte REAL (sobre corpo d'água >= 10 tiles) vs Estrada Seca!
+        var stepIsBridge = new bool[path.Count];
+        var stepBridgeKind = new TerrainTileKind[path.Count];
+        for (var i = 0; i < path.Count; i++)
         {
-            for (var dy = -halfWidth; dy <= halfWidth; dy++)
+            var c = path[i];
+            if (!ctx.InBounds2D(c.X, c.Y)) continue;
+            var cur = ctx.Grid.GetRichCell(c);
+            if (cur.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
             {
-                for (var dx = -halfWidth; dx <= halfWidth; dx++)
+                stepIsBridge[i] = true;
+                stepBridgeKind[i] = cur.Ground;
+            }
+            else if (IsRealLiquidBody(ctx, c.X, c.Y, minTiles: 10))
+            {
+                stepIsBridge[i] = true;
+                stepBridgeKind[i] = cur.Ground == TerrainTileKind.Lava ? TerrainTileKind.BridgeStone : TerrainTileKind.BridgeWood;
+            }
+        }
+
+        // Fecha eventuais lacunas de 1 tile seco imprensadas entre dois lances de ponte
+        for (var i = 1; i < path.Count - 1; i++)
+        {
+            if (!stepIsBridge[i] && stepIsBridge[i - 1] && stepIsBridge[i + 1])
+            {
+                stepIsBridge[i] = true;
+                stepBridgeKind[i] = stepBridgeKind[i - 1];
+            }
+        }
+
+        // Passo 2: pinta seção transversal coerente de 3 SQMs (NUNCA metade madeira e metade terra, NUNCA degrada CobbleRoad!)
+        for (var i = 0; i < path.Count; i++)
+        {
+            var center = path[i];
+            var isBridgeStep = stepIsBridge[i];
+
+            // Determina eixo de deslocamento para manter ponte perfeitamente perpendicular (3 SQMs limpos)
+            var prev = i > 0 ? path[i - 1] : center;
+            var next = i < path.Count - 1 ? path[i + 1] : center;
+            var movedX = (center.X != prev.X) || (next.X != center.X);
+            var movedY = (center.Y != prev.Y) || (next.Y != center.Y);
+            var isBridgeStraightH = isBridgeStep && movedX && !movedY;
+            var isBridgeStraightV = isBridgeStep && movedY && !movedX;
+
+            var dxMin = isBridgeStraightH ? 0 : -halfWidth;
+            var dxMax = isBridgeStraightH ? 0 : halfWidth;
+            var dyMin = isBridgeStraightV ? 0 : -halfWidth;
+            var dyMax = isBridgeStraightV ? 0 : halfWidth;
+
+            for (var dy = dyMin; dy <= dyMax; dy++)
+            {
+                for (var dx = dxMin; dx <= dxMax; dx++)
                 {
                     var wx = center.X + dx;
                     var wy = center.Y + dy;
@@ -1576,24 +1879,39 @@ public static partial class LayeredWorldGeneratorV2
                     if (nearStairs)
                         continue;
 
-                    var isOverLiquid = ctx.IsWaterMask[ix, iy] ||
-                        cell.Ground is TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall;
-
-                    if (isOverLiquid)
+                    if (isBridgeStep)
                     {
-                        var bridgeKind = cell.Ground == TerrainTileKind.Lava ? TerrainTileKind.BridgeStone : TerrainTileKind.BridgeWood;
+                        var bKind = stepBridgeKind[i] == TerrainTileKind.BridgeStone ? TerrainTileKind.BridgeStone : TerrainTileKind.BridgeWood;
                         SetCellRespectingLock(ctx, c, cell with
                         {
-                            Ground = bridgeKind,
+                            Ground = bKind,
                             Prop = TilePropKind.None,
                             SemanticFlags = (cell.SemanticFlags | TileSemanticFlags.BridgeSpan | TileSemanticFlags.RoadCorridor)
                         }, regionFilter);
                     }
-                    else if (cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone))
+                    else
                     {
+                        // Nunca sobrescreve ponte válida existente
+                        if (cell.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
+                            continue;
+
+                        // Se a borda da estrada seca tocar um corpo d'água real (rio/lago grande), não cria tábua avulsa!
+                        if (IsLiquidTileRaw(ctx, wx, wy))
+                        {
+                            if (IsRealLiquidBody(ctx, wx, wy, minTiles: 10))
+                                continue;
+                            // Poça minúscula (< 10 tiles) no traçado da estrada seca: aterra limpo para a estrada!
+                            ctx.IsWaterMask[ix, iy] = false;
+                        }
+
+                        // Hierarquia de estradas: ramal de terra (Dirt) JAMAIS rebaixa rodovia pavimentada (CobbleRoad)!
+                        var finalRoadGround = (cell.Ground == TerrainTileKind.CobbleRoad && roadTerrain == TerrainTileKind.Dirt)
+                            ? TerrainTileKind.CobbleRoad
+                            : roadTerrain;
+
                         SetCellRespectingLock(ctx, c, cell with
                         {
-                            Ground = roadTerrain,
+                            Ground = finalRoadGround,
                             Prop = TilePropKind.None,
                             SemanticFlags = (cell.SemanticFlags | TileSemanticFlags.RoadCorridor)
                         }, regionFilter);

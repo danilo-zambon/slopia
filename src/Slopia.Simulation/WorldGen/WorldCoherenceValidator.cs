@@ -175,7 +175,7 @@ public static class WorldCoherenceValidator
                 violations.Add(new("FURNITURE_IN_WILDERNESS", coord, $"Móvel/equipamento interno ({g}/{cell.Prop}) solto fora de estrutura!"));
             }
 
-            // 2.D — Pontes atravessam água/lava/abismo conectando margem a margem
+            // 2.D — Pontes atravessam água/lava/abismo conectando margem a margem (JAMAIS tábua seca no meio de estrada!)
             if (g is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone)
             {
                 var hasNeighborBridgeOrLand = false;
@@ -190,6 +190,48 @@ public static class WorldCoherenceValidator
                 }
                 if (!hasNeighborBridgeOrLand)
                     violations.Add(new("ISOLATED_BRIDGE", coord, "Peça de ponte isolada sem conexão com margem."));
+
+                if (coord.Z == 0 && !cell.IsInsideStructure)
+                {
+                    var hasLiquidOrBoatNear = false;
+                    for (var dy = -2; dy <= 2 && !hasLiquidOrBoatNear; dy++)
+                    {
+                        for (var dx = -2; dx <= 2; dx++)
+                        {
+                            if (!initializedTiles.TryGetValue(new TileCoord(coord.X + dx, coord.Y + dy, 0), out var nb))
+                                continue;
+                            if (IsLiquidGround(nb.Ground) || nb.Prop == TilePropKind.BoatHull)
+                            {
+                                hasLiquidOrBoatNear = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!hasLiquidOrBoatNear)
+                        violations.Add(new("DRY_BRIDGE_WITHOUT_LIQUID", coord, $"Ponte ({g}) seca sem água/lava real em até 2 SQMs (tábua avulsa fora de lugar)."));
+                }
+            }
+
+            // 2.D2 — Piso interno (WoodFloor / TownStone) JAMAIS solto na natureza fora de estruturas ou cidades!
+            if (coord.Z == 0 && !cell.IsInsideStructure && g is TerrainTileKind.WoodFloor or TerrainTileKind.TownStone)
+            {
+                var insideCity = doc.Cities.Any(c => coord.X >= c.Bounds.MinX && coord.X <= c.Bounds.MaxX && coord.Y >= c.Bounds.MinY && coord.Y <= c.Bounds.MaxY);
+                if (!insideCity)
+                    violations.Add(new("INDOOR_FLOOR_IN_WILDERNESS", coord, $"Piso interno ({g}) solto fora de estrutura/cidade."));
+            }
+
+            // 2.D3 — Zero manchas secas de 1 SQM de Dirt cravadas em rodovia pavimentada (CobbleRoad)
+            if (coord.Z == 0 && !cell.IsInsideStructure && g == TerrainTileKind.Dirt && cell.Prop == TilePropKind.None)
+            {
+                var n0 = GetGroundOrDefault(initializedTiles, coord.X, coord.Y - 1, 0);
+                var n1 = GetGroundOrDefault(initializedTiles, coord.X + 1, coord.Y, 0);
+                var n2 = GetGroundOrDefault(initializedTiles, coord.X, coord.Y + 1, 0);
+                var n3 = GetGroundOrDefault(initializedTiles, coord.X - 1, coord.Y, 0);
+                if (n0 == TerrainTileKind.CobbleRoad && n1 == TerrainTileKind.CobbleRoad &&
+                    n2 == TerrainTileKind.CobbleRoad && n3 == TerrainTileKind.CobbleRoad)
+                {
+                    violations.Add(new("ISOLATED_ROAD_SPECKLE", coord, "Mancha isolada de Dirt no meio de uma rodovia CobbleRoad."));
+                }
             }
 
             // 2.E — Geografia plausível de biomas (proibido Neve encostada em Deserto, etc.) na superfície
@@ -243,6 +285,9 @@ public static class WorldCoherenceValidator
                 }
             }
         }
+
+        // 2.G — Todo componente conectado de BridgeWood/BridgeStone em Z=0 fora de estruturas precisa tocar água/lava real (>= 2 tiles ou píer com barco)
+        ValidateBridgeComponentsTouchRealLiquid(initializedTiles, violations);
 
         // 3. Regras obrigatórias de Hunts Loopáveis e Dungeons
         if (doc.Hunts.Count > 0)
@@ -499,6 +544,61 @@ public static class WorldCoherenceValidator
 
     private static bool IsRoadGround(TerrainTileKind g) =>
         g is TerrainTileKind.Road or TerrainTileKind.CobbleRoad;
+
+    private static bool IsLiquidGround(TerrainTileKind g) =>
+        g is TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall;
+
+    private static void ValidateBridgeComponentsTouchRealLiquid(
+        Dictionary<TileCoord, RichTileCell> initializedTiles,
+        List<WorldCoherenceViolation> violations)
+    {
+        var visited = new HashSet<TileCoord>();
+        foreach (var (coord, cell) in initializedTiles)
+        {
+            if (coord.Z != 0 || cell.IsInsideStructure ||
+                cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone) ||
+                !visited.Add(coord))
+            {
+                continue;
+            }
+
+            var comp = new List<TileCoord>();
+            var q = new Queue<TileCoord>();
+            q.Enqueue(coord);
+            var liquidNeighbors = new HashSet<TileCoord>();
+            var touchesBoat = false;
+
+            while (q.Count > 0)
+            {
+                var cur = q.Dequeue();
+                comp.Add(cur);
+                foreach (var (dx, dy) in Cardinal4)
+                {
+                    var nc = new TileCoord(cur.X + dx, cur.Y + dy, 0);
+                    if (!initializedTiles.TryGetValue(nc, out var nb))
+                        continue;
+                    if (nb.Prop == TilePropKind.BoatHull)
+                        touchesBoat = true;
+                    if (IsLiquidGround(nb.Ground))
+                        liquidNeighbors.Add(nc);
+                    else if (!nb.IsInsideStructure &&
+                             nb.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone &&
+                             visited.Add(nc))
+                    {
+                        q.Enqueue(nc);
+                    }
+                }
+            }
+
+            if (liquidNeighbors.Count < 2 && !(touchesBoat && liquidNeighbors.Count >= 1))
+            {
+                violations.Add(new(
+                    "DRY_BRIDGE_WITHOUT_LIQUID",
+                    comp[0],
+                    $"Componente de ponte ({comp.Count} tiles) sem corpo d'água/lava real adjacente (líquidos={liquidNeighbors.Count})."));
+            }
+        }
+    }
 
     private static bool IsWallCell(Dictionary<TileCoord, RichTileCell> cells, int x, int y, sbyte z)
     {
