@@ -11,6 +11,7 @@ using Slopia.Client.Vfx;
 using Slopia.Content;
 using Slopia.Contracts;
 using Slopia.Simulation;
+using Slopia.Simulation.WorldGen;
 
 namespace Slopia.Client;
 
@@ -691,6 +692,14 @@ public sealed class SlopiaRealtimeGame : Game
 
             if (rightClick)
             {
+                if (clickedActor is null &&
+                    _hud.TryLookupClientRichCell(clickedTile.X, clickedTile.Y, clickedTile.Z, out var interactCell) &&
+                    TibiaClientHudState.IsInteractiveWorldCell(interactCell))
+                {
+                    _ = _net.SendAsync(new InteractWorldTileIntentPacket(clickedTile));
+                    return;
+                }
+
                 var nextTarget = clickedActor is not null && clickedActor.EntityId != _hud.SelfEntityId && clickedActor.EntityId != _hud.LockedTargetId
                     ? clickedActor.EntityId
                     : 0UL;
@@ -1319,6 +1328,63 @@ public sealed class SlopiaRealtimeGame : Game
         font.DrawOutlined(sb, label, rect.X + ((rect.Width - textW) / 2), rect.Y + 13, textColor, scale: 2);
     }
 
+    private bool IsClientWallOrDoor(int tx, int ty, sbyte z)
+    {
+        var g = _hud.LookupClientTerrain(tx, ty, z);
+        return g is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor;
+    }
+
+    private TerrainTileKind ResolveClientVisualBaseGround(int tx, int ty, sbyte z, TerrainTileKind terrain)
+    {
+        if (terrain is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+        {
+            if (z < 0)
+                return TerrainTileKind.DungeonFloor;
+
+            TerrainTileKind[] neighbors =
+            [
+                _hud.LookupClientTerrain(tx, ty - 1, z),
+                _hud.LookupClientTerrain(tx, ty + 1, z),
+                _hud.LookupClientTerrain(tx - 1, ty, z),
+                _hud.LookupClientTerrain(tx + 1, ty, z)
+            ];
+            if (terrain == TerrainTileKind.StoneWall)
+            {
+                foreach (var n in neighbors)
+                {
+                    if (n is TerrainTileKind.Grass or TerrainTileKind.DarkGrass or TerrainTileKind.JungleGrass
+                        or TerrainTileKind.Sand or TerrainTileKind.Snow or TerrainTileKind.CobbleRoad or TerrainTileKind.Road)
+                    {
+                        return n;
+                    }
+                }
+            }
+            foreach (var n in neighbors)
+            {
+                if (n is TerrainTileKind.TownStone or TerrainTileKind.DungeonFloor or TerrainTileKind.WoodFloor
+                    or TerrainTileKind.CobbleRoad or TerrainTileKind.Road or TerrainTileKind.CaveFloor or TerrainTileKind.Sand)
+                {
+                    return n;
+                }
+            }
+            return z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.Grass;
+        }
+        if (terrain is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
+        {
+            return GpuSpriteCache.ResolveWallBaseFloor(
+                z,
+                _hud.LookupClientTerrain(tx, ty - 1, z),
+                _hud.LookupClientTerrain(tx, ty + 1, z),
+                _hud.LookupClientTerrain(tx - 1, ty, z),
+                _hud.LookupClientTerrain(tx + 1, ty, z));
+        }
+        if (terrain == TerrainTileKind.ShopCounter) return TerrainTileKind.TownStone;
+        if (terrain == TerrainTileKind.TreeBlocked) return TerrainTileKind.Grass;
+        if (WorldCoherenceValidator.IsRamp(terrain)) return TerrainTileKind.MountainRock;
+        if (terrain is TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp) return z < 0 ? TerrainTileKind.CaveFloor : TerrainTileKind.Dirt;
+        return terrain;
+    }
+
     private void DrawWorldViewport(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
@@ -1341,79 +1407,121 @@ public sealed class SlopiaRealtimeGame : Game
         var minTileY = (int)MathF.Floor(camTop) - 1;
         var maxTileY = (int)MathF.Ceiling(camTop + viewRowsF) + 1;
 
-        // 1. Terrenos e Paredes
+        // 1A. Piso Base (variações 4×4 não-repetitivas) + Bordas Orgânicas de Autotile (12 peças)
+        // Água, bordas de pântano/lava e cachoeiras animam em sincronia global; somente tiles visíveis são processados!
+        Span<AutotileOverlayLayer> overlays = stackalloc AutotileOverlayLayer[4];
+        var curZ = self.LogicalPos.Z;
+        var visibleLights = new List<(int ScreenX, int ScreenY, int RadiusSqm, bool WarmFire)>();
+        if (curZ < 0)
+            visibleLights.Add(((int)MathF.Round((self.RenderPos.X * TilePx) - camLeftPx + (TilePx * 0.5f)), (int)MathF.Round((self.RenderPos.Y * TilePx) - camTopPx + (TilePx * 0.5f)), 5, true));
+
         for (var ty = minTileY; ty <= maxTileY; ty++)
         {
             for (var tx = minTileX; tx <= maxTileX; tx++)
             {
-                var terrain = _hud.LookupClientTerrain(tx, ty, self.LogicalPos.Z);
-                var tex = sprites.GetTerrainTexture(terrain, animPhase);
                 var sx = (tx * TilePx) - camLeftPx;
                 var sy = (ty * TilePx) - camTopPx;
-
                 if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                     continue;
 
+                _hud.TryLookupClientRichCell(tx, ty, curZ, out var cell);
+                var terrain = cell.Ground;
+                var baseGround = ResolveClientVisualBaseGround(tx, ty, curZ, terrain);
+                var groundTex = sprites.GetGroundVariantTexture(baseGround, cell.GroundVariant, animPhase);
+                sb.Draw(groundTex, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+
+                var ovCount = AutotileBorderResolver.ComputeOverlays(
+                    curZ,
+                    (qx, qy) => _hud.LookupClientTerrain(qx, qy, curZ),
+                    tx,
+                    ty,
+                    overlays);
+                for (var oi = 0; oi < ovCount; oi++)
+                {
+                    var sheet = sprites.GetAutotileSheetTexture(overlays[oi].InvaderTerrain, animPhase);
+                    var pieces = overlays[oi].Pieces;
+                    for (var pi = 0; pi < WorldTileSupplementSynthesizer.Ordered12Pieces.Length; pi++)
+                    {
+                        if ((pieces & WorldTileSupplementSynthesizer.Ordered12Pieces[pi]) == 0)
+                            continue;
+                        sb.Draw(sheet, new Rectangle(sx, sy, TilePx, TilePx), new Rectangle(pi * 32, 0, 32, 32), Color.White);
+                    }
+                }
+
+                var lightR = (int)cell.LightRadius;
+                var isFire = cell.Prop is TilePropKind.CampfireLit or TilePropKind.FlameLamppost or TilePropKind.WallTorch || terrain == TerrainTileKind.Lava;
+                if (lightR <= 0 && isFire) lightR = terrain == TerrainTileKind.Lava ? 4 : 5;
+                else if (lightR <= 0 && (cell.Prop == TilePropKind.DungeonShortcutPortal || terrain == TerrainTileKind.TeleportPortal)) lightR = 4;
+                if (lightR > 0)
+                    visibleLights.Add((sx + (TilePx / 2), sy + (TilePx / 2), lightR, isFire));
+            }
+        }
+
+        // 1B. Estruturas 2.5D, Portas Orientadas, Pilares, Escadas, Rampas e Objetos Causais / Árvores 2×2
+        for (var ty = minTileY; ty <= maxTileY; ty++)
+        {
+            for (var tx = minTileX; tx <= maxTileX; tx++)
+            {
+                var sx = (tx * TilePx) - camLeftPx;
+                var sy = (ty * TilePx) - camTopPx;
+                if (sx + (TilePx * 2) < 0 || sy + (TilePx * 2) < 0 || sx - TilePx >= mapW || sy - TilePx >= mapH)
+                    continue;
+
+                _hud.TryLookupClientRichCell(tx, ty, curZ, out var cell);
+                var terrain = cell.Ground;
+
                 if (terrain == TerrainTileKind.StoneWall)
                 {
-                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
-                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
-                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
-                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
+                    var hasN = IsClientWallOrDoor(tx, ty - 1, curZ);
+                    var hasS = IsClientWallOrDoor(tx, ty + 1, curZ);
+                    var hasW = IsClientWallOrDoor(tx - 1, ty, curZ);
+                    var hasE = IsClientWallOrDoor(tx + 1, ty, curZ);
 
-                    var floorKind = GpuSpriteCache.ResolveWallBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
-                    var baseGround = sprites.GetTerrainTexture(floorKind, 0);
-                    sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
-
-                    var wallPiece = GpuSpriteCache.ResolveStoneWallPiece(
-                        hasNorth: nTile == TerrainTileKind.StoneWall,
-                        hasSouth: sTile == TerrainTileKind.StoneWall,
-                        hasWest: wTile == TerrainTileKind.StoneWall,
-                        hasEast: eTile == TerrainTileKind.StoneWall);
-
-                    var wallTex = sprites.GetStoneWallTexture(wallPiece);
+                    var wallTex = (!hasN && !hasS && !hasW && !hasE)
+                        ? sprites.GetPillarTexture(curZ)
+                        : sprites.GetStoneWallTexture(GpuSpriteCache.ResolveStoneWallPiece(hasN, hasS, hasW, hasE));
                     var wallW = Math.Max(1, wallTex.Width / 32) * TilePx;
                     var wallH = Math.Max(1, wallTex.Height / 32) * TilePx;
                     sb.Draw(wallTex, new Rectangle(sx + TilePx - wallW, sy + TilePx - wallH, wallW, wallH), Color.White);
                 }
+                else if (terrain is TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+                {
+                    var isVert = IsClientWallOrDoor(tx, ty - 1, curZ) || IsClientWallOrDoor(tx, ty + 1, curZ);
+                    var doorTex = sprites.GetDoorTexture(terrain == TerrainTileKind.OpenDoor, isVert);
+                    var dW = Math.Max(1, doorTex.Width / 32) * TilePx;
+                    var dH = Math.Max(1, doorTex.Height / 32) * TilePx;
+                    sb.Draw(doorTex, new Rectangle(sx + TilePx - dW, sy + TilePx - dH, dW, dH), Color.White);
+                }
                 else if (terrain is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp)
                 {
-                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
-                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
-                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
-                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
-
-                    var floorKind = GpuSpriteCache.ResolveStairsBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
-                    var baseGround = sprites.GetTerrainTexture(floorKind, 0);
-                    sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
-
-                    var stairsPiece = GpuSpriteCache.ResolveStairsPiece(terrain, self.LogicalPos.Z, floorKind);
+                    var floorKind = ResolveClientVisualBaseGround(tx, ty, curZ, terrain);
+                    var stairsPiece = GpuSpriteCache.ResolveStairsPiece(terrain, curZ, floorKind);
                     var stairTex = sprites.GetStairsTexture(stairsPiece);
                     var stairW = Math.Max(1, stairTex.Width / 32) * TilePx;
                     var stairH = Math.Max(1, stairTex.Height / 32) * TilePx;
                     sb.Draw(stairTex, new Rectangle(sx + TilePx - stairW, sy + TilePx - stairH, stairW, stairH), Color.White);
                 }
+                else if (WorldCoherenceValidator.IsRamp(terrain))
+                {
+                    var rTex = sprites.GetRampTexture(terrain);
+                    var rW = Math.Max(1, rTex.Width / 32) * TilePx;
+                    var rH = Math.Max(1, rTex.Height / 32) * TilePx;
+                    sb.Draw(rTex, new Rectangle(sx + TilePx - rW, sy + TilePx - rH, rW, rH), Color.White);
+                }
                 else if (terrain == TerrainTileKind.TeleportPortal)
                 {
-                    var nTile = _hud.LookupClientTerrain(tx, ty - 1, self.LogicalPos.Z);
-                    var sTile = _hud.LookupClientTerrain(tx, ty + 1, self.LogicalPos.Z);
-                    var wTile = _hud.LookupClientTerrain(tx - 1, ty, self.LogicalPos.Z);
-                    var eTile = _hud.LookupClientTerrain(tx + 1, ty, self.LogicalPos.Z);
-                    var floorKind = GpuSpriteCache.ResolveWallBaseFloor(self.LogicalPos.Z, nTile, sTile, wTile, eTile);
-                    sb.Draw(sprites.GetTerrainTexture(floorKind, 0), new Rectangle(sx, sy, TilePx, TilePx), Color.White);
-
                     var pulse = 0.85f + (0.15f * MathF.Sin((float)(_nowSec * 5.0)));
-                    sb.Draw(tex, new Rectangle(sx, sy, TilePx, TilePx), Color.White * pulse);
+                    var pTex = sprites.GetRawPackItemTexture(1949, animPhase) ?? sprites.GetTerrainTexture(terrain, animPhase);
+                    sb.Draw(pTex, new Rectangle(sx, sy, TilePx, TilePx), Color.White * pulse);
                 }
                 else if (terrain == TerrainTileKind.ShopCounter)
                 {
-                    sb.Draw(sprites.GetTerrainTexture(TerrainTileKind.TownStone, 0), new Rectangle(sx, sy, TilePx, TilePx), Color.White);
-                    var cW = Math.Max(1, tex.Width / 32) * TilePx;
-                    var cH = Math.Max(1, tex.Height / 32) * TilePx;
-                    sb.Draw(tex, new Rectangle(sx + TilePx - cW, sy + TilePx - cH, cW, cH), Color.White);
+                    var cTex = sprites.GetRawPackItemTexture(2317) ?? sprites.GetTerrainTexture(terrain, 0);
+                    var cW = Math.Max(1, cTex.Width / 32) * TilePx;
+                    var cH = Math.Max(1, cTex.Height / 32) * TilePx;
+                    sb.Draw(cTex, new Rectangle(sx + TilePx - cW, sy + TilePx - cH, cW, cH), Color.White);
 
-                    // Vitrine: exibe o item representativo da categoria diretamente EM CIMA da bancada!
-                    if (WorldZonesAndTradeLayout.TryGetCounterShowcaseSprite(new TileCoord(tx, ty, self.LogicalPos.Z), out var showcaseSpr, out _))
+                    if (WorldZonesAndTradeLayout.TryGetCounterShowcaseSprite(new TileCoord(tx, ty, curZ), out var showcaseSpr, out _))
                     {
                         var itemTex = sprites.GetItemTexture(showcaseSpr);
                         sb.Draw(itemTex, new Rectangle(sx + 12, sy + 8, TilePx - 24, TilePx - 24), Color.White);
@@ -1421,16 +1529,40 @@ public sealed class SlopiaRealtimeGame : Game
                 }
                 else if (terrain == TerrainTileKind.TreeBlocked)
                 {
-                    var baseGround = sprites.GetTerrainTexture(TerrainTileKind.Grass, 0);
-                    sb.Draw(baseGround, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
-                    var scaleW = (tex.Width / 32) * TilePx;
-                    var scaleH = (tex.Height / 32) * TilePx;
-                    sb.Draw(tex, new Rectangle(sx + TilePx - scaleW, sy + TilePx - scaleH, scaleW, scaleH), Color.White);
+                    var treeTex = sprites.GetPropTexture(TilePropKind.PineTree, Math.Abs((tx * 37) ^ (ty * 19)), 0);
+                    var scaleW = Math.Max(1, treeTex.Width / 32) * TilePx;
+                    var scaleH = Math.Max(1, treeTex.Height / 32) * TilePx;
+                    sb.Draw(treeTex, new Rectangle(sx + TilePx - scaleW, sy + TilePx - scaleH, scaleW, scaleH), Color.White);
                 }
-                else
+
+                if (cell.Prop != TilePropKind.None)
                 {
-                    sb.Draw(tex, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
+                    // Fogueiras, tochas e armadilhas começam em quadros diferentes por coordenada! Vegetação balança suavemente!
+                    var propPhase = (animPhase + (tx * 31) + (ty * 17)) & 3;
+                    var propVar = Math.Abs((tx * 37) ^ (ty * 19) ^ cell.GroundVariant);
+                    var pTex = sprites.GetPropTexture(cell.Prop, propVar, propPhase);
+                    var pW = Math.Max(1, pTex.Width / 32) * TilePx;
+                    var pH = Math.Max(1, pTex.Height / 32) * TilePx;
+                    var swayPx = cell.Prop is TilePropKind.SwayingReeds or TilePropKind.Bush or TilePropKind.TemperateTree or TilePropKind.PalmTree
+                        ? (int)MathF.Round(MathF.Sin((float)(_nowSec * 2.1 + (tx * 0.7) + (ty * 0.4))) * 1.4f)
+                        : 0;
+                    sb.Draw(pTex, new Rectangle(sx + TilePx - pW + swayPx, sy + TilePx - pH, pW, pH), Color.White);
                 }
+            }
+        }
+
+        // 1C. Iluminação ambiente suave em cavernas (Z < 0) e à noite com brilho quente radial nas fontes de fogo!
+        var ambientLight = TibiaClassicRenderRules.ComputeAmbientLight(curZ, _hud.WorldDayHour);
+        if (ambientLight < 0.99f)
+        {
+            var darknessAlpha = Math.Clamp((1.0f - ambientLight) * 0.72f, 0f, 0.72f);
+            sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, mapW, mapH), new Color(8, 10, 18) * darknessAlpha);
+            foreach (var (lx, ly, lRad, isWarm) in visibleLights)
+            {
+                var diam = lRad * TilePx * 2;
+                var flicker = isWarm ? (0.94f + (0.06f * MathF.Sin((float)(_nowSec * 9.0 + (lx * 0.1))))) : 1.0f;
+                var tint = isWarm ? new Color(255, 195, 115) : new Color(150, 200, 255);
+                sb.Draw(sprites.SoftRadialGlow, new Rectangle(lx - (diam / 2), ly - (diam / 2), diam, diam), tint * (0.34f * flicker));
             }
         }
 

@@ -465,6 +465,29 @@ public static class PacketCodec
                 WriteUInt16(w, p.Quantity);
                 break;
 
+            case InteractWorldTileIntentPacket p:
+                WriteCoord(w, p.Tile);
+                WriteString(w, p.OptionId ?? string.Empty);
+                break;
+
+            case RichViewportTilesPacket p:
+                WriteCoord(w, p.TopLeft);
+                WriteByte(w, p.Width);
+                WriteByte(w, p.Height);
+                WriteInt32(w, p.RichCells.Length);
+                var rcSpan = w.GetSpan(p.RichCells.Length);
+                p.RichCells.CopyTo(rcSpan);
+                w.Advance(p.RichCells.Length);
+                WriteBool(w, p.UpperFloorCells is { Length: > 0 });
+                if (p.UpperFloorCells is { Length: > 0 } upper)
+                {
+                    WriteInt32(w, upper.Length);
+                    var upSpan = w.GetSpan(upper.Length);
+                    upper.CopyTo(upSpan);
+                    w.Advance(upper.Length);
+                }
+                break;
+
             case NpcShopCatalogSyncPacket p:
                 WriteString(w, p.NpcId ?? string.Empty);
                 WriteString(w, p.ShopTitle ?? string.Empty);
@@ -911,6 +934,33 @@ public static class PacketCodec
 
             case PacketOpcode.NpcShopActionIntent:
                 return new NpcShopActionIntentPacket(r.ReadString(), r.ReadByte(), r.ReadString(), r.ReadUInt16());
+
+            case PacketOpcode.InteractWorldTileIntent:
+            {
+                var tile = r.ReadCoord();
+                var opt = r.ReadString();
+                return new InteractWorldTileIntentPacket(tile, string.IsNullOrEmpty(opt) ? null : opt);
+            }
+
+            case PacketOpcode.RichViewportTiles:
+            {
+                var topLeft = r.ReadCoord();
+                var width = r.ReadByte();
+                var height = r.ReadByte();
+                var cellBytesLen = r.ReadInt32();
+                if (cellBytesLen < 0 || cellBytesLen > 65536)
+                    throw new InvalidDataException($"Tamanho inválido de RichViewportTiles: {cellBytesLen}");
+                var richCells = r.ReadBytes(cellBytesLen);
+                byte[]? upperCells = null;
+                if (r.ReadBool())
+                {
+                    var upperLen = r.ReadInt32();
+                    if (upperLen < 0 || upperLen > 65536)
+                        throw new InvalidDataException($"Tamanho inválido de UpperFloorCells: {upperLen}");
+                    upperCells = r.ReadBytes(upperLen);
+                }
+                return new RichViewportTilesPacket(topLeft, width, height, richCells, upperCells);
+            }
 
             case PacketOpcode.NpcShopCatalogSync:
             {

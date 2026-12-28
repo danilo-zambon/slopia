@@ -139,6 +139,12 @@ public sealed class TibiaClientHudState
     public byte ViewportH { get; private set; }
     public byte[] ViewportTiles { get; private set; } = [];
 
+    public TileCoord RichViewportTopLeft { get; private set; }
+    public byte RichViewportW { get; private set; }
+    public byte RichViewportH { get; private set; }
+    public RichTileCell[] RichViewportTiles { get; private set; } = [];
+    public double WorldDayHour { get; set; } = 12.0;
+
     public Dictionary<ulong, ClientEntityView> Entities { get; } = [];
     public Dictionary<string, ClientCorpseView> Corpses { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
@@ -716,6 +722,31 @@ public sealed class TibiaClientHudState
                 }
                 break;
 
+            case RichViewportTilesPacket rvp:
+                RichViewportTopLeft = rvp.TopLeft;
+                RichViewportW = rvp.Width;
+                RichViewportH = rvp.Height;
+                var cellCount = rvp.Width * rvp.Height;
+                var unpacked = new RichTileCell[cellCount];
+                for (var i = 0; i < cellCount; i++)
+                {
+                    var off = i * RichViewportTilesPacket.BytesPerCell;
+                    if (off + 3 >= rvp.RichCells.Length)
+                        break;
+                    var g = (TerrainTileKind)rvp.RichCells[off];
+                    var p = (TilePropKind)rvp.RichCells[off + 1];
+                    var vl = rvp.RichCells[off + 2];
+                    var packed = rvp.RichCells[off + 3];
+                    var b = (BiomeKind)(packed & 0x0F);
+                    var sem = TileSemanticFlags.None;
+                    if ((packed & 0x10) != 0) sem |= TileSemanticFlags.RoofCovered;
+                    if ((packed & 0x20) != 0) sem |= TileSemanticFlags.InsideStructure;
+                    if ((packed & 0x40) != 0) sem |= TileSemanticFlags.ShortcutLocked;
+                    unpacked[i] = new RichTileCell(g, b, p, vl, sem);
+                }
+                RichViewportTiles = unpacked;
+                break;
+
             case EntitySpawnPacket sp:
                 var changedSelfFloorOrTeleported = sp.EntityId == SelfEntityId &&
                     Entities.TryGetValue(SelfEntityId, out var prevSelf) &&
@@ -1273,6 +1304,29 @@ public sealed class TibiaClientHudState
             .OrderBy(c => c.Position.ChebyshevDistance2D(self.LogicalPos))
             .FirstOrDefault();
     }
+
+    public bool TryLookupClientRichCell(int worldX, int worldY, sbyte worldZ, out RichTileCell cell)
+    {
+        var rx = worldX - RichViewportTopLeft.X;
+        var ry = worldY - RichViewportTopLeft.Y;
+        if (RichViewportTiles.Length > 0 && worldZ == RichViewportTopLeft.Z && rx >= 0 && ry >= 0 && rx < RichViewportW && ry < RichViewportH)
+        {
+            var idx = (ry * RichViewportW) + rx;
+            if (idx >= 0 && idx < RichViewportTiles.Length)
+            {
+                cell = RichViewportTiles[idx];
+                return true;
+            }
+        }
+        cell = new RichTileCell(LookupClientTerrain(worldX, worldY, worldZ), BiomeKind.Fields, TilePropKind.None,
+            RichTileCell.PackVariantAndLight(AutotileBorderResolver.PickNonRepeatingGroundVariant(worldX, worldY), 0));
+        return false;
+    }
+
+    public static bool IsInteractiveWorldCell(RichTileCell cell) =>
+        cell.Ground is TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor or TerrainTileKind.RopeSpotUp or TerrainTileKind.CaveHoleDown ||
+        cell.Prop is TilePropKind.TreasureChest or TilePropKind.LeverOff or TilePropKind.LeverOn or TilePropKind.BoatHull
+            or TilePropKind.DungeonShortcutPortal or TilePropKind.ShovelMound or TilePropKind.SewerGrateDown or TilePropKind.LadderUp;
 
     public TerrainTileKind LookupClientTerrain(int worldX, int worldY, sbyte worldZ)
     {

@@ -33,7 +33,7 @@
     "emotion": "Regret",
     "nameKey": "emotion.regret.name",
     "descriptionKey": "emotion.regret.desc",
-    "primaryBiomeTerrain": "WoodFloor",
+    "primaryBiomeTerrain": "SwampMud",
     "monsterTemplateIds": ["ruin_sentinel", "feral_stalker"],
     "affix": {
       "affixId": "lingering_sorrow",
@@ -48,8 +48,8 @@
     "emotion": "Despair",
     "nameKey": "emotion.despair.name",
     "descriptionKey": "emotion.despair.desc",
-    "primaryBiomeTerrain": "DungeonFloor",
-    "monsterTemplateIds": ["umbral_broodmother", "abyssal_archon_boss"],
+    "primaryBiomeTerrain": "DeadEarth",
+    "monsterTemplateIds": ["umbral_broodmother", "dread_lich"],
     "affix": {
       "affixId": "crushing_void",
       "monsterHpMultiplier": 1.30,

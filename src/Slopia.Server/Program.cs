@@ -20,15 +20,26 @@ public static class Program
         var worldLoop = new AuthoritativeWorldLoop(contentStore, skillKillSwitch: killSwitch);
         if (bool.TryParse(Environment.GetEnvironmentVariable("SLOPIA_ENABLE_PVP"), out var envPvp))
             worldLoop.PvpFeatureFlagOverride = envPvp;
-        StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
-        worldLoop.PopulateTrainingAndTradeWorldEntities();
 
-        // Popula áreas de caça iniciais fora do Templo PZ
-        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(9, -1, 0));
-        worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(11, 3, 0));
-        worldLoop.SpawnMonsterFromTemplate("cinder_acolyte", new TileCoord(-9, 2, 0));
-        worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(19, 0, 0));
-        worldLoop.SpawnMonsterFromTemplate("umbral_broodmother", new TileCoord(25, 3, -1));
+        // Mundo fixo aprovado (data/world/baked_world_v2.slopiamap): o servidor NUNCA o regenera a cada início!
+        var bakedWorldPath = Path.Combine(dataDir, "world", "baked_world_v2.slopiamap");
+        if (File.Exists(bakedWorldPath))
+        {
+            var bakedDoc = Slopia.Simulation.WorldGen.BakedWorldDocument.LoadFromFile(bakedWorldPath, worldLoop.Grid);
+            worldLoop.LoadBakedWorldDocument(bakedDoc);
+            worldLoop.PopulateTrainingAndTradeWorldEntities();
+            Console.WriteLine($"[Slopia.Server] Mapa fixo carregado: {bakedWorldPath} | Seed={bakedDoc.Seed} | Cidades={bakedDoc.Cities.Count} | Hunts={bakedDoc.Hunts.Count} | Dungeons={bakedDoc.Dungeons.Count}");
+        }
+        else
+        {
+            StarterRegionMapBuilder.PopulateStarterRegion(worldLoop.Grid);
+            worldLoop.PopulateTrainingAndTradeWorldEntities();
+            worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(9, -1, 0));
+            worldLoop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(11, 3, 0));
+            worldLoop.SpawnMonsterFromTemplate("cinder_acolyte", new TileCoord(-9, 2, 0));
+            worldLoop.SpawnMonsterFromTemplate("ruin_sentinel", new TileCoord(19, 0, 0));
+            worldLoop.SpawnMonsterFromTemplate("umbral_broodmother", new TileCoord(25, 3, -1));
+        }
 
         if (args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
         {

@@ -106,6 +106,7 @@ public static class Program
         builder.Services.AddSingleton<StudioWorkflowService>();
         builder.Services.AddSingleton<TrainingArenaService>();
         builder.Services.AddSingleton<StudioPublishingService>();
+        builder.Services.AddSingleton<WorldViewerService>();
 
         var app = builder.Build();
 
@@ -160,8 +161,27 @@ public static class Program
         MapSkillBasicEndpoints(app);
         MapWorkflowEndpoints(app);
         MapArenaAndPublishingEndpoints(app);
+        MapWorldViewerEndpoints(app);
 
         return app;
+    }
+
+    private static void MapWorldViewerEndpoints(WebApplication app)
+    {
+        app.MapGet("/world-viewer", () => Results.Redirect("/world-viewer.html"));
+
+        app.MapGet("/api/world-viewer/summary", (WorldViewerService viewer) =>
+            Results.Ok(viewer.GetSummary()));
+
+        app.MapGet("/api/world-viewer/floor/{z:int}", (int z, bool? routes, bool? difficulty, bool? heatmap, WorldViewerService viewer) =>
+        {
+            var png = viewer.RenderFloorPngBytes(
+                (sbyte)Math.Clamp(z, Slopia.Simulation.WorldGrid3D.MinZ, Slopia.Simulation.WorldGrid3D.MaxZ),
+                routes ?? true,
+                difficulty ?? true,
+                heatmap ?? true);
+            return Results.File(png, "image/png");
+        });
     }
 
     private static void MapAuthEndpoints(WebApplication app)

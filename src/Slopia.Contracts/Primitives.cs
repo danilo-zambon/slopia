@@ -14,7 +14,8 @@ public readonly record struct TileCoord(int X, int Y, sbyte Z)
 }
 
 /// <summary>
-/// Tipos de terreno base enviados na viewport do mapa (renderizados no cliente a partir de PixelArt/ e otsp).
+/// Tipos de terreno base enviados na viewport do mapa (renderizados no cliente a partir de PixelArt/, otsp e world_supplements).
+/// Os IDs 0..13 são mantidos inalterados para compatibilidade retroativa integral.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum TerrainTileKind : byte
@@ -32,7 +33,160 @@ public enum TerrainTileKind : byte
     Lava = 10,
     TreeBlocked = 11,
     TeleportPortal = 12,
-    ShopCounter = 13
+    ShopCounter = 13,
+    Dirt = 14,
+    DarkGrass = 15,
+    JungleGrass = 16,
+    SwampMud = 17,
+    SwampWater = 18,
+    Snow = 19,
+    Ice = 20,
+    MountainRock = 21,
+    VolcanicRock = 22,
+    AshGround = 23,
+    DeadEarth = 24,
+    CaveFloor = 25,
+    CobbleRoad = 26,
+    BridgeWood = 27,
+    BridgeStone = 28,
+    RampNorth = 29,
+    RampEast = 30,
+    RampSouth = 31,
+    RampWest = 32,
+    CaveHoleDown = 33,
+    RopeSpotUp = 34,
+    ClosedDoor = 35,
+    OpenDoor = 36,
+    Waterfall = 37
+}
+
+/// <summary>
+/// Os 10 biomas geográficos plausíveis do mundo v2.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BiomeKind : byte
+{
+    Fields = 0,
+    Forest = 1,
+    Swamp = 2,
+    Desert = 3,
+    Mountains = 4,
+    Snow = 5,
+    Jungle = 6,
+    CoastAndIslands = 7,
+    VolcanicLands = 8,
+    DeadLands = 9
+}
+
+/// <summary>
+/// Eixo de recompensa de uma hunt loopável (maioria em 1 eixo; no máximo 5% em 2 eixos; proibido nos 3).
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HuntRewardFocusKind : byte
+{
+    Xp = 0,
+    Gold = 1,
+    Loot = 2,
+    XpAndGold = 3,
+    XpAndLoot = 4,
+    GoldAndLoot = 5
+}
+
+/// <summary>
+/// Objetos causais, estruturas modulares, pistas de segredo e fontes animadas sobre o piso.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TilePropKind : byte
+{
+    None = 0,
+    TemperateTree = 1,
+    PineTree = 2,
+    SnowPineTree = 3,
+    JungleTree = 4,
+    PalmTree = 5,
+    DeadTree = 6,
+    SwampTree = 7,
+    Bush = 8,
+    SwayingReeds = 9,
+    Cactus = 10,
+    Boulder = 11,
+    TalusRocks = 12,
+    BonePile = 13,
+    SkullTotem = 14,
+    CampfireLit = 15,
+    CampfireUnlit = 16,
+    WallTorch = 17,
+    FlameLamppost = 18,
+    Signpost = 19,
+    Milestone = 20,
+    WoodFence = 21,
+    RuinedPillar = 22,
+    TreasureChest = 23,
+    LeverOff = 24,
+    LeverOn = 25,
+    ShovelMound = 26,
+    CrackedTrapWarning = 27,
+    SpikeTrapAnimated = 28,
+    FireVentTrapAnimated = 29,
+    WoodWall = 30,
+    SandstoneWall = 31,
+    SnowStoneWall = 32,
+    RoofTile = 33,
+    BoatHull = 34,
+    LandmarkMonument = 35,
+    DungeonShortcutPortal = 36,
+    SewerGrateDown = 37,
+    LadderUp = 38,
+    Crate = 39,
+    Barrel = 40,
+    IndoorTable = 41,
+    IndoorBed = 42,
+    DepotLocker = 43,
+    IndoorChair = 44
+}
+
+[Flags]
+public enum TileSemanticFlags : ushort
+{
+    None = 0,
+    HandLocked = 1 << 0,
+    InsideStructure = 1 << 1,
+    RoadCorridor = 1 << 2,
+    BridgeSpan = 1 << 3,
+    SafeRestPocket = 1 << 4,
+    HuntMainLoop = 1 << 5,
+    HuntRiskVariant = 1 << 6,
+    SecretClue = 1 << 7,
+    MountainMassif = 1 << 8,
+    RoofCovered = 1 << 9,
+    StarterSafeRegion = 1 << 10,
+    ShortcutLocked = 1 << 11
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SimulatedNpcArchetype : byte
+{
+    Hunter = 0,
+    WanderingMerchant = 1,
+    HostileRenegade = 2
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SimulatedNpcPersonality : byte
+{
+    Cautious = 0,
+    Greedy = 1,
+    Aggressive = 2,
+    Helpful = 3
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WorldDynamicEventKind : byte
+{
+    CityDefenseRaid = 0,
+    WorldCoopTitan = 1,
+    EphemeralClueTreasure = 2,
+    EscortedMerchantCaravan = 3
 }
 
 /// <summary>

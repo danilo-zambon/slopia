@@ -1,0 +1,255 @@
+[
+  {
+    "id": "prefab_house_cottage_7x6",
+    "category": "CityBuilding",
+    "title": "Casa Rustica Mobiliada",
+    "environmentalStory": "Moradia habitada com cama, mesa, barril de provisoes e bau domestico protegido por porta real.",
+    "allowedBiomes": ["Fields", "Forest", "CoastAndIslands", "Snow", "Desert", "Jungle", "Mountains"],
+    "asciiRows": [
+      "#######",
+      "#___C_#",
+      "#b____#",
+      "#_t__k#",
+      "#L___r#",
+      "###+###"
+    ],
+    "hasUpperRoofFloor": true
+  },
+  {
+    "id": "prefab_house_townhouse_9x7",
+    "category": "CityBuilding",
+    "title": "Sobrado Urbano com Escada na Parede",
+    "environmentalStory": "Residencia de dois pavimentos com escada apoiada na parede norte, cama, mesa e bau.",
+    "allowedBiomes": ["Fields", "Forest", "CoastAndIslands", "Mountains", "Snow", "Desert"],
+    "asciiRows": [
+      "#########",
+      "#__U__L_#",
+      "#b______#",
+      "#__t__C_#",
+      "#_______#",
+      "#k_____r#",
+      "####+####"
+    ],
+    "hasUpperRoofFloor": true
+  },
+  {
+    "id": "prefab_harbor_dock_11x7",
+    "category": "HarborDock",
+    "title": "Pier de Madeira e Atracadouro sobre Agua",
+    "environmentalStory": "Guarita portuaria espacosa conectada a pier de madeira sobre agua profunda com barco atracado e caixotes no pier.",
+    "allowedBiomes": ["Fields", "CoastAndIslands", "Swamp", "Jungle", "Forest"],
+    "asciiRows": [
+      "..#######..",
+      "..#t__C_#..",
+      "..#_k__r#..",
+      "..###+###..",
+      "..~L~~~k~..",
+      "wwww===wwww",
+      "wwww==rwwww",
+      "wwwV===wwww"
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_watchtower_7x7",
+    "category": "WatchtowerOrFort",
+    "title": "Torre de Vigia com Escada e Suprimentos",
+    "environmentalStory": "Guarnicao de fronteira com escada interna separada das tochas, barris de agua e mesa de mapas.",
+    "allowedBiomes": ["Fields", "Forest", "Mountains", "Snow", "Desert", "DeadLands", "VolcanicLands"],
+    "asciiRows": [
+      ".#####.",
+      "##L_U##",
+      "#_____#",
+      "#_t_r_#",
+      "#_k___#",
+      "##___##",
+      ".##+##."
+    ],
+    "hasUpperRoofFloor": true
+  },
+  {
+    "id": "prefab_cave_mouth_7x7",
+    "category": "CaveOrMineEntrance",
+    "title": "Boca Natural de Caverna em Rocha",
+    "environmentalStory": "Abertura organica escavada na encosta rochosa cercada por pedregulhos variados, ossos e lampiao.",
+    "allowedBiomes": ["Fields", "Forest", "Mountains", "Swamp", "Jungle", "Snow", "Desert", "DeadLands", "VolcanicLands", "CoastAndIslands"],
+    "asciiRows": [
+      "..RRR..",
+      ".RR~RR.",
+      "R~L~D~R",
+      "R~~~~R.",
+      ".R~B~~.",
+      "..~~~..",
+      "..S~..."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_mine_shaft_9x7",
+    "category": "CaveOrMineEntrance",
+    "title": "Galeria de Mina com Escoras e Barris",
+    "environmentalStory": "Entrada irregular de mineracao escavada na rocha viva com caixotes de minerio, barris e descida profunda.",
+    "allowedBiomes": ["Mountains", "Desert", "Snow", "VolcanicLands", "DeadLands", "Fields"],
+    "asciiRows": [
+      "..RRRRR..",
+      ".RR~~~RR.",
+      "R~L~D~k~R",
+      "R~r~~~~R.",
+      ".RR~~~R..",
+      "...~~~...",
+      "..S~~B..."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_ruin_abandoned_camp_9x7",
+    "category": "NarrativeRuin",
+    "title": "Acampamento Abandonado com Colunas Partidas",
+    "environmentalStory": "Fogueira apagada, colunas partidas, caixotes saqueados e placa de aviso indicando emboscada.",
+    "allowedBiomes": ["Fields", "Forest", "Swamp", "Desert", "Jungle", "Snow", "DeadLands"],
+    "asciiRows": [
+      "..P~~~P..",
+      ".~r~~~k~.",
+      ".~~f~C~~.",
+      "..~~~~B..",
+      ".~P~S~P~.",
+      "..~~~~~..",
+      "........."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_ruin_shattered_shrine_9x9",
+    "category": "NarrativeRuin",
+    "title": "Santuario Antigo de Pedra e Colunas",
+    "environmentalStory": "Colunas de pedra em torno de uma estatua esquecida onde peregrinos deixaram oferendas.",
+    "allowedBiomes": ["Forest", "Swamp", "Desert", "Jungle", "Mountains", "Snow", "DeadLands", "VolcanicLands"],
+    "asciiRows": [
+      "..ddddd..",
+      ".dPdddPd.",
+      "ddLdddLdd",
+      "ddddddddd",
+      "ddddMdddd",
+      "ddddCdddd",
+      "ddPdddPdd",
+      ".dddSddd.",
+      "..ddddd.."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_ruin_broken_tollhouse_11x7",
+    "category": "NarrativeRuin",
+    "title": "Posto de Pedagio Arruinado na Estrada",
+    "environmentalStory": "Antiga guarita de pedra atravessada por estrada de terra, com fogueira apagada, barris e ossadas.",
+    "allowedBiomes": ["Fields", "Mountains", "Desert", "DeadLands", "VolcanicLands", "CoastAndIslands"],
+    "asciiRows": [
+      ".###...###.",
+      ".#k~...~r#.",
+      ".#~f~~~C~#.",
+      "..~~~~~~~..",
+      ".#~~~S~~~#.",
+      ".#P~...~B#.",
+      "..........."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_village_small_9x9",
+    "category": "MonsterVillageSmall",
+    "title": "Acampamento Tribal com Cabana e Fogueira",
+    "environmentalStory": "Posto avancado de criaturas com cabana habitavel de 2 linhas, fogueira central, ossos e totens.",
+    "allowedBiomes": ["Fields", "Forest", "Swamp", "Desert", "Jungle", "Mountains", "CoastAndIslands"],
+    "asciiRows": [
+      "..#####..",
+      "..#__C#..",
+      "..#b__#..",
+      "..##+##..",
+      ".~K~~~K~.",
+      ".~~~F~~~.",
+      ".~k~B~r~.",
+      "....~....",
+      "...S~...."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_village_medium_13x11",
+    "category": "MonsterVillageMedium",
+    "title": "Vila Media com Duas Cabanas Habitaveis",
+    "environmentalStory": "Duas cabanas espacosas com portas livres flanqueando patio ritualistico com fogueira central e totens.",
+    "allowedBiomes": ["Forest", "Swamp", "Desert", "Jungle", "Mountains", "Snow", "DeadLands", "CoastAndIslands"],
+    "asciiRows": [
+      "#####...#####",
+      "#___#~~~#t_C#",
+      "#b_k#~~~#___#",
+      "##+##~~~##+##",
+      ".~~~K~~~K~~~.",
+      ".~~~~~F~~~~~.",
+      ".~~~B~~~B~~~.",
+      "..~~r~~~k~~..",
+      "....~~~~~....",
+      ".....~S~....."
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_village_large_15x13",
+    "category": "MonsterVillageLarge",
+    "title": "Cidadela Tribal com Salao do Chefe",
+    "environmentalStory": "Assentamento grande com salao principal mobiliado, duas cabanas, fogueira central e totens.",
+    "allowedBiomes": ["Desert", "Jungle", "Mountains", "Snow", "DeadLands", "VolcanicLands"],
+    "asciiRows": [
+      "..###########..",
+      "..#L__C_M__k#..",
+      "..#_t_______#..",
+      "..#####+#####..",
+      ".~~~K~~~~~K~~~.",
+      ".~~~~~~F~~~~~~.",
+      "#####~B~B~#####",
+      "#___#~~~~~#r_k#",
+      "#b__#~~~~~#___#",
+      "##+##~~S~~##+##",
+      "......~~~......"
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_dungeon_chamber_11x9",
+    "category": "DungeonChamber",
+    "title": "Camara Subterranea de Pedra com Armadilhas",
+    "environmentalStory": "Salao subterraneo em pedra escura com espinhos sinalizados no piso, tochas de parede e bau lateral.",
+    "allowedBiomes": ["Fields", "Forest", "Swamp", "Desert", "Jungle", "Mountains", "Snow", "DeadLands", "VolcanicLands", "CoastAndIslands"],
+    "asciiRows": [
+      "###########",
+      "#TddCdddTd#",
+      "#ddddddddd#",
+      "#ddXdddXdd#",
+      "+ddddddddd+",
+      "#ddXdddXdd#",
+      "#ddddddddd#",
+      "#TdkdddrTd#",
+      "#####+#####"
+    ],
+    "hasUpperRoofFloor": false
+  },
+  {
+    "id": "prefab_dungeon_boss_arena_13x13",
+    "category": "BossArenaWithShortcut",
+    "title": "Arena Subterranea do Boss Final com Atalho",
+    "environmentalStory": "Arena em pedra escura com quatro colunas taticas identicas, tochas, bau reliquia e portal de saida.",
+    "allowedBiomes": ["Fields", "Forest", "Swamp", "Desert", "Jungle", "Mountains", "Snow", "DeadLands", "VolcanicLands", "CoastAndIslands"],
+    "asciiRows": [
+      "#############",
+      "#TdddCdEdddT#",
+      "#ddPdddddPdd#",
+      "#ddddddddddd#",
+      "#dddddMddddd#",
+      "#ddddddddddd#",
+      "#ddPdddddPdd#",
+      "#TdkdddddrdT#",
+      "######+######"
+    ],
+    "hasUpperRoofFloor": false
+  }
+]

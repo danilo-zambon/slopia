@@ -125,7 +125,12 @@ public sealed partial class LiveActorState
     public TileCoord LastViewportCenter { get; set; } = new(int.MinValue, int.MinValue, 0);
 }
 
-public sealed record ScheduledRespawn(ulong RespawnAtTick, string MonsterTemplateId, TileCoord SpawnOrigin);
+public sealed record ScheduledRespawn(
+    ulong RespawnAtTick,
+    string MonsterTemplateId,
+    TileCoord SpawnOrigin,
+    string? OwningHuntId = null,
+    ulong CalibratedRespawnTicks = 200);
 
 public sealed record PendingBossTelegraph(
     ulong BossEntityId,
@@ -421,7 +426,12 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    public bool SpawnMonsterFromTemplate(string templateId, TileCoord spawnPos, List<OutboundEnvelope>? outbox = null)
+    public bool SpawnMonsterFromTemplate(
+        string templateId,
+        TileCoord spawnPos,
+        List<OutboundEnvelope>? outbox = null,
+        string? owningHuntId = null,
+        ulong calibratedRespawnTicks = 200)
     {
         if (!_contentStore.Current.Monsters.TryGetValue(templateId, out var tmpl))
             return false;
@@ -437,6 +447,8 @@ public sealed partial class AuthoritativeWorldLoop
             Name = tmpl.NameKey,
             IsMonster = true,
             IsBoss = tmpl.IsBoss,
+            OwningHuntId = owningHuntId,
+            CalibratedRespawnTicks = calibratedRespawnTicks,
             LeashRadiusSqm = Math.Max(6, tmpl.LeashRadiusSqm),
             TelegraphLeadTicks = tmpl.TelegraphLeadMs > 0 ? SimClock.MsToTicks(tmpl.TelegraphLeadMs) : (ushort)0,
             TelegraphSkillId = tmpl.TelegraphSkillId,
@@ -693,6 +705,10 @@ public sealed partial class AuthoritativeWorldLoop
                     HandleUpdateAutoCombatConfigIntent(actor, autoCfgUpd, outbox);
                     break;
 
+                case InteractWorldTileIntentPacket interactTile:
+                    HandleInteractWorldTileIntent(actor, interactTile, outbox);
+                    break;
+
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
                 {
                     var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
@@ -717,6 +733,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepPlayerAutoCombatAndPotions(content, outbox);
         StepAutoAttacks(outbox);
         StepScheduledRespawns(outbox);
+        StepWorldV2Runtime(content, outbox);
         StepScheduledGroundItemCleanup(outbox);
         StepPendingCombatLogouts(outbox);
 
@@ -3389,6 +3406,14 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
+        if (victim.IsSimulatedAdventurerNpc)
+        {
+            var simPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
+            OnSimulatedNpcDied(victim, simPos, outbox);
+            DespawnActor(victim.EntityId, outbox);
+            return;
+        }
+
         if (victim.IsMonster)
         {
             var mDeathPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
@@ -3430,6 +3455,29 @@ public sealed partial class AuthoritativeWorldLoop
                     () => $"loot_{AllocateObjectSequence()}",
                     _contentStore.Current.Items,
                     _contentStore.Current.ItemSkillRules);
+
+                // Proteção contra azar (Pity System) para bosses: se não veio item raro, chance sobe a cada kill sem raro!
+                if (mTmpl.IsBoss && xpOwner is not null && IsHumanPlayer(xpOwner))
+                {
+                    var rareEntries = mTmpl.LootTable?
+                        .Where(lt => _contentStore.Current.Items.TryGetValue(lt.ItemTemplateId, out var idf) && idf.Rarity >= ItemRarity.Rare)
+                        .ToList();
+                    if (rareEntries is { Count: > 0 })
+                    {
+                        var gotRare = itemsDrop.Any(it => _contentStore.Current.Items.TryGetValue(it.TemplateId, out var idf) && idf.Rarity >= ItemRarity.Rare);
+                        if (!gotRare)
+                        {
+                            var pityEntry = rareEntries[0];
+                            var pityChance = ComputeEffectiveBossRareDropChance(xpOwner, mTmpl.Id, pityEntry.DropChance);
+                            if (_rng.NextDouble01() < pityChance)
+                            {
+                                itemsDrop.Add(CreateOwnedItemInstance(pityEntry.ItemTemplateId, 1));
+                                gotRare = true;
+                            }
+                        }
+                        RecordBossRareDropOutcome(xpOwner, mTmpl.Id, gotRare);
+                    }
+                }
 
                 if (goldDrop > 0 || itemsDrop.Count > 0)
                 {
@@ -3476,7 +3524,8 @@ public sealed partial class AuthoritativeWorldLoop
                     }
                 }
 
-                _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + 200, victim.MonsterTemplateId, victim.HomeSpawn));
+                var respTicks = victim.CalibratedRespawnTicks > 0 ? victim.CalibratedRespawnTicks : 200UL;
+                _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + respTicks, victim.MonsterTemplateId, victim.HomeSpawn, victim.OwningHuntId, respTicks));
             }
 
             DespawnActor(victim.EntityId, outbox);
@@ -3488,6 +3537,7 @@ public sealed partial class AuthoritativeWorldLoop
         var rulesOnDeath = contentOnDeath.CombatRules;
         var deathCoord = _grid.GetEntity(victim.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
         var effectiveKiller = killer.IsSummon && _actors.TryGetValue(killer.OwnerEntityId, out var kOwner) ? kOwner : killer;
+        WorldTelemetry.RecordDeath(deathCoord, victim.Level, effectiveKiller.MonsterTemplateId ?? effectiveKiller.Name, CurrentTick);
         var isPvpDeath = IsHumanPlayer(effectiveKiller) && effectiveKiller.EntityId != victim.EntityId;
 
         if (isPvpDeath)
@@ -4058,7 +4108,7 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             _pendingRespawns.RemoveAt(i);
-            SpawnMonsterFromTemplate(r.MonsterTemplateId, r.SpawnOrigin, outbox);
+            TryProcessOutOfSightRespawn(r, outbox);
         }
     }
 
@@ -4110,6 +4160,21 @@ public sealed partial class AuthoritativeWorldLoop
         var topLeft = new TileCoord(pos.X - (ViewportWidth / 2), pos.Y - (ViewportHeight / 2), pos.Z);
         var tiles = _grid.ExtractViewportTerrainBytes(topLeft, ViewportWidth, ViewportHeight);
         outbox.Add(new OutboundEnvelope(player.EntityId, new ViewportTilesPacket(topLeft, ViewportWidth, ViewportHeight, tiles)));
+
+        if (ActiveBakedWorld is not null)
+        {
+            var richCells = _grid.ExtractRichViewportBytes(topLeft, ViewportWidth, ViewportHeight, out var anyRich);
+            if (anyRich)
+            {
+                byte[]? upperCells = null;
+                if (pos.Z < WorldGrid3D.MaxZ)
+                {
+                    var up = _grid.ExtractRichViewportBytes(new TileCoord(topLeft.X, topLeft.Y, (sbyte)(pos.Z + 1)), ViewportWidth, ViewportHeight, out var anyUp);
+                    if (anyUp) upperCells = up;
+                }
+                outbox.Add(new OutboundEnvelope(player.EntityId, new RichViewportTilesPacket(topLeft, ViewportWidth, ViewportHeight, richCells, upperCells)));
+            }
+        }
     }
 
     public void SyncObserverAoi(LiveActorState observer, List<OutboundEnvelope> outbox)

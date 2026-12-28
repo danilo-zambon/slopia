@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Slopia — Visualizador do Mundo v2 (13 Andares, Hunts e Mapa de Calor)</title>
+  <style>
+    body { margin: 0; background: #0f1218; color: #e6ebf2; font-family: system-ui, -apple-system, Segoe UI, sans-serif; display: flex; height: 100vh; overflow: hidden; }
+    aside { width: 340px; background: #171c26; border-right: 1px solid #2b3344; padding: 14px; overflow-y: auto; }
+    main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; position: relative; }
+    h1 { font-size: 16px; margin: 0 0 10px; color: #f6d57a; }
+    h2 { font-size: 13px; margin: 14px 0 6px; color: #9fc5ff; text-transform: uppercase; letter-spacing: 0.05em; }
+    .floors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    button.floor-btn { background: #232b3a; color: #dbe3f0; border: 1px solid #39445b; border-radius: 4px; padding: 6px 0; cursor: pointer; font-weight: 600; }
+    button.floor-btn.active { background: #3b6fd8; border-color: #82b1ff; color: #fff; }
+    label.toggle { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; cursor: pointer; }
+    img#mapImg { max-width: 92%; max-height: 90%; image-rendering: pixelated; border: 2px solid #323c52; background: #0a0c10; }
+    .card { background: #1e2533; border: 1px solid #2d374b; border-radius: 6px; padding: 8px; margin-bottom: 6px; font-size: 12px; }
+    .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+    .xp { background: #184e68; color: #7be3ff; }
+    .gold { background: #5c4914; color: #ffd966; }
+    .loot { background: #482366; color: #dfb0ff; }
+    .dual { background: #185735; color: #8affba; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Visualizador do Mundo v2</h1>
+    <div id="meta" class="card">Carregando metadados do mundo...</div>
+    <h2>Andar (Z = +6 .. -6)</h2>
+    <div id="floors" class="floors"></div>
+    <h2>Camadas de Análise</h2>
+    <label class="toggle"><input type="checkbox" id="chkRoutes" checked /> Rotas Loopáveis de Hunt (XP/Ouro/Loot/Risco)</label>
+    <label class="toggle"><input type="checkbox" id="chkDiff" checked /> Faixas Lógicas de Dificuldade (Admin Only)</label>
+    <label class="toggle"><input type="checkbox" id="chkHeat" checked /> Mapa de Calor de Mortes (Telemetria)</label>
+    <h2>Cidades Estratégicas</h2>
+    <div id="cities"></div>
+    <h2>Hunts Loopáveis</h2>
+    <div id="hunts"></div>
+    <h2>Dungeons &amp; Bosses</h2>
+    <div id="dungeons"></div>
+  </aside>
+  <main>
+    <img id="mapImg" alt="Mapa do andar selecionado" />
+  </main>
+  <script>
+    let currentZ = 0;
+    const floorsEl = document.getElementById('floors');
+    for (let z = 6; z >= -6; z--) {
+      const btn = document.createElement('button');
+      btn.className = 'floor-btn' + (z === 0 ? ' active' : '');
+      btn.textContent = (z > 0 ? '+' : '') + z;
+      btn.dataset.z = z;
+      btn.onclick = () => selectFloor(z);
+      floorsEl.appendChild(btn);
+    }
+    function selectFloor(z) {
+      currentZ = z;
+      document.querySelectorAll('.floor-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.z) === z));
+      refreshImage();
+    }
+    function refreshImage() {
+      const r = document.getElementById('chkRoutes').checked;
+      const d = document.getElementById('chkDiff').checked;
+      const h = document.getElementById('chkHeat').checked;
+      document.getElementById('mapImg').src = `/api/world-viewer/floor/${currentZ}?routes=${r}&difficulty=${d}&heatmap=${h}&t=${Date.now()}`;
+    }
+    ['chkRoutes', 'chkDiff', 'chkHeat'].forEach(id => document.getElementById(id).onchange = refreshImage);
+    fetch('/api/world-viewer/summary').then(r => r.json()).then(s => {
+      document.getElementById('meta').innerHTML = `<b>Seed:</b> ${s.seed}<br/><b>Tamanho:</b> ${s.halfExtentSqm*2}×${s.halfExtentSqm*2} SQMs | <b>Andares:</b> ${s.minFloorZ}..+${s.maxFloorZ}<br/><b>Barcos:</b> ${s.boatRouteCount} | <b>Segredos:</b> ${s.secretCount} | <b>NPCs AI:</b> ${s.simulatedNpcCount}`;
+      document.getElementById('cities').innerHTML = s.cities.map(c => `<div class="card"><b>${c.name}</b> (${c.biome})<br/>Tier Lógico: ${c.logicalDifficultyTier} | Esgoto: ${c.hasSewerSubfloor ? 'Sim' : 'Não'}</div>`).join('');
+      document.getElementById('hunts').innerHTML = s.hunts.map(h => {
+        const cls = h.focus === 'Xp' ? 'xp' : h.focus === 'Gold' ? 'gold' : h.focus === 'Loot' ? 'loot' : 'dual';
+        return `<div class="card"><span class="badge ${cls}">${h.focus}</span><b>${h.title}</b><br/>Lv ${h.targetLevel} | Volta: ${h.estimatedLapSeconds}s | Respawn: ${h.configuredRespawnSeconds}s</div>`;
+      }).join('');
+      document.getElementById('dungeons').innerHTML = s.dungeons.map(d => `<div class="card"><b>${d.title}</b> (${d.biome})<br/>Lv ${d.recommendedLevel} | ${d.floorCount} andares | Boss: ${d.finalBossTemplateId}</div>`).join('');
+    });
+    refreshImage();
+  </script>
+</body>
+</html>

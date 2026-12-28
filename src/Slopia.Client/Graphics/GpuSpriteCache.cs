@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Slopia.Client.Sprites;
 using Slopia.Client.Vfx;
 using Slopia.Contracts;
+using Slopia.Simulation.WorldGen;
 
 namespace Slopia.Client.Graphics;
 
@@ -34,7 +35,12 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Texture2D _whitePixel;
     private readonly Texture2D _circleFilled;
     private readonly Texture2D _circleRing;
+    private readonly Texture2D _softRadialGlow;
     private readonly Dictionary<(TerrainTileKind Terrain, int Phase), Texture2D> _terrainCache = [];
+    private readonly Dictionary<(TerrainTileKind Terrain, int Variant, int Phase), Texture2D> _groundVariantCache = [];
+    private readonly Dictionary<(TerrainTileKind Invader, int Phase), Texture2D> _autotileSheetCache = [];
+    private readonly Dictionary<(TilePropKind Prop, int Variant, int Phase), Texture2D> _propCache = [];
+    private readonly Dictionary<int, Texture2D> _rawPackItemCache = [];
     private readonly Dictionary<StoneWallPiece, Texture2D> _stoneWallCache = [];
     private readonly Dictionary<StairsVisualPiece, Texture2D> _stairsCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
@@ -44,6 +50,7 @@ public sealed class GpuSpriteCache : IDisposable
     public Texture2D WhitePixel => _whitePixel;
     public Texture2D CircleFilled => _circleFilled;
     public Texture2D CircleRing => _circleRing;
+    public Texture2D SoftRadialGlow => _softRadialGlow;
 
     public GpuSpriteCache(GraphicsDevice device)
     {
@@ -53,6 +60,30 @@ public sealed class GpuSpriteCache : IDisposable
         _whitePixel.SetData([Color.White]);
         _circleFilled = CreateCircleTexture(device, 64, ringOnly: false);
         _circleRing = CreateCircleTexture(device, 64, ringOnly: true);
+        _softRadialGlow = CreateSoftRadialGlowTexture(device, 64);
+    }
+
+    private static Texture2D CreateSoftRadialGlowTexture(GraphicsDevice device, int size)
+    {
+        var pixels = new Color[size * size];
+        var half = (size - 1) * 0.5f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var dx = (x - half) / half;
+                var dy = (y - half) / half;
+                var dist = MathF.Sqrt((dx * dx) + (dy * dy));
+                if (dist >= 1.0f) continue;
+                var t = 1.0f - dist;
+                var smooth = t * t * (3.0f - (2.0f * t));
+                var a = (byte)Math.Clamp((int)(smooth * 255f), 0, 255);
+                pixels[(y * size) + x] = new Color((byte)255, (byte)215, (byte)155, a);
+            }
+        }
+        var tex = new Texture2D(device, size, size);
+        tex.SetData(pixels);
+        return tex;
     }
 
     private static Texture2D CreateCircleTexture(GraphicsDevice device, int size, bool ringOnly)
@@ -80,15 +111,175 @@ public sealed class GpuSpriteCache : IDisposable
         return tex;
     }
 
-    public Texture2D GetTerrainTexture(TerrainTileKind terrain, int animPhase = 0)
+    public Texture2D GetTerrainTexture(TerrainTileKind terrain, int animPhase = 0) =>
+        GetGroundVariantTexture(terrain, 0, animPhase);
+
+    /// <summary>
+    /// Retorna a textura 32x32 do piso com suporte completo às 16 variações (4x4) auditadas de PixelArt/tibia1000
+    /// e animação sincronizada de água, água de pântano, cachoeira e lava.
+    /// </summary>
+    public Texture2D GetGroundVariantTexture(TerrainTileKind terrain, int variant0To15, int animPhase = 0)
     {
-        var key = (terrain, terrain is TerrainTileKind.Water or TerrainTileKind.Lava ? (animPhase & 3) : 0);
-        if (_terrainCache.TryGetValue(key, out var cached))
+        var effPhase = terrain is TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall
+            ? (animPhase & 3)
+            : 0;
+        var key = (terrain, variant0To15 & 15, effPhase);
+        if (_groundVariantCache.TryGetValue(key, out var cached))
             return cached;
 
-        var tex = ComposeTerrainTexture(key.terrain, key.Item2);
-        _terrainCache[key] = tex;
+        Texture2D? tex = null;
+        var isFull = _pack is { ItemCount: >= 10000 };
+        if (_pack is not null && terrain != TerrainTileKind.Waterfall)
+        {
+            var px = key.Item2 & 3;
+            var py = (key.Item2 >> 2) & 3;
+            foreach (var id in HeadlessWorldCaptureRenderer.GetGroundItemIdCandidates(terrain, key.Item2, isFull))
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba, effPhase, px, py) && w == 32 && h == 32)
+                {
+                    tex = RgbaBytesToTexture(rgba, w, h);
+                    break;
+                }
+            }
+        }
+
+        if (tex is null)
+        {
+            var synth = WorldTileSupplementSynthesizer.SynthesizeGroundTile32(terrain, key.Item2, effPhase);
+            tex = RgbaBytesToTexture(synth, 32, 32);
+        }
+
+        _groundVariantCache[key] = tex;
         return tex;
+    }
+
+    public Texture2D GetAutotileSheetTexture(TerrainTileKind invader, int animPhase = 0)
+    {
+        var isAnim = invader is TerrainTileKind.SwampWater or TerrainTileKind.Lava;
+        var ph = isAnim ? (animPhase & 3) : 0;
+        var key = (invader, ph);
+        if (_autotileSheetCache.TryGetValue(key, out var cached))
+            return cached;
+
+        var full = WorldTileSupplementSynthesizer.SynthesizeAutotile12Sheet(invader, isAnim ? 4 : 1);
+        byte[] slice;
+        if (!isAnim)
+        {
+            slice = full.Rgba;
+        }
+        else
+        {
+            var rowBytes = full.Width * 32 * 4;
+            slice = new byte[rowBytes];
+            Buffer.BlockCopy(full.Rgba, ph * rowBytes, slice, 0, rowBytes);
+        }
+
+        var tex = RgbaBytesToTexture(slice, full.Width, 32);
+        _autotileSheetCache[key] = tex;
+        return tex;
+    }
+
+    public Texture2D GetPropTexture(TilePropKind prop, int variant, int animPhase = 0)
+    {
+        var key = (prop, variant & 7, animPhase & 3);
+        if (_propCache.TryGetValue(key, out var cached))
+            return cached;
+
+        var isFull = _pack is { ItemCount: >= 10000 };
+        Texture2D? tex = null;
+
+        if (_pack is not null && isFull && prop is TilePropKind.IndoorBed or TilePropKind.BoatHull)
+        {
+            var topId = prop == TilePropKind.IndoorBed ? 2487 : 1755;
+            var botId = prop == TilePropKind.IndoorBed ? 2488 : 1759;
+            if (_pack.TryComposeItem(topId, out var tw, out var th, out var trgba) &&
+                _pack.TryComposeItem(botId, out var bw, out var bh, out var brgba) &&
+                tw == 32 && th == 32 && bw == 32 && bh == 32)
+            {
+                var full = new byte[32 * 64 * 4];
+                Buffer.BlockCopy(trgba, 0, full, 0, 32 * 32 * 4);
+                Buffer.BlockCopy(brgba, 0, full, 32 * 32 * 4, 32 * 32 * 4);
+                tex = RgbaBytesToTexture(full, 32, 64);
+            }
+        }
+
+        if (tex is null && _pack is not null)
+        {
+            foreach (var id in HeadlessWorldCaptureRenderer.GetPropItemIdCandidates(prop, key.Item2, isFull))
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba, key.Item3))
+                {
+                    tex = RgbaBytesToTexture(rgba, w, h);
+                    break;
+                }
+            }
+        }
+
+        if (tex is null)
+        {
+            var synth = WorldTileSupplementSynthesizer.SynthesizePropTile32(prop, key.Item3);
+            tex = RgbaBytesToTexture(synth, 32, 32);
+        }
+
+        _propCache[key] = tex;
+        return tex;
+    }
+
+    public Texture2D? GetRawPackItemTexture(int clientItemId, int animPhase = 0)
+    {
+        var key = (clientItemId * 8) + (animPhase & 7);
+        if (_rawPackItemCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_pack is not null && _pack.TryComposeItem(clientItemId, out var w, out var h, out var rgba, animPhase))
+        {
+            var tex = RgbaBytesToTexture(rgba, w, h);
+            _rawPackItemCache[key] = tex;
+            return tex;
+        }
+        return null;
+    }
+
+    public Texture2D GetDoorTexture(bool isOpen, bool isVerticalWall)
+    {
+        var isFull = _pack is { ItemCount: >= 10000 };
+        if (isFull)
+        {
+            var id = (isOpen, isVerticalWall) switch
+            {
+                (true, false) => 1482,
+                (false, false) => 1468,
+                (true, true) => 1465,
+                (false, true) => 1466
+            };
+            if (GetRawPackItemTexture(id) is { } tex)
+                return tex;
+        }
+        return GetStoneWallTexture(isVerticalWall ? StoneWallPiece.Vertical : StoneWallPiece.Horizontal);
+    }
+
+    public Texture2D GetPillarTexture(sbyte floorZ)
+    {
+        if (_pack is { ItemCount: >= 10000 } && GetRawPackItemTexture(floorZ < 0 ? 1570 : 2153) is { } tex)
+            return tex;
+        return GetStoneWallTexture(StoneWallPiece.Pillar);
+    }
+
+    public Texture2D GetRampTexture(TerrainTileKind ramp)
+    {
+        if (_pack is { ItemCount: >= 10000 })
+        {
+            var id = ramp switch
+            {
+                TerrainTileKind.RampNorth => 1950,
+                TerrainTileKind.RampEast => 1951,
+                TerrainTileKind.RampSouth => 1952,
+                _ => 1953
+            };
+            if (GetRawPackItemTexture(id) is { } tex)
+                return tex;
+        }
+        return GetGroundVariantTexture(TerrainTileKind.MountainRock, 0, 0);
     }
 
     /// <summary>
@@ -353,11 +544,16 @@ public sealed class GpuSpriteCache : IDisposable
     public void Dispose()
     {
         foreach (var t in _terrainCache.Values) t.Dispose();
+        foreach (var t in _groundVariantCache.Values) t.Dispose();
+        foreach (var t in _autotileSheetCache.Values) t.Dispose();
+        foreach (var t in _propCache.Values) t.Dispose();
+        foreach (var t in _rawPackItemCache.Values) t.Dispose();
         foreach (var t in _stoneWallCache.Values) t.Dispose();
         foreach (var t in _stairsCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
+        _softRadialGlow.Dispose();
         _circleFilled.Dispose();
         _circleRing.Dispose();
         _whitePixel.Dispose();

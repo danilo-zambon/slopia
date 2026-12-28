@@ -48,6 +48,7 @@ public sealed class ImmutableWorldContent
     public OriginsAndClansCatalogDefinition OriginsAndClans { get; }
     public GradesAndMissionsCatalogDefinition GradesAndMissions { get; }
     public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
+    public WorldGenV2CatalogDefinition WorldGenV2 { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -85,7 +86,8 @@ public sealed class ImmutableWorldContent
         DomainAndVowsCatalogDefinition? domainAndVows = null,
         OriginsAndClansCatalogDefinition? originsAndClans = null,
         GradesAndMissionsCatalogDefinition? gradesAndMissions = null,
-        CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null)
+        CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null,
+        WorldGenV2CatalogDefinition? worldGenV2 = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -123,6 +125,7 @@ public sealed class ImmutableWorldContent
         OriginsAndClans = originsAndClans ?? OriginsAndClansCatalogDefinition.CreateDefault();
         GradesAndMissions = gradesAndMissions ?? GradesAndMissionsCatalogDefinition.CreateDefault();
         CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
+        WorldGenV2 = worldGenV2 ?? WorldGenV2CatalogDefinition.CreateDefault();
     }
 }
 
@@ -161,7 +164,8 @@ public sealed record PackedBundlePayload(
     DomainAndVowsCatalogDefinition? DomainAndVows = null,
     OriginsAndClansCatalogDefinition? OriginsAndClans = null,
     GradesAndMissionsCatalogDefinition? GradesAndMissions = null,
-    CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null);
+    CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null,
+    WorldGenV2CatalogDefinition? WorldGenV2 = null);
 
 public static class ContentBundleCompiler
 {
@@ -267,6 +271,19 @@ public static class ContentBundleCompiler
             ? ReadJsonRequired<CursesAndBestiaryCatalogDefinition>(cursesAndBestiaryPath)
             : CursesAndBestiaryCatalogDefinition.CreateDefault();
 
+        var wg2RulesPath = Path.Combine(dataRootDir, "world", "worldgen_v2_rules.json");
+        var wg2Rules = File.Exists(wg2RulesPath)
+            ? ReadJsonRequired<WorldGenV2RulesDefinition>(wg2RulesPath)
+            : WorldGenV2RulesDefinition.CreateDefault();
+        var wg2BiomesPath = Path.Combine(dataRootDir, "world", "biomes.json");
+        var wg2Biomes = File.Exists(wg2BiomesPath)
+            ? ReadJsonRequired<List<BiomeSpecDefinition>>(wg2BiomesPath)
+            : WorldGenV2CatalogDefinition.CreateDefaultBiomes().ToList();
+        var wg2Prefabs = ReadAllJsonListsInFolder<WorldPrefabPieceDefinition>(Path.Combine(dataRootDir, "world", "prefabs"));
+        if (wg2Prefabs.Count == 0)
+            wg2Prefabs = WorldGenV2CatalogDefinition.CreateDefaultPrefabs().ToList();
+        var worldGenV2 = new WorldGenV2CatalogDefinition(wg2Rules, wg2Biomes, wg2Prefabs);
+
         return new PackedBundlePayload(
             locale,
             glossaryDict,
@@ -302,7 +319,8 @@ public static class ContentBundleCompiler
             domainAndVows,
             originsAndClans,
             gradesAndMissions,
-            cursesAndBestiary);
+            cursesAndBestiary,
+            worldGenV2);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -473,7 +491,8 @@ public static class ContentBundleCompiler
             payload.DomainAndVows,
             payload.OriginsAndClans,
             payload.GradesAndMissions,
-            payload.CursesAndBestiary);
+            payload.CursesAndBestiary,
+            payload.WorldGenV2);
     }
 
     private static T ReadJsonRequired<T>(string path)

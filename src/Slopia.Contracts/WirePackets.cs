@@ -30,6 +30,7 @@ public enum PacketOpcode : byte
     DropItemToGroundIntent = 0x19,
     PickupGroundItemIntent = 0x1A,
     NpcShopActionIntent = 0x1B,
+    InteractWorldTileIntent = 0x1C,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -62,7 +63,8 @@ public enum PacketOpcode : byte
     AutoCombatConfigSync = 0x9B,
     GroundItemSpawn = 0x9C,
     GroundItemDespawn = 0x9D,
-    NpcShopCatalogSync = 0x9E
+    NpcShopCatalogSync = 0x9E,
+    RichViewportTiles = 0x9F
 }
 
 public interface IWirePacket
@@ -572,4 +574,26 @@ public sealed record NpcShopCatalogSyncPacket(
     IReadOnlyList<NpcShopOfferWireEntry> Offers) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.NpcShopCatalogSync;
+}
+
+public sealed record InteractWorldTileIntentPacket(
+    TileCoord Tile,
+    string? OptionId = null) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.InteractWorldTileIntent;
+}
+
+/// <summary>
+/// Viewport multi-camada (4 bytes por célula: Ground, Prop, VariantAndLight, PackedFlagsAndBiome)
+/// incluindo fatia opcional do andar superior (Z+1) para cobertura de tetos/montanhas estilo Tibia.
+/// </summary>
+public sealed record RichViewportTilesPacket(
+    TileCoord TopLeft,
+    byte Width,
+    byte Height,
+    byte[] RichCells,
+    byte[]? UpperFloorCells = null) : IWirePacket
+{
+    public const int BytesPerCell = 4;
+    public PacketOpcode Opcode => PacketOpcode.RichViewportTiles;
 }

@@ -30,18 +30,26 @@ public sealed class SpatialEntityBody
 }
 
 /// <summary>
-/// Grid 3D autoritativo estilo Tibia (Z = -3..+2):
-/// - Colisão física entre entidades (body-blocking em corredores e portas)
-/// - Passo diagonal exigindo 2× o tempo ortogonal e proibido cortar quina fechada entre duas paredes sólidas
+/// Grid 3D autoritativo estilo Tibia em 13 andares (Z = -6..+6: térreo 0, 6 acima, 6 abaixo):
+/// - Armazenamento em chunks 32×32 de RichTileCell com preservação de áreas editadas/travadas à mão (HandLocked);
+/// - Colisão física entre entidades (body-blocking em corredores e portas);
+/// - Passo diagonal exigindo 2× o tempo ortogonal e proibido cortar quina fechada entre duas paredes sólidas;
 /// - Line of Sight (Bresenham 2D inteiro determinístico) para ataques à distância, projéteis e ondas.
 /// </summary>
 public sealed class WorldGrid3D
 {
-    public const sbyte MinZ = -3;
-    public const sbyte MaxZ = 2;
+    public const sbyte MinZ = -6;
+    public const sbyte MaxZ = 6;
+
+    private sealed class RichChunk32
+    {
+        public readonly RichTileCell[] Cells = new RichTileCell[WorldChunkCoord.ChunkSize * WorldChunkCoord.ChunkSize];
+        public readonly bool[] Initialized = new bool[WorldChunkCoord.ChunkSize * WorldChunkCoord.ChunkSize];
+    }
 
     private readonly Dictionary<TileCoord, TileCollisionFlags> _tiles = [];
     private readonly Dictionary<TileCoord, TerrainTileKind> _terrains = [];
+    private readonly Dictionary<WorldChunkCoord, RichChunk32> _richChunks = [];
     private readonly Dictionary<TerrainTileKind, double> _terrainStepCostMultipliers = [];
     private readonly Dictionary<ulong, SpatialEntityBody> _entities = [];
     private readonly Dictionary<TileCoord, ulong> _occupiedTiles = [];
@@ -58,12 +66,134 @@ public sealed class WorldGrid3D
     }
 
     public int EntityCount => _entities.Count;
+    public int AllocatedChunkCount => _richChunks.Count;
 
     public void SetTerrain(TileCoord coord, TerrainTileKind terrain)
     {
         ValidateFloor(coord.Z);
         _terrains[coord] = terrain;
-        _tiles[coord] = FlagsForTerrain(terrain);
+        var existing = TryGetRichCell(coord, out var cur) ? cur : new RichTileCell(terrain);
+        var updated = existing with
+        {
+            Ground = terrain,
+            VariantAndLight = RichTileCell.PackVariantAndLight(
+                AutotileBorderResolver.PickNonRepeatingGroundVariant(coord.X, coord.Y),
+                existing.LightRadius)
+        };
+        StoreRichCellRaw(coord, updated);
+        _tiles[coord] = FlagsForCell(updated);
+    }
+
+    public void SetRichCell(TileCoord coord, RichTileCell cell, bool respectHandLock = false)
+    {
+        ValidateFloor(coord.Z);
+        if (respectHandLock && IsHandLocked(coord))
+            return;
+
+        _terrains[coord] = cell.Ground;
+        StoreRichCellRaw(coord, cell);
+        _tiles[coord] = FlagsForCell(cell);
+    }
+
+    public void ClearRichCell(TileCoord coord, bool respectHandLock = false)
+    {
+        ValidateFloor(coord.Z);
+        if (respectHandLock && IsHandLocked(coord))
+            return;
+
+        _terrains.Remove(coord);
+        _tiles.Remove(coord);
+        var ck = WorldChunkCoord.FromTile(coord);
+        if (_richChunks.TryGetValue(ck, out var chunk))
+        {
+            var (lx, ly) = WorldChunkCoord.ToLocal(coord.X, coord.Y);
+            var idx = (ly * WorldChunkCoord.ChunkSize) + lx;
+            chunk.Initialized[idx] = false;
+            chunk.Cells[idx] = default;
+        }
+    }
+
+    public RichTileCell GetRichCell(TileCoord coord)
+    {
+        if (TryGetRichCell(coord, out var cell))
+            return cell;
+
+        var g = GetTerrain(coord);
+        return new RichTileCell(
+            g,
+            BiomeKind.Fields,
+            TilePropKind.None,
+            RichTileCell.PackVariantAndLight(AutotileBorderResolver.PickNonRepeatingGroundVariant(coord.X, coord.Y), 0),
+            TileSemanticFlags.None);
+    }
+
+    public bool TryGetRichCell(TileCoord coord, out RichTileCell cell)
+    {
+        var ck = WorldChunkCoord.FromTile(coord);
+        if (_richChunks.TryGetValue(ck, out var chunk))
+        {
+            var (lx, ly) = WorldChunkCoord.ToLocal(coord.X, coord.Y);
+            var idx = (ly * WorldChunkCoord.ChunkSize) + lx;
+            if (chunk.Initialized[idx])
+            {
+                cell = chunk.Cells[idx];
+                return true;
+            }
+        }
+        cell = default;
+        return false;
+    }
+
+    public bool IsHandLocked(TileCoord coord) =>
+        TryGetRichCell(coord, out var cell) && cell.IsHandLocked;
+
+    public void SetRegionHandLock(int minX, int minY, int maxX, int maxY, sbyte z, bool locked)
+    {
+        ValidateFloor(z);
+        for (var y = minY; y <= maxY; y++)
+        {
+            for (var x = minX; x <= maxX; x++)
+            {
+                var c = new TileCoord(x, y, z);
+                var cur = GetRichCell(c);
+                var next = locked
+                    ? cur.WithFlag(TileSemanticFlags.HandLocked)
+                    : cur.WithoutFlag(TileSemanticFlags.HandLocked);
+                SetRichCell(c, next, respectHandLock: false);
+            }
+        }
+    }
+
+    public IEnumerable<(WorldChunkCoord ChunkCoord, TileCoord WorldTile, RichTileCell Cell)> EnumerateInitializedRichCells()
+    {
+        foreach (var (ck, chunk) in _richChunks)
+        {
+            var baseX = ck.ChunkX * WorldChunkCoord.ChunkSize;
+            var baseY = ck.ChunkY * WorldChunkCoord.ChunkSize;
+            for (var ly = 0; ly < WorldChunkCoord.ChunkSize; ly++)
+            {
+                for (var lx = 0; lx < WorldChunkCoord.ChunkSize; lx++)
+                {
+                    var idx = (ly * WorldChunkCoord.ChunkSize) + lx;
+                    if (chunk.Initialized[idx])
+                        yield return (ck, new TileCoord(baseX + lx, baseY + ly, ck.Z), chunk.Cells[idx]);
+                }
+            }
+        }
+    }
+
+    private void StoreRichCellRaw(TileCoord coord, RichTileCell cell)
+    {
+        var ck = WorldChunkCoord.FromTile(coord);
+        if (!_richChunks.TryGetValue(ck, out var chunk))
+        {
+            chunk = new RichChunk32();
+            _richChunks[ck] = chunk;
+        }
+        var (lx, ly) = WorldChunkCoord.ToLocal(coord.X, coord.Y);
+        var idx = (ly * WorldChunkCoord.ChunkSize) + lx;
+        chunk.Cells[idx] = cell;
+        chunk.Initialized[idx] = true;
     }
 
     public TerrainTileKind GetTerrain(TileCoord coord) =>
@@ -78,14 +208,75 @@ public sealed class WorldGrid3D
     public static TileCollisionFlags FlagsForTerrain(TerrainTileKind terrain) => terrain switch
     {
         TerrainTileKind.TownStone => TileCollisionFlags.Walkable | TileCollisionFlags.ProtectionZone,
-        TerrainTileKind.Grass or TerrainTileKind.Road or TerrainTileKind.Sand or TerrainTileKind.WoodFloor
-            or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsDown or TerrainTileKind.StairsUp
+        TerrainTileKind.Grass or TerrainTileKind.Road or TerrainTileKind.CobbleRoad or TerrainTileKind.Sand
+            or TerrainTileKind.WoodFloor or TerrainTileKind.DungeonFloor or TerrainTileKind.CaveFloor
+            or TerrainTileKind.Dirt or TerrainTileKind.DarkGrass or TerrainTileKind.JungleGrass
+            or TerrainTileKind.SwampMud or TerrainTileKind.Snow or TerrainTileKind.Ice
+            or TerrainTileKind.MountainRock or TerrainTileKind.VolcanicRock or TerrainTileKind.AshGround
+            or TerrainTileKind.DeadEarth or TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone
+            or TerrainTileKind.StairsDown or TerrainTileKind.StairsUp
+            or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest
+            or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp or TerrainTileKind.OpenDoor
             or TerrainTileKind.TeleportPortal => TileCollisionFlags.Walkable,
-        TerrainTileKind.Water or TerrainTileKind.Lava => TileCollisionFlags.None,
+        TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall => TileCollisionFlags.None,
         TerrainTileKind.TreeBlocked or TerrainTileKind.ShopCounter => TileCollisionFlags.None,
-        TerrainTileKind.StoneWall => TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles,
+        TerrainTileKind.StoneWall or TerrainTileKind.ClosedDoor =>
+            TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles,
         _ => TileCollisionFlags.Walkable
     };
+
+    public static TileCollisionFlags FlagsForCell(RichTileCell cell)
+    {
+        var flags = FlagsForTerrain(cell.Ground);
+
+        // Núcleo rochoso de montanha abaixo de um patamar superior (Z+1) é parede rochosa sólida, não caverna oca!
+        if ((cell.SemanticFlags & TileSemanticFlags.MountainMassif) != 0 &&
+            !cell.IsInsideStructure &&
+            cell.Ground is not (TerrainTileKind.CaveFloor or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest))
+        {
+            return TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles;
+        }
+
+        switch (cell.Prop)
+        {
+            case TilePropKind.WoodWall:
+            case TilePropKind.SandstoneWall:
+            case TilePropKind.SnowStoneWall:
+                flags = TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles;
+                break;
+
+            case TilePropKind.TemperateTree:
+            case TilePropKind.PineTree:
+            case TilePropKind.SnowPineTree:
+            case TilePropKind.JungleTree:
+            case TilePropKind.PalmTree:
+            case TilePropKind.DeadTree:
+            case TilePropKind.SwampTree:
+            case TilePropKind.Cactus:
+            case TilePropKind.Boulder:
+            case TilePropKind.SkullTotem:
+            case TilePropKind.CampfireLit:
+            case TilePropKind.FlameLamppost:
+            case TilePropKind.WoodFence:
+            case TilePropKind.RuinedPillar:
+            case TilePropKind.TreasureChest:
+            case TilePropKind.BoatHull:
+            case TilePropKind.LandmarkMonument:
+            case TilePropKind.Crate:
+            case TilePropKind.Barrel:
+            case TilePropKind.IndoorTable:
+            case TilePropKind.IndoorBed:
+            case TilePropKind.DepotLocker:
+                flags &= ~TileCollisionFlags.Walkable;
+                break;
+        }
+
+        if ((cell.SemanticFlags & TileSemanticFlags.ShortcutLocked) != 0)
+            flags &= ~TileCollisionFlags.Walkable;
+
+        return flags;
+    }
 
     public bool IsProtectionZone(TileCoord coord) =>
         (GetTileFlags(coord) & TileCollisionFlags.ProtectionZone) != 0;
@@ -268,6 +459,41 @@ public sealed class WorldGrid3D
             for (var dx = 0; dx < width; dx++)
             {
                 bytes[idx++] = (byte)GetTerrain(new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z));
+            }
+        }
+        return bytes;
+    }
+
+    /// <summary>
+    /// Extrai células multi-camada (4 bytes por tile: Ground, Prop, VariantAndLight, PackedBiomeAndFlags)
+    /// para renderização com autotiling, animações e iluminação no cliente.
+    /// </summary>
+    public byte[] ExtractRichViewportBytes(TileCoord topLeft, byte width, byte height, out bool anyInitialized)
+    {
+        var bytes = new byte[width * height * RichViewportTilesPacket.BytesPerCell];
+        anyInitialized = false;
+        var idx = 0;
+        for (var dy = 0; dy < height; dy++)
+        {
+            for (var dx = 0; dx < width; dx++)
+            {
+                var c = new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z);
+                var hasExplicit = TryGetRichCell(c, out var cell);
+                if (hasExplicit)
+                    anyInitialized = true;
+                else
+                    cell = GetRichCell(c);
+
+                var packedBiomeAndRoof = (byte)(((int)cell.Biome & 0x0F)
+                    | (cell.IsRoofCovered ? 0x10 : 0)
+                    | (cell.IsInsideStructure ? 0x20 : 0)
+                    | ((cell.SemanticFlags & TileSemanticFlags.ShortcutLocked) != 0 ? 0x40 : 0)
+                    | (hasExplicit ? 0x80 : 0));
+
+                bytes[idx++] = (byte)cell.Ground;
+                bytes[idx++] = (byte)cell.Prop;
+                bytes[idx++] = cell.VariantAndLight;
+                bytes[idx++] = packedBiomeAndRoof;
             }
         }
         return bytes;

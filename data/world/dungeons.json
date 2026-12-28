@@ -8,7 +8,7 @@
     "minLevel": 10,
     "bossTemplateId": "umbral_broodmother",
     "keyDoors": [
-      { "doorId": "dread_iron_gate", "position": { "x": 22, "y": 8, "z": -1 }, "requiredKeyItemId": "crimson_katana_1h" }
+      { "doorId": "dread_iron_gate", "position": { "x": 22, "y": 8, "z": -1 }, "requiredKeyItemId": "iron_crypt_key" }
     ],
     "puzzles": [
       {
@@ -28,7 +28,7 @@
     "minLevel": 25,
     "bossTemplateId": "abyssal_archon_boss",
     "keyDoors": [
-      { "doorId": "resentment_seal", "position": { "x": -14, "y": 12, "z": -1 }, "requiredKeyItemId": "obsidian_tower_shield" }
+      { "doorId": "resentment_seal", "position": { "x": -14, "y": 12, "z": -1 }, "requiredKeyItemId": "sunken_bronze_key" }
     ],
     "puzzles": [
       {

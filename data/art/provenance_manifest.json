@@ -5,7 +5,7 @@
     "width": 32,
     "height": 32,
     "tool": "OpenTibia Sprite Pack (OTSP)",
-    "promptOrSource": "Pacote principal já presente no repositório (créditos completos em data/sprites/otsp/AUTHORS.md)",
+    "promptOrSource": "Pacote principal j\u00E1 presente no reposit\u00F3rio (cr\u00E9ditos completos em data/sprites/otsp/AUTHORS.md)",
     "license": "CC BY 4.0 International",
     "reviewStatus": "Approved"
   },
@@ -25,7 +25,157 @@
     "width": 32,
     "height": 32,
     "tool": "Slopia Procedural VFX Synthesizer (216-color Master Palette)",
-    "promptOrSource": "Síntese determinística tile-a-tile 32x32 (6-12 quadros, 75-100ms) e projéteis 8 direções",
+    "promptOrSource": "S\u00EDntese determin\u00EDstica tile-a-tile 32x32 (6-12 quadros, 75-100ms) e proj\u00E9teis 8 dire\u00E7\u00F5es",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_grass_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (Grass, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_dark_grass_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (DarkGrass, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_jungle_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (JungleGrass, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_sand_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (Sand, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_dirt_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (Dirt, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_swamp_mud_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (SwampMud, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_dead_earth_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (DeadEarth, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_ash_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (AshGround, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_cobble_road_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (CobbleRoad, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_mountain_rock_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (MountainRock, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_volcanic_rock_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (VolcanicRock, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_snow_12.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 32,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (Snow, 1 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_swamp_water_12_4f.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 128,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (SwampWater, 4 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/autotile_lava_12_4f.png",
+    "category": "WorldAutotileSupplement",
+    "width": 384,
+    "height": 128,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha de 12 bordas org\u00E2nicas de autotile (Lava, 4 quadro(s), luz NW ~45\u00B0)",
+    "license": "Original Slopia Code/Art",
+    "reviewStatus": "Approved"
+  },
+  {
+    "filePath": "data/sprites/world_supplements/world_animated_props_4f.png",
+    "category": "WorldAnimatedPropsSupplement",
+    "width": 128,
+    "height": 192,
+    "tool": "Slopia WorldTileSupplementSynthesizer (MasterPalette216)",
+    "promptOrSource": "Folha 4 quadros de cachoeira, fogueira, poste com chama, juncos ao vento e armadilhas sinalizadas",
     "license": "Original Slopia Code/Art",
     "reviewStatus": "Approved"
   }
