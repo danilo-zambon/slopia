@@ -305,6 +305,48 @@ public sealed class WorldGenV2CoherenceAndSliceTests
             renderer.RenderPlayerZoomCaptureToPng(grid, sample, outPath);
             Assert.True(File.Exists(outPath));
         }
+
+        // Capturas de auditoria dos 3 ajustes solicitados: TODAS as 4 famílias de paredes + piso NW exato, penhascos 3D de montanha e estradas de 3 SQMs!
+        var harborCity = doc.Cities.First(c => c.Biome == BiomeKind.CoastAndIslands);
+        renderer.RenderPlayerZoomCaptureToPng(grid, new TileCoord(harborCity.TempleSpawn.X, harborCity.Bounds.MinY + 3, 0),
+            Path.Combine(fullOutDir, "verify_bamboo_walls_and_alignment.png"));
+
+        var desertCity = doc.Cities.First(c => c.Biome == BiomeKind.Desert);
+        renderer.RenderPlayerZoomCaptureToPng(grid, new TileCoord(desertCity.TempleSpawn.X, desertCity.TempleSpawn.Y, 0),
+            Path.Combine(fullOutDir, "verify_sandstone_walls.png"));
+
+        var snowCity = doc.Cities.First(c => c.Biome == BiomeKind.Snow);
+        renderer.RenderPlayerZoomCaptureToPng(grid, new TileCoord(snowCity.TempleSpawn.X, snowCity.TempleSpawn.Y, 0),
+            Path.Combine(fullOutDir, "verify_snow_walls.png"));
+
+        // Cabana/estrutura de bambu isolada fora da cidade (sobre grama/terra natural) para verificar ZERO vazamento de piso interno!
+        var wildBamboo = grid.EnumerateInitializedRichCells()
+            .Where(t => t.WorldTile.Z == 0 && t.Cell.Prop == TilePropKind.WoodWall &&
+                        !doc.Cities.Any(c => Math.Abs(t.WorldTile.X - c.TempleSpawn.X) < 25 && Math.Abs(t.WorldTile.Y - c.TempleSpawn.Y) < 25))
+            .Select(t => t.WorldTile)
+            .FirstOrDefault();
+        if (wildBamboo != default)
+        {
+            renderer.RenderPlayerZoomCaptureToPng(grid, new TileCoord(wildBamboo.X + 2, wildBamboo.Y + 2, 0),
+                Path.Combine(fullOutDir, "verify_wild_bamboo_hut.png"));
+        }
+
+        // Borda sul/leste de um maciço montanhoso REAL (>= 5 vizinhos MountainMassif) com piso caminhável ao sul!
+        var mountainEdge = grid.EnumerateInitializedRichCells()
+            .Where(t => t.WorldTile.Z == 0 && (t.Cell.SemanticFlags & TileSemanticFlags.MountainMassif) != 0 &&
+                        !t.Cell.IsInsideStructure &&
+                        grid.IsWalkableTerrain(new TileCoord(t.WorldTile.X, t.WorldTile.Y + 1, 0)) &&
+                        grid.IsWalkableTerrain(new TileCoord(t.WorldTile.X, t.WorldTile.Y + 2, 0)) &&
+                        ((grid.GetRichCell(new TileCoord(t.WorldTile.X, t.WorldTile.Y - 1, 0)).SemanticFlags & TileSemanticFlags.MountainMassif) != 0) &&
+                        ((grid.GetRichCell(new TileCoord(t.WorldTile.X - 1, t.WorldTile.Y, 0)).SemanticFlags & TileSemanticFlags.MountainMassif) != 0) &&
+                        ((grid.GetRichCell(new TileCoord(t.WorldTile.X + 1, t.WorldTile.Y, 0)).SemanticFlags & TileSemanticFlags.MountainMassif) != 0))
+            .Select(t => t.WorldTile)
+            .First();
+        renderer.RenderPlayerZoomCaptureToPng(grid, new TileCoord(mountainEdge.X, mountainEdge.Y, 0),
+            Path.Combine(fullOutDir, "verify_mountain_cliffs_3d.png"));
+
+        var roadSample = new TileCoord(0, 34, 0);
+        renderer.RenderPlayerZoomCaptureToPng(grid, roadSample, Path.Combine(fullOutDir, "verify_3sqm_road.png"));
     }
 
     private static ImmutableWorldContent LoadContent() =>

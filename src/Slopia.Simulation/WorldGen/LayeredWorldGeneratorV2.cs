@@ -650,7 +650,7 @@ public static partial class LayeredWorldGeneratorV2
                     {
                         targetGround = spec.LiquidTerrain;
                     }
-                    else if (z > 0 && z < topZ)
+                    else if (z < topZ)
                     {
                         targetGround = biome == BiomeKind.VolcanicLands ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock;
                     }
@@ -1216,16 +1216,19 @@ public static partial class LayeredWorldGeneratorV2
             _ => TerrainTileKind.CobbleRoad
         };
 
+        var outerGround = ctx.Content.WorldGenV2.Biomes.First(b => b.Biome == biome).PrimaryGround;
         for (var y = bounds.MinY - 1; y <= bounds.MaxY + 1; y++)
         {
             for (var x = bounds.MinX - 1; x <= bounds.MaxX + 1; x++)
             {
                 if (!ctx.InBounds2D(x, y)) continue;
                 var (ix, iy) = ctx.ToIndex(x, y);
+                var insideWallRect = x >= bounds.MinX && x <= bounds.MaxX && y >= bounds.MinY && y <= bounds.MaxY;
                 ctx.IsWaterMask[ix, iy] = false;
                 ctx.SurfaceTopZ[ix, iy] = 0;
                 ClearUpperTerrainAbove(ctx, x, y, 1, regionFilter);
-                SetCellRespectingLock(ctx, new TileCoord(x, y, 0), new RichTileCell(plazaGround, ctx.SurfaceBiome[ix, iy]), regionFilter);
+                var g = insideWallRect ? plazaGround : outerGround;
+                SetCellRespectingLock(ctx, new TileCoord(x, y, 0), new RichTileCell(g, ctx.SurfaceBiome[ix, iy]), regionFilter);
             }
         }
 
@@ -1401,7 +1404,7 @@ public static partial class LayeredWorldGeneratorV2
         {
             var target = new TileCoord(lm.Center.X, lm.Center.Y + 3, 0);
             if (ctx.InBounds2D(target.X, target.Y))
-                CarveOrganicRoadAStar(ctx, PickBestCapitalExit(target), target, TerrainTileKind.Dirt, halfWidth: 0, regionFilter);
+                CarveOrganicRoadAStar(ctx, PickBestCapitalExit(target), target, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
         }
     }
 
@@ -1533,6 +1536,8 @@ public static partial class LayeredWorldGeneratorV2
         int halfWidth,
         WorldRect2D? regionFilter)
     {
+        // Todas as estradas têm exatamente 3 SQMs de largura (-1..+1)
+        halfWidth = Math.Max(1, halfWidth);
         foreach (var center in path)
         {
             for (var dy = -halfWidth; dy <= halfWidth; dy++)

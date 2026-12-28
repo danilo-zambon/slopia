@@ -72,7 +72,7 @@ public static partial class LayeredWorldGeneratorV2
                     nearestCity.TempleSpawn.X,
                     entranceTile.Y >= nearestCity.TempleSpawn.Y ? nearestCity.Bounds.MaxY + 1 : nearestCity.Bounds.MinY - 1,
                     0);
-                CarveOrganicRoadAStar(ctx, gate, entranceTile, TerrainTileKind.Dirt, halfWidth: 0, regionFilter);
+                CarveOrganicRoadAStar(ctx, gate, entranceTile, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
             }
 
             // Seleciona monstros ecológicos do bioma compatíveis com o nível-alvo e com o Foco (XP / Ouro / Loot)
@@ -616,7 +616,7 @@ public static partial class LayeredWorldGeneratorV2
         if (ctx.Document.Cities.Count > 0)
         {
             var cap = ctx.Document.Cities[0];
-            CarveOrganicRoadAStar(ctx, new TileCoord(cap.TempleSpawn.X, cap.Bounds.MaxY + 1, 0), surfaceReturnTile, TerrainTileKind.Dirt, halfWidth: 0, regionFilter);
+            CarveOrganicRoadAStar(ctx, new TileCoord(cap.TempleSpawn.X, cap.Bounds.MaxY + 1, 0), surfaceReturnTile, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
         }
 
         var chests = new List<(string, TileCoord, string)>();
@@ -1380,7 +1380,7 @@ public static partial class LayeredWorldGeneratorV2
                         }
                     }
 
-                    var reached = healPass == 0 && CarveOrganicRoadAStar(ctx, target, anchor, TerrainTileKind.Dirt, halfWidth: 0, regionFilter);
+                    var reached = healPass == 0 && CarveOrganicRoadAStar(ctx, target, anchor, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
                     if (!reached)
                     {
                         var hasStruct = comp.Any(t => initialized[t].IsInsideStructure);
@@ -1410,18 +1410,64 @@ public static partial class LayeredWorldGeneratorV2
                 }
                 else if (startDisc.Z == 0)
                 {
-                    // Micro-bolsão isolado (< 16 tiles sem estrutura) -> se encosta em água vira água contínua (nunca ilha de pedra!), senão rocha natural!
+                    // Micro-bolsão isolado (< 16 tiles sem estrutura):
+                    // 1) Se encosta em água, vira água contínua;
+                    // 2) Se encosta em MountainMassif real, sela como MountainMassif;
+                    // 3) Caso contrário (cercado por árvores/pedras em planície), abre 1 prop bloqueante adjacente
+                    //    para reconectar ao terreno plano (ou coloca Boulder natural sem criar rocha de montanha solta na neve!).
                     var touchesWater = comp.Any(t => HasLiquidWithinRadius(ctx, t.X, t.Y, 1));
+                    var touchesMountain = comp.Any(t => Cardinal4.Any(d =>
+                        ctx.Grid.TryGetRichCell(new TileCoord(t.X + d.Dx, t.Y + d.Dy, 0), out var nc) &&
+                        (nc.SemanticFlags & TileSemanticFlags.MountainMassif) != 0));
+
+                    if (!touchesWater && !touchesMountain)
+                    {
+                        var openedProp = false;
+                        foreach (var t in comp)
+                        {
+                            foreach (var (dx, dy) in Cardinal4)
+                            {
+                                var adj = new TileCoord(t.X + dx, t.Y + dy, 0);
+                                if (!ctx.Grid.TryGetRichCell(adj, out var ac) || ac.IsHandLocked || ac.IsInsideStructure)
+                                    continue;
+                                if (ac.Prop is TilePropKind.TemperateTree or TilePropKind.PineTree or TilePropKind.SnowPineTree
+                                    or TilePropKind.JungleTree or TilePropKind.PalmTree or TilePropKind.DeadTree
+                                    or TilePropKind.SwampTree or TilePropKind.Cactus or TilePropKind.Boulder)
+                                {
+                                    SetCellRespectingLock(ctx, adj, ac with { Prop = TilePropKind.None }, regionFilter);
+                                    openedProp = true;
+                                    bridgedAny = true;
+                                    break;
+                                }
+                            }
+                            if (openedProp) break;
+                        }
+                        if (openedProp)
+                            continue;
+                    }
+
                     foreach (var t in comp)
                     {
                         var c = initialized[t];
                         if (c.IsHandLocked || (regionFilter is not null && !regionFilter.Contains(t.X, t.Y)))
                             continue;
-                        var sealGround = (touchesWater || c.Biome == BiomeKind.CoastAndIslands) ? TerrainTileKind.Water : TerrainTileKind.MountainRock;
-                        var sealFlags = sealGround == TerrainTileKind.MountainRock
-                            ? (c.SemanticFlags | TileSemanticFlags.MountainMassif)
-                            : c.SemanticFlags;
-                        SetCellRespectingLock(ctx, t, c with { Ground = sealGround, Prop = TilePropKind.None, SemanticFlags = sealFlags }, regionFilter);
+                        if (touchesWater || c.Biome == BiomeKind.CoastAndIslands)
+                        {
+                            SetCellRespectingLock(ctx, t, c with { Ground = TerrainTileKind.Water, Prop = TilePropKind.None }, regionFilter);
+                        }
+                        else if (touchesMountain)
+                        {
+                            SetCellRespectingLock(ctx, t, c with
+                            {
+                                Ground = c.Biome == BiomeKind.VolcanicLands ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock,
+                                Prop = TilePropKind.None,
+                                SemanticFlags = c.SemanticFlags | TileSemanticFlags.MountainMassif
+                            }, regionFilter);
+                        }
+                        else
+                        {
+                            SetCellRespectingLock(ctx, t, c with { Prop = TilePropKind.Boulder }, regionFilter);
+                        }
                         bridgedAny = true;
                     }
                 }
@@ -1532,7 +1578,6 @@ public static partial class LayeredWorldGeneratorV2
             {
                 for (var dx = -1; dx <= 1; dx++)
                 {
-                    if (Math.Abs(dx) + Math.Abs(dy) > 1) continue;
                     var wx = step.X + dx;
                     var wy = step.Y + dy;
                     if (!ctx.InBounds2D(wx, wy)) continue;

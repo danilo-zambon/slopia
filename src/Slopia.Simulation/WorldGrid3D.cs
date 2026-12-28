@@ -487,7 +487,7 @@ public sealed class WorldGrid3D
                 var packedBiomeAndRoof = (byte)(((int)cell.Biome & 0x0F)
                     | (cell.IsRoofCovered ? 0x10 : 0)
                     | (cell.IsInsideStructure ? 0x20 : 0)
-                    | ((cell.SemanticFlags & TileSemanticFlags.ShortcutLocked) != 0 ? 0x40 : 0)
+                    | ((cell.SemanticFlags & TileSemanticFlags.MountainMassif) != 0 ? 0x40 : 0)
                     | (hasExplicit ? 0x80 : 0));
 
                 bytes[idx++] = (byte)cell.Ground;

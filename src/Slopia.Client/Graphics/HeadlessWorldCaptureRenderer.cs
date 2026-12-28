@@ -22,6 +22,8 @@ public sealed class HeadlessWorldCaptureRenderer
     private readonly Dictionary<(TerrainTileKind Invader, int Phase), (int W, int H, byte[] Rgba)> _autotileCache = [];
     private readonly Dictionary<(TilePropKind Prop, int Variant, int Phase), (int W, int H, byte[] Rgba)> _propCache = [];
     private readonly Dictionary<StoneWallPiece, (int W, int H, byte[] Rgba)> _wallCache = [];
+    private readonly Dictionary<(TilePropKind WallProp, StoneWallPiece Piece), (int W, int H, byte[] Rgba)> _themedWallCache = [];
+    private readonly Dictionary<(bool IsVolcanic, bool OpenE, bool OpenS), (int W, int H, byte[] Rgba)> _mountainCliffCache = [];
     private readonly Dictionary<StairsVisualPiece, (int W, int H, byte[] Rgba)> _stairsCache = [];
     private readonly Dictionary<int, (int W, int H, byte[] Rgba)> _rawItemCache = [];
 
@@ -238,18 +240,24 @@ public sealed class HeadlessWorldCaptureRenderer
                     BlitOpaque32(canvas1x, baseW, rx * 32, ry * 32, groundPixels);
                 }
 
-                var ovCount = AutotileBorderResolver.ComputeOverlays(
-                    z,
-                    (qx, qy) =>
-                    {
-                        var qc = new TileCoord(qx, qy, z);
-                        if (z < 0 && !grid.TryGetRichCell(qc, out _))
-                            return baseGround;
-                        return grid.GetTerrain(qc);
-                    },
-                    wx,
-                    wy,
-                    overlays);
+                var isBlockingMtn = IsBlockingMountain(grid, wx, wy, z);
+                var isWallOrDoorTile = IsWallOrDoor(grid, wx, wy, z);
+                var ovCount = (isBlockingMtn || isWallOrDoorTile)
+                    ? 0
+                    : AutotileBorderResolver.ComputeOverlays(
+                        z,
+                        (qx, qy) =>
+                        {
+                            var qc = new TileCoord(qx, qy, z);
+                            if (z < 0 && !grid.TryGetRichCell(qc, out _))
+                                return baseGround;
+                            if (IsWallOrDoor(grid, qx, qy, z) || IsBlockingMountain(grid, qx, qy, z))
+                                return baseGround;
+                            return grid.GetTerrain(qc);
+                        },
+                        wx,
+                        wy,
+                        overlays);
 
                 for (var oi = 0; oi < ovCount; oi++)
                 {
@@ -272,8 +280,17 @@ public sealed class HeadlessWorldCaptureRenderer
                 var cell = grid.GetRichCell(coord);
                 var sx = rx * 32;
                 var sy = ry * 32;
+                var isThemedWall = cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
 
-                if (cell.Ground == TerrainTileKind.StoneWall)
+                if (IsBlockingMountain(grid, wx, wy, z))
+                {
+                    var isVolcanic = cell.Ground == TerrainTileKind.VolcanicRock || cell.Biome == BiomeKind.VolcanicLands;
+                    var openE = !IsBlockingMountain(grid, wx + 1, wy, z);
+                    var openS = !IsBlockingMountain(grid, wx, wy + 1, z);
+                    var (cw, ch, crgba) = GetMountainCliffRgba(isVolcanic, openE, openS);
+                    BlitAlphaAnchoredBottomRight(canvas1x, baseW, baseH, sx + 32, sy + 32, cw, ch, crgba);
+                }
+                else if (cell.Ground == TerrainTileKind.StoneWall || isThemedWall)
                 {
                     var hasN = IsWallOrDoor(grid, wx, wy - 1, z);
                     var hasS = IsWallOrDoor(grid, wx, wy + 1, z);
@@ -281,7 +298,7 @@ public sealed class HeadlessWorldCaptureRenderer
                     var hasE = IsWallOrDoor(grid, wx + 1, wy, z);
 
                     // Coluna isolada (ex: pilares táticos da arena de boss ou do templo) -> renderiza pilar arquitetônico maciço!
-                    if (!hasN && !hasS && !hasW && !hasE)
+                    if (!hasN && !hasS && !hasW && !hasE && !isThemedWall)
                     {
                         var pillarId = z < 0 ? 1570 : 2153;
                         if (TryGetRawItemRgba(pillarId, out var pw2, out var ph2, out var prgba2))
@@ -290,7 +307,7 @@ public sealed class HeadlessWorldCaptureRenderer
                     else
                     {
                         var piece = GpuSpriteCache.ResolveStoneWallPiece(hasN, hasS, hasW, hasE);
-                        var (ww, wh, wrgba) = GetStoneWallRgba(piece);
+                        var (ww, wh, wrgba) = GetThemedWallRgba(isThemedWall ? cell.Prop : TilePropKind.None, piece);
                         BlitAlphaAnchoredBottomRight(canvas1x, baseW, baseH, sx + 32, sy + 32, ww, wh, wrgba);
                     }
                 }
@@ -350,7 +367,7 @@ public sealed class HeadlessWorldCaptureRenderer
                     BlitAlphaAnchoredBottomRight(canvas1x, baseW, baseH, sx + 32, sy + 32, 32, 32, special);
                 }
 
-                if (cell.Prop != TilePropKind.None)
+                if (cell.Prop != TilePropKind.None && !isThemedWall)
                 {
                     // Fogueiras, tochas e vegetação começam em quadros diferentes por coordenada!
                     var propPhase = (animTick + (wx * 31) + (wy * 17)) & 3;
@@ -381,8 +398,20 @@ public sealed class HeadlessWorldCaptureRenderer
         var c = new TileCoord(wx, wy, z);
         if (z < 0 && !grid.TryGetRichCell(c, out _))
             return false;
-        var g = grid.GetTerrain(c);
-        return g is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor;
+        var cell = grid.GetRichCell(c);
+        return cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor ||
+               cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
+    }
+
+    private static bool IsBlockingMountain(WorldGrid3D grid, int wx, int wy, sbyte z)
+    {
+        var c = new TileCoord(wx, wy, z);
+        if (!grid.TryGetRichCell(c, out var cell))
+            return false;
+        return (cell.SemanticFlags & TileSemanticFlags.MountainMassif) != 0 &&
+               !cell.IsInsideStructure &&
+               cell.Ground is not (TerrainTileKind.CaveFloor or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                   or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest);
     }
 
     /// <summary>
@@ -504,51 +533,88 @@ public sealed class HeadlessWorldCaptureRenderer
         return (size, size, rgba);
     }
 
+    private static TerrainTileKind LookupNonWallGround(WorldGrid3D grid, int x, int y, sbyte z, TerrainTileKind fallback)
+    {
+        var tc = new TileCoord(x, y, z);
+        if (!grid.TryGetRichCell(tc, out var cell))
+            return fallback;
+        if (cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor ||
+            cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall ||
+            cell.Ground is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
+            return fallback;
+        return cell.Ground == TerrainTileKind.ShopCounter ? TerrainTileKind.TownStone : cell.Ground;
+    }
+
     private TerrainTileKind ResolveVisualBaseGround(WorldGrid3D grid, TileCoord c, RichTileCell cell)
     {
-        if (cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+        var isThemedWall = cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
+        if (cell.Ground == TerrainTileKind.StoneWall || isThemedWall)
         {
             if (c.Z < 0)
                 return TerrainTileKind.DungeonFloor;
 
-            // Sob paredes/portas externas em Z=0, prioriza grama/calçada exterior para evitar triângulos amarelos ou marrons
-            // vazando nos cantos SW/NE fora da construção na projeção oblíqua 45° do Tibia!
-            TerrainTileKind[] neighbors =
-            [
-                GetInitializedOrDefault(grid, c.X, c.Y - 1, c.Z),
-                GetInitializedOrDefault(grid, c.X, c.Y + 1, c.Z),
-                GetInitializedOrDefault(grid, c.X - 1, c.Y, c.Z),
-                GetInitializedOrDefault(grid, c.X + 1, c.Y, c.Z),
-                GetInitializedOrDefault(grid, c.X - 1, c.Y + 1, c.Z),
-                GetInitializedOrDefault(grid, c.X + 1, c.Y - 1, c.Z)
-            ];
-            if (cell.Ground == TerrainTileKind.StoneWall)
+            // Projeção oblíqua 45° do Tibia: o chão exposto sob o SQM de qualquer parede pertence SEMPRE ao lado NW:
+            // Parede Vertical (borda Leste) -> vizinho Oeste (x-1, y); Horizontal (borda Sul) -> vizinho Norte (x, y-1);
+            // Canto SE / Pilar NW -> vizinho Noroeste (x-1, y-1). Zero piso interno vazando para fora das paredes!
+            var hasN = IsWallOrDoor(grid, c.X, c.Y - 1, c.Z);
+            var hasW = IsWallOrDoor(grid, c.X - 1, c.Y, c.Z);
+            var fallback = c.Z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.Grass;
+
+            if (hasN && !hasW)
+                return LookupNonWallGround(grid, c.X - 1, c.Y, c.Z, LookupNonWallGround(grid, c.X - 1, c.Y - 1, c.Z, fallback));
+            if (hasW && !hasN)
+                return LookupNonWallGround(grid, c.X, c.Y - 1, c.Z, LookupNonWallGround(grid, c.X - 1, c.Y - 1, c.Z, fallback));
+
+            var nw = LookupNonWallGround(grid, c.X - 1, c.Y - 1, c.Z, TerrainTileKind.TreeBlocked);
+            if (nw != TerrainTileKind.TreeBlocked) return nw;
+            var w = LookupNonWallGround(grid, c.X - 1, c.Y, c.Z, TerrainTileKind.TreeBlocked);
+            if (w != TerrainTileKind.TreeBlocked) return w;
+            return LookupNonWallGround(grid, c.X, c.Y - 1, c.Z, fallback);
+        }
+        if (cell.Ground is TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+        {
+            if (c.Z < 0)
+                return TerrainTileKind.DungeonFloor;
+            var isVert = IsWallOrDoor(grid, c.X, c.Y - 1, c.Z) || IsWallOrDoor(grid, c.X, c.Y + 1, c.Z);
+            var fallback = c.Z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.TownStone;
+            return isVert
+                ? LookupNonWallGround(grid, c.X - 1, c.Y, c.Z, fallback)
+                : LookupNonWallGround(grid, c.X, c.Y - 1, c.Z, fallback);
+        }
+        if (IsBlockingMountain(grid, c.X, c.Y, c.Z))
+        {
+            var openN = !IsBlockingMountain(grid, c.X, c.Y - 1, c.Z);
+            var openW = !IsBlockingMountain(grid, c.X - 1, c.Y, c.Z);
+            var openE = !IsBlockingMountain(grid, c.X + 1, c.Y, c.Z);
+            var openS = !IsBlockingMountain(grid, c.X, c.Y + 1, c.Z);
+            var fb = cell.Ground == TerrainTileKind.VolcanicRock || cell.Biome == BiomeKind.VolcanicLands
+                ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock;
+            if (openN || openW || openE || openS)
             {
-                foreach (var n in neighbors)
+                if (openN)
                 {
-                    if (n is TerrainTileKind.Grass or TerrainTileKind.DarkGrass or TerrainTileKind.JungleGrass
-                        or TerrainTileKind.Sand or TerrainTileKind.Snow or TerrainTileKind.CobbleRoad or TerrainTileKind.Road
-                        or TerrainTileKind.DeadEarth or TerrainTileKind.AshGround or TerrainTileKind.VolcanicRock
-                        or TerrainTileKind.SwampMud or TerrainTileKind.MountainRock)
-                    {
-                        return n;
-                    }
+                    var ng = LookupNonWallGround(grid, c.X, c.Y - 1, c.Z, TerrainTileKind.TreeBlocked);
+                    if (ng != TerrainTileKind.TreeBlocked) return ng;
                 }
-                foreach (var n in neighbors)
+                if (openW)
                 {
-                    if (n is TerrainTileKind.Dirt)
-                        return n;
+                    var wg = LookupNonWallGround(grid, c.X - 1, c.Y, c.Z, TerrainTileKind.TreeBlocked);
+                    if (wg != TerrainTileKind.TreeBlocked) return wg;
                 }
+                if (openS)
+                {
+                    var sg = LookupNonWallGround(grid, c.X, c.Y + 1, c.Z, TerrainTileKind.TreeBlocked);
+                    if (sg != TerrainTileKind.TreeBlocked) return sg;
+                }
+                if (openE)
+                {
+                    var eg = LookupNonWallGround(grid, c.X + 1, c.Y, c.Z, TerrainTileKind.TreeBlocked);
+                    if (eg != TerrainTileKind.TreeBlocked) return eg;
+                }
+                if (!IsBlockingMountain(grid, c.X + 1, c.Y + 1, c.Z))
+                    return LookupNonWallGround(grid, c.X + 1, c.Y + 1, c.Z, fb);
             }
-            foreach (var n in neighbors.AsSpan(0, 4))
-            {
-                if (n is TerrainTileKind.TownStone or TerrainTileKind.DungeonFloor or TerrainTileKind.WoodFloor
-                    or TerrainTileKind.CobbleRoad or TerrainTileKind.Road or TerrainTileKind.CaveFloor or TerrainTileKind.Sand)
-                {
-                    return n;
-                }
-            }
-            return c.Z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.Grass;
+            return fb;
         }
         if (cell.Ground is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.ShopCounter or TerrainTileKind.TeleportPortal)
         {
@@ -661,34 +727,116 @@ public sealed class HeadlessWorldCaptureRenderer
         return false;
     }
 
-    private (int W, int H, byte[] Rgba) GetStoneWallRgba(StoneWallPiece piece)
+    private (int W, int H, byte[] Rgba) GetThemedWallRgba(TilePropKind wallProp, StoneWallPiece piece)
     {
-        if (_wallCache.TryGetValue(piece, out var cached))
+        var key = (wallProp, piece);
+        if (_themedWallCache.TryGetValue(key, out var cached))
             return cached;
 
         if (_pack is not null)
         {
-            int[] cands = piece switch
+            if (_isFullPack && wallProp == TilePropKind.SandstoneWall && piece == StoneWallPiece.Corner &&
+                _pack.TryComposeItem(1745, out var vw, out var vh, out var vrgba) &&
+                _pack.TryComposeItem(1744, out var hw, out var hh, out var hrgba) &&
+                vw == hw && vh == hh)
             {
-                StoneWallPiece.Vertical => _isFullPack ? [1450, 1294] : [935],
-                StoneWallPiece.Horizontal => _isFullPack ? [1451, 1295] : [936],
-                StoneWallPiece.Corner => _isFullPack ? [1454, 1298] : [944, 935],
-                _ => _isFullPack ? [1452, 1296] : [937, 935]
+                var merged = new byte[vw * vh * 4];
+                Buffer.BlockCopy(vrgba, 0, merged, 0, merged.Length);
+                for (var i = 0; i < merged.Length; i += 4)
+                {
+                    if (hrgba[i + 3] == 0) continue;
+                    merged[i] = hrgba[i]; merged[i + 1] = hrgba[i + 1]; merged[i + 2] = hrgba[i + 2]; merged[i + 3] = 255;
+                }
+                _themedWallCache[key] = (vw, vh, merged);
+                return (vw, vh, merged);
+            }
+
+            int[] cands = wallProp switch
+            {
+                TilePropKind.WoodWall => piece switch
+                {
+                    StoneWallPiece.Vertical => _isFullPack ? [1512, 1415] : [935],
+                    StoneWallPiece.Horizontal => _isFullPack ? [1513, 1416] : [936],
+                    StoneWallPiece.Corner => _isFullPack ? [1516, 1418] : [944, 935],
+                    _ => _isFullPack ? [1514, 1417] : [937, 935]
+                },
+                TilePropKind.SandstoneWall => piece switch
+                {
+                    StoneWallPiece.Vertical => _isFullPack ? [1745, 1450] : [935],
+                    StoneWallPiece.Horizontal => _isFullPack ? [1744, 1451] : [936],
+                    StoneWallPiece.Corner => _isFullPack ? [1285, 1454] : [944, 935],
+                    _ => _isFullPack ? [1748, 1452] : [937, 935]
+                },
+                TilePropKind.SnowStoneWall => piece switch
+                {
+                    StoneWallPiece.Vertical => _isFullPack ? [1281, 1450] : [935],
+                    StoneWallPiece.Horizontal => _isFullPack ? [1282, 1451] : [936],
+                    StoneWallPiece.Corner => _isFullPack ? [1285, 1454] : [944, 935],
+                    _ => _isFullPack ? [1283, 1452] : [937, 935]
+                },
+                _ => piece switch
+                {
+                    StoneWallPiece.Vertical => _isFullPack ? [1450, 1294] : [935],
+                    StoneWallPiece.Horizontal => _isFullPack ? [1451, 1295] : [936],
+                    StoneWallPiece.Corner => _isFullPack ? [1454, 1298] : [944, 935],
+                    _ => _isFullPack ? [1452, 1296] : [937, 935]
+                }
             };
             foreach (var id in cands)
             {
                 if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
                 {
-                    _wallCache[piece] = (w, h, rgba);
+                    _themedWallCache[key] = (w, h, rgba);
                     return (w, h, rgba);
                 }
             }
         }
 
         var fb = WorldTileSupplementSynthesizer.SynthesizePropTile32(TilePropKind.SnowStoneWall);
-        _wallCache[piece] = (32, 32, fb);
+        _themedWallCache[key] = (32, 32, fb);
         return (32, 32, fb);
     }
+
+    private (int W, int H, byte[] Rgba) GetMountainCliffRgba(bool isVolcanic, bool openEast, bool openSouth)
+    {
+        var key = (isVolcanic, openEast, openSouth);
+        if (_mountainCliffCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_pack is not null && _isFullPack)
+        {
+            int[] cands = isVolcanic
+                ? (openEast, openSouth) switch
+                {
+                    (true, true) => [1028, 1029],
+                    (true, false) => [1027, 1029],
+                    (false, true) => [1026, 1029],
+                    _ => [1029, 1026]
+                }
+                : (openEast, openSouth) switch
+                {
+                    (true, true) => [4469, 4468],
+                    (true, false) => [4471, 4468],
+                    (false, true) => [4470, 4468],
+                    _ => [4468, 4483]
+                };
+            foreach (var id in cands)
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
+                {
+                    _mountainCliffCache[key] = (w, h, rgba);
+                    return (w, h, rgba);
+                }
+            }
+        }
+
+        var fb = WorldTileSupplementSynthesizer.SynthesizeGroundTile32(isVolcanic ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock, 0, 0);
+        _mountainCliffCache[key] = (32, 32, fb);
+        return (32, 32, fb);
+    }
+
+    private (int W, int H, byte[] Rgba) GetStoneWallRgba(StoneWallPiece piece) =>
+        GetThemedWallRgba(TilePropKind.None, piece);
 
     private (int W, int H, byte[] Rgba) GetStairsRgba(StairsVisualPiece piece)
     {

@@ -1330,45 +1330,116 @@ public sealed class SlopiaRealtimeGame : Game
 
     private bool IsClientWallOrDoor(int tx, int ty, sbyte z)
     {
-        var g = _hud.LookupClientTerrain(tx, ty, z);
-        return g is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor;
+        _hud.TryLookupClientRichCell(tx, ty, z, out var cell);
+        return cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor ||
+               cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
     }
 
-    private TerrainTileKind ResolveClientVisualBaseGround(int tx, int ty, sbyte z, TerrainTileKind terrain)
+    private bool IsClientBlockingMountain(int tx, int ty, sbyte z)
     {
-        if (terrain is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+        _hud.TryLookupClientRichCell(tx, ty, z, out var cell);
+        return (cell.SemanticFlags & TileSemanticFlags.MountainMassif) != 0 &&
+               !cell.IsInsideStructure &&
+               cell.Ground is not (TerrainTileKind.CaveFloor or TerrainTileKind.DungeonFloor or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                   or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest);
+    }
+
+    private TerrainTileKind LookupNonWallOrMountainGround(int tx, int ty, sbyte z, TerrainTileKind fallback)
+    {
+        if (IsClientBlockingMountain(tx, ty, z))
+            return fallback;
+        return LookupNonWallGround(tx, ty, z, fallback);
+    }
+
+    private TerrainTileKind LookupNonWallGround(int tx, int ty, sbyte z, TerrainTileKind fallback)
+    {
+        _hud.TryLookupClientRichCell(tx, ty, z, out var cell);
+        if (cell.Ground is TerrainTileKind.StoneWall or TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor ||
+            cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall)
+            return fallback;
+        if (cell.Ground is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
+            return fallback;
+        return cell.Ground == TerrainTileKind.ShopCounter ? TerrainTileKind.TownStone : cell.Ground;
+    }
+
+    private TerrainTileKind ResolveClientVisualBaseGround(int tx, int ty, sbyte z, RichTileCell cell)
+    {
+        var terrain = cell.Ground;
+        var isThemedWall = cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
+
+        if (terrain == TerrainTileKind.StoneWall || isThemedWall)
         {
             if (z < 0)
                 return TerrainTileKind.DungeonFloor;
 
-            TerrainTileKind[] neighbors =
-            [
-                _hud.LookupClientTerrain(tx, ty - 1, z),
-                _hud.LookupClientTerrain(tx, ty + 1, z),
-                _hud.LookupClientTerrain(tx - 1, ty, z),
-                _hud.LookupClientTerrain(tx + 1, ty, z)
-            ];
-            if (terrain == TerrainTileKind.StoneWall)
-            {
-                foreach (var n in neighbors)
-                {
-                    if (n is TerrainTileKind.Grass or TerrainTileKind.DarkGrass or TerrainTileKind.JungleGrass
-                        or TerrainTileKind.Sand or TerrainTileKind.Snow or TerrainTileKind.CobbleRoad or TerrainTileKind.Road)
-                    {
-                        return n;
-                    }
-                }
-            }
-            foreach (var n in neighbors)
-            {
-                if (n is TerrainTileKind.TownStone or TerrainTileKind.DungeonFloor or TerrainTileKind.WoodFloor
-                    or TerrainTileKind.CobbleRoad or TerrainTileKind.Road or TerrainTileKind.CaveFloor or TerrainTileKind.Sand)
-                {
-                    return n;
-                }
-            }
-            return z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.Grass;
+            // Na projeção oblíqua 45° do Tibia, toda parede fica nas bordas LESTE (Vertical) e/ou SUL (Horizontal) do SQM.
+            // Logo, o chão visível sob o SQM da parede SEMPRE corresponde ao lado NOROESTE exposto:
+            //   - Parede Vertical (N-S, borda Leste)  -> copia o chão do vizinho OESTE (tx - 1, ty)!
+            //   - Parede Horizontal (W-E, borda Sul)  -> copia o chão do vizinho NORTE (tx, ty - 1)!
+            //   - Canto SE ou Pilar NW                -> copia o chão do vizinho NOROESTE (tx - 1, ty - 1)!
+            // Assim, paredes Norte/Oeste mostram terreno EXTERNO por fora e paredes Sul/Leste mostram piso INTERNO por dentro!
+            var hasN = IsClientWallOrDoor(tx, ty - 1, z);
+            var hasW = IsClientWallOrDoor(tx - 1, ty, z);
+            var fallback = z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.Grass;
+
+            if (hasN && !hasW)
+                return LookupNonWallGround(tx - 1, ty, z, LookupNonWallGround(tx - 1, ty - 1, z, fallback));
+            if (hasW && !hasN)
+                return LookupNonWallGround(tx, ty - 1, z, LookupNonWallGround(tx - 1, ty - 1, z, fallback));
+
+            var nw = LookupNonWallGround(tx - 1, ty - 1, z, TerrainTileKind.TreeBlocked);
+            if (nw != TerrainTileKind.TreeBlocked) return nw;
+            var w = LookupNonWallGround(tx - 1, ty, z, TerrainTileKind.TreeBlocked);
+            if (w != TerrainTileKind.TreeBlocked) return w;
+            var n = LookupNonWallGround(tx, ty - 1, z, fallback);
+            return n;
         }
+
+        if (terrain is TerrainTileKind.OpenDoor or TerrainTileKind.ClosedDoor)
+        {
+            if (z < 0)
+                return TerrainTileKind.DungeonFloor;
+            var isVert = IsClientWallOrDoor(tx, ty - 1, z) || IsClientWallOrDoor(tx, ty + 1, z);
+            var fallback = z > 0 ? TerrainTileKind.WoodFloor : TerrainTileKind.TownStone;
+            return isVert
+                ? LookupNonWallGround(tx - 1, ty, z, fallback)
+                : LookupNonWallGround(tx, ty - 1, z, fallback);
+        }
+
+        if (IsClientBlockingMountain(tx, ty, z))
+        {
+            var openN = !IsClientBlockingMountain(tx, ty - 1, z);
+            var openW = !IsClientBlockingMountain(tx - 1, ty, z);
+            var openE = !IsClientBlockingMountain(tx + 1, ty, z);
+            var openS = !IsClientBlockingMountain(tx, ty + 1, z);
+            var fb = terrain == TerrainTileKind.VolcanicRock ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock;
+            if (openN || openW || openE || openS)
+            {
+                if (openN)
+                {
+                    var ng = LookupNonWallOrMountainGround(tx, ty - 1, z, TerrainTileKind.TreeBlocked);
+                    if (ng != TerrainTileKind.TreeBlocked) return ng;
+                }
+                if (openW)
+                {
+                    var wg = LookupNonWallOrMountainGround(tx - 1, ty, z, TerrainTileKind.TreeBlocked);
+                    if (wg != TerrainTileKind.TreeBlocked) return wg;
+                }
+                if (openS)
+                {
+                    var sg = LookupNonWallOrMountainGround(tx, ty + 1, z, TerrainTileKind.TreeBlocked);
+                    if (sg != TerrainTileKind.TreeBlocked) return sg;
+                }
+                if (openE)
+                {
+                    var eg = LookupNonWallOrMountainGround(tx + 1, ty, z, TerrainTileKind.TreeBlocked);
+                    if (eg != TerrainTileKind.TreeBlocked) return eg;
+                }
+                return LookupNonWallOrMountainGround(tx + 1, ty + 1, z, fb);
+            }
+            return fb;
+        }
+
         if (terrain is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
         {
             return GpuSpriteCache.ResolveWallBaseFloor(
@@ -1426,16 +1497,25 @@ public sealed class SlopiaRealtimeGame : Game
 
                 _hud.TryLookupClientRichCell(tx, ty, curZ, out var cell);
                 var terrain = cell.Ground;
-                var baseGround = ResolveClientVisualBaseGround(tx, ty, curZ, terrain);
+                var baseGround = ResolveClientVisualBaseGround(tx, ty, curZ, cell);
                 var groundTex = sprites.GetGroundVariantTexture(baseGround, cell.GroundVariant, animPhase);
                 sb.Draw(groundTex, new Rectangle(sx, sy, TilePx, TilePx), Color.White);
 
-                var ovCount = AutotileBorderResolver.ComputeOverlays(
-                    curZ,
-                    (qx, qy) => _hud.LookupClientTerrain(qx, qy, curZ),
-                    tx,
-                    ty,
-                    overlays);
+                var isBlockingMtn = IsClientBlockingMountain(tx, ty, curZ);
+                var isWallOrDoorTile = IsClientWallOrDoor(tx, ty, curZ);
+                var ovCount = (isBlockingMtn || isWallOrDoorTile)
+                    ? 0
+                    : AutotileBorderResolver.ComputeOverlays(
+                        curZ,
+                        (qx, qy) =>
+                        {
+                            if (IsClientWallOrDoor(qx, qy, curZ) || IsClientBlockingMountain(qx, qy, curZ))
+                                return baseGround;
+                            return _hud.LookupClientTerrain(qx, qy, curZ);
+                        },
+                        tx,
+                        ty,
+                        overlays);
                 for (var oi = 0; oi < ovCount; oi++)
                 {
                     var sheet = sprites.GetAutotileSheetTexture(overlays[oi].InvaderTerrain, animPhase);
@@ -1469,17 +1549,30 @@ public sealed class SlopiaRealtimeGame : Game
 
                 _hud.TryLookupClientRichCell(tx, ty, curZ, out var cell);
                 var terrain = cell.Ground;
+                var isThemedWall = cell.Prop is TilePropKind.WoodWall or TilePropKind.SandstoneWall or TilePropKind.SnowStoneWall;
 
-                if (terrain == TerrainTileKind.StoneWall)
+                if (IsClientBlockingMountain(tx, ty, curZ))
+                {
+                    // Penhasco 3D real de montanha (cinza 4468..4471 ou vulcânico 1026..1029) — jamais piso plano!
+                    var isVolcanic = terrain == TerrainTileKind.VolcanicRock || cell.Biome == BiomeKind.VolcanicLands;
+                    var openE = !IsClientBlockingMountain(tx + 1, ty, curZ);
+                    var openS = !IsClientBlockingMountain(tx, ty + 1, curZ);
+                    var cliffTex = sprites.GetMountainCliffTexture(isVolcanic, openE, openS);
+                    var cW = Math.Max(1, cliffTex.Width / 32) * TilePx;
+                    var cH = Math.Max(1, cliffTex.Height / 32) * TilePx;
+                    sb.Draw(cliffTex, new Rectangle(sx + TilePx - cW, sy + TilePx - cH, cW, cH), Color.White);
+                }
+                else if (terrain == TerrainTileKind.StoneWall || isThemedWall)
                 {
                     var hasN = IsClientWallOrDoor(tx, ty - 1, curZ);
                     var hasS = IsClientWallOrDoor(tx, ty + 1, curZ);
                     var hasW = IsClientWallOrDoor(tx - 1, ty, curZ);
                     var hasE = IsClientWallOrDoor(tx + 1, ty, curZ);
 
-                    var wallTex = (!hasN && !hasS && !hasW && !hasE)
+                    var wallProp = isThemedWall ? cell.Prop : TilePropKind.None;
+                    var wallTex = (!hasN && !hasS && !hasW && !hasE && wallProp == TilePropKind.None)
                         ? sprites.GetPillarTexture(curZ)
-                        : sprites.GetStoneWallTexture(GpuSpriteCache.ResolveStoneWallPiece(hasN, hasS, hasW, hasE));
+                        : sprites.GetThemedWallTexture(wallProp, GpuSpriteCache.ResolveStoneWallPiece(hasN, hasS, hasW, hasE));
                     var wallW = Math.Max(1, wallTex.Width / 32) * TilePx;
                     var wallH = Math.Max(1, wallTex.Height / 32) * TilePx;
                     sb.Draw(wallTex, new Rectangle(sx + TilePx - wallW, sy + TilePx - wallH, wallW, wallH), Color.White);
@@ -1494,7 +1587,7 @@ public sealed class SlopiaRealtimeGame : Game
                 }
                 else if (terrain is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp)
                 {
-                    var floorKind = ResolveClientVisualBaseGround(tx, ty, curZ, terrain);
+                    var floorKind = ResolveClientVisualBaseGround(tx, ty, curZ, cell);
                     var stairsPiece = GpuSpriteCache.ResolveStairsPiece(terrain, curZ, floorKind);
                     var stairTex = sprites.GetStairsTexture(stairsPiece);
                     var stairW = Math.Max(1, stairTex.Width / 32) * TilePx;
@@ -1535,7 +1628,7 @@ public sealed class SlopiaRealtimeGame : Game
                     sb.Draw(treeTex, new Rectangle(sx + TilePx - scaleW, sy + TilePx - scaleH, scaleW, scaleH), Color.White);
                 }
 
-                if (cell.Prop != TilePropKind.None)
+                if (cell.Prop != TilePropKind.None && !isThemedWall)
                 {
                     // Fogueiras, tochas e armadilhas começam em quadros diferentes por coordenada! Vegetação balança suavemente!
                     var propPhase = (animPhase + (tx * 31) + (ty * 17)) & 3;

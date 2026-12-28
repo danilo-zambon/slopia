@@ -24,7 +24,7 @@
   "emptyWalkableBreathingMinRatio": 0.56,
   "biomeTransitionBandWidthSqm": 10,
   "mainRoadWidthSqm": 3,
-  "secondaryTrailWidthSqm": 2,
+  "secondaryTrailWidthSqm": 3,
   "simulatedNpcCount": 18,
   "simulatedNpcRespawnMinSeconds": 3600,
   "simulatedNpcRespawnMaxSeconds": 7200,

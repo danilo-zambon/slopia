@@ -42,6 +42,8 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<(TilePropKind Prop, int Variant, int Phase), Texture2D> _propCache = [];
     private readonly Dictionary<int, Texture2D> _rawPackItemCache = [];
     private readonly Dictionary<StoneWallPiece, Texture2D> _stoneWallCache = [];
+    private readonly Dictionary<(TilePropKind WallProp, StoneWallPiece Piece), Texture2D> _themedWallCache = [];
+    private readonly Dictionary<(bool IsVolcanic, bool OpenE, bool OpenS), Texture2D> _mountainCliffCache = [];
     private readonly Dictionary<StairsVisualPiece, Texture2D> _stairsCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
@@ -326,25 +328,118 @@ public sealed class GpuSpriteCache : IDisposable
     /// Retorna a sprite nativa de parede de pedra para cada peça (Vertical, Horizontal, Corner ou Pillar),
     /// sem rotação artificial que quebra a perspectiva 2.5D do Tibia.
     /// </summary>
-    public Texture2D GetStoneWallTexture(StoneWallPiece piece)
+    public Texture2D GetStoneWallTexture(StoneWallPiece piece) =>
+        GetThemedWallTexture(TilePropKind.None, piece);
+
+    /// <summary>
+    /// Retorna a sprite orientada correta (Vertical N-S, Horizontal W-E, Corner N+W ou Pillar) para TODAS as 4 famílias de paredes:
+    /// Pedra (1450/1451/1454/1452), Bambu/Madeira (1512/1513/1516/1514), Arenito (1745/1744/comp/1748) e Neve/Branca (1281/1282/1285/1283).
+    /// </summary>
+    public Texture2D GetThemedWallTexture(TilePropKind wallProp, StoneWallPiece piece)
     {
-        if (_stoneWallCache.TryGetValue(piece, out var cached))
+        var key = (wallProp, piece);
+        if (_themedWallCache.TryGetValue(key, out var cached))
             return cached;
 
         Texture2D? tex = null;
         if (_pack is not null)
         {
             var isFull = _pack.ItemCount >= 10000;
-            int[] candidates = piece switch
+            if (isFull && wallProp == TilePropKind.SandstoneWall && piece == StoneWallPiece.Corner &&
+                _pack.TryComposeItem(1745, out var vw, out var vh, out var vrgba) &&
+                _pack.TryComposeItem(1744, out var hw, out var hh, out var hrgba) &&
+                vw == hw && vh == hh)
             {
-                StoneWallPiece.Vertical => isFull ? [1450, 1294] : [935, 936],
-                StoneWallPiece.Horizontal => isFull ? [1451, 1295] : [936, 935],
-                StoneWallPiece.Corner => isFull ? [1454, 1298] : [944, 945, 935],
-                StoneWallPiece.Pillar => isFull ? [1452, 1296] : [937, 935],
-                _ => isFull ? [1452, 1296] : [937, 935]
-            };
+                var merged = new byte[vw * vh * 4];
+                Buffer.BlockCopy(vrgba, 0, merged, 0, merged.Length);
+                for (var i = 0; i < merged.Length; i += 4)
+                {
+                    if (hrgba[i + 3] == 0) continue;
+                    merged[i] = hrgba[i]; merged[i + 1] = hrgba[i + 1]; merged[i + 2] = hrgba[i + 2]; merged[i + 3] = 255;
+                }
+                tex = RgbaBytesToTexture(merged, vw, vh);
+            }
 
-            foreach (var id in candidates)
+            if (tex is null)
+            {
+                int[] candidates = wallProp switch
+                {
+                    TilePropKind.WoodWall => piece switch
+                    {
+                        StoneWallPiece.Vertical => isFull ? [1512, 1415] : [935],
+                        StoneWallPiece.Horizontal => isFull ? [1513, 1416] : [936],
+                        StoneWallPiece.Corner => isFull ? [1516, 1418] : [944, 935],
+                        _ => isFull ? [1514, 1417] : [937, 935]
+                    },
+                    TilePropKind.SandstoneWall => piece switch
+                    {
+                        StoneWallPiece.Vertical => isFull ? [1745, 1450] : [935],
+                        StoneWallPiece.Horizontal => isFull ? [1744, 1451] : [936],
+                        StoneWallPiece.Corner => isFull ? [1285, 1454] : [944, 935],
+                        _ => isFull ? [1748, 1452] : [937, 935]
+                    },
+                    TilePropKind.SnowStoneWall => piece switch
+                    {
+                        StoneWallPiece.Vertical => isFull ? [1281, 1450] : [935],
+                        StoneWallPiece.Horizontal => isFull ? [1282, 1451] : [936],
+                        StoneWallPiece.Corner => isFull ? [1285, 1454] : [944, 935],
+                        _ => isFull ? [1283, 1452] : [937, 935]
+                    },
+                    _ => piece switch
+                    {
+                        StoneWallPiece.Vertical => isFull ? [1450, 1294] : [935, 936],
+                        StoneWallPiece.Horizontal => isFull ? [1451, 1295] : [936, 935],
+                        StoneWallPiece.Corner => isFull ? [1454, 1298] : [944, 945, 935],
+                        _ => isFull ? [1452, 1296] : [937, 935]
+                    }
+                };
+
+                foreach (var id in candidates)
+                {
+                    if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
+                    {
+                        tex = RgbaBytesToTexture(rgba, w, h);
+                        break;
+                    }
+                }
+            }
+        }
+
+        tex ??= GetTerrainTexture(TerrainTileKind.StoneWall, 0);
+        _themedWallCache[key] = tex;
+        return tex;
+    }
+
+    /// <summary>
+    /// Retorna sprite 3D/2.5D de penhasco real de montanha (cinza 4468..4471 ou vulcânico 1026..1029)
+    /// para qualquer tile de MountainMassif bloqueante — nunca mais parecendo piso liso de pedra!
+    /// </summary>
+    public Texture2D GetMountainCliffTexture(bool isVolcanic, bool openEast, bool openSouth)
+    {
+        var key = (isVolcanic, openEast, openSouth);
+        if (_mountainCliffCache.TryGetValue(key, out var cached))
+            return cached;
+
+        Texture2D? tex = null;
+        if (_pack is { ItemCount: >= 10000 })
+        {
+            int[] cands = isVolcanic
+                ? (openEast, openSouth) switch
+                {
+                    (true, true) => [1028, 1029],
+                    (true, false) => [1027, 1029],
+                    (false, true) => [1026, 1029],
+                    _ => [1029, 1026]
+                }
+                : (openEast, openSouth) switch
+                {
+                    (true, true) => [4469, 4468],
+                    (true, false) => [4471, 4468],
+                    (false, true) => [4470, 4468],
+                    _ => [4468, 4483]
+                };
+
+            foreach (var id in cands)
             {
                 if (_pack.TryComposeItem(id, out var w, out var h, out var rgba))
                 {
@@ -354,8 +449,8 @@ public sealed class GpuSpriteCache : IDisposable
             }
         }
 
-        tex ??= GetTerrainTexture(TerrainTileKind.StoneWall, 0);
-        _stoneWallCache[piece] = tex;
+        tex ??= GetGroundVariantTexture(isVolcanic ? TerrainTileKind.VolcanicRock : TerrainTileKind.MountainRock, 0, 0);
+        _mountainCliffCache[key] = tex;
         return tex;
     }
 
@@ -549,6 +644,8 @@ public sealed class GpuSpriteCache : IDisposable
         foreach (var t in _propCache.Values) t.Dispose();
         foreach (var t in _rawPackItemCache.Values) t.Dispose();
         foreach (var t in _stoneWallCache.Values) t.Dispose();
+        foreach (var t in _themedWallCache.Values) t.Dispose();
+        foreach (var t in _mountainCliffCache.Values) t.Dispose();
         foreach (var t in _stairsCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();

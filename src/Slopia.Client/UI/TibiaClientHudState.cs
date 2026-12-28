@@ -741,7 +741,7 @@ public sealed class TibiaClientHudState
                     var sem = TileSemanticFlags.None;
                     if ((packed & 0x10) != 0) sem |= TileSemanticFlags.RoofCovered;
                     if ((packed & 0x20) != 0) sem |= TileSemanticFlags.InsideStructure;
-                    if ((packed & 0x40) != 0) sem |= TileSemanticFlags.ShortcutLocked;
+                    if ((packed & 0x40) != 0) sem |= TileSemanticFlags.MountainMassif;
                     unpacked[i] = new RichTileCell(g, b, p, vl, sem);
                 }
                 RichViewportTiles = unpacked;
