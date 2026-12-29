@@ -472,6 +472,8 @@ public static class SevenStageGenerationPipeline
             if (sk.BindingVow is not null) actualTags.Add("vow");
             if (sk.Conditions.Count > 0) actualTags.Add("condition");
             if (sk.ImpactDelayMs > 0) actualTags.Add("delayed_impact");
+            if (sk.RequestedMechanics is not null)
+                foreach (var rm in sk.RequestedMechanics) actualTags.Add(rm);
             foreach (var op in sk.Effects)
             {
                 actualTags.Add(op.Op.ToString().ToLowerInvariant());

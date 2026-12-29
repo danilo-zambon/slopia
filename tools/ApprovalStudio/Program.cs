@@ -81,6 +81,12 @@ public static class Program
             return 0;
         }
 
+        if (args[0].Equals("generate-hxh-jjk", StringComparison.OrdinalIgnoreCase))
+        {
+            var repoRoot = args.Length >= 2 ? Path.GetFullPath(args[1]) : Directory.GetCurrentDirectory();
+            return HxHAndJjkCatalogAuthor.GenerateValidateAndSaveAll(repoRoot);
+        }
+
         if (args[0].Equals("pack", StringComparison.OrdinalIgnoreCase) && args.Length >= 3)
         {
             var payload = ContentBundleCompiler.ReadDirectoryPayload(args[1]);

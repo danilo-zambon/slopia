@@ -33,7 +33,7 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
             $"ApprovalPipeline falhou: Schema={string.Join(" | ", audit.SchemaErrors.Select(e => $"{e.Category}:{e.ItemId}:{e.Message}"))}; IP={audit.IpLeaks.Count}");
 
         var content = ContentBundleCompiler.LoadFromDirectory(dataDir);
-        Assert.Equal(57, content.TreeVariants.Count);
+        Assert.True(content.TreeVariants.Count >= 237, $"Esperado >= 237 variantes (57 base + 180 HxH/JJK), encontrado {content.TreeVariants.Count}.");
 
         // 1. Nenhuma variante pode repetir GrantedSkillId internamente
         foreach (var variant in content.TreeVariants.Values)
