@@ -112,7 +112,7 @@ public sealed class Phase2SpatialDslAndSimulatorTests
         // 3. Parede Temporária em (12, 10, 0) corta LoS e restaura terreno após 4s (80 ticks)
         loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("astral_prism_wall", GridDirection.East, 0, new TileCoord(12, 10, 0)));
         _ = loop.StepSingleTick();
-        Assert.Equal(TerrainTileKind.StoneWall, loop.Grid.GetTerrain(new TileCoord(12, 10, 0)));
+        Assert.Equal(TerrainTileKind.MagicWall, loop.Grid.GetTerrain(new TileCoord(12, 10, 0)));
         Assert.False(loop.Grid.HasLineOfSight(new TileCoord(10, 10, 0), new TileCoord(14, 10, 0)));
 
         for (var i = 0; i < 85; i++) _ = loop.StepSingleTick();

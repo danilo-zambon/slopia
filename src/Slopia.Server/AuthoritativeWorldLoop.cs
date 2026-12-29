@@ -1564,6 +1564,15 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
+        // Skills de ativação passiva disparam automaticamente por gatilhos no servidor (não são conjuradas manualmente).
+        if (skill.IsPassiveActivation && IsHumanPlayer(actor))
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(0, "Skill passiva: ativa automaticamente quando a condicao ocorre em combate.")));
+            return;
+        }
+
         // Skills exclusivas de item só funcionam enquanto o item correspondente estiver equipado (sem limite simultâneo).
         if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
             return;
@@ -1757,15 +1766,10 @@ public sealed partial class AuthoritativeWorldLoop
             case SpatialTargetingMode.SpatialDomain:
             default:
             {
-                var r = Math.Clamp(skill.RangeSqm, 1, 6);
-                for (var dy = -r; dy <= r; dy++)
-                {
-                    for (var dx = -r; dx <= r; dx++)
-                    {
-                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) <= r)
-                            affectedTiles.Add(new TileCoord(body.Position.X + dx, body.Position.Y + dy, body.Position.Z));
-                    }
-                }
+                var domainOpRadius = skill.Effects
+                    .FirstOrDefault(e => e.Op == RealtimeEffectOpKind.ExpandSpatialDomain && e.RadiusSqm > 0)?.RadiusSqm ?? skill.RangeSqm;
+                var r = Math.Clamp(domainOpRadius, 1, 7);
+                affectedTiles.AddRange(ActiveSpatialDomain.GetCircularAreaTiles(body.Position, r));
                 CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
                 break;
             }
@@ -2212,10 +2216,10 @@ public sealed partial class AuthoritativeWorldLoop
                             continue;
 
                         var prev = _grid.GetTerrain(tile);
-                        if (prev == TerrainTileKind.StoneWall)
+                        if (prev is TerrainTileKind.StoneWall or TerrainTileKind.MagicWall)
                             continue;
 
-                        _grid.SetTerrain(tile, TerrainTileKind.StoneWall);
+                        _grid.SetTerrain(tile, TerrainTileKind.MagicWall);
                         _temporaryWalls.Add(new TemporaryWallInstance(tile, prev, CurrentTick + durTicks));
                         RefreshViewportForNearbyPlayers(tile, outbox);
                     }
@@ -2475,15 +2479,7 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var owner = _actors[dom.OwnerEntityId];
-            var perimeterTiles = new List<TileCoord>();
-            for (var dy = -dom.RadiusSqm; dy <= dom.RadiusSqm; dy++)
-            {
-                for (var dx = -dom.RadiusSqm; dx <= dom.RadiusSqm; dx++)
-                {
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) == dom.RadiusSqm)
-                        perimeterTiles.Add(new TileCoord(dom.Center.X + dx, dom.Center.Y + dy, dom.Center.Z));
-                }
-            }
+            var perimeterTiles = ActiveSpatialDomain.GetCircularPerimeterTiles(dom.Center, dom.RadiusSqm);
             BroadcastToAoiPlayers(dom.Center, new TileEffectVfxPacket(dom.SkillId, dom.Visual, 8, perimeterTiles), outbox);
 
             foreach (var id in _aoi.QueryViewport(dom.Center, dom.RadiusSqm, dom.RadiusSqm))
@@ -3354,12 +3350,13 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (finalDmg > 0 && attacker.EntityId != target.EntityId)
         {
-            FireReactiveTrigger(attacker, SkillTriggerKind.OnHitDealt, target, content, outbox);
+            FireReactiveTrigger(attacker, SkillTriggerKind.OnHitDealt, target, content, outbox, triggerDamageAmount: finalDmg, originOverride: tPos);
             if (target.Hp > 0)
             {
-                FireReactiveTrigger(target, SkillTriggerKind.OnDamageTaken, attacker, content, outbox);
+                if (allowParry)
+                    FireReactiveTrigger(target, SkillTriggerKind.OnDamageTaken, attacker, content, outbox, triggerDamageAmount: finalDmg, originOverride: tPos);
                 if (target.Hp <= target.MaxHp * 0.35)
-                    FireReactiveTrigger(target, SkillTriggerKind.OnLowVitals, attacker, content, outbox);
+                    FireReactiveTrigger(target, SkillTriggerKind.OnLowVitals, attacker, content, outbox, triggerDamageAmount: finalDmg, originOverride: tPos);
             }
         }
 
@@ -3368,7 +3365,7 @@ public sealed partial class AuthoritativeWorldLoop
             if (TryPreventDeathOrConditionalMortality(attacker, target, element, attackLayer, content, outbox))
                 return;
 
-            FireReactiveTrigger(attacker, SkillTriggerKind.OnKill, target, content, outbox);
+            FireReactiveTrigger(attacker, SkillTriggerKind.OnKill, target, content, outbox, triggerDamageAmount: finalDmg, originOverride: tPos);
             HandleActorDeath(attacker, target, outbox);
         }
     }

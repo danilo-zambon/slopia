@@ -7,10 +7,11 @@ using Slopia.Contracts;
 namespace Slopia.Client.UI;
 
 /// <summary>
-/// Modal de configuração do Combate Automático e Auto-Poções:
-/// - Ligar/Desligar Combate Automático (lança skills na ordem configurada sempre que possível);
-/// - Organizar a ordem de prioridade das skills (Subir / Descer / Remover / Adicionar);
-/// - Ligar/Desligar separadamente Auto-Poção de Vida e Auto-Poção de Mana/Energia + limiar em %.
+/// Central única de automações do personagem (atalho [O]):
+/// - Combate Automático (fila de prioridade de skills ativas);
+/// - Auto-Loot (saque automático de monstros abatidos e corpos próximos);
+/// - Auto-Poção de Vida com limiar ajustável (10%..99%) e barra visual;
+/// - Auto-Poção de Mana/Fluxo com limiar ajustável (10%..99%) e barra visual.
 /// </summary>
 public sealed class AutoCombatModalController
 {
@@ -35,6 +36,12 @@ public sealed class AutoCombatModalController
     private readonly List<(Rectangle UpRect, Rectangle DownRect, Rectangle RemoveRect, int Index, string SkillId)> _queueRowHits = [];
     private readonly List<(Rectangle AddRect, string SkillId)> _availRowHits = [];
     private readonly List<(Rectangle RowRect, string SkillId)> _skillHoverHits = [];
+
+    public static int CountEnabledAutomations(AutoCombatConfigWireData cfg) =>
+        (cfg.AutoCombatEnabled ? 1 : 0) +
+        (cfg.AutoLootEnabled ? 1 : 0) +
+        (cfg.AutoHpPotionEnabled ? 1 : 0) +
+        (cfg.AutoMpPotionEnabled ? 1 : 0);
 
     public string? GetHoveredSkillId(MouseState mouse)
     {
@@ -145,77 +152,113 @@ public sealed class AutoCombatModalController
         _queueRowHits.Clear();
         _availRowHits.Clear();
         _skillHoverHits.Clear();
-        sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 175));
+        sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 180));
 
-        var pw = Math.Min(940, Math.Max(760, viewportW - 60));
-        var ph = Math.Min(610, Math.Max(500, viewportH - 60));
+        var pw = Math.Min(980, Math.Max(780, viewportW - 50));
+        var ph = Math.Min(680, Math.Max(540, viewportH - 48));
         var px = (viewportW - pw) / 2;
         var py = (viewportH - ph) / 2;
         _panelRect = new Rectangle(px, py, pw, ph);
 
-        DrawPanel(sb, sprites, px, py, pw, ph, new Color(20, 23, 32), new Color(224, 184, 96));
+        DrawPanel(sb, sprites, px, py, pw, ph, new Color(18, 21, 30), new Color(228, 188, 98));
 
         var mouse = Mouse.GetState();
         var cfg = hud.AutoCombatConfig;
+        var activeCount = CountEnabledAutomations(cfg);
 
-        font.DrawOutlined(sb, "COMBATE, POCOES E LOOT AUTOMATICO", px + 16, py + 14, new Color(255, 224, 140), scale: 2);
+        // Cabeçalho com contador de automações ligadas
+        font.DrawOutlined(sb, "CENTRAL DE AUTOMATICO [O]", px + 16, py + 12, new Color(255, 224, 140), scale: 2);
 
-        _closeBtnRect = new Rectangle(px + pw - 134, py + 10, 118, 30);
+        var badgeText = activeCount > 0 ? $"{activeCount}/4 ATIVOS" : "TUDO DESLIGADO";
+        var badgeW = Math.Max(120, font.MeasureWidth(badgeText, 1) + 20);
+        var badgeRect = new Rectangle(px + pw - 140 - badgeW - 10, py + 12, badgeW, 28);
+        DrawPanel(sb, sprites, badgeRect.X, badgeRect.Y, badgeRect.Width, badgeRect.Height,
+            activeCount > 0 ? new Color(34, 86, 52) : new Color(42, 46, 58),
+            activeCount > 0 ? new Color(130, 245, 165) : new Color(110, 118, 138));
+        font.DrawOutlined(sb, badgeText, badgeRect.X + ((badgeRect.Width - font.MeasureWidth(badgeText, 1)) / 2), badgeRect.Y + 8,
+            activeCount > 0 ? new Color(170, 255, 195) : new Color(195, 205, 225), scale: 1);
+
+        _closeBtnRect = new Rectangle(px + pw - 134, py + 12, 118, 28);
         var closeHover = _closeBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _closeBtnRect.X, _closeBtnRect.Y, _closeBtnRect.Width, _closeBtnRect.Height,
-            closeHover ? new Color(115, 38, 44) : new Color(72, 28, 34), new Color(225, 105, 105));
-        font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 14, _closeBtnRect.Y + 9, Color.White, scale: 1);
+            closeHover ? new Color(118, 40, 46) : new Color(74, 28, 34), new Color(228, 108, 108));
+        font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 14, _closeBtnRect.Y + 8, Color.White, scale: 1);
 
-        // Linha 1: Switches independentes (Combate Auto + Auto-Loot)
-        var topY = py + 52;
-        var halfW = (pw - 42) / 2;
-        var mpStartX = px + 16 + halfW + 10;
+        font.DrawOutlined(sb, "Todas as funcoes automaticas reunidas aqui: clique nos botoes para ligar/desligar.", px + 16, py + 42, new Color(175, 192, 218), scale: 1);
 
-        _toggleCombatRect = new Rectangle(px + 16, topY, halfW, 38);
-        DrawToggleButton(sb, font, sprites, _toggleCombatRect,
-            cfg.AutoCombatEnabled ? "COMBATE AUTO: LIGADO" : "COMBATE AUTO: DESLIGADO",
-            cfg.AutoCombatEnabled, new Color(36, 98, 56), new Color(130, 245, 160), mouse);
+        // Grade 2x2 de Cards Explicativos para os 4 sistemas automáticos
+        var cardsTop = py + 62;
+        var halfW = (pw - 44) / 2;
+        var col1X = px + 16;
+        var col2X = col1X + halfW + 12;
+        const int row1H = 74;
+        const int row2H = 96;
 
-        _toggleLootRect = new Rectangle(mpStartX, topY, halfW, 38);
-        DrawToggleButton(sb, font, sprites, _toggleLootRect,
-            cfg.AutoLootEnabled ? "AUTO-LOOT: LIGADO (Saque auto)" : "AUTO-LOOT: DESLIGADO (Clique p/ ligar)",
-            cfg.AutoLootEnabled, new Color(108, 82, 24), new Color(255, 220, 105), mouse);
+        // Card 1: Combate Automático
+        var combatCard = new Rectangle(col1X, cardsTop, halfW, row1H);
+        DrawFeatureCard(sb, font, sprites, combatCard,
+            title: "COMBATE AUTOMATICO",
+            description: "Lanca skills da fila (#1, #2, #3...) no alvo travado [TAB].",
+            active: cfg.AutoCombatEnabled,
+            accent: new Color(115, 240, 155),
+            fillActive: new Color(24, 52, 36),
+            mouse: mouse,
+            out _toggleCombatRect);
 
-        var potY = topY + 46;
+        // Card 2: Auto-Loot
+        var lootCard = new Rectangle(col2X, cardsTop, halfW, row1H);
+        DrawFeatureCard(sb, font, sprites, lootCard,
+            title: "AUTO-LOOT (SAQUE)",
+            description: "Recolhe ouro e itens de monstros abatidos e corpos proximos.",
+            active: cfg.AutoLootEnabled,
+            accent: new Color(255, 216, 100),
+            fillActive: new Color(58, 46, 18),
+            mouse: mouse,
+            out _toggleLootRect);
 
-        // Bloco Auto-Poção de Vida
-        _toggleHpRect = new Rectangle(px + 16, potY, halfW - 116, 36);
-        DrawToggleButton(sb, font, sprites, _toggleHpRect,
-            cfg.AutoHpPotionEnabled ? $"AUTO VIDA: ON ({cfg.HpPotionThresholdPercent}%)" : $"AUTO VIDA: OFF ({cfg.HpPotionThresholdPercent}%)",
-            cfg.AutoHpPotionEnabled, new Color(118, 38, 42), new Color(255, 130, 130), mouse);
+        var row2Y = cardsTop + row1H + 10;
 
-        _hpMinusRect = new Rectangle(_toggleHpRect.Right + 6, potY, 52, 36);
-        _hpPlusRect = new Rectangle(_hpMinusRect.Right + 6, potY, 52, 36);
-        DrawSmallButton(sb, font, sprites, _hpMinusRect, "-5%", mouse);
-        DrawSmallButton(sb, font, sprites, _hpPlusRect, "+5%", mouse);
+        // Card 3: Auto-Poção de Vida
+        var hpCard = new Rectangle(col1X, row2Y, halfW, row2H);
+        DrawPotionFeatureCard(sb, font, sprites, hpCard,
+            title: "AUTO-POCAO DE VIDA",
+            description: $"Usa a maior pocao de Vida quando HP ficar abaixo de {cfg.HpPotionThresholdPercent}%.",
+            active: cfg.AutoHpPotionEnabled,
+            thresholdPercent: cfg.HpPotionThresholdPercent,
+            accent: new Color(255, 125, 125),
+            barFill: new Color(210, 56, 58),
+            fillActive: new Color(64, 24, 28),
+            mouse: mouse,
+            out _toggleHpRect, out _hpMinusRect, out _hpPlusRect);
 
-        // Bloco Auto-Poção de Mana/Energia
-        _toggleMpRect = new Rectangle(mpStartX, potY, halfW - 116, 36);
-        DrawToggleButton(sb, font, sprites, _toggleMpRect,
-            cfg.AutoMpPotionEnabled ? $"AUTO MANA: ON ({cfg.MpPotionThresholdPercent}%)" : $"AUTO MANA: OFF ({cfg.MpPotionThresholdPercent}%)",
-            cfg.AutoMpPotionEnabled, new Color(38, 72, 128), new Color(130, 205, 255), mouse);
+        // Card 4: Auto-Poção de Mana/Fluxo
+        var mpCard = new Rectangle(col2X, row2Y, halfW, row2H);
+        DrawPotionFeatureCard(sb, font, sprites, mpCard,
+            title: "AUTO-POCAO DE MANA",
+            description: $"Usa a maior pocao de Mana quando Fluxo ficar abaixo de {cfg.MpPotionThresholdPercent}%.",
+            active: cfg.AutoMpPotionEnabled,
+            thresholdPercent: cfg.MpPotionThresholdPercent,
+            accent: new Color(125, 205, 255),
+            barFill: new Color(56, 128, 224),
+            fillActive: new Color(24, 42, 74),
+            mouse: mouse,
+            out _toggleMpRect, out _mpMinusRect, out _mpPlusRect);
 
-        _mpMinusRect = new Rectangle(_toggleMpRect.Right + 6, potY, 52, 36);
-        _mpPlusRect = new Rectangle(_mpMinusRect.Right + 6, potY, 52, 36);
-        DrawSmallButton(sb, font, sprites, _mpMinusRect, "-5%", mouse);
-        DrawSmallButton(sb, font, sprites, _mpPlusRect, "+5%", mouse);
+        // Seção Inferior: Fila de Prioridade vs Skills Ativas Disponíveis
+        var listHeaderY = row2Y + row2H + 12;
+        var listTop = listHeaderY + 32;
+        var listH = ph - (listTop - py) - 30;
+        _leftListRect = new Rectangle(col1X, listTop, halfW, listH);
+        _rightListRect = new Rectangle(col2X, listTop, halfW, listH);
 
-        // Colunas de Fila de Prioridade vs Skills Disponíveis
-        var listTop = potY + 58;
-        var listH = ph - (listTop - py) - 34;
-        _leftListRect = new Rectangle(px + 16, listTop, halfW, listH);
-        _rightListRect = new Rectangle(mpStartX, listTop, halfW, listH);
+        font.DrawOutlined(sb, $"1. FILA DE PRIORIDADE ({cfg.SkillPriorityOrder.Count})", _leftListRect.X, listHeaderY, new Color(255, 224, 140), scale: 1);
+        font.DrawOutlined(sb, "Tenta lancar na ordem #1, #2, #3... usando ^ e v para ordenar.", _leftListRect.X, listHeaderY + 15, new Color(155, 170, 195), scale: 1);
 
-        font.DrawOutlined(sb, "ORDEM DE LANCAMENTO (PRIORIDADE)", _leftListRect.X, listTop - 18, new Color(255, 224, 140), scale: 1);
-        font.DrawOutlined(sb, "SKILLS DISPONIVEIS (+ADD)", _rightListRect.X, listTop - 18, new Color(150, 230, 255), scale: 1);
+        font.DrawOutlined(sb, "2. SKILLS ATIVAS DISPONIVEIS (+ADD)", _rightListRect.X, listHeaderY, new Color(145, 232, 255), scale: 1);
+        font.DrawOutlined(sb, "Skills passivas disparam sozinhas e nao precisam entrar na fila.", _rightListRect.X, listHeaderY + 15, new Color(155, 170, 195), scale: 1);
 
-        DrawPanel(sb, sprites, _leftListRect.X, _leftListRect.Y, _leftListRect.Width, _leftListRect.Height, new Color(14, 16, 22), new Color(145, 120, 68));
-        DrawPanel(sb, sprites, _rightListRect.X, _rightListRect.Y, _rightListRect.Width, _rightListRect.Height, new Color(14, 16, 22), new Color(85, 118, 165));
+        DrawPanel(sb, sprites, _leftListRect.X, _leftListRect.Y, _leftListRect.Width, _leftListRect.Height, new Color(13, 15, 22), new Color(150, 124, 68));
+        DrawPanel(sb, sprites, _rightListRect.X, _rightListRect.Y, _rightListRect.Width, _rightListRect.Height, new Color(13, 15, 22), new Color(85, 122, 168));
 
         const int rowH = 44;
         var maxRows = Math.Max(1, (listH - 12) / rowH);
@@ -225,8 +268,8 @@ public sealed class AutoCombatModalController
         _leftScroll = Math.Clamp(_leftScroll, 0, Math.Max(0, queue.Count - maxRows));
         if (queue.Count == 0)
         {
-            font.DrawOutlined(sb, "Nenhuma skill na fila automatica.", _leftListRect.X + 12, _leftListRect.Y + 18, new Color(165, 175, 195), scale: 1);
-            font.DrawOutlined(sb, "Adicione skills na lista ao lado ->", _leftListRect.X + 12, _leftListRect.Y + 36, new Color(140, 155, 180), scale: 1);
+            font.DrawOutlined(sb, "Nenhuma skill na fila automatica ainda.", _leftListRect.X + 12, _leftListRect.Y + 18, new Color(175, 185, 205), scale: 1);
+            font.DrawOutlined(sb, "Clique em [+ADD] na lista a direita para montar sua rotacao.", _leftListRect.X + 12, _leftListRect.Y + 38, new Color(140, 160, 188), scale: 1);
         }
         else
         {
@@ -236,21 +279,24 @@ public sealed class AutoCombatModalController
                 var sid = queue[qIdx];
                 var ry = _leftListRect.Y + 6 + (i * rowH);
                 var rowRect = new Rectangle(_leftListRect.X + 6, ry, _leftListRect.Width - 12, rowH - 4);
-                DrawPanel(sb, sprites, rowRect.X, rowRect.Y, rowRect.Width, rowRect.Height, new Color(26, 30, 42), new Color(80, 88, 108));
+                var rowHover = rowRect.Contains(mouse.X, mouse.Y);
+                DrawPanel(sb, sprites, rowRect.X, rowRect.Y, rowRect.Width, rowRect.Height,
+                    rowHover ? new Color(34, 40, 56) : new Color(24, 28, 40),
+                    rowHover ? new Color(230, 195, 110) : new Color(76, 84, 106));
 
                 var name = hud.Content.Skills.TryGetValue(sid, out var sk) ? hud.Content.Glossary.Resolve(sk.NameKey) : sid;
                 if (sk is not null)
-                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 4, rowRect.Y + 3, 28, 28), new Rectangle(0, 0, 64, 64), Color.White);
+                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), new Rectangle(0, 0, 64, 64), Color.White);
 
-                var label = $"#{qIdx + 1} {name}";
-                if (label.Length > 24) label = label[..24];
-                font.DrawOutlined(sb, label, rowRect.X + 38, rowRect.Y + 11, Color.White, scale: 1);
-
-                var remRect = new Rectangle(rowRect.Right - 30, rowRect.Y + 4, 26, 26);
-                var downRect = new Rectangle(remRect.X - 30, rowRect.Y + 4, 26, 26);
-                var upRect = new Rectangle(downRect.X - 30, rowRect.Y + 4, 26, 26);
+                var remRect = new Rectangle(rowRect.Right - 30, rowRect.Y + 6, 26, 28);
+                var downRect = new Rectangle(remRect.X - 30, rowRect.Y + 6, 26, 28);
+                var upRect = new Rectangle(downRect.X - 30, rowRect.Y + 6, 26, 28);
                 _queueRowHits.Add((upRect, downRect, remRect, qIdx, sid));
                 _skillHoverHits.Add((rowRect, sid));
+
+                var textMaxW = Math.Max(80, upRect.X - (rowRect.X + 44));
+                var label = SkillTreePresentationHelper.WrapLines(font, $"#{qIdx + 1} {name}", textMaxW, scale: 1).FirstOrDefault() ?? $"#{qIdx + 1} {name}";
+                font.DrawOutlined(sb, label, rowRect.X + 40, rowRect.Y + 13, Color.White, scale: 1);
 
                 DrawSmallButton(sb, font, sprites, upRect, "^", mouse);
                 DrawSmallButton(sb, font, sprites, downRect, "v", mouse);
@@ -258,14 +304,14 @@ public sealed class AutoCombatModalController
             }
         }
 
-        // Direita: Skills disponíveis (desbloqueadas na árvore + itens equipados) fora da fila
+        // Direita: Skills ativas disponíveis (desbloqueadas na árvore + itens equipados) fora da fila
         var inQueue = new HashSet<string>(queue, StringComparer.Ordinal);
         var available = hud.GetAllAvailableCastableSkillIds().Where(id => !inQueue.Contains(id)).ToList();
         _rightScroll = Math.Clamp(_rightScroll, 0, Math.Max(0, available.Count - maxRows));
         if (available.Count == 0)
         {
-            font.DrawOutlined(sb, "Todas as skills desbloqueadas ja estao na fila", _rightListRect.X + 12, _rightListRect.Y + 18, new Color(165, 175, 195), scale: 1);
-            font.DrawOutlined(sb, "(ou aloque skills ativas na Arvore [K]).", _rightListRect.X + 12, _rightListRect.Y + 36, new Color(140, 155, 180), scale: 1);
+            font.DrawOutlined(sb, "Todas as skills ativas ja estao na fila", _rightListRect.X + 12, _rightListRect.Y + 18, new Color(175, 185, 205), scale: 1);
+            font.DrawOutlined(sb, "(desbloqueie novas skills na Arvore [K]).", _rightListRect.X + 12, _rightListRect.Y + 38, new Color(140, 160, 188), scale: 1);
         }
         else
         {
@@ -274,33 +320,129 @@ public sealed class AutoCombatModalController
                 var sid = available[_rightScroll + i];
                 var ry = _rightListRect.Y + 6 + (i * rowH);
                 var rowRect = new Rectangle(_rightListRect.X + 6, ry, _rightListRect.Width - 12, rowH - 4);
-                DrawPanel(sb, sprites, rowRect.X, rowRect.Y, rowRect.Width, rowRect.Height, new Color(24, 28, 38), new Color(70, 82, 104));
+                var rowHover = rowRect.Contains(mouse.X, mouse.Y);
+                DrawPanel(sb, sprites, rowRect.X, rowRect.Y, rowRect.Width, rowRect.Height,
+                    rowHover ? new Color(34, 42, 58) : new Color(22, 26, 36),
+                    rowHover ? new Color(135, 225, 255) : new Color(68, 80, 102));
 
                 var name = hud.Content.Skills.TryGetValue(sid, out var sk) ? hud.Content.Glossary.Resolve(sk.NameKey) : sid;
                 if (sk is not null)
-                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 4, rowRect.Y + 3, 28, 28), new Rectangle(0, 0, 64, 64), Color.White);
+                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), new Rectangle(0, 0, 64, 64), Color.White);
 
-                if (name.Length > 26) name = name[..26];
-                font.DrawOutlined(sb, name, rowRect.X + 38, rowRect.Y + 11, new Color(210, 225, 245), scale: 1);
-
-                var addRect = new Rectangle(rowRect.Right - 58, rowRect.Y + 6, 52, 28);
+                var addRect = new Rectangle(rowRect.Right - 60, rowRect.Y + 6, 54, 28);
                 _availRowHits.Add((addRect, sid));
                 _skillHoverHits.Add((rowRect, sid));
+
+                var textMaxW = Math.Max(80, addRect.X - (rowRect.X + 44));
+                var fittedName = SkillTreePresentationHelper.WrapLines(font, name, textMaxW, scale: 1).FirstOrDefault() ?? name;
+                font.DrawOutlined(sb, fittedName, rowRect.X + 40, rowRect.Y + 6, new Color(220, 232, 248), scale: 1);
+                if (sk is not null)
+                {
+                    var sub = $"Fluxo: {sk.ResourceCost} | CD: {sk.CooldownMs / 1000.0:F1}s | {Math.Max(1, sk.RangeSqm)} SQM";
+                    var fittedSub = SkillTreePresentationHelper.WrapLines(font, sub, textMaxW, scale: 1).FirstOrDefault() ?? sub;
+                    font.DrawOutlined(sb, fittedSub, rowRect.X + 40, rowRect.Y + 23, new Color(150, 170, 200), scale: 1);
+                }
+
                 DrawSmallButton(sb, font, sprites, addRect, "+ADD", mouse, positive: true);
             }
         }
 
-        font.DrawOutlined(sb, "Dica: Aperte [TAB] para travar alvo no inimigo mais proximo e o Combate Automatico dispara na ordem #1, #2, #3...", px + 16, py + ph - 20, new Color(165, 180, 205), scale: 1);
+        font.DrawOutlined(sb, "Dica: Aperte [TAB] para travar no inimigo mais proximo | Passe o mouse sobre qualquer skill para ver os detalhes.", px + 16, py + ph - 20, new Color(165, 180, 205), scale: 1);
     }
 
-    private static void DrawToggleButton(
-        SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, Rectangle rect, string label, bool active, Color activeFill, Color activeBorder, MouseState mouse)
+    private static void DrawFeatureCard(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        Rectangle card,
+        string title,
+        string description,
+        bool active,
+        Color accent,
+        Color fillActive,
+        MouseState mouse,
+        out Rectangle toggleBtnRect)
     {
-        var hover = rect.Contains(mouse.X, mouse.Y);
-        var bg = active ? activeFill : (hover ? new Color(50, 56, 72) : new Color(34, 38, 50));
-        var border = active ? activeBorder : (hover ? new Color(215, 185, 110) : new Color(90, 96, 114));
-        DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height, bg, border);
-        font.DrawOutlined(sb, label, rect.X + 12, rect.Y + 11, Color.White, scale: 1);
+        var bg = active ? fillActive : new Color(24, 27, 37);
+        var border = active ? accent : new Color(78, 86, 108);
+        DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, bg, border);
+        sb.Draw(sprites.WhitePixel, new Rectangle(card.X + 2, card.Y + 2, 4, card.Height - 4), active ? accent : new Color(70, 76, 94));
+
+        toggleBtnRect = new Rectangle(card.Right - 118, card.Y + 10, 108, 28);
+        var toggleHover = toggleBtnRect.Contains(mouse.X, mouse.Y);
+        var btnBg = active
+            ? (toggleHover ? Color.Lerp(fillActive, accent, 0.35f) : Color.Lerp(fillActive, accent, 0.22f))
+            : (toggleHover ? new Color(56, 62, 78) : new Color(38, 42, 54));
+        DrawPanel(sb, sprites, toggleBtnRect.X, toggleBtnRect.Y, toggleBtnRect.Width, toggleBtnRect.Height, btnBg, active ? accent : new Color(115, 124, 145));
+        var stateTxt = active ? "LIGADO" : "DESLIGADO";
+        font.DrawOutlined(sb, stateTxt, toggleBtnRect.X + ((toggleBtnRect.Width - font.MeasureWidth(stateTxt, 1)) / 2), toggleBtnRect.Y + 8, active ? Color.White : new Color(185, 195, 215), scale: 1);
+
+        font.DrawOutlined(sb, title, card.X + 14, card.Y + 10, active ? accent : Color.White, scale: 1);
+
+        var descMaxW = card.Width - 26;
+        var lines = SkillTreePresentationHelper.WrapLines(font, description, descMaxW, scale: 1);
+        var dy = card.Y + 34;
+        foreach (var line in lines.Take(2))
+        {
+            font.DrawOutlined(sb, line, card.X + 14, dy, new Color(185, 198, 220), scale: 1);
+            dy += 15;
+        }
+    }
+
+    private static void DrawPotionFeatureCard(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        Rectangle card,
+        string title,
+        string description,
+        bool active,
+        byte thresholdPercent,
+        Color accent,
+        Color barFill,
+        Color fillActive,
+        MouseState mouse,
+        out Rectangle toggleBtnRect,
+        out Rectangle minusRect,
+        out Rectangle plusRect)
+    {
+        var bg = active ? fillActive : new Color(24, 27, 37);
+        var border = active ? accent : new Color(78, 86, 108);
+        DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, bg, border);
+        sb.Draw(sprites.WhitePixel, new Rectangle(card.X + 2, card.Y + 2, 4, card.Height - 4), active ? accent : new Color(70, 76, 94));
+
+        toggleBtnRect = new Rectangle(card.Right - 118, card.Y + 8, 108, 26);
+        var toggleHover = toggleBtnRect.Contains(mouse.X, mouse.Y);
+        var btnBg = active
+            ? (toggleHover ? Color.Lerp(fillActive, accent, 0.35f) : Color.Lerp(fillActive, accent, 0.22f))
+            : (toggleHover ? new Color(56, 62, 78) : new Color(38, 42, 54));
+        DrawPanel(sb, sprites, toggleBtnRect.X, toggleBtnRect.Y, toggleBtnRect.Width, toggleBtnRect.Height, btnBg, active ? accent : new Color(115, 124, 145));
+        var stateTxt = active ? "LIGADO" : "DESLIGADO";
+        font.DrawOutlined(sb, stateTxt, toggleBtnRect.X + ((toggleBtnRect.Width - font.MeasureWidth(stateTxt, 1)) / 2), toggleBtnRect.Y + 7, active ? Color.White : new Color(185, 195, 215), scale: 1);
+
+        font.DrawOutlined(sb, title, card.X + 14, card.Y + 10, active ? accent : Color.White, scale: 1);
+
+        // Explicação concisa
+        var descLines = SkillTreePresentationHelper.WrapLines(font, description, card.Width - 26, scale: 1);
+        font.DrawOutlined(sb, descLines.FirstOrDefault() ?? description, card.X + 14, card.Y + 34, new Color(185, 198, 220), scale: 1);
+
+        // Linha de controle do limiar: [-5%]  [==== Barra 65% ====]  [+5%]
+        var ctrlY = card.Y + 58;
+        minusRect = new Rectangle(card.X + 14, ctrlY, 50, 28);
+        plusRect = new Rectangle(card.Right - 62, ctrlY, 50, 28);
+        DrawSmallButton(sb, font, sprites, minusRect, "-5%", mouse);
+        DrawSmallButton(sb, font, sprites, plusRect, "+5%", mouse);
+
+        var barX = minusRect.Right + 8;
+        var barW = Math.Max(60, plusRect.X - barX - 8);
+        var barRect = new Rectangle(barX, ctrlY + 2, barW, 24);
+        sb.Draw(sprites.WhitePixel, barRect, new Color(14, 16, 22));
+        var fillW = (int)MathF.Round((barRect.Width - 4) * (Math.Clamp((int)thresholdPercent, 10, 99) / 100f));
+        sb.Draw(sprites.WhitePixel, new Rectangle(barRect.X + 2, barRect.Y + 2, fillW, barRect.Height - 4), active ? barFill : new Color(75, 82, 98));
+        DrawPanelBorder(sb, sprites, barRect, active ? accent : new Color(92, 98, 114));
+
+        var pctLbl = $"LIMIAR: {thresholdPercent}%";
+        font.DrawOutlined(sb, pctLbl, barRect.X + ((barRect.Width - font.MeasureWidth(pctLbl, 1)) / 2), barRect.Y + 6, Color.White, scale: 1);
     }
 
     private static void DrawSmallButton(
@@ -323,10 +465,26 @@ public sealed class AutoCombatModalController
 
     private static void DrawPanel(SpriteBatch sb, GpuSpriteCache sprites, int x, int y, int w, int h, Color fill, Color border)
     {
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), fill);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y + h - 2, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, 2, h), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + w - 2, y, 2, h), border);
+        var rect = new Rectangle(x, y, w, h);
+        if (rect == _staticEmptySentinel) return;
+        // Moldura cinza-pedra com chanfro 3D clássico do Tibia
+        var lum = (fill.R + fill.G + fill.B) / 3;
+        var tibiaFill = lum < 25 ? new Color(34, 34, 34) : (lum < 45 ? new Color(56, 56, 56) : fill);
+        if (lum < 25)
+            TibiaUiTheme.DrawSunkenBox(sb, sprites, rect, tibiaFill);
+        else
+            TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, tibiaFill);
+        if (border.R > 150 || border.G > 180 || border.B > 180)
+            TibiaUiTheme.DrawInnerOutline(sb, sprites, new Rectangle(x + 1, y + 1, Math.Max(1, w - 2), Math.Max(1, h - 2)), border * 0.75f);
+    }
+
+    private static readonly Rectangle _staticEmptySentinel = new(-9999, -9999, 0, 0);
+
+    private static void DrawPanelBorder(SpriteBatch sb, GpuSpriteCache sprites, Rectangle r, Color border)
+    {
+        sb.Draw(sprites.WhitePixel, new Rectangle(r.X, r.Y, r.Width, 2), border);
+        sb.Draw(sprites.WhitePixel, new Rectangle(r.X, r.Bottom - 2, r.Width, 2), border);
+        sb.Draw(sprites.WhitePixel, new Rectangle(r.X, r.Y, 2, r.Height), border);
+        sb.Draw(sprites.WhitePixel, new Rectangle(r.Right - 2, r.Y, 2, r.Height), border);
     }
 }

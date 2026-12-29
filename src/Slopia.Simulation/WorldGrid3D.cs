@@ -57,6 +57,13 @@ public sealed class WorldGrid3D
     public TileCollisionFlags DefaultFlags { get; }
     public TerrainTileKind DefaultTerrain { get; }
 
+    /// <summary>
+    /// Limite físico do continente gerado ([-HalfExtent..+HalfExtent]).
+    /// Quando definido, qualquer coordenada além da fronteira retorna Water (oceano intransponível),
+    /// impedindo que o jogador caminhe para fora do mapa gerado rumo a uma área infinita de grama vazia.
+    /// </summary>
+    public int? WorldBoundaryHalfExtent { get; set; }
+
     public WorldGrid3D(
         TileCollisionFlags defaultFlags = TileCollisionFlags.Walkable,
         TerrainTileKind defaultTerrain = TerrainTileKind.Grass)
@@ -196,8 +203,14 @@ public sealed class WorldGrid3D
         chunk.Initialized[idx] = true;
     }
 
-    public TerrainTileKind GetTerrain(TileCoord coord) =>
-        _terrains.TryGetValue(coord, out var t) ? t : DefaultTerrain;
+    public TerrainTileKind GetTerrain(TileCoord coord)
+    {
+        if (_terrains.TryGetValue(coord, out var t))
+            return t;
+        if (WorldBoundaryHalfExtent is { } bound && coord.Z == 0 && (Math.Abs(coord.X) > bound || Math.Abs(coord.Y) > bound))
+            return TerrainTileKind.Water;
+        return DefaultTerrain;
+    }
 
     public void SetTerrainStepCostMultiplier(TerrainTileKind terrain, double stepCostMultiplier) =>
         _terrainStepCostMultipliers[terrain] = Math.Clamp(stepCostMultiplier, 0.25, 4.0);
@@ -220,7 +233,7 @@ public sealed class WorldGrid3D
             or TerrainTileKind.TeleportPortal => TileCollisionFlags.Walkable,
         TerrainTileKind.Water or TerrainTileKind.SwampWater or TerrainTileKind.Lava or TerrainTileKind.Waterfall => TileCollisionFlags.None,
         TerrainTileKind.TreeBlocked or TerrainTileKind.ShopCounter => TileCollisionFlags.None,
-        TerrainTileKind.StoneWall or TerrainTileKind.ClosedDoor =>
+        TerrainTileKind.StoneWall or TerrainTileKind.ClosedDoor or TerrainTileKind.MagicWall =>
             TileCollisionFlags.SolidWall | TileCollisionFlags.BlocksSight | TileCollisionFlags.BlocksProjectiles,
         _ => TileCollisionFlags.Walkable
     };
@@ -671,6 +684,9 @@ public sealed class WorldGrid3D
         if (topLeft.Z is < MinZ or > MaxZ)
             return false;
 
+        if (WorldBoundaryHalfExtent is { } bound && (Math.Abs(topLeft.X) > bound || Math.Abs(topLeft.Y) > bound))
+            return false;
+
         if (body.AllowSolidPermeation)
         {
             // Durante Permeação Sólida pode atravessar paredes e criaturas, exceto violar Protection Zone se bloqueado a montante
@@ -701,6 +717,9 @@ public sealed class WorldGrid3D
     private bool CanOccupyFootprint(ulong selfId, TileCoord topLeft, byte w, byte h, bool checksEntityCollision)
     {
         if (topLeft.Z is < MinZ or > MaxZ)
+            return false;
+
+        if (WorldBoundaryHalfExtent is { } bound && (Math.Abs(topLeft.X) > bound || Math.Abs(topLeft.Y) > bound))
             return false;
 
         for (var dy = 0; dy < h; dy++)

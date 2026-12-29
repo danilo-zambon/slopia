@@ -419,14 +419,24 @@ public static class SixPathTreeEngine
             (rawPaths[i], rawPaths[j]) = (rawPaths[j], rawPaths[i]);
         }
 
+        // 2B. Deduplicação determinística de GrantedSkillId entre todos os 6 caminhos da árvore montada
+        // Garante que NENHUMA skill apareça repetida na árvore completa de qualquer personagem (102/102 únicas),
+        // preservando skills passivas como passivas, supremas/ativas como ativas e sincronizando os rótulos skill:<id>| nas melhorias filhas.
+        var deduplicatedVariants = BuildDeduplicatedVariantsForOrderedPaths(
+            rawPaths.Select(r => r.Variant).ToList(),
+            treeSeed,
+            content);
+
         var paths = new List<AssignedTreePath>(rules.TotalPaths);
         var nodesById = new Dictionary<string, VariantTreeNodeDefinition>(StringComparer.Ordinal);
         var nodePathIndexById = new Dictionary<string, int>(StringComparer.Ordinal);
         var centerRootNodeIds = new List<string>();
+        var seenTreeSkills = new HashSet<string>(StringComparer.Ordinal);
 
         for (var p = 0; p < rawPaths.Count; p++)
         {
-            var (indId, variant) = rawPaths[p];
+            var indId = rawPaths[p].IndId;
+            var variant = deduplicatedVariants[p];
             var markers = new HashSet<string>(variant.SignatureMarkers, StringComparer.Ordinal);
             foreach (var node in variant.Nodes)
             {
@@ -437,6 +447,9 @@ public static class SixPathTreeEngine
                     errors.Add($"Nó duplicado '{node.NodeId}' na árvore montada.");
                 else
                     nodePathIndexById[node.NodeId] = p;
+
+                if (!string.IsNullOrWhiteSpace(node.GrantedSkillId) && !seenTreeSkills.Add(node.GrantedSkillId))
+                    errors.Add($"Skill repetida '{node.GrantedSkillId}' na árvore montada.");
 
                 if (node.ParentNodeIds.Count == 0)
                     centerRootNodeIds.Add(node.NodeId);
@@ -501,6 +514,182 @@ public static class SixPathTreeEngine
             visibleBridges,
             centerRootNodeIds,
             errors);
+    }
+
+    /// <summary>
+    /// Resolve deterministicamente a lista de variantes na ordem dos 6 caminhos garantindo ZERO skills repetidas
+    /// em toda a árvore montada (inclusive entre caminhos de mesma individualidade ou fonte de poder).
+    /// Compartilhado entre Servidor (AssembleCharacterTree) e Cliente (SkillTreeModalController/HUD).
+    /// </summary>
+    public static IReadOnlyList<TreeVariantDefinition> BuildDeduplicatedVariantsForOrderedPaths(
+        IReadOnlyList<TreeVariantDefinition> orderedVariants,
+        ulong treeSeed,
+        ImmutableWorldContent content)
+    {
+        if (orderedVariants.Count == 0)
+            return orderedVariants;
+
+        var usedSkills = new HashSet<string>(StringComparer.Ordinal);
+        var treeSkills = content.Skills.Values
+            .Where(s => s.Scope == SkillScope.Tree)
+            .OrderBy(s => s.Id, StringComparer.Ordinal)
+            .ToList();
+
+        if (treeSkills.Count == 0)
+            return orderedVariants;
+
+        var rng = new DeterministicRng(treeSeed ^ 0x9E3779B97F4A7C15UL);
+        var result = new List<TreeVariantDefinition>(orderedVariants.Count);
+
+        for (var p = 0; p < orderedVariants.Count; p++)
+        {
+            var variant = orderedVariants[p];
+            var indPowerSource = content.Individualities.TryGetValue(variant.IndividualityId, out var indDef)
+                ? indDef.PowerSourceId
+                : null;
+
+            var nodeMap = variant.Nodes.ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+            var replacedSkillByNodeId = new Dictionary<string, (string OldSkillId, string NewSkillId)>(StringComparer.Ordinal);
+            var updatedNodes = new List<VariantTreeNodeDefinition>(variant.Nodes.Count);
+
+            // Passo 1: garantir unicidade de GrantedSkillId nos nós de skill desta variante em relação aos caminhos já processados
+            foreach (var node in variant.Nodes)
+            {
+                if (string.IsNullOrWhiteSpace(node.GrantedSkillId))
+                {
+                    updatedNodes.Add(node);
+                    continue;
+                }
+
+                var origSkillId = node.GrantedSkillId;
+                if (usedSkills.Add(origSkillId))
+                {
+                    updatedNodes.Add(node);
+                    continue;
+                }
+
+                // Precisa substituir por uma skill de árvore ainda não usada nesta árvore completa
+                content.Skills.TryGetValue(origSkillId, out var origSkill);
+                var wantPassive = origSkill?.IsPassiveActivation ?? false;
+                var wantSupreme = node.Kind == SkillTreeNodeKind.Supreme;
+                var preferSource = origSkill?.PowerSourceId ?? indPowerSource;
+
+                var replacement = PickUnusedTreeSkill(treeSkills, usedSkills, wantPassive, wantSupreme, preferSource, rng);
+                if (replacement is null)
+                {
+                    updatedNodes.Add(node);
+                    continue;
+                }
+
+                usedSkills.Add(replacement.Id);
+                replacedSkillByNodeId[node.NodeId] = (origSkillId, replacement.Id);
+                updatedNodes.Add(node with { GrantedSkillId = replacement.Id });
+            }
+
+            // Passo 2: se houve substituição nesta variante, atualiza a referência skill:<oldId>| nos nós de melhoria/sub-melhoria filhos
+            if (replacedSkillByNodeId.Count > 0)
+            {
+                // Mapeia cada nó para seu nó-skill ancestral imediato dentro da variante
+                string? FindOwnerSkillNodeId(string nodeId)
+                {
+                    var curId = nodeId;
+                    for (var guard = 0; guard < 8; guard++)
+                    {
+                        if (!nodeMap.TryGetValue(curId, out var cur))
+                            return null;
+                        if (!string.IsNullOrWhiteSpace(cur.GrantedSkillId))
+                            return cur.NodeId;
+                        if (cur.ParentNodeIds.Count == 0)
+                            return null;
+                        curId = cur.ParentNodeIds[0];
+                    }
+                    return null;
+                }
+
+                for (var i = 0; i < updatedNodes.Count; i++)
+                {
+                    var n = updatedNodes[i];
+                    if (!string.IsNullOrWhiteSpace(n.GrantedSkillId) || string.IsNullOrWhiteSpace(n.TargetModifierTag))
+                        continue;
+
+                    var ownerNodeId = FindOwnerSkillNodeId(n.NodeId);
+                    if (ownerNodeId is null || !replacedSkillByNodeId.TryGetValue(ownerNodeId, out var rep))
+                        continue;
+
+                    var oldPrefix = $"skill:{rep.OldSkillId}|";
+                    var newPrefix = $"skill:{rep.NewSkillId}|";
+                    if (n.TargetModifierTag.Contains(oldPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        updatedNodes[i] = n with
+                        {
+                            TargetModifierTag = n.TargetModifierTag.Replace(oldPrefix, newPrefix, StringComparison.OrdinalIgnoreCase)
+                        };
+                    }
+                }
+            }
+
+            result.Add(replacedSkillByNodeId.Count > 0 ? variant with { Nodes = updatedNodes } : variant);
+        }
+
+        return result;
+    }
+
+    public static IReadOnlyList<TreeVariantDefinition> ResolveDeduplicatedVariantsForSync(
+        IReadOnlyList<string> assignedVariantIds,
+        ulong treeSeed,
+        ImmutableWorldContent content)
+    {
+        var ordered = new List<TreeVariantDefinition>(assignedVariantIds.Count);
+        foreach (var vid in assignedVariantIds)
+        {
+            if (content.TreeVariants.TryGetValue(vid, out var v))
+                ordered.Add(v);
+        }
+        return BuildDeduplicatedVariantsForOrderedPaths(ordered, treeSeed, content);
+    }
+
+    private static SpatialSkillDefinition? PickUnusedTreeSkill(
+        List<SpatialSkillDefinition> allTreeSkills,
+        HashSet<string> usedSkills,
+        bool wantPassive,
+        bool wantSupreme,
+        string? preferSource,
+        DeterministicRng rng)
+    {
+        var candidates = allTreeSkills
+            .Where(s => !usedSkills.Contains(s.Id) && s.IsPassiveActivation == wantPassive)
+            .ToList();
+
+        if (candidates.Count == 0)
+            candidates = allTreeSkills.Where(s => !usedSkills.Contains(s.Id)).ToList();
+        if (candidates.Count == 0)
+            return null;
+
+        // Prioridade 1: mesma Fonte de Poder (e grau alto se for Suprema)
+        if (!string.IsNullOrWhiteSpace(preferSource))
+        {
+            var sameSrc = candidates.Where(s => string.Equals(s.PowerSourceId, preferSource, StringComparison.Ordinal)).ToList();
+            if (sameSrc.Count > 0)
+            {
+                if (wantSupreme)
+                {
+                    var highGrade = sameSrc.Where(s => s.Grade >= PowerGrade.Grade1).ToList();
+                    if (highGrade.Count > 0)
+                        return highGrade[rng.NextInt(0, highGrade.Count)];
+                }
+                return sameSrc[rng.NextInt(0, sameSrc.Count)];
+            }
+        }
+
+        // Prioridade 2: grau alto para Suprema
+        if (wantSupreme)
+        {
+            var highGradeAny = candidates.Where(s => s.Grade >= PowerGrade.Grade1).ToList();
+            if (highGradeAny.Count > 0)
+                return highGradeAny[rng.NextInt(0, highGradeAny.Count)];
+        }
+
+        return candidates[rng.NextInt(0, candidates.Count)];
     }
 
     /// <summary>

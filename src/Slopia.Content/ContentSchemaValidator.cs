@@ -612,6 +612,8 @@ public static partial class ContentSchemaValidator
                 }
 
                 var localNodeMap = new Dictionary<string, VariantTreeNodeDefinition>(StringComparer.Ordinal);
+                var variantGrantedSkills = new HashSet<string>(StringComparer.Ordinal);
+                var variantPassiveActivationCount = 0;
                 foreach (var node in variant.Nodes)
                 {
                     RequireSlug(node.NodeId, "variant_nodes", errors);
@@ -628,10 +630,25 @@ public static partial class ContentSchemaValidator
                     if (node.GrantedSkillId is not null)
                     {
                         if (!skillsById.TryGetValue(node.GrantedSkillId, out var vnSkill))
+                        {
                             errors.Add(new("variant_nodes", node.NodeId, $"GrantedSkillId '{node.GrantedSkillId}' inexistente."));
-                        else if (vnSkill.Scope == SkillScope.Item)
-                            errors.Add(new("item_tree_exclusivity", node.NodeId, $"Skill de item '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
+                        }
+                        else
+                        {
+                            if (vnSkill.Scope == SkillScope.Item)
+                                errors.Add(new("item_tree_exclusivity", node.NodeId, $"Skill de item '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
+                            if (!variantGrantedSkills.Add(node.GrantedSkillId))
+                                errors.Add(new("tree_variants", variant.VariantId, $"Skill repetida '{node.GrantedSkillId}' dentro da mesma variante '{variant.VariantId}'."));
+                            if (vnSkill.IsPassiveActivation)
+                                variantPassiveActivationCount++;
+                        }
                     }
+                }
+
+                if (variantGrantedSkills.Count > 0 && variantPassiveActivationCount < 2)
+                {
+                    errors.Add(new("tree_variants", variant.VariantId,
+                        $"Variante '{variant.VariantId}' possui apenas {variantPassiveActivationCount} skill(s) de ativação passiva; esperado ao menos 2."));
                 }
 
                 // Conectividade BFS interna: todos os 75 nós devem ser alcançáveis a partir dos nós raiz (ParentNodeIds vazio)

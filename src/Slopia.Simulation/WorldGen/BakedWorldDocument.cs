@@ -206,6 +206,7 @@ public sealed class BakedWorldDocument
         var metaBytes = br.ReadBytes(metaLen);
         var doc = JsonSerializer.Deserialize<BakedWorldDocument>(metaBytes, MetaJsonOpts)
             ?? throw new InvalidDataException("Metadados nulos em SLMAP2.");
+        targetGrid.WorldBoundaryHalfExtent = doc.HalfExtentSqm;
 
         var cellCount = br.ReadInt32();
         for (var i = 0; i < cellCount; i++)

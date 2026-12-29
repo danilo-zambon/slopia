@@ -1322,7 +1322,9 @@ public sealed partial class AuthoritativeWorldLoop
         SkillTriggerKind trigger,
         LiveActorState? counterpart,
         ImmutableWorldContent content,
-        List<OutboundEnvelope> outbox)
+        List<OutboundEnvelope> outbox,
+        int triggerDamageAmount = 0,
+        TileCoord? originOverride = null)
     {
         if (actor.EquippedReactiveSkillIds.Count == 0 ||
             _currentTriggerRecursionDepth >= content.SafetyLimits.MaxTriggerRecursionDepth)
@@ -1341,6 +1343,8 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 if (!content.Skills.TryGetValue(skillId, out var sk) || sk.ComposablePieces is null)
                     continue;
+                if (SkillKillSwitch.IsSkillDisabled(sk.Id))
+                    continue;
                 if (actor.SkillCooldownUntilTick.TryGetValue(sk.Id, out var cd) && CurrentTick < cd)
                     continue;
 
@@ -1357,24 +1361,96 @@ public sealed partial class AuthoritativeWorldLoop
                 if (actor.PrimaryResource < sk.ResourceCost)
                     continue;
 
-                actor.PrimaryResource -= sk.ResourceCost;
-                actor.SkillCooldownUntilTick[sk.Id] = CurrentTick + SimClock.MsToTicks(sk.CooldownMs);
+                var isOffensive = IsSkillConsideredOffensive(sk);
+                if (isOffensive && _grid.IsProtectionZone(body.Position))
+                    continue;
+
+                var originTile = originOverride ?? (trigger == SkillTriggerKind.OnKill && counterpart is not null
+                    ? (_grid.GetEntity(counterpart.EntityId)?.Position ?? counterpart.HomeSpawn)
+                    : body.Position);
 
                 var targets = new List<LiveActorState>();
-                var tiles = new List<TileCoord> { body.Position };
-                if (counterpart is not null && counterpart.Hp > 0)
+                var tiles = new List<TileCoord>();
+
+                if (sk.Targeting == SpatialTargetingMode.Self)
                 {
-                    targets.Add(counterpart);
-                    if (_grid.GetEntity(counterpart.EntityId) is { } cb)
-                        tiles.Add(cb.Position);
+                    tiles.Add(body.Position);
+                    targets.Add(actor);
+                }
+                else if (sk.Targeting is SpatialTargetingMode.CenteredMask or SpatialTargetingMode.CrosshairTileMask or SpatialTargetingMode.DirectionalMask)
+                {
+                    if (sk.TileMaskId is not null && content.TileMasks.TryGetValue(sk.TileMaskId, out var mask))
+                    {
+                        tiles.AddRange(TileMaskGeometry.ProjectMask(mask, originTile, body.Facing, _grid, sk.RequiresLineOfSight));
+                    }
+                    else
+                    {
+                        var r = Math.Clamp(sk.RangeSqm, 1, 4);
+                        tiles.AddRange(ActiveSpatialDomain.GetCircularAreaTiles(originTile, r));
+                    }
+
+                    CollectTargetsInTiles(actor, tiles, isOffensive, targets);
+                    targets.RemoveAll(t => t.Hp <= 0 || (trigger == SkillTriggerKind.OnKill && counterpart is not null && t.EntityId == counterpart.EntityId));
+
+                    // Em gatilhos AoE ofensivos (OnKill / OnStepMoved / OnParrySuccess), não desperdiça recarga se não houver nenhum inimigo na área
+                    if (isOffensive && targets.Count == 0)
+                        continue;
                 }
                 else
                 {
-                    targets.Add(actor);
+                    if (counterpart is null || counterpart.Hp <= 0 || counterpart.EntityId == actor.EntityId)
+                        continue;
+                    var cb = _grid.GetEntity(counterpart.EntityId);
+                    if (cb is null || !body.Position.IsSameFloor(cb.Position))
+                        continue;
+                    targets.Add(counterpart);
+                    tiles.Add(cb.Position);
                 }
 
-                BroadcastToAoiPlayers(body.Position, new TileEffectVfxPacket(sk.Id, sk.Visual, 8, tiles), outbox);
-                ExecuteSkillOperations(actor, body, sk, content, tiles, targets, outbox);
+                actor.PrimaryResource -= sk.ResourceCost;
+                var boundUpgrades = CountAllocatedUpgradesForSkill(actor, sk.Id);
+                var effCdMs = Math.Max(250, sk.CooldownMs - (boundUpgrades * 80));
+                actor.SkillCooldownUntilTick[sk.Id] = CurrentTick + SimClock.MsToTicks(effCdMs);
+
+                if (tiles.Count == 0)
+                    tiles.Add(originTile);
+                BroadcastToAoiPlayers(originTile, new TileEffectVfxPacket(sk.Id, sk.Visual, 8, tiles), outbox);
+
+                // Devolução proporcional de dano sofrido (skills passivas de reflexão/espinhos em OnDamageTaken)
+                var hasReflectOp = trigger == SkillTriggerKind.OnDamageTaken &&
+                    triggerDamageAmount > 0 &&
+                    sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage &&
+                        string.Equals(e.StatusOrMarkTag, "passive_reflect_damage", StringComparison.OrdinalIgnoreCase));
+
+                if (hasReflectOp)
+                {
+                    foreach (var op in sk.Effects)
+                    {
+                        if (op.Op == RealtimeEffectOpKind.DirectDamage &&
+                            string.Equals(op.StatusOrMarkTag, "passive_reflect_damage", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var reflectRatio = Math.Clamp((op.PotencyMultiplier * 0.28) + (boundUpgrades * 0.04), 0.12, 0.70);
+                            var minScaled = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * 0.20));
+                            var reflectDmg = Math.Max(minScaled, (int)Math.Round(triggerDamageAmount * reflectRatio));
+                            foreach (var victim in targets)
+                            {
+                                if (victim.EntityId == actor.EntityId || victim.Hp <= 0)
+                                    continue;
+                                ApplyDamage(actor, victim, reflectDmg, op.Element, outbox, allowParry: false);
+                            }
+                        }
+                        else
+                        {
+                            var singleOpSkill = sk with { Effects = [op] };
+                            ExecuteSkillOperations(actor, body, singleOpSkill, content, tiles, targets, outbox);
+                        }
+                    }
+                }
+                else
+                {
+                    ExecuteSkillOperations(actor, body, sk, content, tiles, targets, outbox);
+                }
+
                 var syntheticCast = new UseSkillIntentPacket(sk.Id, body.Facing, counterpart?.EntityId ?? 0, tiles[^1]);
                 ExecuteComposablePiecesForCast(actor, body, sk, syntheticCast, counterpart, tiles, targets, content, outbox);
             }

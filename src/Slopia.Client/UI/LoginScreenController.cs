@@ -934,10 +934,13 @@ public sealed class LoginScreenController
 
     private static void DrawPanel(SpriteBatch sb, GpuSpriteCache sprites, int x, int y, int w, int h, Color fill, Color border)
     {
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), fill);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y + h - 2, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, 2, h), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + w - 2, y, 2, h), border);
+        var rect = new Rectangle(x, y, w, h);
+        var lum = (fill.R + fill.G + fill.B) / 3;
+        if (lum < 24)
+            TibiaUiTheme.DrawSunkenBox(sb, sprites, rect, new Color(34, 34, 34));
+        else
+            TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, lum < 38 ? TibiaUiTheme.PanelBg : fill);
+        if (border.R > 180 || border.G > 195 || border.B > 195)
+            TibiaUiTheme.DrawInnerOutline(sb, sprites, new Rectangle(x + 1, y + 1, Math.Max(1, w - 2), Math.Max(1, h - 2)), border * 0.65f);
     }
 }

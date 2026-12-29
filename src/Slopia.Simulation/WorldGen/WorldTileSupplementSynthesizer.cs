@@ -55,7 +55,7 @@ public static class WorldTileSupplementSynthesizer
             TerrainTileKind.TownStone or TerrainTileKind.DungeonFloor => (p.SnapNearest(124, 124, 128), p.SnapNearest(168, 168, 168), p.SnapNearest(68, 68, 74), p.SnapNearest(96, 96, 96)),
             TerrainTileKind.WoodFloor or TerrainTileKind.BridgeWood => (p.SnapNearest(132, 84, 44), p.SnapNearest(168, 112, 56), p.SnapNearest(82, 48, 22), p.SnapNearest(56, 36, 16)),
             TerrainTileKind.BridgeStone => (p.SnapNearest(138, 138, 142), p.SnapNearest(196, 196, 196), p.SnapNearest(76, 76, 82), p.SnapNearest(56, 56, 56)),
-            TerrainTileKind.SwampWater => (p.SnapNearest(56, 104, 48), p.SnapNearest(96, 144, 56), p.SnapNearest(28, 56, 24), p.SnapNearest(96, 144, 56)),
+            TerrainTileKind.SwampWater => (p.SnapNearest(20, 62, 48), p.SnapNearest(64, 144, 86), p.SnapNearest(12, 34, 28), p.SnapNearest(112, 196, 96)),
             TerrainTileKind.Lava => (p.SnapNearest(218, 76, 20), p.SnapNearest(244, 144, 36), p.SnapNearest(144, 36, 16), p.SnapNearest(244, 196, 56)),
             _ => (p.SnapNearest(36, 96, 164), p.SnapNearest(96, 144, 196), p.SnapNearest(16, 56, 112), p.SnapNearest(144, 196, 244))
         };
@@ -132,10 +132,18 @@ public static class WorldTileSupplementSynthesizer
                 }
                 else if (terrain == TerrainTileKind.SwampWater)
                 {
-                    // Água turva orgânica de pântano (sem listras diagonais nem bolinhas!)
-                    var grain = PickGrainTone(baseCol, baseCol, darkCol, x, y, seed + (animPhase0To3 * 31));
-                    var ripple = Math.Sin(((y + (animPhase0To3 * 4)) * Math.PI * 2.0) / 16.0) * Math.Cos((x * Math.PI * 2.0) / 32.0);
-                    c = ripple > 0.72 ? lightCol : grain;
+                    // Água profunda e borbulhante de pântano (escura/líquida com ondas e bolhas animadas — impossível confundir com chão!)
+                    var wave = Math.Sin((((x * 1.1) + (y * 1.9) + (animPhase0To3 * 8)) * Math.PI * 2.0) / 32.0)
+                             + 0.4 * Math.Cos((((x * 1.8) - y + (animPhase0To3 * 8)) * Math.PI * 2.0) / 32.0);
+                    var bx = (10 + (variant0To15 * 7) + (animPhase0To3 * 3)) & 31;
+                    var by = (12 + (variant0To15 * 11) - (animPhase0To3 * 4)) & 31;
+                    var distSq = ((x - bx) * (x - bx)) + ((y - by) * (y - by));
+                    if (distSq <= 2)
+                        c = trimCol;
+                    else if (distSq <= 6)
+                        c = lightCol;
+                    else
+                        c = wave > 0.65 ? lightCol : (wave < -0.45 ? darkCol : baseCol);
                 }
                 else if (isFluid)
                 {

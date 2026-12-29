@@ -45,12 +45,64 @@ public sealed class ActiveSpatialDomain
     public ulong ExpiresAtTick { get; set; }
     public bool IsClashing { get; set; }
 
-    public bool Contains(TileCoord c) =>
-        c.Z == Center.Z && Center.ChebyshevDistance2D(c) <= RadiusSqm;
+    public const double CircleRadiusPadding = 0.24;
 
-    public bool Overlaps(ActiveSpatialDomain other) =>
-        other.Center.Z == Center.Z &&
-        Center.ChebyshevDistance2D(other.Center) <= (RadiusSqm + other.RadiusSqm);
+    public static bool IsOffsetInsideCircle(int dx, int dy, int radiusSqm)
+    {
+        var r = Math.Max(0, radiusSqm);
+        var limit = r + CircleRadiusPadding;
+        return ((long)dx * dx) + ((long)dy * dy) <= (limit * limit);
+    }
+
+    public static List<TileCoord> GetCircularAreaTiles(TileCoord center, int radiusSqm)
+    {
+        var r = Math.Max(0, radiusSqm);
+        var tiles = new List<TileCoord>();
+        for (var dy = -r; dy <= r; dy++)
+        {
+            for (var dx = -r; dx <= r; dx++)
+            {
+                if (IsOffsetInsideCircle(dx, dy, r))
+                    tiles.Add(new TileCoord(center.X + dx, center.Y + dy, center.Z));
+            }
+        }
+        return tiles;
+    }
+
+    public static List<TileCoord> GetCircularPerimeterTiles(TileCoord center, int radiusSqm)
+    {
+        var r = Math.Max(0, radiusSqm);
+        var perimeter = new List<TileCoord>();
+        for (var dy = -r; dy <= r; dy++)
+        {
+            for (var dx = -r; dx <= r; dx++)
+            {
+                if (!IsOffsetInsideCircle(dx, dy, r))
+                    continue;
+                if (!IsOffsetInsideCircle(dx + 1, dy, r) ||
+                    !IsOffsetInsideCircle(dx - 1, dy, r) ||
+                    !IsOffsetInsideCircle(dx, dy + 1, r) ||
+                    !IsOffsetInsideCircle(dx, dy - 1, r))
+                {
+                    perimeter.Add(new TileCoord(center.X + dx, center.Y + dy, center.Z));
+                }
+            }
+        }
+        return perimeter;
+    }
+
+    public bool Contains(TileCoord c) =>
+        c.Z == Center.Z && IsOffsetInsideCircle(c.X - Center.X, c.Y - Center.Y, RadiusSqm);
+
+    public bool Overlaps(ActiveSpatialDomain other)
+    {
+        if (other.Center.Z != Center.Z)
+            return false;
+        long dx = Center.X - other.Center.X;
+        long dy = Center.Y - other.Center.Y;
+        var sumR = RadiusSqm + other.RadiusSqm + CircleRadiusPadding;
+        return (dx * dx) + (dy * dy) <= (sumR * sumR);
+    }
 }
 
 public enum DomainClashOutcome : byte

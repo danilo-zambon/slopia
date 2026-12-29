@@ -1179,7 +1179,7 @@ public static partial class LayeredWorldGeneratorV2
     private static void EnsureFullRoundTripConnectivity(WorldGenPipelineContext ctx, WorldRect2D? regionFilter)
     {
         var report = WorldCoherenceValidator.ValidateWorld(ctx.Grid, ctx.Document, ctx.Content);
-        if (report.TotalWalkableTiles == report.RoundTripReachableTiles)
+        if (report.TotalWalkableTiles == report.RoundTripReachableTiles && report.IsValid)
             return;
 
         // 1) Remove qualquer célula Z > 0 que tenha perdido sustentação abaixo (ex.: após aplainamento de cidades/estruturas)
@@ -1217,7 +1217,7 @@ public static partial class LayeredWorldGeneratorV2
         SanitizeAllDoorsAndApproaches(ctx, regionFilter);
 
         // 2) Garante que 100% dos tiles caminháveis pertençam à componente principal ida-e-volta do Templo Inicial!
-        for (var healPass = 0; healPass < 4; healPass++)
+        for (var healPass = 0; healPass < 6; healPass++)
         {
             var initialized = ctx.Grid.EnumerateInitializedRichCells().ToDictionary(x => x.WorldTile, x => x.Cell);
             var mainComponent = new HashSet<TileCoord>();
@@ -1506,9 +1506,10 @@ public static partial class LayeredWorldGeneratorV2
 
             if (!bridgedAny)
                 break;
+
+            SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
         }
 
-        SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
         SanitizeAllDoorsAndApproaches(ctx, regionFilter);
 
         // Garante que o bolso seguro de fuga/descanso de cada hunt permaneça 100% caminhável
@@ -1543,6 +1544,9 @@ public static partial class LayeredWorldGeneratorV2
                 }, regionFilter);
             }
         }
+
+        // Saneamento final de pontes 3×L, estradas e fronteira oceânica das 4 bordas
+        SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
     }
 
     private static void CarveMountainPassToConnect(
@@ -1664,18 +1668,12 @@ public static partial class LayeredWorldGeneratorV2
                 ctx.SurfaceTopZ[six, siy] = 0;
                 ClearUpperTerrainAbove(ctx, step.X, step.Y, 1, regionFilter);
             }
-            var isRealWater = IsRealLiquidBody(ctx, step.X, step.Y, minTiles: 10);
-            var g = isRealWater
-                ? (sc.Ground == TerrainTileKind.Lava ? TerrainTileKind.BridgeStone : TerrainTileKind.BridgeWood)
-                : TerrainTileKind.Dirt;
-            if (!isRealWater)
-                ctx.IsWaterMask[six, siy] = false;
+            ctx.IsWaterMask[six, siy] = false;
             SetCellRespectingLock(ctx, step, sc with
             {
-                Ground = g,
+                Ground = TerrainTileKind.Dirt,
                 Prop = TilePropKind.None,
-                SemanticFlags = (sc.SemanticFlags & ~TileSemanticFlags.MountainMassif) |
-                                (isRealWater ? (TileSemanticFlags.BridgeSpan | TileSemanticFlags.RoadCorridor) : TileSemanticFlags.RoadCorridor)
+                SemanticFlags = (sc.SemanticFlags & ~(TileSemanticFlags.MountainMassif | TileSemanticFlags.BridgeSpan)) | TileSemanticFlags.RoadCorridor
             }, regionFilter);
         }
     }
@@ -1794,51 +1792,361 @@ public static partial class LayeredWorldGeneratorV2
             }
         }
 
-        // Passo 1B: Remove pontas avulsas de BridgeWood/BridgeStone projetadas em terra seca (sem líquido a distância <= 2!)
-        for (var pass = 0; pass < 2; pass++)
+        // Passo 1B: Sela o perímetro externo do continente (Norte, Sul, Leste e Oeste) com oceano costeiro orgânico
+        // ANTES da regularização das pontes para que nenhuma ponte invada a fronteira externa do mapa!
+        var coastSeed = (int)(ctx.Seed & 0x7FFFFFFF) ^ 0x5A17C0A5;
+        for (var wy = -h; wy <= h; wy++)
         {
-            var toConvert = new List<TileCoord>();
+            for (var wx = -h; wx <= h; wx++)
+            {
+                var edgeDist = Math.Min(Math.Min(wx + h, h - wx), Math.Min(wy + h, h - wy));
+                if (edgeDist > 5)
+                    continue;
+                if (regionFilter is not null && !regionFilter.Contains(wx, wy))
+                    continue;
+
+                var wave = (int)Math.Floor(LayeredWorldGeneratorV2.Fbm2D(wx * 0.08f, wy * 0.08f, coastSeed, 2) * 3.0f);
+                var oceanBand = 3 + Math.Clamp(wave, 0, 2); // 3..5 SQMs orgânicos de oceano em todas as 4 bordas
+                if (edgeDist < oceanBand)
+                {
+                    var oc = new TileCoord(wx, wy, 0);
+                    var (ix, iy) = ctx.ToIndex(wx, wy);
+                    ctx.IsWaterMask[ix, iy] = true;
+                    ctx.SurfaceTopZ[ix, iy] = 0;
+                    ClearUpperTerrainAbove(ctx, wx, wy, 1, regionFilter);
+                    var curCell = ctx.Grid.GetRichCell(oc);
+                    SetCellRespectingLock(ctx, oc, new RichTileCell(
+                        TerrainTileKind.Water,
+                        curCell.Biome,
+                        TilePropKind.None,
+                        0,
+                        TileSemanticFlags.None), regionFilter);
+                }
+            }
+        }
+
+        // Remove rampas em Z=0 cujo patamar em Z=1 tenha sido removido pelo oceano costeiro ou por passes de montanha
+        for (var wy = -h; wy <= h; wy++)
+        {
+            for (var wx = -h; wx <= h; wx++)
+            {
+                if (regionFilter is not null && !regionFilter.Contains(wx, wy)) continue;
+                var c = new TileCoord(wx, wy, 0);
+                var cell = ctx.Grid.GetRichCell(c);
+                if (!WorldCoherenceValidator.IsRamp(cell.Ground) || cell.IsHandLocked) continue;
+                var (rdx, rdy) = WorldCoherenceValidator.RampDirectionDelta(cell.Ground);
+                var up = new TileCoord(wx + rdx, wy + rdy, 1);
+                if (!ctx.Grid.TryGetRichCell(up, out _) || !ctx.Grid.IsWalkableTerrain(up))
+                    SetCellRespectingLock(ctx, c, cell with { Ground = TerrainTileKind.Dirt }, regionFilter);
+            }
+        }
+
+        // Passo 1C: Regulariza TODO componente de ponte para um RETÂNGULO RETO DE EXATAMENTE 3 SQMs DE LARGURA,
+        // garantindo que cada tile da ponte tenha líquido próximo (<= 2 SQMs) e ZERO pontas tortas!
+        bool HasLiquidOrBoatWithin2(int cx, int cy)
+        {
+            for (var dy = -2; dy <= 2; dy++)
+            {
+                for (var dx = -2; dx <= 2; dx++)
+                {
+                    if (!ctx.InBounds2D(cx + dx, cy + dy)) continue;
+                    var nc = ctx.Grid.GetRichCell(new TileCoord(cx + dx, cy + dy, 0));
+                    if (IsLiquidTerrain(nc.Ground) || nc.Prop == TilePropKind.BoatHull)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        bool CanPlaceBridgeTileAt(int cx, int cy)
+        {
+            if (Math.Abs(cx) >= h - 5 || Math.Abs(cy) >= h - 5) return false;
+            if (!ctx.InBounds2D(cx, cy)) return false;
+            var (ix, iy) = ctx.ToIndex(cx, cy);
+            if (ctx.SurfaceTopZ[ix, iy] > 0) return false;
+            var cell = ctx.Grid.GetRichCell(new TileCoord(cx, cy, 0));
+            return !cell.IsHandLocked &&
+                   (!cell.IsInsideStructure || cell.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone) &&
+                   cell.Ground is not (TerrainTileKind.StoneWall or TerrainTileKind.TownStone
+                       or TerrainTileKind.StairsUp or TerrainTileKind.StairsDown
+                       or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp
+                       or TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor) &&
+                   !WorldCoherenceValidator.IsRamp(cell.Ground);
+        }
+
+        for (var normPass = 0; normPass < 4; normPass++)
+        {
+            var visitedNorm = new HashSet<(int X, int Y)>();
+            var anyChanged = false;
             for (var wy = -h + 1; wy <= h - 1; wy++)
             {
                 for (var wx = -h + 1; wx <= h - 1; wx++)
                 {
                     if (regionFilter is not null && !regionFilter.Contains(wx, wy)) continue;
+                    if (visitedNorm.Contains((wx, wy))) continue;
                     var c = new TileCoord(wx, wy, 0);
                     var cell = ctx.Grid.GetRichCell(c);
-                    if (cell.IsInsideStructure || cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone))
+                    if (cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone))
                         continue;
 
-                    var hasLiquidNearby = false;
-                    var hasBoatNearby = false;
-                    for (var dy = -2; dy <= 2 && !hasLiquidNearby; dy++)
+                    var comp = new List<(int X, int Y)>();
+                    var q = new Queue<(int X, int Y)>();
+                    visitedNorm.Add((wx, wy));
+                    q.Enqueue((wx, wy));
+                    var minX = wx; var maxX = wx; var minY = wy; var maxY = wy;
+                    var stoneVotes = 0;
+
+                    while (q.Count > 0)
                     {
-                        for (var dx = -2; dx <= 2; dx++)
+                        var cur = q.Dequeue();
+                        comp.Add(cur);
+                        if (cur.X < minX) minX = cur.X;
+                        if (cur.X > maxX) maxX = cur.X;
+                        if (cur.Y < minY) minY = cur.Y;
+                        if (cur.Y > maxY) maxY = cur.Y;
+                        if (ctx.Grid.GetRichCell(new TileCoord(cur.X, cur.Y, 0)).Ground == TerrainTileKind.BridgeStone)
+                            stoneVotes++;
+
+                        foreach (var (dx, dy) in Cardinal4)
                         {
-                            if (!ctx.InBounds2D(wx + dx, wy + dy)) continue;
-                            var nc = ctx.Grid.GetRichCell(new TileCoord(wx + dx, wy + dy, 0));
-                            if (IsLiquidTerrain(nc.Ground)) { hasLiquidNearby = true; break; }
-                            if (nc.Prop == TilePropKind.BoatHull) hasBoatNearby = true;
+                            var nx = cur.X + dx;
+                            var ny = cur.Y + dy;
+                            if (!ctx.InBounds2D(nx, ny)) continue;
+                            var nc = ctx.Grid.GetRichCell(new TileCoord(nx, ny, 0));
+                            if (nc.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone && visitedNorm.Add((nx, ny)))
+                                q.Enqueue((nx, ny));
                         }
                     }
 
-                    if (!hasLiquidNearby && !hasBoatNearby)
-                        toConvert.Add(c);
+                    var w = maxX - minX + 1;
+                    var hBox = maxY - minY + 1;
+                    var allNearLiquid = comp.All(t => HasLiquidOrBoatWithin2(t.X, t.Y));
+                    if ((w == 3 || hBox == 3) && comp.Count == w * hBox && allNearLiquid)
+                        continue; // Já é um retângulo limpo de 3 SQMs com água próxima!
+
+                    anyChanged = true;
+                    var bKind = stoneVotes * 2 >= comp.Count ? TerrainTileKind.BridgeStone : TerrainTileKind.BridgeWood;
+
+                    // Limpa primeiro todo o componente torto para restaurar água/terra original
+                    foreach (var (bx, by) in comp)
+                    {
+                        var bc = new TileCoord(bx, by, 0);
+                        var bcell = ctx.Grid.GetRichCell(bc);
+                        var (bix, biy) = ctx.ToIndex(bx, by);
+                        var rep = ctx.IsWaterMask[bix, biy]
+                            ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water)
+                            : PickDryReplacementFor(bx, by, bcell);
+                        SetCellRespectingLock(ctx, bc, bcell with
+                        {
+                            Ground = rep,
+                            SemanticFlags = bcell.SemanticFlags & ~(TileSemanticFlags.BridgeSpan | TileSemanticFlags.InsideStructure)
+                        }, regionFilter);
+                    }
+
+                    // Tenta reconstruir a melhor faixa reta de exatamente 3 SQMs de largura onde TODOS os 3 tiles da seção são válidos e próximos à água!
+                    var keepHorizontal = w >= hBox;
+                    if (keepHorizontal)
+                    {
+                        var bestY = (minY + maxY) / 2;
+                        var bestStart = 0; var bestLen = 0;
+                        for (var candY = Math.Max(minY, bestY - 1); candY <= Math.Min(maxY, bestY + 1); candY++)
+                        {
+                            var curStart = 0; var curLen = 0;
+                            for (var rx = minX; rx <= maxX; rx++)
+                            {
+                                var sliceOk = CanPlaceBridgeTileAt(rx, candY - 1) && CanPlaceBridgeTileAt(rx, candY) && CanPlaceBridgeTileAt(rx, candY + 1) &&
+                                              HasLiquidOrBoatWithin2(rx, candY - 1) && HasLiquidOrBoatWithin2(rx, candY) && HasLiquidOrBoatWithin2(rx, candY + 1);
+                                if (sliceOk)
+                                {
+                                    if (curLen == 0) curStart = rx;
+                                    curLen++;
+                                    if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; bestY = candY; }
+                                }
+                                else
+                                {
+                                    curLen = 0;
+                                }
+                            }
+                        }
+
+                        if (bestLen >= 2)
+                        {
+                            var clampedLen = Math.Min(bestLen, 16);
+                            for (var rx = bestStart; rx < bestStart + clampedLen; rx++)
+                            {
+                                for (var ry = bestY - 1; ry <= bestY + 1; ry++)
+                                {
+                                    visitedNorm.Add((rx, ry));
+                                    var rc = new TileCoord(rx, ry, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = bKind,
+                                        Prop = TilePropKind.None,
+                                        SemanticFlags = (rcell.SemanticFlags & ~TileSemanticFlags.InsideStructure) | TileSemanticFlags.BridgeSpan | TileSemanticFlags.RoadCorridor
+                                    }, regionFilter);
+                                }
+                            }
+                            var trimL = bestStart;
+                            var trimR = bestStart + clampedLen - 1;
+                            bool SliceValidH(int rx) =>
+                                ctx.Grid.GetTerrain(new TileCoord(rx, bestY - 1, 0)) == bKind &&
+                                ctx.Grid.GetTerrain(new TileCoord(rx, bestY, 0)) == bKind &&
+                                ctx.Grid.GetTerrain(new TileCoord(rx, bestY + 1, 0)) == bKind &&
+                                HasLiquidOrBoatWithin2(rx, bestY - 1) && HasLiquidOrBoatWithin2(rx, bestY) && HasLiquidOrBoatWithin2(rx, bestY + 1);
+                            while (trimL <= trimR && !SliceValidH(trimL))
+                            {
+                                for (var ry = bestY - 1; ry <= bestY + 1; ry++)
+                                {
+                                    var rc = new TileCoord(trimL, ry, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    var (rix, riy) = ctx.ToIndex(trimL, ry);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(trimL, ry, rcell),
+                                        SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                    }, regionFilter);
+                                }
+                                trimL++;
+                            }
+                            while (trimR >= trimL && !SliceValidH(trimR))
+                            {
+                                for (var ry = bestY - 1; ry <= bestY + 1; ry++)
+                                {
+                                    var rc = new TileCoord(trimR, ry, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    var (rix, riy) = ctx.ToIndex(trimR, ry);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(trimR, ry, rcell),
+                                        SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                    }, regionFilter);
+                                }
+                                trimR--;
+                            }
+                            var allSlicesValidH = true;
+                            for (var rx = trimL; rx <= trimR; rx++)
+                                if (!SliceValidH(rx)) { allSlicesValidH = false; break; }
+                            if (!allSlicesValidH || (trimR - trimL + 1) < 2)
+                            {
+                                for (var rx = trimL; rx <= trimR; rx++)
+                                    for (var ry = bestY - 1; ry <= bestY + 1; ry++)
+                                    {
+                                        var rc = new TileCoord(rx, ry, 0);
+                                        var rcell = ctx.Grid.GetRichCell(rc);
+                                        var (rix, riy) = ctx.ToIndex(rx, ry);
+                                        SetCellRespectingLock(ctx, rc, rcell with
+                                        {
+                                            Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(rx, ry, rcell),
+                                            SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                        }, regionFilter);
+                                    }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var bestX = (minX + maxX) / 2;
+                        var bestStart = 0; var bestLen = 0;
+                        for (var candX = Math.Max(minX, bestX - 1); candX <= Math.Min(maxX, bestX + 1); candX++)
+                        {
+                            var curStart = 0; var curLen = 0;
+                            for (var ry = minY; ry <= maxY; ry++)
+                            {
+                                var sliceOk = CanPlaceBridgeTileAt(candX - 1, ry) && CanPlaceBridgeTileAt(candX, ry) && CanPlaceBridgeTileAt(candX + 1, ry) &&
+                                              HasLiquidOrBoatWithin2(candX - 1, ry) && HasLiquidOrBoatWithin2(candX, ry) && HasLiquidOrBoatWithin2(candX + 1, ry);
+                                if (sliceOk)
+                                {
+                                    if (curLen == 0) curStart = ry;
+                                    curLen++;
+                                    if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; bestX = candX; }
+                                }
+                                else
+                                {
+                                    curLen = 0;
+                                }
+                            }
+                        }
+
+                        if (bestLen >= 2)
+                        {
+                            var clampedLen = Math.Min(bestLen, 16);
+                            for (var ry = bestStart; ry < bestStart + clampedLen; ry++)
+                            {
+                                for (var rx = bestX - 1; rx <= bestX + 1; rx++)
+                                {
+                                    visitedNorm.Add((rx, ry));
+                                    var rc = new TileCoord(rx, ry, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = bKind,
+                                        Prop = TilePropKind.None,
+                                        SemanticFlags = (rcell.SemanticFlags & ~TileSemanticFlags.InsideStructure) | TileSemanticFlags.BridgeSpan | TileSemanticFlags.RoadCorridor
+                                    }, regionFilter);
+                                }
+                            }
+                            var trimT = bestStart;
+                            var trimB = bestStart + clampedLen - 1;
+                            bool SliceValidV(int ry) =>
+                                ctx.Grid.GetTerrain(new TileCoord(bestX - 1, ry, 0)) == bKind &&
+                                ctx.Grid.GetTerrain(new TileCoord(bestX, ry, 0)) == bKind &&
+                                ctx.Grid.GetTerrain(new TileCoord(bestX + 1, ry, 0)) == bKind &&
+                                HasLiquidOrBoatWithin2(bestX - 1, ry) && HasLiquidOrBoatWithin2(bestX, ry) && HasLiquidOrBoatWithin2(bestX + 1, ry);
+                            while (trimT <= trimB && !SliceValidV(trimT))
+                            {
+                                for (var rx = bestX - 1; rx <= bestX + 1; rx++)
+                                {
+                                    var rc = new TileCoord(rx, trimT, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    var (rix, riy) = ctx.ToIndex(rx, trimT);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(rx, trimT, rcell),
+                                        SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                    }, regionFilter);
+                                }
+                                trimT++;
+                            }
+                            while (trimB >= trimT && !SliceValidV(trimB))
+                            {
+                                for (var rx = bestX - 1; rx <= bestX + 1; rx++)
+                                {
+                                    var rc = new TileCoord(rx, trimB, 0);
+                                    var rcell = ctx.Grid.GetRichCell(rc);
+                                    var (rix, riy) = ctx.ToIndex(rx, trimB);
+                                    SetCellRespectingLock(ctx, rc, rcell with
+                                    {
+                                        Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(rx, trimB, rcell),
+                                        SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                    }, regionFilter);
+                                }
+                                trimB--;
+                            }
+                            var allSlicesValidV = true;
+                            for (var ry = trimT; ry <= trimB; ry++)
+                                if (!SliceValidV(ry)) { allSlicesValidV = false; break; }
+                            if (!allSlicesValidV || (trimB - trimT + 1) < 2)
+                            {
+                                for (var ry = trimT; ry <= trimB; ry++)
+                                    for (var rx = bestX - 1; rx <= bestX + 1; rx++)
+                                    {
+                                        var rc = new TileCoord(rx, ry, 0);
+                                        var rcell = ctx.Grid.GetRichCell(rc);
+                                        var (rix, riy) = ctx.ToIndex(rx, ry);
+                                        SetCellRespectingLock(ctx, rc, rcell with
+                                        {
+                                            Ground = ctx.IsWaterMask[rix, riy] ? (bKind == TerrainTileKind.BridgeStone ? TerrainTileKind.Lava : TerrainTileKind.Water) : PickDryReplacementFor(rx, ry, rcell),
+                                            SemanticFlags = rcell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
+                                        }, regionFilter);
+                                    }
+                            }
+                        }
+                    }
                 }
             }
-
-            if (toConvert.Count == 0) break;
-            foreach (var c in toConvert)
-            {
-                var cell = ctx.Grid.GetRichCell(c);
-                var rep = PickDryReplacementFor(c.X, c.Y, cell);
-                var (ix, iy) = ctx.ToIndex(c.X, c.Y);
-                ctx.IsWaterMask[ix, iy] = false;
-                SetCellRespectingLock(ctx, c, cell with
-                {
-                    Ground = rep,
-                    SemanticFlags = cell.SemanticFlags & ~TileSemanticFlags.BridgeSpan
-                }, regionFilter);
-            }
+            if (!anyChanged)
+                break;
         }
 
         // Passo 2: Remove WoodFloor/TownStone fora de estruturas e cidades + remove micro-manchas isoladas de 1 SQM!

@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework.Input;
 using Slopia.Client.Graphics;
 using Slopia.Content;
 using Slopia.Contracts;
+using Slopia.Simulation;
 
 namespace Slopia.Client.UI;
 
@@ -418,7 +419,7 @@ public sealed class SkillTreeModalController
         DrawPanel(sb, sprites, _canvasRect.X, _canvasRect.Y, _canvasRect.Width, _canvasRect.Height, new Color(11, 13, 20), new Color(92, 100, 122));
         DrawPanel(sb, sprites, detailRect.X, detailRect.Y, detailRect.Width, detailRect.Height, new Color(22, 25, 34), new Color(165, 136, 78));
 
-        var variantLookup = BuildVariantLookup(hud.Content);
+        var variantLookup = BuildVariantLookup(tree, hud.Content);
         var allocatedSet = new HashSet<string>(tree.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
 
         DrawUnifiedRadialCanvas(sb, font, sprites, hud, tree, variantLookup, allocatedSet, mouse);
@@ -464,7 +465,7 @@ public sealed class SkillTreeModalController
         ImmutableWorldContent content)
     {
         var result = new Dictionary<string, RadialTreeNodePlacement>(StringComparer.Ordinal);
-        var variantLookup = BuildVariantLookup(content);
+        var variantLookup = BuildVariantLookup(tree, content);
         var pathCount = Math.Max(1, tree.AssignedVariantIds.Count);
         var sectorAngle = (MathF.PI * 2f) / pathCount;
 
@@ -1146,15 +1147,20 @@ public sealed class SkillTreeModalController
                 hud.Content.Skills.TryGetValue(binding.OwnerSkillId!, out previewSkill);
 
             // Título + Categoria (com quebra de linha estrita dentro de maxTextW)
-            var title = hud.Content.Glossary.Resolve(nodeDef.NameKey);
+            var isGrantedSkillNode = previewSkill is not null && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId);
+            var title = isGrantedSkillNode
+                ? hud.Content.Glossary.Resolve(previewSkill!.NameKey)
+                : hud.Content.Glossary.Resolve(nodeDef.NameKey);
             DrawWrappedText(sb, font, title, x, ref y, maxTextW, Color.White, scale: 2, maxY: contentBottomLimit);
             y += 2;
 
-            var roleTag = nodeDef.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme
-                ? TranslateKind(nodeDef.Kind)
-                : binding.IsSubUpgrade
-                    ? "Melhoria de Melhoria"
-                    : "Melhoria de Skill";
+            var roleTag = isGrantedSkillNode && previewSkill!.IsPassiveActivation
+                ? "Skill Passiva (Ativacao Automatica)"
+                : nodeDef.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme
+                    ? TranslateKind(nodeDef.Kind)
+                    : binding.IsSubUpgrade
+                        ? "Melhoria de Melhoria"
+                        : "Melhoria de Skill";
             DrawWrappedText(sb, font, $"{roleTag} | {SkillTreePresentationHelper.GetCategoryLabel(category)}", x, ref y, maxTextW, catColor, scale: 1, maxY: contentBottomLimit);
             DrawWrappedText(sb, font, $"Custo: {nodeDef.PointCost}pt | Nv.{nodeDef.RequiredLevel} | Tier {nodeDef.Tier}", x, ref y, maxTextW, new Color(205, 218, 236), scale: 1, maxY: contentBottomLimit);
             y += 4;
@@ -1215,8 +1221,17 @@ public sealed class SkillTreeModalController
                 DrawWrappedText(sb, font, $"-{nodeDef.CooldownReductionMs}ms Recarga", x, ref y, maxTextW, new Color(165, 235, 255), scale: 1, maxY: contentBottomLimit);
             }
 
-            // Botões rápidos de equipar na Hotbar quando a skill ativa já está alocada
-            if (allocatedSet.Contains(nodeDef.NodeId) && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 58)
+            // Botões rápidos de equipar na Hotbar quando a skill ativa (não-passiva) já está alocada
+            if (allocatedSet.Contains(nodeDef.NodeId) &&
+                !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) &&
+                previewSkill is not null &&
+                previewSkill.IsPassiveActivation &&
+                y < contentBottomLimit - 24)
+            {
+                y += 6;
+                DrawWrappedText(sb, font, "PASSIVA ATIVA: dispara automaticamente em combate (nao precisa equipar na Hotbar).", x, ref y, maxTextW, new Color(130, 245, 170), scale: 1, maxY: contentBottomLimit);
+            }
+            else if (allocatedSet.Contains(nodeDef.NodeId) && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId) && y < contentBottomLimit - 58)
             {
                 _equipHotbarSkillId = nodeDef.GrantedSkillId;
                 y += 6;
@@ -1646,6 +1661,13 @@ public sealed class SkillTreeModalController
 
     private static VariantTreeNodeDefinition? FindNode(TibiaClientHudState hud, string nodeId)
     {
+        if (hud.TreeState is not null)
+        {
+            foreach (var v in hud.GetResolvedTreeVariants())
+                foreach (var n in v.Nodes)
+                    if (n.NodeId.Equals(nodeId, StringComparison.Ordinal))
+                        return n;
+        }
         foreach (var v in hud.Content.TreeVariants.Values)
             foreach (var n in v.Nodes)
                 if (n.NodeId.Equals(nodeId, StringComparison.Ordinal))
@@ -1662,12 +1684,19 @@ public sealed class SkillTreeModalController
         return null;
     }
 
-    private static Dictionary<string, (IndividualityDefinition Individuality, TreeVariantDefinition Variant)> BuildVariantLookup(ImmutableWorldContent content)
+    private static Dictionary<string, (IndividualityDefinition Individuality, TreeVariantDefinition Variant)> BuildVariantLookup(
+        CharacterTreeSyncPacket tree,
+        ImmutableWorldContent content)
     {
         var map = new Dictionary<string, (IndividualityDefinition, TreeVariantDefinition)>(StringComparer.Ordinal);
-        foreach (var v in content.TreeVariants.Values)
+        foreach (var v in SixPathTreeEngine.ResolveDeduplicatedVariantsForSync(tree.AssignedVariantIds, tree.TreeSeed, content))
         {
             if (content.Individualities.TryGetValue(v.IndividualityId, out var ind))
+                map[v.VariantId] = (ind, v);
+        }
+        foreach (var v in content.TreeVariants.Values)
+        {
+            if (!map.ContainsKey(v.VariantId) && content.Individualities.TryGetValue(v.IndividualityId, out var ind))
                 map[v.VariantId] = (ind, v);
         }
         return map;
@@ -1727,11 +1756,14 @@ public sealed class SkillTreeModalController
 
     private static void DrawPanel(SpriteBatch sb, GpuSpriteCache sprites, int x, int y, int w, int h, Color fill, Color border)
     {
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), fill);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y + h - 2, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, 2, h), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + w - 2, y, 2, h), border);
+        var rect = new Rectangle(x, y, w, h);
+        var lum = (fill.R + fill.G + fill.B) / 3;
+        if (lum < 20)
+            TibiaUiTheme.DrawSunkenBox(sb, sprites, rect, fill);
+        else
+            TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, lum < 32 ? TibiaUiTheme.PanelBg : fill);
+        if (border.R > 180 || border.G > 195 || border.B > 195)
+            TibiaUiTheme.DrawInnerOutline(sb, sprites, new Rectangle(x + 1, y + 1, Math.Max(1, w - 2), Math.Max(1, h - 2)), border * 0.65f);
     }
 
     private static bool IsNewKeyPress(KeyboardState kb, KeyboardState prevKb, Keys key) =>

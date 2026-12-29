@@ -571,8 +571,63 @@ public sealed class GpuSpriteCache : IDisposable
         return tex;
     }
 
+    public const int TibiaMagicWallClientItemId = 2129;
+
+    /// <summary>
+    /// Retorna a sprite clássica da Magic Wall do Tibia (Client ID 2129 / 2128 animada)
+    /// para toda e qualquer parede temporária invocada por magias/skills.
+    /// </summary>
+    public Texture2D GetMagicWallTexture(int animPhase = 0)
+    {
+        var ph = animPhase & 3;
+        var key = (TerrainTileKind.MagicWall, ph);
+        if (_terrainCache.TryGetValue(key, out var cached))
+            return cached;
+
+        Texture2D? tex = null;
+        if (_pack is not null)
+        {
+            var isFull = _pack.ItemCount >= 10000;
+            int[] candidates = isFull ? [2129, 2128] : [2129, 2128, 1122];
+            foreach (var id in candidates)
+            {
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba, ph))
+                {
+                    tex = RgbaBytesToTexture(rgba, w, h);
+                    break;
+                }
+            }
+        }
+
+        if (tex is null)
+        {
+            // Fallback procedural azul/ciano brilhante estilo Magic Wall do Tibia (jamais sprite de parede de pedra!)
+            var rgba = new byte[32 * 32 * 4];
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    var idx = (y * 32 + x) * 4;
+                    var wave = MathF.Sin(((x * 0.42f) + (y * 0.35f) + (ph * 1.4f))) * 0.5f + 0.5f;
+                    var border = x < 2 || x >= 30 || y < 2 || y >= 30;
+                    rgba[idx + 0] = (byte)(border ? 130 : (byte)(40 + wave * 90));
+                    rgba[idx + 1] = (byte)(border ? 235 : (byte)(155 + wave * 85));
+                    rgba[idx + 2] = 255;
+                    rgba[idx + 3] = (byte)(border ? 245 : 210);
+                }
+            }
+            tex = RgbaBytesToTexture(rgba, 32, 32);
+        }
+
+        _terrainCache[key] = tex;
+        return tex;
+    }
+
     private Texture2D ComposeTerrainTexture(TerrainTileKind terrain, int phase)
     {
+        if (terrain == TerrainTileKind.MagicWall)
+            return GetMagicWallTexture(phase);
+
         if (_pack is not null)
         {
             var isFull = _pack.ItemCount >= 10000;
@@ -592,6 +647,7 @@ public sealed class GpuSpriteCache : IDisposable
                 TerrainTileKind.TreeBlocked => isFull ? [3614, 3615, 2700] : [2584, 106],
                 TerrainTileKind.TeleportPortal => isFull ? [1949, 1959] : [1122, 1121],
                 TerrainTileKind.ShopCounter => isFull ? [2320, 2321, 2312] : [1104, 1189],
+                TerrainTileKind.MagicWall => isFull ? [2129, 2128] : [2129, 2128, 1122],
                 _ => [106]
             };
 

@@ -94,7 +94,26 @@ public sealed partial class AuthoritativeWorldLoop
         foreach (var sid in stats.GrantedSkillIds)
         {
             actor.UnlockedTreeSkillIds.Add(sid);
-            actor.BaseUnlockedSkillBar.Add(sid);
+            if (!content.Skills.TryGetValue(sid, out var sk) || !sk.IsPassiveActivation)
+                actor.BaseUnlockedSkillBar.Add(sid);
+        }
+
+        RefreshEquippedReactiveSkills(actor, content);
+    }
+
+    private static void RefreshEquippedReactiveSkills(LiveActorState actor, ImmutableWorldContent content)
+    {
+        actor.EquippedReactiveSkillIds.Clear();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sid in actor.UnlockedTreeSkillIds)
+        {
+            if (content.Skills.TryGetValue(sid, out var sk) && sk.IsPassiveActivation && seen.Add(sid))
+                actor.EquippedReactiveSkillIds.Add(sid);
+        }
+        foreach (var sid in actor.ActiveEquippedItemSkillIds)
+        {
+            if (content.Skills.TryGetValue(sid, out var sk) && sk.IsPassiveActivation && seen.Add(sid))
+                actor.EquippedReactiveSkillIds.Add(sid);
         }
     }
 
@@ -439,6 +458,8 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 var skillId = effectiveOrder[sIdx];
                 if (!content.Skills.TryGetValue(skillId, out var skill))
+                    continue;
+                if (skill.IsPassiveActivation)
                     continue;
                 if (SkillKillSwitch.IsSkillDisabled(skill.Id))
                     continue;

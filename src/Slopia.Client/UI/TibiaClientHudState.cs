@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Slopia.Content;
 using Slopia.Contracts;
+using Slopia.Simulation;
 
 namespace Slopia.Client.UI;
 
@@ -156,6 +157,11 @@ public sealed class TibiaClientHudState
     private string? _hoveredOutsideSkillId;
     private double _hoveredOutsideSkillSinceSec;
     public string? ActiveOutsideSkillTooltipId { get; private set; }
+
+    public const double ItemTooltipHoverDelaySec = 0.35;
+    private string? _hoveredItemKey;
+    private double _hoveredItemSinceSec;
+    public HoveredItemTooltipTarget? ActiveItemTooltipTarget { get; private set; }
     public Dictionary<TileCoord, TerrainTileKind> ExploredMinimap { get; } = [];
     public Dictionary<EquipmentSlotKind, InventoryItemWireEntry> EquippedSlots { get; } = [];
     public List<InventoryItemWireEntry> BackpackItems { get; } = [];
@@ -356,18 +362,28 @@ public sealed class TibiaClientHudState
             Hotbar.Add(new HotbarSlotBinding(slot, HotbarSlotKind.Empty, string.Empty, GetDefaultHotbarKey(slot++)));
     }
 
+    public IReadOnlyList<TreeVariantDefinition> GetResolvedTreeVariants()
+    {
+        if (TreeState is null)
+            return [];
+        return SixPathTreeEngine.ResolveDeduplicatedVariantsForSync(
+            TreeState.AssignedVariantIds,
+            TreeState.TreeSeed,
+            Content);
+    }
+
     public IReadOnlyList<string> GetAllAvailableCastableSkillIds()
     {
         var list = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sid in UnlockedTreeSkillIds)
         {
-            if (Content.Skills.ContainsKey(sid) && seen.Add(sid))
+            if (Content.Skills.TryGetValue(sid, out var sk) && !sk.IsPassiveActivation && seen.Add(sid))
                 list.Add(sid);
         }
         foreach (var sid in ActiveEquippedItemSkillIds)
         {
-            if (Content.Skills.ContainsKey(sid) && seen.Add(sid))
+            if (Content.Skills.TryGetValue(sid, out var sk) && !sk.IsPassiveActivation && seen.Add(sid))
                 list.Add(sid);
         }
         return list;
@@ -427,10 +443,8 @@ public sealed class TibiaClientHudState
         {
             var allocSet = new HashSet<string>(TreeState.AllocatedNodeOrBridgeIds, StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var varId in TreeState.AssignedVariantIds)
+            foreach (var variant in GetResolvedTreeVariants())
             {
-                if (!Content.TreeVariants.TryGetValue(varId, out var variant))
-                    continue;
                 foreach (var node in variant.Nodes)
                 {
                     if (allocSet.Contains(node.NodeId) &&
@@ -568,17 +582,29 @@ public sealed class TibiaClientHudState
     }
 
     /// <summary>
-    /// TAB: marca o inimigo não-jogador (monstro) vivo mais próximo no mesmo andar;
-    /// ao apertar TAB novamente, alterna para o próximo inimigo mais próximo da lista (ciclando).
+    /// Meia-largura e meia-altura visíveis na viewport do jogador (atualizadas pelo cliente conforme resolução; padrão 15×11 => 7×5).
+    /// TAB, Shift+TAB e Battle List exibem/navegam exclusivamente por entidades visíveis dentro desta área!
     /// </summary>
-    public ulong SelectNearestNonPlayerEnemyTarget()
+    public int VisibleViewportHalfCols { get; set; } = 7;
+    public int VisibleViewportHalfRows { get; set; } = 5;
+
+    public bool IsEntityVisibleOnScreen(ClientEntityView entity, ClientEntityView self) =>
+        entity.LogicalPos.Z == self.LogicalPos.Z &&
+        Math.Abs(entity.LogicalPos.X - self.LogicalPos.X) <= VisibleViewportHalfCols &&
+        Math.Abs(entity.LogicalPos.Y - self.LogicalPos.Y) <= VisibleViewportHalfRows;
+
+    /// <summary>
+    /// TAB / Shift+TAB: navega exclusivamente pelos inimigos não-jogadores (monstros) vivos e VISÍVEIS na tela do jogador;
+    /// TAB avança para o próximo alvo e Shift+TAB retorna ao alvo anterior (ciclando).
+    /// </summary>
+    public ulong SelectNearestNonPlayerEnemyTarget(bool reverse = false)
     {
         var self = Entities.GetValueOrDefault(SelfEntityId);
         if (self is null)
             return 0UL;
 
         var candidates = Entities.Values
-            .Where(e => e.EntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && e.LogicalPos.Z == self.LogicalPos.Z)
+            .Where(e => e.EntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && IsEntityVisibleOnScreen(e, self))
             .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
             .ThenBy(e =>
             {
@@ -593,9 +619,19 @@ public sealed class TibiaClientHudState
             return 0UL;
 
         var currentIdx = candidates.FindIndex(e => e.EntityId == LockedTargetId);
-        var chosen = currentIdx >= 0
-            ? candidates[(currentIdx + 1) % candidates.Count]
-            : candidates[0];
+        ClientEntityView chosen;
+        if (reverse)
+        {
+            chosen = currentIdx >= 0
+                ? candidates[(currentIdx - 1 + candidates.Count) % candidates.Count]
+                : candidates[^1];
+        }
+        else
+        {
+            chosen = currentIdx >= 0
+                ? candidates[(currentIdx + 1) % candidates.Count]
+                : candidates[0];
+        }
 
         LockedTargetId = chosen.EntityId;
         return chosen.EntityId;
@@ -648,6 +684,34 @@ public sealed class TibiaClientHudState
         return ActiveOutsideSkillTooltipId;
     }
 
+    /// <summary>
+    /// Rastreia o tempo de hover sobre um item (Mochila, Equipamentos, Loja de NPC, Hotbar ou Chão).
+    /// Libera ActiveItemTooltipTarget após ItemTooltipHoverDelaySec contínuo sobre o mesmo item.
+    /// </summary>
+    public HoveredItemTooltipTarget? UpdateItemHover(HoveredItemTooltipTarget? hovered, double nowSec)
+    {
+        if (hovered is null || string.IsNullOrWhiteSpace(hovered.TemplateId))
+        {
+            _hoveredItemKey = null;
+            ActiveItemTooltipTarget = null;
+            return null;
+        }
+
+        var key = hovered.HoverKey;
+        if (!string.Equals(_hoveredItemKey, key, StringComparison.Ordinal))
+        {
+            _hoveredItemKey = key;
+            _hoveredItemSinceSec = nowSec;
+            ActiveItemTooltipTarget = null;
+            return null;
+        }
+
+        if (nowSec - _hoveredItemSinceSec >= ItemTooltipHoverDelaySec)
+            ActiveItemTooltipTarget = hovered;
+
+        return ActiveItemTooltipTarget;
+    }
+
     public void ResetSession()
     {
         InWorld = false;
@@ -662,6 +726,9 @@ public sealed class TibiaClientHudState
         _hoveredOutsideSkillId = null;
         _hoveredOutsideSkillSinceSec = 0;
         ActiveOutsideSkillTooltipId = null;
+        _hoveredItemKey = null;
+        _hoveredItemSinceSec = 0;
+        ActiveItemTooltipTarget = null;
         ExploredMinimap.Clear();
         EquippedSlots.Clear();
         BackpackItems.Clear();
@@ -1287,7 +1354,7 @@ public sealed class TibiaClientHudState
             return [];
 
         return Entities.Values
-            .Where(e => e.EntityId != SelfEntityId && e.LogicalPos.Z == self.LogicalPos.Z)
+            .Where(e => e.EntityId != SelfEntityId && IsEntityVisibleOnScreen(e, self))
             .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
             .ThenBy(e => e.EntityId)
             .ToList();

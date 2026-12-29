@@ -23,6 +23,17 @@ public sealed class NpcShopModalController
 
     private readonly List<(Rectangle Buy1Rect, Rectangle Buy5Rect, Rectangle Buy20Rect, string TemplateId)> _buyHits = [];
     private readonly List<(Rectangle SellRect, string InstanceId, int Qty)> _sellHits = [];
+    private readonly List<(Rectangle RowRect, HoveredItemTooltipTarget Target)> _itemHoverHits = [];
+
+    public HoveredItemTooltipTarget? GetHoveredItem(MouseState mouse)
+    {
+        for (var i = 0; i < _itemHoverHits.Count; i++)
+        {
+            if (_itemHoverHits[i].RowRect.Contains(mouse.X, mouse.Y))
+                return _itemHoverHits[i].Target;
+        }
+        return null;
+    }
 
     public IWirePacket? HandleInput(
         KeyboardState kb,
@@ -96,6 +107,7 @@ public sealed class NpcShopModalController
 
         _buyHits.Clear();
         _sellHits.Clear();
+        _itemHoverHits.Clear();
 
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 170));
 
@@ -171,6 +183,7 @@ public sealed class NpcShopModalController
             var buy5Rect = isConsumable ? new Rectangle(buy1Rect.X - 36, rowRect.Y + 8, 32, 28) : Rectangle.Empty;
             var buy20Rect = isConsumable ? new Rectangle(buy5Rect.X - 40, rowRect.Y + 8, 36, 28) : Rectangle.Empty;
             _buyHits.Add((buy1Rect, buy5Rect, buy20Rect, offer.ItemTemplateId));
+            _itemHoverHits.Add((rowRect, new HoveredItemTooltipTarget(offer.ItemTemplateId, RolledSkillIds: null, Quantity: 1, IsEquipped: false, IsShopOffer: true)));
 
             var canBuy1 = hud.Gold >= offer.BuyPriceGold;
             DrawBtn(sb, font, sprites, buy1Rect, "x1", canBuy1, positive: true, mouse);
@@ -212,6 +225,7 @@ public sealed class NpcShopModalController
 
                 var sellRect = new Rectangle(rowRect.Right - 72, rowRect.Y + 8, 66, 28);
                 _sellHits.Add((sellRect, item.InstanceId, 1));
+                _itemHoverHits.Add((rowRect, new HoveredItemTooltipTarget(item.TemplateId, item.RolledSkillIds, item.Quantity, IsEquipped: false, IsShopOffer: false)));
                 DrawBtn(sb, font, sprites, sellRect, "VENDER", enabled: true, positive: false, mouse);
             }
         }
@@ -252,10 +266,13 @@ public sealed class NpcShopModalController
 
     private static void DrawPanel(SpriteBatch sb, GpuSpriteCache sprites, int x, int y, int w, int h, Color fill, Color border)
     {
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, h), fill);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y + h - 2, w, 2), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x, y, 2, h), border);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + w - 2, y, 2, h), border);
+        var rect = new Rectangle(x, y, w, h);
+        var lum = (fill.R + fill.G + fill.B) / 3;
+        if (lum < 24)
+            TibiaUiTheme.DrawSunkenBox(sb, sprites, rect, new Color(32, 32, 32));
+        else
+            TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, lum < 36 ? TibiaUiTheme.PanelBg : fill);
+        if (border.R > 170 || border.G > 190)
+            TibiaUiTheme.DrawInnerOutline(sb, sprites, new Rectangle(x + 1, y + 1, Math.Max(1, w - 2), Math.Max(1, h - 2)), border * 0.65f);
     }
 }

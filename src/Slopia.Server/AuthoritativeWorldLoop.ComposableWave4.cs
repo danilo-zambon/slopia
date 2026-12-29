@@ -577,7 +577,7 @@ public sealed partial class AuthoritativeWorldLoop
                     continue;
 
                 var curTerrain = _grid.GetTerrain(tile);
-                if (curTerrain == TerrainTileKind.StoneWall)
+                if (curTerrain is TerrainTileKind.StoneWall or TerrainTileKind.MagicWall)
                 {
                     // Desmonta parede sólida abrindo caminho, registrando no journal de regeneração!
                     if (!_terrainRegenJournal.ContainsKey(tile))
@@ -589,7 +589,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     if (!_terrainRegenJournal.ContainsKey(tile))
                         _terrainRegenJournal[tile] = new TerrainRegenerationJournalEntry(tile, curTerrain, CurrentTick + regenTicks);
-                    _grid.SetTerrain(tile, TerrainTileKind.StoneWall);
+                    _grid.SetTerrain(tile, TerrainTileKind.MagicWall);
                     RefreshViewportForNearbyPlayers(tile, outbox);
                 }
             }

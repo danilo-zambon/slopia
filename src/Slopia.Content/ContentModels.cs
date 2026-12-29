@@ -186,7 +186,28 @@ public sealed record SpatialSkillDefinition(
     IReadOnlyList<ComposableSkillPiece>? ComposablePieces = null,
     IReadOnlyList<string>? RequestedMechanics = null,
     SkillScope Scope = SkillScope.Tree,
-    ItemRarity? TargetItemRarity = null);
+    ItemRarity? TargetItemRarity = null)
+{
+    public SkillTriggerKind GetPrimaryTriggerKind()
+    {
+        if (ComposablePieces is not null)
+        {
+            for (var i = 0; i < ComposablePieces.Count; i++)
+            {
+                var p = ComposablePieces[i];
+                if (p.Kind == ComposablePieceKind.P01_TriggerAndGate &&
+                    p.TriggerGate is { } tg &&
+                    tg.Trigger != SkillTriggerKind.OnManualCast)
+                {
+                    return tg.Trigger;
+                }
+            }
+        }
+        return SkillTriggerKind.OnManualCast;
+    }
+
+    public bool IsPassiveActivation => GetPrimaryTriggerKind() != SkillTriggerKind.OnManualCast;
+}
 
 /// <summary>
 /// Entrada declarativa de tabela de loot de monstros em dados.

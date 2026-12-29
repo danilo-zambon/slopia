@@ -71,7 +71,8 @@ public sealed class HeadlessWorldCaptureRenderer
             TerrainTileKind.Dirt => [351],
             TerrainTileKind.CaveFloor => [352],
             TerrainTileKind.SwampMud => [103],
-            TerrainTileKind.SwampWater => [],
+            // Água profunda borbulhante de pântano clássica do Tibia (Venore — visualmente inconfundível como líquido intransponível!)
+            TerrainTileKind.SwampWater => [Pick([4691, 4692, 4693, 4694], variant0To15), 4691],
             TerrainTileKind.Sand => [231],
             TerrainTileKind.Snow => [6580 + (Math.Abs(variant0To15) % 12), 6580],
             TerrainTileKind.Ice => [800, 799],

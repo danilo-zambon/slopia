@@ -57,7 +57,8 @@ public enum TerrainTileKind : byte
     RopeSpotUp = 34,
     ClosedDoor = 35,
     OpenDoor = 36,
-    Waterfall = 37
+    Waterfall = 37,
+    MagicWall = 38
 }
 
 /// <summary>

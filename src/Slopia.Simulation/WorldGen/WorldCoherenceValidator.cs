@@ -286,8 +286,33 @@ public static class WorldCoherenceValidator
             }
         }
 
-        // 2.G — Todo componente conectado de BridgeWood/BridgeStone em Z=0 fora de estruturas precisa tocar água/lava real (>= 2 tiles ou píer com barco)
+        // 2.G — Todo componente conectado de BridgeWood/BridgeStone em Z=0 fora de estruturas precisa tocar água/lava real e formar retângulo reto de 3 SQMs
         ValidateBridgeComponentsTouchRealLiquid(initializedTiles, violations);
+
+        // 2.H — Fronteira externa do continente selada (nenhum tile caminhável na borda extrema |x|==h ou |y|==h vazando para grama vazia!)
+        var hBound = doc.HalfExtentSqm;
+        for (var i = -hBound; i <= hBound; i++)
+        {
+            TileCoord[] edgeCoords =
+            [
+                new(i, -hBound, 0),
+                new(i, hBound, 0),
+                new(-hBound, i, 0),
+                new(hBound, i, 0)
+            ];
+            foreach (var ec in edgeCoords)
+            {
+                if (initializedTiles.TryGetValue(ec, out var eCell) &&
+                    (WorldGrid3D.FlagsForCell(eCell) & TileCollisionFlags.Walkable) != 0)
+                {
+                    violations.Add(new(
+                        "OPEN_WORLD_EDGE_LEAK",
+                        ec,
+                        $"Borda externa do continente ({ec}) está caminhável ({eCell.Ground}), permitindo vazar para fora do mapa gerado."));
+                    break;
+                }
+            }
+        }
 
         // 3. Regras obrigatórias de Hunts Loopáveis e Dungeons
         if (doc.Hunts.Count > 0)
@@ -555,8 +580,7 @@ public static class WorldCoherenceValidator
         var visited = new HashSet<TileCoord>();
         foreach (var (coord, cell) in initializedTiles)
         {
-            if (coord.Z != 0 || cell.IsInsideStructure ||
-                cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone) ||
+            if (cell.Ground is not (TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone) ||
                 !visited.Add(coord))
             {
                 continue;
@@ -567,22 +591,27 @@ public static class WorldCoherenceValidator
             q.Enqueue(coord);
             var liquidNeighbors = new HashSet<TileCoord>();
             var touchesBoat = false;
+            var minX = coord.X; var maxX = coord.X;
+            var minY = coord.Y; var maxY = coord.Y;
 
             while (q.Count > 0)
             {
                 var cur = q.Dequeue();
                 comp.Add(cur);
+                if (cur.X < minX) minX = cur.X;
+                if (cur.X > maxX) maxX = cur.X;
+                if (cur.Y < minY) minY = cur.Y;
+                if (cur.Y > maxY) maxY = cur.Y;
                 foreach (var (dx, dy) in Cardinal4)
                 {
-                    var nc = new TileCoord(cur.X + dx, cur.Y + dy, 0);
+                    var nc = new TileCoord(cur.X + dx, cur.Y + dy, coord.Z);
                     if (!initializedTiles.TryGetValue(nc, out var nb))
                         continue;
                     if (nb.Prop == TilePropKind.BoatHull)
                         touchesBoat = true;
                     if (IsLiquidGround(nb.Ground))
                         liquidNeighbors.Add(nc);
-                    else if (!nb.IsInsideStructure &&
-                             nb.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone &&
+                    else if (nb.Ground is TerrainTileKind.BridgeWood or TerrainTileKind.BridgeStone &&
                              visited.Add(nc))
                     {
                         q.Enqueue(nc);
@@ -590,12 +619,24 @@ public static class WorldCoherenceValidator
                 }
             }
 
-            if (liquidNeighbors.Count < 2 && !(touchesBoat && liquidNeighbors.Count >= 1))
+            if (coord.Z == 0 && !cell.IsInsideStructure &&
+                liquidNeighbors.Count < 2 && !(touchesBoat && liquidNeighbors.Count >= 1))
             {
                 violations.Add(new(
                     "DRY_BRIDGE_WITHOUT_LIQUID",
                     comp[0],
                     $"Componente de ponte ({comp.Count} tiles) sem corpo d'água/lava real adjacente (líquidos={liquidNeighbors.Count})."));
+            }
+
+            var width = maxX - minX + 1;
+            var height = maxY - minY + 1;
+            var isStraight3SqmRect = (width == 3 || height == 3) && comp.Count == width * height;
+            if (!isStraight3SqmRect)
+            {
+                violations.Add(new(
+                    "MALFORMED_BRIDGE_GEOMETRY",
+                    comp[0],
+                    $"Ponte torta ou fora do padrão de 3 SQMs de largura (bbox={width}x{height}, tiles={comp.Count}, esperado retângulo sólido com largura ou altura == 3)."));
             }
         }
     }
