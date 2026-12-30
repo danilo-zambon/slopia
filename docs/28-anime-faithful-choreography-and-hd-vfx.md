@@ -48,6 +48,6 @@ Todos os textos públicos ficam em `data/i18n/pt-BR.json` com **0 vazamentos de 
 - Manifesto: `data/sprites/vfx/vfx_manifest.json` (26 folhas PNG RGBA 32-bit em `192px–384px`, 4–8 quadros horizontais por efeito).
 - Processador: `tools/vfx-pipeline/process_vfx_sheets.ps1` (C# `System.Drawing` `LockBits`, sem dependências externas pagas):
   - Converte os brutos gerados pelo **Nano Banana** arquivados em `data/sprites/vfx/raw/` (remoção de fundo preto/chroma-green → canal alpha luminoso limpo + centralização por quadro).
-  - Para os 14 efeitos diferidos quando a cota de 5h do Nano Banana atingiu `429 RESOURCE_EXHAUSTED`, sintetiza automaticamente sprite sheets 2D HD RGBA equivalentes, prontos para substituição em 1 comando assim que os novos brutos forem colocados em `data/sprites/vfx/raw/` e o script for reexecutado.
+  - Para os 4 efeitos restantes diferidos quando a cota de 5h do Nano Banana atingiu `429 RESOURCE_EXHAUSTED` (`vfx_thunderbolt_sky_beam`, `vfx_godspeed_aura`, `vfx_whirlwind_counter`, `vfx_shu_cards_fan`), sintetiza automaticamente sprite sheets 2D HD RGBA equivalentes, prontos para substituição em 1 comando assim que os 4 brutos forem colocados em `data/sprites/vfx/raw/` e o script for reexecutado (**22/26 já gerados diretamente pelo Nano Banana**).
 - Gerador do Catálogo Wave 1: `tools/vfx-pipeline/build_wave1_clean_catalog.ps1`.
 - Migração automática de contas legadas: `TcpRealtimeServer.cs` migra personagens antigos no SQLite para as 6 Individualidades da Wave 1 e limpa automaticamente skills legadas removidas da hotbar salva.

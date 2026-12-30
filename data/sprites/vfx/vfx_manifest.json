@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-30T00:30:27Z",
-    "nanoBananaCount":  12,
-    "hdSynthCount":  14,
+    "generatedAt":  "2026-12-30T20:44:04Z",
+    "nanoBananaCount":  22,
+    "hdSynthCount":  4,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -68,7 +68,7 @@
                        "fps":  16,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_cleave_web",
@@ -90,7 +90,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_fuga_thermobaric_pillar",
@@ -101,7 +101,7 @@
                        "fps":  12,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_malevolent_shrine_center",
@@ -123,7 +123,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_black_flash_lightning",
@@ -134,7 +134,7 @@
                        "fps":  16,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_black_flash_core",
@@ -145,7 +145,7 @@
                        "fps":  16,
                        "blendMode":  "AlphaBlend",
                        "keyMode":  "chroma_green",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_debris_smash",
@@ -156,7 +156,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_jajanken_charge_aura",
@@ -189,7 +189,7 @@
                        "fps":  16,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_jajanken_paper_orb",
@@ -211,7 +211,7 @@
                        "fps":  6,
                        "blendMode":  "AlphaBlend",
                        "keyMode":  "chroma_green",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_lightning_palm",
@@ -222,7 +222,7 @@
                        "fps":  16,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_thunderbolt_sky_beam",
