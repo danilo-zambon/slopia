@@ -80,7 +80,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 8;
+    private const int CurrentSchemaVersion = 9;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -366,12 +366,72 @@ public sealed class RelationalAccountStore : IAsyncDisposable
 
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = $"""
+            cmd.CommandText = """
                 UPDATE characters SET highest_level_reached = level WHERE highest_level_reached < level;
-                PRAGMA user_version = {CurrentSchemaVersion};
+                PRAGMA user_version = 8;
                 """;
             cmd.ExecuteNonQuery();
             tx.Commit();
+            version = 8;
+        }
+
+        if (version < 9)
+        {
+            // Migração v8 -> v9: amplia CHECK de skill_scope_registry para aceitar 'Monster' em bancos já existentes.
+            using (var fkOff = conn.CreateCommand())
+            {
+                fkOff.CommandText = "PRAGMA foreign_keys = OFF;";
+                fkOff.ExecuteNonQuery();
+            }
+
+            try
+            {
+                using var tx = conn.BeginTransaction();
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = $"""
+                    DROP TRIGGER IF EXISTS trg_character_item_skills_only_item;
+                    DROP TRIGGER IF EXISTS trg_skill_scope_no_flip_when_on_item;
+                    CREATE TABLE skill_scope_registry_v9 (
+                        skill_id TEXT PRIMARY KEY,
+                        scope TEXT NOT NULL CHECK (scope IN ('Tree', 'Item', 'Monster')),
+                        item_rarity TEXT NULL
+                    );
+                    INSERT OR IGNORE INTO skill_scope_registry_v9 (skill_id, scope, item_rarity)
+                    SELECT skill_id, scope, item_rarity FROM skill_scope_registry;
+                    DROP TABLE skill_scope_registry;
+                    ALTER TABLE skill_scope_registry_v9 RENAME TO skill_scope_registry;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_character_item_skills_only_item
+                    BEFORE INSERT ON character_item_skills
+                    BEGIN
+                        SELECT CASE
+                            WHEN (SELECT scope FROM skill_scope_registry WHERE skill_id = NEW.skill_id) != 'Item'
+                            THEN RAISE(ABORT, 'Apenas skills com scope=Item podem ser vinculadas a itens.')
+                        END;
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_skill_scope_no_flip_when_on_item
+                    BEFORE UPDATE ON skill_scope_registry
+                    WHEN OLD.scope = 'Item' AND NEW.scope != 'Item'
+                    BEGIN
+                        SELECT CASE
+                            WHEN EXISTS (SELECT 1 FROM character_item_skills WHERE skill_id = NEW.skill_id)
+                            THEN RAISE(ABORT, 'Skill vinculada a item não pode mudar para scope=Tree.')
+                        END;
+                    END;
+
+                    PRAGMA user_version = {CurrentSchemaVersion};
+                    """;
+                cmd.ExecuteNonQuery();
+                tx.Commit();
+            }
+            finally
+            {
+                using var fkOn = conn.CreateCommand();
+                fkOn.CommandText = "PRAGMA foreign_keys = ON;";
+                fkOn.ExecuteNonQuery();
+            }
         }
     }
 
