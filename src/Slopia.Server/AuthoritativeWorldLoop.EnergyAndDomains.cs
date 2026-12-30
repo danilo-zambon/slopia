@@ -264,7 +264,9 @@ public sealed partial class AuthoritativeWorldLoop
         if (actor.IsMonster)
             return true;
         var dom = content.DomainAndVows.Domain;
-        return actor.GetEffectiveEvolutionStage() >= dom.RequiredEvolutionStage
+        var hasUnlockedDomainInTree = actor.UnlockedTreeSkillIds.Any(id =>
+            content.Skills.TryGetValue(id, out var sk) && sk.Targeting == SpatialTargetingMode.SpatialDomain);
+        return (actor.GetEffectiveEvolutionStage() >= dom.RequiredEvolutionStage || hasUnlockedDomainInTree)
             && !actor.IsIndividualityBurnedOut(CurrentTick)
             && !actor.IsEnergyExhausted(CurrentTick);
     }

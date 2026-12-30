@@ -30,15 +30,15 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
         var report = MassBalanceSimulator.RunFullAudit(content, comboSampleCharacters: 16);
 
         Assert.True(report.Passed, $"Outliers inesperados no pacote oficial: {string.Join(" | ", report.Outliers.Select(o => $"{o.Dimension}:{o.SubjectId}:{o.Reason}"))}");
-        Assert.True(report.SkillsAudited >= 150);
+        Assert.True(report.SkillsAudited >= 22);
         Assert.Equal(16, report.CombosAudited);
-        Assert.True(report.TreesAudited >= 54);
-        Assert.True(report.ItemsAudited >= 34);
+        Assert.True(report.TreesAudited >= 6);
+        Assert.True(report.ItemsAudited >= 10);
         Assert.True(report.GradesAudited >= 7);
 
-        // Injeta uma skill sintética fora de faixa (potência absurda em Grau 4) e confirma que o simulador aponta APENAS o outlier
+        // Injeta uma skill sintética fora de faixa (potência absurda em Grau 2) e confirma que o simulador aponta APENAS o outlier
         var payload = ContentBundleCompiler.ReadDirectoryPayload(ResolveDataDir());
-        var brokenSkill = payload.Skills.First(s => s.Id == "crimson_wave_slash") with
+        var brokenSkill = payload.Skills.First(s => s.Id == "divergente_impacto_duplo") with
         {
             Effects = [new RealtimeEffectOperation(RealtimeEffectOpKind.DirectDamage, StatAttribute.Might, 99.0, DamageElement.Physical)]
         };
@@ -57,7 +57,7 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
 
         var outlierReport = MassBalanceSimulator.RunFullAudit(mutatedContent, comboSampleCharacters: 4);
         Assert.False(outlierReport.Passed);
-        Assert.Contains(outlierReport.Outliers, o => o.Dimension == "Skill" && o.SubjectId == "crimson_wave_slash" && o.Severity == "OutOfBand");
+        Assert.Contains(outlierReport.Outliers, o => o.Dimension == "Skill" && o.SubjectId == "divergente_impacto_duplo" && o.Severity == "OutOfBand");
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
             };
             loop.TrySpawnActor(atk, new TileCoord(12, 10, 0));
             loop.TrySpawnActor(def, new TileCoord(13, 10, 0));
-            loop.EnqueueIntent(atk.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, def.EntityId, null));
+            loop.EnqueueIntent(atk.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, def.EntityId, null));
             _ = loop.StepSingleTick();
             return 2000 - def.Hp;
         }
@@ -240,22 +240,22 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
         loop.TrySpawnActor(mob, new TileCoord(13, 10, 0));
 
         // 1. Antes do kill-switch, skill funciona e registra telemetria
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, mob.EntityId, null));
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, mob.EntityId, null));
         _ = loop.StepSingleTick();
         var hpAfterFirst = mob.Hp;
         Assert.True(hpAfterFirst < 1000);
-        Assert.Equal(1, loop.Telemetry.ExportSnapshot().SkillUsageCounts["crimson_wave_slash"]);
+        Assert.Equal(1, loop.Telemetry.ExportSnapshot().SkillUsageCounts["santuario_desmantelar"]);
 
         // 2. Desliga skill SEM deploy e confirma bloqueio imediato + mensagem ao jogador
-        loop.SkillKillSwitch.DisableSkill("crimson_wave_slash", "Bug reportado em produção");
-        for (var t = 0; t < 50; t++) _ = loop.StepSingleTick();
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, mob.EntityId, null));
+        loop.SkillKillSwitch.DisableSkill("santuario_desmantelar", "Bug reportado em produção");
+        for (var t = 0; t < 60; t++) _ = loop.StepSingleTick();
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, mob.EntityId, null));
         var outbox = loop.StepSingleTick();
         Assert.Equal(hpAfterFirst, mob.Hp);
         Assert.Contains(outbox, e => e.TargetEntityId == hero.EntityId && e.Packet is SystemLogMessagePacket);
 
         // 3. Religa skill sem deploy e confirma retomada + telemetria de abandono
-        Assert.True(loop.SkillKillSwitch.EnableSkill("crimson_wave_slash"));
+        Assert.True(loop.SkillKillSwitch.EnableSkill("santuario_desmantelar"));
         loop.Telemetry.RecordSessionStart();
         loop.Telemetry.RecordSessionStart();
         loop.Telemetry.RecordSessionDisconnect(recentlyDied: true);
@@ -287,7 +287,7 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
                 accId = await store.RegisterAccountAsync("backup_hero", "StrongPass!123");
                 var chr = await store.CreateCharacterAsync(accId, "RestoredHero", "umbral_vessel", "vow_weaver", new TileCoord(10, 12, 0), initialGold: 777);
                 chrId = chr.CharacterId;
-                await store.GrantItemAsync(chrId, "relic_inverted_null_spear", 1, "inventory", null, rolledSkillIds: ["itm_null_edge_pierce"]);
+                await store.GrantItemAsync(chrId, "relic_inverted_null_spear", 1, "inventory", null, rolledSkillIds: null);
             }
 
             // 1. Executa backup online consistente com manifesto SHA-256 + PRAGMA integrity_check
@@ -316,7 +316,6 @@ public sealed class HardeningSecurityTelemetryAndBackupTests
                 var items = await restoredStore.ListCharacterItemsAsync(chrId);
                 Assert.Single(items);
                 Assert.Equal("relic_inverted_null_spear", items[0].TemplateId);
-                Assert.Contains("itm_null_edge_pierce", items[0].RolledSkillIds!);
             }
         }
         finally

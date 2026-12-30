@@ -1731,7 +1731,16 @@ public sealed class SlopiaRealtimeGame : Game
                 DrawBorder(sb, sprites, sx + 4, sy + 4, TilePx - 8, TilePx - 8, 1, new Color(135, 230, 165, 180));
         }
 
-        // 3. VFX Procedurais de Skills e Alertas de Impacto Atrasado
+        // 3. Domínios Anime no Chão/Arena (Vazio Ilimitado cósmico & Santuário Malevolente colossal)
+        var animNowSec = _nowSec < _hud.HitstopUntilSec ? _hud.HitstopUntilSec - 0.09 : _nowSec;
+        CinematicAnimeVfxRenderer.DrawDomainsUnderEntities(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+
+        // 3B. Pós-imagens (Godspeed), Núcleos Opacos (Faísca Negra / Pilar Negro) e Barras de Canalização
+        CinematicAnimeVfxRenderer.DrawAfterimagesAndOpaqueCores(
+            sb, font, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+
+        // 3C. VFX Procedurais de fallback (habilidades internas de monstros) e Alertas de Impacto Atrasado
         foreach (var vfx in _hud.ActiveVfx)
         {
             var sheet = sprites.GetProceduralSkillVfxSheet(vfx.Visual);
@@ -1834,7 +1843,7 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, sign, bx + 6, by + 5, catColor, scale: 1);
         }
 
-        // 5. Projéteis Procedurais
+        // 5. Projéteis (HD 2D Anime com rotação + fallback procedural)
         foreach (var proj in _hud.Projectiles)
         {
             if (proj.From.Z != self.LogicalPos.Z)
@@ -1847,9 +1856,24 @@ public sealed class SlopiaRealtimeGame : Game
             if (sx + TilePx < 0 || sy + TilePx < 0 || sx >= mapW || sy >= mapH)
                 continue;
 
-            var sheet = sprites.GetProceduralSkillVfxSheet(proj.Visual);
-            sb.Draw(sheet, new Rectangle(sx + 6, sy + 6, TilePx - 12, TilePx - 12), new Rectangle(0, 0, 64, 64), Color.White);
+            var (sheet, src0, fc, fw, fh) = sprites.GetSkillVisualSheetAndFrame0(proj.Visual);
+            var fIdx = fc > 1 ? Math.Clamp((int)(t * fc), 0, fc - 1) : 0;
+            var srcRect = new Rectangle(fIdx * fw, 0, fw, fh);
+            var rot = MathF.Atan2(proj.To.Y - proj.From.Y, proj.To.X - proj.From.X);
+            var scale = (TilePx * 1.15f) / Math.Max(1f, fw);
+            sb.Draw(sheet, new Vector2(sx + TilePx * 0.5f, sy + TilePx * 0.5f), srcRect, Color.White, rot, new Vector2(fw * 0.5f, fh * 0.5f), scale, SpriteEffects.None, 0f);
         }
+
+        // 5B. PASSE ADITIVO HD 2D ANIME (Additive Glow + LinearClamp): Nano Banana VFX, Feixes, Orbes Móveis, Auras e Elástico Físico!
+        sb.End();
+        sb.Begin(SpriteSortMode.Deferred, BlendState.Additive, SamplerState.LinearClamp);
+        CinematicAnimeVfxRenderer.DrawAdditiveAnimeVfxAurasAndTethers(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+        sb.End();
+        sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+
+        // 5C. Pós-Efeito de Tela (Inversão de Cor Faísca Negra, Flash Elétrico, Vinhetas de Domínio)
+        CinematicAnimeVfxRenderer.DrawScreenPostFx(sb, sprites, _hud, mapW, mapH, _nowSec);
 
         // 6. Números de Dano/Cura e Balões de Fala Estilo Tibia
         foreach (var sp in _hud.Splats)
@@ -1961,8 +1985,8 @@ public sealed class SlopiaRealtimeGame : Game
                 var armed = _hud.ArmedCrosshairSkillId == sk.Id;
                 TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: false, highlightBorder: armed ? new Color(64, 235, 255) : (waitSec > 0 ? new Color(185, 70, 70) : null));
 
-                var vfxSheet = sprites.GetProceduralSkillVfxSheet(sk.Visual);
-                sb.Draw(vfxSheet, new Rectangle(bx + 4, by + 4, 34, 34), new Rectangle(0, 0, 64, 64), waitSec > 0 ? new Color(145, 145, 155) : Color.White);
+                var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+                sb.Draw(vfxSheet, new Rectangle(bx + 4, by + 4, 34, 34), vfxSrc0, waitSec > 0 ? new Color(145, 145, 155) : Color.White);
                 label = _hud.Content.Glossary.Resolve(sk.NameKey);
             }
             else if (b.Kind == HotbarSlotKind.ItemTemplate && _hud.Content.Items.TryGetValue(b.TargetId, out var tmpl))
@@ -2393,7 +2417,11 @@ public static class Program
             var vfx = ProceduralSkillVfxSynthesizer.SynthesizeSheet(
                 new SkillVisualSpec(ProceduralVfxArchetype.SlashArc, "#FF5722", "#FFC107", "#FFFFFF", 1337));
 
-            Console.WriteLine($"[Slopia.Client] Assets OK | Items={pack.ItemCount} | Outfits={pack.OutfitCount} | Sprites={pack.SpriteCount} | ProceduralVfx={vfx.Width}x{vfx.Height}");
+            var vfxManifestCount = 0;
+            var vfxDir = Path.Combine(Directory.GetCurrentDirectory(), "data", "sprites", "vfx");
+            if (Directory.Exists(vfxDir))
+                vfxManifestCount = Directory.GetFiles(vfxDir, "*.png").Length;
+            Console.WriteLine($"[Slopia.Client] Assets OK | Items={pack.ItemCount} | Outfits={pack.OutfitCount} | Sprites={pack.SpriteCount} | ProceduralVfx={vfx.Width}x{vfx.Height} | AnimeHdVfxPngs={vfxManifestCount}");
             return 0;
         }
 

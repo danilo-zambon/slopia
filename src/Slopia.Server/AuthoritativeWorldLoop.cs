@@ -723,6 +723,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepBufferedPlayerMoves(outbox);
         StepPlayerChaseMovement(outbox);
         StepComposableRuntimeSystems(content, outbox);
+        StepAnimeChoreographies(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
         StepPendingBossTelegraphs(content, outbox);
         StepPendingDelayedSkills(content, outbox);
@@ -769,7 +770,7 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
+        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor) || IsActorLockedByStationaryChannel(actor))
             return false;
 
         var bodyBefore = _grid.GetEntity(actor.EntityId);
@@ -1544,12 +1545,17 @@ public sealed partial class AuthoritativeWorldLoop
         LiveActorState actor,
         UseSkillIntentPacket cast,
         ImmutableWorldContent content,
-        List<OutboundEnvelope> outbox)
+        List<OutboundEnvelope> outbox,
+        bool bypassCastChannel = false)
     {
         if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
             return;
 
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
+            return;
+
+        // Skills internas de monstros jamais podem ser conjuradas por jogadores humanos
+        if (skill.Scope == SkillScope.Monster && IsHumanPlayer(actor))
             return;
 
         // Kill-Switch operacional sem deploy: bloqueia imediatamente qualquer skill desativada em runtime!
@@ -1646,6 +1652,10 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         if (!EvaluateComposableTriggerGates(actor, body, primaryTarget, skill, content))
+            return;
+
+        // Canalização real (castTimeMs > 0) para skills com coreografia de anime antes de disparar o efeito!
+        if (!bypassCastChannel && TryBeginAnimeCastChannel(actor, body, skill, cast, content, outbox))
             return;
 
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
@@ -1888,13 +1898,18 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        BroadcastToAoiPlayers(
-            body.Position,
-            new TileEffectVfxPacket(skill.Id, skill.Visual, DurationTicks: 10, AffectedTiles: affectedTiles),
-            outbox);
+        if (skill.Choreography is null)
+        {
+            BroadcastToAoiPlayers(
+                body.Position,
+                new TileEffectVfxPacket(skill.Id, skill.Visual, DurationTicks: 10, AffectedTiles: affectedTiles),
+                outbox);
+        }
 
+        var capturedChoreoAmp = Math.Max(1.0, actor.NextCastPotencyAmplifier);
         ExecuteSkillOperations(actor, body, skill, content, affectedTiles, hitTargets, outbox);
         ExecuteComposablePiecesForCast(actor, body, skill, cast, primaryTarget, affectedTiles, hitTargets, content, outbox);
+        ExecuteAnimeChoreographyOnCast(actor, body, skill, cast, primaryTarget, affectedTiles, hitTargets, isOffensive, capturedChoreoAmp, content, outbox);
 
         actor.LastCastSkillId = skill.Id;
         RevealTechniqueInPublicProfile(actor, skill.Id);
@@ -3185,6 +3200,9 @@ public sealed partial class AuthoritativeWorldLoop
         bool requireSameFloor = true)
     {
         if (target.Hp <= 0 || target.IsNpc)
+            return;
+
+        if (TryHandleAnimeDefenseHooks(attacker, target, isDomainSureHit, outbox))
             return;
 
         // Proteção absoluta contra ataques entre andares diferentes (Z distinto)

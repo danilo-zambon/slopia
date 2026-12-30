@@ -59,7 +59,44 @@ public sealed class Phase2SpatialDslAndSimulatorTests
     [Fact]
     public void SpatialDsl_ExecutesParryCounter_PullDisplacement_TemporaryWall_Trap_AndSummon()
     {
-        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        var dslVisual = new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#88CCFF", "#2244AA", "#FFFFFF", 7701);
+        SpatialSkillDefinition[] syntheticDslSkills =
+        [
+            new(
+                "gravity_pull_hook", "skill.santuario_desmantelar.name", "skill.santuario_desmantelar.desc",
+                "astral_lexicon", PowerGrade.Grade2, SpatialTargetingMode.TargetLock, "attack", null, 5, true,
+                2000, 0, 10, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.Displacement, DisplacementSqm: -2)],
+                dslVisual with { PrimaryColorHex = "#11AAFF", Seed = 7701 }, Scope: SkillScope.Tree),
+            new(
+                "mirror_parry_stance", "skill.infinito_barreira_assintotica.name", "skill.infinito_barreira_assintotica.desc",
+                "astral_lexicon", PowerGrade.Grade2, SpatialTargetingMode.Self, "support", null, 0, false,
+                3000, 0, 10, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.ParryWindow, PotencyMultiplier: 1.5, DurationMs: 1200)],
+                dslVisual with { Archetype = ProceduralVfxArchetype.AuraPulse, PrimaryColorHex = "#22CCAA", Seed = 7702 }, Scope: SkillScope.Tree),
+            new(
+                "astral_prism_wall", "skill.infinito_barreira_assintotica.name", "skill.infinito_barreira_assintotica.desc",
+                "astral_lexicon", PowerGrade.Grade2, SpatialTargetingMode.GroundTrap, "support", null, 5, true,
+                4000, 0, 10, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.SpawnTemporaryWall, DurationMs: 4000)],
+                dslVisual with { Archetype = ProceduralVfxArchetype.DomainBarrier, PrimaryColorHex = "#3388EE", Seed = 7703 }, Scope: SkillScope.Tree),
+            new(
+                "vow_snare_sigil", "skill.elastico_goma_adesiva.name", "skill.elastico_goma_adesiva.desc",
+                "vow_weaver", PowerGrade.Grade2, SpatialTargetingMode.GroundTrap, "support", null, 5, true,
+                4000, 0, 10, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.SpawnGroundTrap, ScalingStat: StatAttribute.Focus, PotencyMultiplier: 1.5, Element: DamageElement.Astral, DurationMs: 6000)],
+                dslVisual with { Archetype = ProceduralVfxArchetype.CrystalShards, PrimaryColorHex = "#CC44DD", Seed = 7704 }, Scope: SkillScope.Tree),
+            new(
+                "test_sentinel_summon", "skill.infinito_barreira_assintotica.name", "skill.infinito_barreira_assintotica.desc",
+                "umbral_vessel", PowerGrade.Grade2, SpatialTargetingMode.Self, "support", null, 0, false,
+                4000, 0, 15, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.SummonEntity, StatAttribute.Focus, 0.8, DamageElement.Umbral, DurationMs: 8000)],
+                dslVisual with { Archetype = ProceduralVfxArchetype.ShadowTendrils, PrimaryColorHex = "#55EE88", Seed = 7705 }, Scope: SkillScope.Tree)
+        ];
+        var content = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { Skills = [.. basePayload.Skills, .. syntheticDslSkills] },
+            "phase2_dsl_test", 1);
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 123);
 
         var hero = new LiveActorState
@@ -132,9 +169,9 @@ public sealed class Phase2SpatialDslAndSimulatorTests
 
         for (var i = 0; i < 35; i++) _ = loop.StepSingleTick();
 
-        // 5. Invocação física (sentinel_echo_summon) surge no grid ocupando sqm real
+        // 5. Invocação física (test_sentinel_summon) surge no grid ocupando sqm real
         var entitiesBefore = loop.Grid.EntityCount;
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("sentinel_echo_summon", GridDirection.South, 0, null));
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("test_sentinel_summon", GridDirection.South, 0, null));
         _ = loop.StepSingleTick();
         Assert.Equal(entitiesBefore + 1, loop.Grid.EntityCount);
     }
@@ -142,7 +179,33 @@ public sealed class Phase2SpatialDslAndSimulatorTests
     [Fact]
     public void SpatialDomain_EnforcesPerimeterBarrier_SureHitThroughWalls_AndDomainClashRules()
     {
-        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        var domainSkill = new SpatialSkillDefinition(
+            Id: "sovereign_abyss_horizon",
+            NameKey: "skill.infinito_dominio_vazio.name",
+            DescriptionKey: "skill.infinito_dominio_vazio.desc",
+            PowerSourceId: "astral_lexicon",
+            Grade: PowerGrade.SpecialGrade,
+            Targeting: SpatialTargetingMode.SpatialDomain,
+            ExhaustGroupId: "domain",
+            TileMaskId: null,
+            RangeSqm: 5,
+            RequiresLineOfSight: false,
+            CooldownMs: 30000,
+            CastTimeMs: 0,
+            ResourceCost: 40,
+            HpPercentCost: 0,
+            Conditions: [],
+            BindingVow: new BindingVowConstraintSpec("test_vow_no_heal", "vow.voto_sacrificio_total.desc", 0.5, ForbidsSelfHeal: true),
+            Effects:
+            [
+                new RealtimeEffectOperation(RealtimeEffectOpKind.ExpandSpatialDomain, StatAttribute.Focus, 1.4, DamageElement.Astral, DurationMs: 8000, TickIntervalMs: 500, RadiusSqm: 5, SureHitInsideDomain: true)
+            ],
+            Visual: new SkillVisualSpec(ProceduralVfxArchetype.GravityVortex, "#6366F1", "#1E1B4B", "#E0E7FF", 7702),
+            Scope: SkillScope.Tree);
+        var content = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { Skills = [.. basePayload.Skills, domainSkill] },
+            "phase2_domain_test", 1);
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 99);
 
         var casterA = new LiveActorState

@@ -357,8 +357,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         {
             var baseSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(trimmedName, vocId, [src1, src2], (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             var rng = new DeterministicRng(baseSeed);
-            var indCount = rng.NextInt(content.TreeRules.MinIndividualities, Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count) + 1);
             var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+            var indCount = Math.Min(content.TreeRules.MaxIndividualities, pool.Count);
             for (var i = 0; i < indCount && pool.Count > 0; i++)
             {
                 var idx = rng.NextInt(0, pool.Count);
@@ -490,23 +490,43 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             ? chosen.VocationId
             : content.Vocations.Keys.FirstOrDefault() ?? "guerreiro";
 
-        IReadOnlyList<string> resolvedIndividualities = chosen.IndividualityIds is { Count: >= 2 }
-            ? chosen.IndividualityIds
+        var hasValidSavedIndividualities = chosen.IndividualityIds is { Count: > 0 } &&
+            chosen.IndividualityIds.Count >= content.TreeRules.MinIndividualities &&
+            chosen.IndividualityIds.All(id => content.Individualities.ContainsKey(id));
+
+        IReadOnlyList<string> resolvedIndividualities = hasValidSavedIndividualities
+            ? chosen.IndividualityIds!
             : RollFallbackIndividualities(chosen.CharacterId, resolvedVocationId, content);
 
-        var resolvedTreeSeed = chosen.TreeSeed != 0
+        var resolvedTreeSeed = (hasValidSavedIndividualities && chosen.TreeSeed != 0)
             ? chosen.TreeSeed
             : SixPathTreeEngine.DeriveDeterministicTreeSeed(chosen.CharacterId, resolvedVocationId, resolvedIndividualities);
 
-        if (resolvedIndividualities.Count >= 2)
+        var resolvedAllocatedNodes = hasValidSavedIndividualities ? chosen.AllocatedNodeIds : [];
+
+        if (resolvedIndividualities.Count >= Math.Min(2, content.TreeRules.MinIndividualities))
         {
             _worldLoop.InitializeCharacterVocationAndTree(
                 actor,
                 resolvedVocationId,
                 resolvedIndividualities,
                 resolvedTreeSeed,
-                chosen.AllocatedNodeIds,
-                chosen.RespecCount);
+                resolvedAllocatedNodes,
+                hasValidSavedIndividualities ? chosen.RespecCount : 0);
+        }
+
+        // Remove qualquer skill legada da hotbar salva de contas antigas para migração 100% limpa
+        if (actor.SavedHotbarSlots.Count > 0)
+        {
+            for (var hi = 0; hi < actor.SavedHotbarSlots.Count; hi++)
+            {
+                var slot = actor.SavedHotbarSlots[hi];
+                if (slot.Kind == 0 && !string.IsNullOrEmpty(slot.TargetId) &&
+                    (!content.Skills.TryGetValue(slot.TargetId, out var sk) || sk.Scope == SkillScope.Monster))
+                {
+                    actor.SavedHotbarSlots[hi] = slot with { Kind = 2, TargetId = string.Empty };
+                }
+            }
         }
 
         _activeActorSessions[entityId] = session;
@@ -537,10 +557,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
         var seed = SixPathTreeEngine.DeriveDeterministicTreeSeed(characterId, vocationId, ["fallback"]);
         var rng = new DeterministicRng(seed);
-        var indCount = rng.NextInt(
-            content.TreeRules.MinIndividualities,
-            Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count) + 1);
         var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+        var indCount = Math.Min(content.TreeRules.MaxIndividualities, pool.Count);
         var rolled = new List<string>(indCount);
         for (var i = 0; i < indCount && pool.Count > 0; i++)
         {

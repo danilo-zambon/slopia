@@ -268,7 +268,7 @@ public sealed class Wave4IrreducibleSubsystemsTests
         // Tenta mover o alvo congelado -> bloqueado!
         loop.EnqueueIntent(2, new MoveStepIntentPacket(GridDirection.East, 1));
         chrono.GlobalCooldownUntilTick = 0;
-        loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.East, 2, null));
+        loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.East, 2, null));
         loop.StepSingleTick();
 
         Assert.Equal(new TileCoord(12, 10, 0), loop.Grid.GetEntity(2)!.Position); // Congelado!
@@ -325,7 +325,7 @@ public sealed class Wave4IrreducibleSubsystemsTests
         chrono.ExhaustUntilTick.Clear();
         chrono.SkillCooldownUntilTick.Clear();
         chrono.LockedTargetEntityId = 0;
-        loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.East, 0, null));
+        loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.East, 0, null));
         loop.StepSingleTick();
         Assert.True(farDummy.Hp < 200); // Projétil atravessou o portal e atingiu o alvo a 10 sqm!
 

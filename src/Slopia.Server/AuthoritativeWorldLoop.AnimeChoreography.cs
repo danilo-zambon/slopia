@@ -1,0 +1,1416 @@
+using Slopia.Content;
+using Slopia.Contracts;
+using Slopia.Simulation;
+
+namespace Slopia.Server;
+
+public sealed partial class LiveActorState
+{
+    public ActiveAnimeCastChannel? ActiveChannel { get; set; }
+    public ulong InfinityBarrierUntilTick { get; set; }
+    public ulong GodspeedUntilTick { get; set; }
+    public ulong WhirlwindCounterIcdUntilTick { get; set; }
+    public ulong AnimeZoneUntilTick { get; set; }
+    public ulong AnimeVowFormUntilTick { get; set; }
+    public double AnimeOutputDamageMultiplier { get; set; } = 1.0;
+    public ulong AnimeOutputDamageMultiplierUntilTick { get; set; }
+    public ulong AnimePostFormExhaustPendingAtTick { get; set; }
+    public int AnimePostFormExhaustDurationTicks { get; set; }
+    public int InfinityEnergyDrainPerSec { get; set; }
+    public string? ActivePersistentAuraAssetId { get; set; }
+    public ulong ActivePersistentAuraUntilTick { get; set; }
+    public string? GodspeedCounterVfxAssetId { get; set; }
+}
+
+public sealed class ActiveAnimeCastChannel
+{
+    public required ulong CasterEntityId { get; init; }
+    public required SpatialSkillDefinition Skill { get; init; }
+    public required UseSkillIntentPacket Intent { get; init; }
+    public required ulong StartedTick { get; init; }
+    public required ulong CompletesAtTick { get; init; }
+    public required bool CanMoveWhileChanneling { get; init; }
+    public required bool InterruptibleByHardCc { get; init; }
+    public string? ChannelVfxAssetId { get; init; }
+}
+
+public sealed class ActiveAnimeMovingOrb
+{
+    public required ulong CasterEntityId { get; init; }
+    public required string SkillId { get; init; }
+    public required ChoreographyStepSpec Step { get; init; }
+    public required TileCoord CurrentTile { get; set; }
+    public required int DirX { get; init; }
+    public required int DirY { get; init; }
+    public required int RemainingSteps { get; set; }
+    public required ulong NextStepTick { get; set; }
+    public required ushort StepIntervalTicks { get; init; }
+    public required bool IsOffensive { get; init; }
+    public required double PotencyAmplifier { get; init; }
+    public HashSet<ulong> RecentlyHitAtStep { get; } = [];
+}
+
+public sealed class ActiveAnimeGravityVortex
+{
+    public required ulong CasterEntityId { get; init; }
+    public required string SkillId { get; init; }
+    public required ChoreographyStepSpec Step { get; init; }
+    public required TileCoord CenterTile { get; init; }
+    public required ulong NextPulseTick { get; set; }
+    public required ulong ExpiresAtTick { get; init; }
+    public required ushort PulseIntervalTicks { get; init; }
+    public required bool IsOffensive { get; init; }
+    public required double PotencyAmplifier { get; init; }
+}
+
+public sealed class ActiveAnimeDelayedBodyBlast
+{
+    public required ulong CasterEntityId { get; init; }
+    public required ulong TargetEntityId { get; init; }
+    public required string SkillId { get; init; }
+    public required ChoreographyStepSpec Step { get; init; }
+    public required ulong DetonateAtTick { get; init; }
+    public required bool IsOffensive { get; init; }
+    public required double PotencyAmplifier { get; init; }
+}
+
+public sealed class ActiveAnimeRapidSequence
+{
+    public required ulong CasterEntityId { get; init; }
+    public required ulong TargetEntityId { get; init; }
+    public required TileCoord FallbackTile { get; init; }
+    public required GridDirection Facing { get; init; }
+    public required string SkillId { get; init; }
+    public required ChoreographyStepSpec Step { get; init; }
+    public required int RemainingHits { get; set; }
+    public required ulong NextHitTick { get; set; }
+    public required ushort IntervalTicks { get; init; }
+    public required bool IsOffensive { get; init; }
+    public required double PotencyAmplifier { get; init; }
+}
+
+public sealed class ActiveAnimeDomainState
+{
+    public required ulong OwnerEntityId { get; init; }
+    public required string SkillId { get; init; }
+    public required AnimeDomainBehaviorSpec Spec { get; init; }
+    public required TileCoord Center { get; init; }
+    public required ulong StartedTick { get; init; }
+    public required ulong NextBehaviorTick { get; set; }
+    public required ulong ExpiresAtTick { get; init; }
+    public required ushort TotalDurationTicks { get; init; }
+    public required double PotencyAmplifier { get; init; }
+}
+
+public sealed class ActiveAnimeTetherState
+{
+    public required ulong SourceEntityId { get; init; }
+    public required ulong TargetEntityId { get; init; }
+    public required TileCoord FallbackTile { get; set; }
+    public required AnimeTetherBehaviorSpec Spec { get; init; }
+    public required ulong ExpiresAtTick { get; init; }
+}
+
+public sealed class ActiveAnimeDecoyState
+{
+    public required ulong OwnerEntityId { get; init; }
+    public required TileCoord Position { get; init; }
+    public required ChoreographyStepSpec Step { get; init; }
+    public required ulong ExpiresAtTick { get; init; }
+    public required double PotencyAmplifier { get; init; }
+}
+
+public sealed partial class AuthoritativeWorldLoop
+{
+    private readonly List<ActiveAnimeMovingOrb> _animeMovingOrbs = [];
+    private readonly List<ActiveAnimeGravityVortex> _animeVortices = [];
+    private readonly List<ActiveAnimeDelayedBodyBlast> _animeDelayedBlasts = [];
+    private readonly List<ActiveAnimeRapidSequence> _animeRapidSequences = [];
+    private readonly List<ActiveAnimeDomainState> _animeDomains = [];
+    private readonly List<ActiveAnimeTetherState> _animeTethers = [];
+    private readonly List<ActiveAnimeDecoyState> _animeDecoys = [];
+
+    public IReadOnlyList<ActiveAnimeMovingOrb> ActiveAnimeMovingOrbs => _animeMovingOrbs;
+    public IReadOnlyList<ActiveAnimeDomainState> ActiveAnimeDomains => _animeDomains;
+    public IReadOnlyList<ActiveAnimeTetherState> ActiveAnimeTethers => _animeTethers;
+
+    /// <summary>
+    /// Inicia canalização real (castTimeMs > 0) para skills com coreografia de anime antes de disparar o efeito.
+    /// Retorna true se a skill entrou em canalização (adiando o disparo final).
+    /// </summary>
+    private bool TryBeginAnimeCastChannel(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        SpatialSkillDefinition skill,
+        UseSkillIntentPacket cast,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (skill.CastTimeMs <= 0 || skill.Choreography is null)
+            return false;
+
+        if (actor.ActiveChannel is not null)
+            return true;
+
+        var ch = skill.Choreography;
+        var castTicks = Math.Max((ushort)1, SimClock.MsToTicks(skill.CastTimeMs));
+        body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
+
+        actor.ActiveChannel = new ActiveAnimeCastChannel
+        {
+            CasterEntityId = actor.EntityId,
+            Skill = skill,
+            Intent = cast,
+            StartedTick = CurrentTick,
+            CompletesAtTick = CurrentTick + castTicks,
+            CanMoveWhileChanneling = ch.CanMoveWhileChanneling,
+            InterruptibleByHardCc = ch.InterruptibleByHardCc,
+            ChannelVfxAssetId = ch.ChannelVfxAssetId ?? skill.Visual.VfxAssetId
+        };
+
+        if (!string.IsNullOrWhiteSpace(ch.ChannelSpeechKey))
+        {
+            var phrase = content.Glossary.Resolve(ch.ChannelSpeechKey);
+            if (!phrase.StartsWith("[[missing:", StringComparison.Ordinal))
+            {
+                BroadcastToAoiPlayers(
+                    body.Position,
+                    new SpeechBubblePacket(actor.EntityId, actor.Name, body.Position, 0, phrase),
+                    outbox);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.ActiveChannel.ChannelVfxAssetId))
+        {
+            BroadcastToAoiPlayers(
+                body.Position,
+                new SkillCinematicVfxPacket(
+                    skill.Id,
+                    actor.ActiveChannel.ChannelVfxAssetId,
+                    null,
+                    VfxAnchorMode.AttachedToActor,
+                    VfxBlendMode.Additive,
+                    body.Position,
+                    body.Position,
+                    actor.EntityId,
+                    2.6f,
+                    castTicks),
+                outbox);
+        }
+
+        BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+        return true;
+    }
+
+    private bool IsActorLockedByStationaryChannel(LiveActorState actor) =>
+        actor.ActiveChannel is { CanMoveWhileChanneling: false };
+
+    /// <summary>
+    /// Executa todos os passos coreográficos de anime quando a skill (instantânea ou pós-canalização) dispara.
+    /// </summary>
+    private void ExecuteAnimeChoreographyOnCast(
+        LiveActorState actor,
+        SpatialEntityBody casterBody,
+        SpatialSkillDefinition skill,
+        UseSkillIntentPacket cast,
+        LiveActorState? primaryTarget,
+        IReadOnlyList<TileCoord> affectedTiles,
+        IReadOnlyList<LiveActorState> hitTargets,
+        bool isOffensive,
+        double potencyAmplifier,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        var ch = skill.Choreography;
+        if (ch is null)
+            return;
+
+        // 1. Ativa aura persistente / forma / estado (Infinito, Godspeed, Zona, Voto Absoluto)
+        if (ch.PersistentAura is { } aura)
+            ApplyAnimePersistentAura(actor, casterBody, aura, outbox);
+
+        if (ch.Steps is null || ch.Steps.Count == 0)
+            return;
+
+        var targetTile = cast.CrosshairTile
+            ?? (primaryTarget is not null ? _grid.GetEntity(primaryTarget.EntityId)?.Position : null)
+            ?? (affectedTiles.Count > 0 ? affectedTiles[^1] : casterBody.Position);
+
+        var (fdx, fdy) = casterBody.Facing.ToDelta();
+        var aimDx = targetTile.X - casterBody.Position.X;
+        var aimDy = targetTile.Y - casterBody.Position.Y;
+        var rotRad = (aimDx != 0 || aimDy != 0)
+            ? MathF.Atan2(aimDy, aimDx)
+            : MathF.Atan2(fdy, fdx);
+
+        foreach (var step in ch.Steps)
+        {
+            if (step.HitstopMs > 0 || step.FlashMode != ScreenFlashMode.None || step.CameraShakePx > 0)
+            {
+                BroadcastToAoiPlayers(
+                    targetTile,
+                    new CinematicImpactEventPacket(
+                        targetTile,
+                        step.HitstopMs,
+                        step.FlashMode,
+                        step.FlashDurationMs,
+                        step.CameraShakePx,
+                        step.CameraShakeDurationMs),
+                    outbox);
+            }
+
+            switch (step.Kind)
+            {
+                case ChoreographyStepKind.ToggleAsymptoticBarrier:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(2000, step.DurationMs));
+                    if (CurrentTick < actor.InfinityBarrierUntilTick && actor.InfinityBarrierUntilTick - CurrentTick > 40)
+                    {
+                        actor.InfinityBarrierUntilTick = 0;
+                        actor.ActivePersistentAuraUntilTick = 0;
+                    }
+                    else
+                    {
+                        actor.InfinityBarrierUntilTick = CurrentTick + durTicks;
+                        actor.InfinityEnergyDrainPerSec = ch.PersistentAura?.EnergyDrainPerSecond ?? 2;
+                        actor.ActivePersistentAuraAssetId = step.VfxAssetId ?? "vfx_infinity_dome";
+                        actor.ActivePersistentAuraUntilTick = CurrentTick + durTicks;
+                    }
+                    BroadcastActorAuraAndChannelState(actor, casterBody.Position, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.ContinuousGravityVortex:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(500, step.DurationMs));
+                    var intTicks = Math.Max((ushort)2, SimClock.MsToTicks(Math.Max(150, step.IntervalMs)));
+                    _animeVortices.Add(new ActiveAnimeGravityVortex
+                    {
+                        CasterEntityId = actor.EntityId,
+                        SkillId = skill.Id,
+                        Step = step,
+                        CenterTile = targetTile,
+                        NextPulseTick = CurrentTick + 1,
+                        ExpiresAtTick = CurrentTick + durTicks,
+                        PulseIntervalTicks = intTicks,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    EmitCinematicVfx(skill.Id, step, targetTile, targetTile, 0, durTicks, 0f, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.ConvergeOrbs:
+                {
+                    var front = new TileCoord(casterBody.Position.X + fdx, casterBody.Position.Y + fdy, casterBody.Position.Z);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, front, actor.EntityId, SimClock.MsToTicks(Math.Max(200, step.DurationMs)), rotRad, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.MovingWaveProjectile:
+                {
+                    var dirX = Math.Sign(aimDx);
+                    var dirY = Math.Sign(aimDy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (fdx, fdy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (0, 1);
+
+                    var stepInt = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    var startTile = new TileCoord(casterBody.Position.X + dirX, casterBody.Position.Y + dirY, casterBody.Position.Z);
+                    _animeMovingOrbs.Add(new ActiveAnimeMovingOrb
+                    {
+                        CasterEntityId = actor.EntityId,
+                        SkillId = skill.Id,
+                        Step = step,
+                        CurrentTile = startTile,
+                        DirX = dirX,
+                        DirY = dirY,
+                        RemainingSteps = Math.Clamp(step.DistanceSqm, 1, 14),
+                        NextStepTick = CurrentTick,
+                        StepIntervalTicks = stepInt,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    break;
+                }
+
+                case ChoreographyStepKind.WallSlamKnockback:
+                {
+                    var beamEnd = new TileCoord(
+                        casterBody.Position.X + (fdx * Math.Max(1, step.DistanceSqm)),
+                        casterBody.Position.Y + (fdy * Math.Max(1, step.DistanceSqm)),
+                        casterBody.Position.Z);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(300, step.DurationMs)), rotRad, outbox);
+
+                    foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
+                        ApplyWallSlamKnockbackToVictim(actor, casterBody, victim, step, potencyAmplifier, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.DirectionalSlashFan:
+                {
+                    if (step.DestroysTemporaryWalls)
+                    {
+                        foreach (var tile in affectedTiles)
+                            DestroyTemporaryWallAtTile(tile, outbox);
+                    }
+                    var endTile = affectedTiles.Count > 0 ? affectedTiles[^1] : new TileCoord(casterBody.Position.X + fdx * 3, casterBody.Position.Y + fdy * 3, casterBody.Position.Z);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, endTile, 0, SimClock.MsToTicks(Math.Max(250, step.DurationMs)), rotRad, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.RapidMultiHitWeb:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is null) break;
+                    var tPos = _grid.GetEntity(target.EntityId)?.Position ?? targetTile;
+                    var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    _animeRapidSequences.Add(new ActiveAnimeRapidSequence
+                    {
+                        CasterEntityId = actor.EntityId,
+                        TargetEntityId = target.EntityId,
+                        FallbackTile = tPos,
+                        Facing = casterBody.Facing,
+                        SkillId = skill.Id,
+                        Step = step,
+                        RemainingHits = Math.Clamp(step.HitCount, 1, 8),
+                        NextHitTick = CurrentTick,
+                        IntervalTicks = intTicks,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    break;
+                }
+
+                case ChoreographyStepKind.DomainSynergyDetonation:
+                {
+                    // Fuga (Fornalha): dispara flecha de fogo até o alvo; se o conjurador tiver Santuário ativo, detona TODO o Domínio!
+                    var activeSynergyDom = !string.IsNullOrWhiteSpace(step.SynergyDomainThemeId)
+                        ? _animeDomains.FirstOrDefault(d =>
+                            d.OwnerEntityId == actor.EntityId &&
+                            CurrentTick < d.ExpiresAtTick &&
+                            string.Equals(d.Spec.DomainThemeId, step.SynergyDomainThemeId, StringComparison.Ordinal))
+                        : null;
+
+                    if (!string.IsNullOrWhiteSpace(step.SecondaryVfxAssetId))
+                    {
+                        BroadcastToAoiPlayers(
+                            casterBody.Position,
+                            new SkillCinematicVfxPacket(
+                                skill.Id,
+                                step.SecondaryVfxAssetId,
+                                null,
+                                VfxAnchorMode.DirectionalBeam,
+                                VfxBlendMode.Additive,
+                                casterBody.Position,
+                                activeSynergyDom?.Center ?? targetTile,
+                                0,
+                                2.8f,
+                                6,
+                                rotRad),
+                            outbox);
+                    }
+
+                    var blastCenter = activeSynergyDom?.Center ?? targetTile;
+                    var blastRadius = activeSynergyDom is not null ? activeSynergyDom.Spec.RadiusSqm : Math.Clamp(step.RadiusSqm, 1, 6);
+                    var blastScale = activeSynergyDom is not null ? Math.Max(7.5f, blastRadius * 1.4f) : step.WorldScaleTiles;
+                    var bonusMult = activeSynergyDom is not null ? 1.85 : 1.0;
+
+                    BroadcastToAoiPlayers(
+                        blastCenter,
+                        new SkillCinematicVfxPacket(
+                            skill.Id,
+                            step.VfxAssetId ?? "vfx_fuga_thermobaric_pillar",
+                            null,
+                            VfxAnchorMode.CenterpieceWorld,
+                            VfxBlendMode.Additive,
+                            blastCenter,
+                            blastCenter,
+                            0,
+                            blastScale,
+                            SimClock.MsToTicks(Math.Max(600, step.DurationMs))),
+                        outbox);
+
+                    var blastTiles = ActiveSpatialDomain.GetCircularAreaTiles(blastCenter, blastRadius);
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, blastTiles, isOffensive, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * bonusMult * potencyAmplifier);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox, allowParry: false, isDomainSureHit: activeSynergyDom is not null);
+                        if (step.KnockbackSqm > 0 && v.Hp > 0)
+                            PushAwayFromCenter(v, blastCenter, step.KnockbackSqm, outbox);
+                    }
+                    if (step.DestroysTemporaryWalls)
+                    {
+                        foreach (var bt in blastTiles)
+                            DestroyTemporaryWallAtTile(bt, outbox);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.ExpandAnimeDomain when ch.DomainBehavior is { } domSpec:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(2000, domSpec.DurationMs));
+                    var intTicks = Math.Max((ushort)3, SimClock.MsToTicks(Math.Max(150, domSpec.TickIntervalMs)));
+                    _animeDomains.RemoveAll(d => d.OwnerEntityId == actor.EntityId);
+                    _animeDomains.Add(new ActiveAnimeDomainState
+                    {
+                        OwnerEntityId = actor.EntityId,
+                        SkillId = skill.Id,
+                        Spec = domSpec,
+                        Center = casterBody.Position,
+                        StartedTick = CurrentTick,
+                        NextBehaviorTick = CurrentTick + 1,
+                        ExpiresAtTick = CurrentTick + durTicks,
+                        TotalDurationTicks = durTicks,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    BroadcastActiveDomainsSnapshot(casterBody.Position, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.DelayedBodyExplosion:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is null) break;
+                    var delayTicks = Math.Max((ushort)2, SimClock.MsToTicks(Math.Max(150, step.DelayMs)));
+                    _animeDelayedBlasts.Add(new ActiveAnimeDelayedBodyBlast
+                    {
+                        CasterEntityId = actor.EntityId,
+                        TargetEntityId = target.EntityId,
+                        SkillId = skill.Id,
+                        Step = step,
+                        DetonateAtTick = CurrentTick + delayTicks,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    break;
+                }
+
+                case ChoreographyStepKind.BlackFlashImpact:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is not null && _grid.GetEntity(target.EntityId) is { } tBody)
+                    {
+                        TryDashAdjacentToTarget(actor, casterBody, tBody.Position, outbox);
+                        EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
+                        ApplyWallSlamKnockbackToVictim(actor, casterBody, target, step, potencyAmplifier, outbox);
+                    }
+                    else
+                    {
+                        EmitCinematicVfx(skill.Id, step, targetTile, targetTile, 0, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.DebrisLeapSmash:
+                {
+                    TryLeapNearTile(actor, casterBody, targetTile, outbox);
+                    var landPos = _grid.GetEntity(actor.EntityId)?.Position ?? targetTile;
+                    EmitCinematicVfx(skill.Id, step, landPos, landPos, 0, SimClock.MsToTicks(Math.Max(350, step.DurationMs)), 0f, outbox);
+                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(landPos, Math.Max(1, step.RadiusSqm));
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, ring, isOffensive, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox);
+                        if (step.KnockbackSqm > 0 && v.Hp > 0)
+                            PushAwayFromCenter(v, landPos, step.KnockbackSqm, outbox);
+                    }
+                    if (step.DestroysTemporaryWalls)
+                    {
+                        foreach (var rt in ring)
+                            DestroyTemporaryWallAtTile(rt, outbox);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.SacrificeVowTransformation:
+                {
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, SimClock.MsToTicks(1600), 0f, outbox);
+                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, Math.Max(1, step.RadiusSqm));
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, ring, isOffensive: true, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox);
+                        PushAwayFromCenter(v, casterBody.Position, Math.Max(2, step.KnockbackSqm), outbox);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.LightningDashPalm:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is not null && _grid.GetEntity(target.EntityId) is { } tBody)
+                    {
+                        TryDashAdjacentToTarget(actor, casterBody, tBody.Position, outbox);
+                        EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, SimClock.MsToTicks(Math.Max(250, step.DurationMs)), rotRad, outbox);
+                        if (step.StunDurationMs > 0)
+                            ApplyAnimeStun(target, step.StunDurationMs);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.SkyDropStrike:
+                {
+                    EmitCinematicVfx(skill.Id, step, targetTile, targetTile, 0, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), 0f, outbox);
+                    var strikeTiles = ActiveSpatialDomain.GetCircularAreaTiles(targetTile, Math.Max(1, step.RadiusSqm));
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, strikeTiles, isOffensive, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox);
+                        if (step.StunDurationMs > 0 && v.Hp > 0)
+                            ApplyAnimeStun(v, step.StunDurationMs);
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.ToggleGodspeedWhirlwind:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(2000, step.DurationMs));
+                    actor.GodspeedUntilTick = CurrentTick + durTicks;
+                    actor.GodspeedCounterVfxAssetId = step.SecondaryVfxAssetId ?? "vfx_whirlwind_counter";
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, 14, 0f, outbox);
+                    BroadcastActorAuraAndChannelState(actor, casterBody.Position, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.ElasticTetherAttachOrYank when ch.TetherBehavior is { } tb:
+                {
+                    var existing = _animeTethers.FirstOrDefault(t => t.SourceEntityId == actor.EntityId && CurrentTick < t.ExpiresAtTick);
+                    if (existing is not null && _actors.TryGetValue(existing.TargetEntityId, out var tethered) && tethered.Hp > 0 &&
+                        _grid.GetEntity(tethered.EntityId) is { } tbBody && tbBody.Position.IsSameFloor(casterBody.Position))
+                    {
+                        // 2º USO: CONTRAI O ELÁSTICO VIOLENTAMENTE PUXANDO O INIMIGO ATÉ O CONJURADOR!
+                        _animeTethers.Remove(existing);
+                        var pullDx = Math.Sign(casterBody.Position.X - tbBody.Position.X);
+                        var pullDy = Math.Sign(casterBody.Position.Y - tbBody.Position.Y);
+                        var dist = Math.Max(1, casterBody.Position.ChebyshevDistance2D(tbBody.Position) - 1);
+                        var slammed = DisplaceEntityWithWallSlamCheck(tethered, (pullDx, pullDy), dist, outbox);
+                        var dmg = ComputeChoreoDamage(actor, tb.YankPotencyMultiplier * potencyAmplifier * (slammed ? 1.35 : 1.0));
+                        ApplyDamage(actor, tethered, dmg, step.Element, outbox);
+                        if (tb.YankWallSlamStunMs > 0 && tethered.Hp > 0)
+                            ApplyAnimeStun(tethered, tb.YankWallSlamStunMs);
+                        var newPos = _grid.GetEntity(tethered.EntityId)?.Position ?? tbBody.Position;
+                        EmitCinematicVfx(skill.Id, step, newPos, newPos, tethered.EntityId, 10, 0f, outbox);
+                        BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
+                    }
+                    else
+                    {
+                        // 1º USO: FIXA O FIO ELÁSTICO ROSA NO ALVO!
+                        var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                        if (target is not null && _grid.GetEntity(target.EntityId) is { } tBody)
+                        {
+                            _animeTethers.RemoveAll(t => t.SourceEntityId == actor.EntityId);
+                            _animeTethers.Add(new ActiveAnimeTetherState
+                            {
+                                SourceEntityId = actor.EntityId,
+                                TargetEntityId = target.EntityId,
+                                FallbackTile = tBody.Position,
+                                Spec = tb,
+                                ExpiresAtTick = CurrentTick + SimClock.MsToTicks(Math.Max(2000, tb.DurationMs))
+                            });
+                            EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, 10, 0f, outbox);
+                            BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
+                        }
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.RapidCardVolley:
+                {
+                    var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    _animeRapidSequences.Add(new ActiveAnimeRapidSequence
+                    {
+                        CasterEntityId = actor.EntityId,
+                        TargetEntityId = primaryTarget?.EntityId ?? 0,
+                        FallbackTile = targetTile,
+                        Facing = casterBody.Facing,
+                        SkillId = skill.Id,
+                        Step = step,
+                        RemainingHits = Math.Clamp(step.HitCount, 1, 6),
+                        NextHitTick = CurrentTick,
+                        IntervalTicks = intTicks,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    break;
+                }
+
+                case ChoreographyStepKind.DecoyStealthSwap:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(1000, step.DurationMs));
+                    actor.TrueStealthUntilTick = Math.Max(actor.TrueStealthUntilTick, CurrentTick + durTicks);
+                    _animeDecoys.Add(new ActiveAnimeDecoyState
+                    {
+                        OwnerEntityId = actor.EntityId,
+                        Position = casterBody.Position,
+                        Step = step,
+                        ExpiresAtTick = CurrentTick + durTicks,
+                        PotencyAmplifier = potencyAmplifier
+                    });
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, 0, durTicks, 0f, outbox);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Avança todas as canalizações, orbes móveis (Roxo), vórtices (Azul), explosões atrasadas (Punho Divergente),
+    /// sequências rápidas (Clivar/Cartas), domínios (Vazio/Santuário), elásticos (Goma), auras e clones no tick 20 Hz.
+    /// </summary>
+    private void StepAnimeChoreographies(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        // 1. Canalizações de castTimeMs
+        foreach (var actor in _actors.Values.ToList())
+        {
+            if (actor.ActiveChannel is { } ch)
+            {
+                var body = _grid.GetEntity(actor.EntityId);
+                if (actor.Hp <= 0 || body is null || (ch.InterruptibleByHardCc && CurrentTick < actor.MovementLockedUntilTick))
+                {
+                    actor.ActiveChannel = null;
+                    if (body is not null)
+                        BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+                    if (IsHumanPlayer(actor) && actor.Hp > 0)
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Conjuracao interrompida!")));
+                }
+                else if (CurrentTick >= ch.CompletesAtTick)
+                {
+                    actor.ActiveChannel = null;
+                    BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+                    HandleUseSkillIntent(actor, ch.Intent, content, outbox, bypassCastChannel: true);
+                }
+                else if (CurrentTick % 2 == 0)
+                {
+                    BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+                }
+            }
+
+            // Dreno suave da Barreira do Infinito + expiração de formas/auras
+            if (CurrentTick < actor.InfinityBarrierUntilTick && CurrentTick % SimClock.TickRateHz == 0)
+            {
+                var drain = Math.Max(1, actor.InfinityEnergyDrainPerSec);
+                if (actor.PrimaryResource >= drain)
+                {
+                    actor.PrimaryResource -= drain;
+                }
+                else
+                {
+                    actor.InfinityBarrierUntilTick = 0;
+                    actor.ActivePersistentAuraUntilTick = 0;
+                    if (_grid.GetEntity(actor.EntityId) is { } ib)
+                        BroadcastActorAuraAndChannelState(actor, ib.Position, outbox);
+                }
+            }
+
+            if (actor.AnimePostFormExhaustPendingAtTick > 0 && CurrentTick >= actor.AnimePostFormExhaustPendingAtTick)
+            {
+                actor.AnimePostFormExhaustPendingAtTick = 0;
+                actor.ActiveSpeedEffectMultiplier = 0.55;
+                actor.ActiveSpeedEffectUntilTick = CurrentTick + (ulong)Math.Max(20, actor.AnimePostFormExhaustDurationTicks);
+                if (_grid.GetEntity(actor.EntityId) is { } eb)
+                    BroadcastActorAuraAndChannelState(actor, eb.Position, outbox);
+            }
+
+            if (actor.ActivePersistentAuraUntilTick > 0 && CurrentTick >= actor.ActivePersistentAuraUntilTick)
+            {
+                actor.ActivePersistentAuraUntilTick = 0;
+                actor.ActivePersistentAuraAssetId = null;
+                if (_grid.GetEntity(actor.EntityId) is { } ab)
+                    BroadcastActorAuraAndChannelState(actor, ab.Position, outbox);
+            }
+        }
+
+        // 2. Orbes / Ondas móveis (Roxo Imaginário, Tríade: Papel)
+        for (var i = _animeMovingOrbs.Count - 1; i >= 0; i--)
+        {
+            var orb = _animeMovingOrbs[i];
+            if (CurrentTick < orb.NextStepTick)
+                continue;
+
+            if (!_actors.TryGetValue(orb.CasterEntityId, out var caster) || caster.Hp <= 0)
+            {
+                _animeMovingOrbs.RemoveAt(i);
+                continue;
+            }
+
+            // Verifica se colidiu com parede fixa permanente (mas pulveriza paredes temporárias MagicWall!)
+            if (orb.Step.DestroysTemporaryWalls)
+            {
+                foreach (var t in ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orb.Step.RadiusSqm))
+                    DestroyTemporaryWallAtTile(t, outbox);
+            }
+
+            if (_grid.BlocksProjectiles(orb.CurrentTile))
+            {
+                _animeMovingOrbs.RemoveAt(i);
+                continue;
+            }
+
+            // Checa Barreira do Infinito de algum inimigo na frente do orbe!
+            var hitTiles = orb.Step.RadiusSqm > 0
+                ? ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orb.Step.RadiusSqm)
+                : [orb.CurrentTile];
+            var victims = new List<LiveActorState>();
+            CollectTargetsInTiles(caster, hitTiles, orb.IsOffensive, victims);
+
+            var stoppedByInfinity = false;
+            var dmg = ComputeChoreoDamage(caster, orb.Step.PotencyMultiplier * orb.PotencyAmplifier * 0.55);
+            foreach (var v in victims.Where(t => t.EntityId != caster.EntityId && t.Hp > 0))
+            {
+                if (CurrentTick < v.InfinityBarrierUntilTick && !orb.Step.DestroysTemporaryWalls)
+                {
+                    stoppedByInfinity = true;
+                    EmitInfinityRipple(v, outbox);
+                    continue;
+                }
+                if (orb.RecentlyHitAtStep.Add(v.EntityId))
+                {
+                    ApplyDamage(caster, v, dmg, orb.Step.Element, outbox);
+                    if (orb.Step.KnockbackSqm > 0 && v.Hp > 0)
+                        DisplaceEntityWithWallSlamCheck(v, (orb.DirX, orb.DirY), orb.Step.KnockbackSqm, outbox);
+                }
+            }
+
+            var nextTile = new TileCoord(orb.CurrentTile.X + orb.DirX, orb.CurrentTile.Y + orb.DirY, orb.CurrentTile.Z);
+            var rot = MathF.Atan2(orb.DirY, orb.DirX);
+            BroadcastToAoiPlayers(
+                orb.CurrentTile,
+                new SkillCinematicVfxPacket(
+                    orb.SkillId,
+                    orb.Step.VfxAssetId ?? "vfx_hollow_purple_orb",
+                    orb.Step.SecondaryVfxAssetId,
+                    VfxAnchorMode.MovingEntityOrOrb,
+                    orb.Step.BlendMode,
+                    orb.CurrentTile,
+                    nextTile,
+                    0,
+                    orb.Step.WorldScaleTiles,
+                    (ushort)(orb.StepIntervalTicks + 2),
+                    rot),
+                outbox);
+
+            orb.CurrentTile = nextTile;
+            orb.RemainingSteps--;
+            orb.NextStepTick = CurrentTick + orb.StepIntervalTicks;
+            if (orb.RemainingSteps <= 0 || stoppedByInfinity)
+                _animeMovingOrbs.RemoveAt(i);
+        }
+
+        // 3. Vórtices gravitacionais contínuos (Lapso: Singularidade Azul)
+        for (var i = _animeVortices.Count - 1; i >= 0; i--)
+        {
+            var vx = _animeVortices[i];
+            if (CurrentTick >= vx.ExpiresAtTick)
+            {
+                _animeVortices.RemoveAt(i);
+                continue;
+            }
+            if (CurrentTick < vx.NextPulseTick)
+                continue;
+
+            vx.NextPulseTick = CurrentTick + vx.PulseIntervalTicks;
+            if (!_actors.TryGetValue(vx.CasterEntityId, out var caster) || caster.Hp <= 0)
+            {
+                _animeVortices.RemoveAt(i);
+                continue;
+            }
+
+            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(vx.CenterTile, Math.Max(1, vx.Step.RadiusSqm));
+            var victims = new List<LiveActorState>();
+            CollectTargetsInTiles(caster, tiles, vx.IsOffensive, victims);
+            var dmg = ComputeChoreoDamage(caster, vx.Step.PotencyMultiplier * vx.PotencyAmplifier * 0.45);
+            foreach (var v in victims.Where(t => t.EntityId != caster.EntityId && t.Hp > 0))
+            {
+                if (_grid.GetEntity(v.EntityId) is { } vBody && vBody.Position != vx.CenterTile)
+                {
+                    var px = Math.Sign(vx.CenterTile.X - vBody.Position.X);
+                    var py = Math.Sign(vx.CenterTile.Y - vBody.Position.Y);
+                    DisplaceEntityAlongVector(v, (px, py), 1, outbox);
+                }
+                ApplyDamage(caster, v, dmg, vx.Step.Element, outbox);
+            }
+        }
+
+        // 4. Detonações atrasadas ancoradas ao corpo (Punho Divergente)
+        for (var i = _animeDelayedBlasts.Count - 1; i >= 0; i--)
+        {
+            var db = _animeDelayedBlasts[i];
+            if (CurrentTick < db.DetonateAtTick)
+                continue;
+            _animeDelayedBlasts.RemoveAt(i);
+
+            if (!_actors.TryGetValue(db.CasterEntityId, out var caster) ||
+                !_actors.TryGetValue(db.TargetEntityId, out var target) ||
+                target.Hp <= 0 ||
+                _grid.GetEntity(target.EntityId) is not { } tBody)
+                continue;
+
+            var dmg = ComputeChoreoDamage(caster, db.Step.PotencyMultiplier * db.PotencyAmplifier);
+            ApplyDamage(caster, target, dmg, db.Step.Element, outbox);
+            if (db.Step.StunDurationMs > 0 && target.Hp > 0)
+                ApplyAnimeStun(target, db.Step.StunDurationMs);
+            if (db.Step.KnockbackSqm > 0 && target.Hp > 0 && _grid.GetEntity(caster.EntityId) is { } cBody)
+            {
+                var kx = Math.Sign(tBody.Position.X - cBody.Position.X);
+                var ky = Math.Sign(tBody.Position.Y - cBody.Position.Y);
+                if (kx == 0 && ky == 0) (kx, ky) = cBody.Facing.ToDelta();
+                DisplaceEntityAlongVector(target, (kx, ky), db.Step.KnockbackSqm, outbox);
+            }
+
+            EmitCinematicVfx(db.SkillId, db.Step, tBody.Position, tBody.Position, target.EntityId, SimClock.MsToTicks(Math.Max(300, db.Step.DurationMs)), 0f, outbox);
+            BroadcastToAoiPlayers(
+                tBody.Position,
+                new CinematicImpactEventPacket(tBody.Position, 45, ScreenFlashMode.None, 0, db.Step.CameraShakePx, db.Step.CameraShakeDurationMs),
+                outbox);
+        }
+
+        // 5. Sequências rápidas multi-hit (Clivar 4 cortes / Rajada de 3 Cartas)
+        for (var i = _animeRapidSequences.Count - 1; i >= 0; i--)
+        {
+            var seq = _animeRapidSequences[i];
+            if (CurrentTick < seq.NextHitTick)
+                continue;
+
+            if (!_actors.TryGetValue(seq.CasterEntityId, out var caster) || caster.Hp <= 0 || _grid.GetEntity(caster.EntityId) is not { } cBody)
+            {
+                _animeRapidSequences.RemoveAt(i);
+                continue;
+            }
+
+            if (seq.Step.Kind == ChoreographyStepKind.RapidMultiHitWeb)
+            {
+                if (_actors.TryGetValue(seq.TargetEntityId, out var target) && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tBody && tBody.Position.IsSameFloor(cBody.Position))
+                {
+                    // Clivar adapta o dano à resistência e vida máxima do alvo!
+                    var adaptiveBonus = Math.Min(120, target.MaxHp / 30 + target.BaseDefense * 2);
+                    var dmg = ComputeChoreoDamage(caster, seq.Step.PotencyMultiplier * seq.PotencyAmplifier) + adaptiveBonus;
+                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox);
+                    EmitCinematicVfx(seq.SkillId, seq.Step, tBody.Position, tBody.Position, target.EntityId, 6, 0f, outbox);
+                }
+            }
+            else if (seq.Step.Kind == ChoreographyStepKind.RapidCardVolley)
+            {
+                var target = seq.TargetEntityId != 0 ? _actors.GetValueOrDefault(seq.TargetEntityId) : null;
+                var endTile = target is not null && _grid.GetEntity(target.EntityId) is { } tb && tb.Position.IsSameFloor(cBody.Position)
+                    ? tb.Position
+                    : seq.FallbackTile;
+                var rot = MathF.Atan2(endTile.Y - cBody.Position.Y, endTile.X - cBody.Position.X);
+                BroadcastToAoiPlayers(
+                    cBody.Position,
+                    new SkillCinematicVfxPacket(seq.SkillId, seq.Step.VfxAssetId ?? "vfx_shu_cards_fan", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, cBody.Position, endTile, 0, seq.Step.WorldScaleTiles, 5, rot),
+                    outbox);
+
+                if (target is not null && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tb2 && tb2.Position.IsSameFloor(cBody.Position))
+                {
+                    // +45% bônus se o alvo estiver preso no Fio Elástico!
+                    var isTethered = _animeTethers.Any(t => t.SourceEntityId == caster.EntityId && t.TargetEntityId == target.EntityId && CurrentTick < t.ExpiresAtTick);
+                    var dmg = ComputeChoreoDamage(caster, seq.Step.PotencyMultiplier * seq.PotencyAmplifier * (isTethered ? 1.45 : 1.0));
+                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox);
+                }
+            }
+
+            seq.RemainingHits--;
+            seq.NextHitTick = CurrentTick + seq.IntervalTicks;
+            if (seq.RemainingHits <= 0)
+                _animeRapidSequences.RemoveAt(i);
+        }
+
+        // 6. Domínios Anime ativos (Vazio Ilimitado + Santuário Malevolente)
+        var domainListChanged = false;
+        for (var i = _animeDomains.Count - 1; i >= 0; i--)
+        {
+            var dom = _animeDomains[i];
+            if (CurrentTick >= dom.ExpiresAtTick || !_actors.TryGetValue(dom.OwnerEntityId, out var owner) || owner.Hp <= 0)
+            {
+                _animeDomains.RemoveAt(i);
+                domainListChanged = true;
+                continue;
+            }
+
+            if (CurrentTick < dom.NextBehaviorTick)
+                continue;
+
+            dom.NextBehaviorTick = CurrentTick + Math.Max((ushort)3, SimClock.MsToTicks(Math.Max(150, dom.Spec.TickIntervalMs)));
+            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(dom.Center, dom.Spec.RadiusSqm);
+            var victims = new List<LiveActorState>();
+            CollectTargetsInTiles(owner, tiles, isOffensive: true, victims);
+            var tickDmg = ComputeChoreoDamage(owner, dom.Spec.TickPotencyMultiplier * dom.PotencyAmplifier);
+
+            foreach (var v in victims.Where(t => t.EntityId != owner.EntityId && t.Hp > 0))
+            {
+                var hasCountermeasure = v.ActiveDomainCountermeasure != DomainCountermeasureKind.None && CurrentTick < v.DomainCountermeasureUntilTick;
+                if (hasCountermeasure)
+                    continue;
+
+                if (dom.Spec.ParalyzesNonImmuneEnemies)
+                {
+                    // Vazio Ilimitado: paralisia sensorial absoluta contínua dentro do domínio!
+                    v.MovementLockedUntilTick = Math.Max(v.MovementLockedUntilTick, CurrentTick + 14);
+                }
+
+                ApplyDamage(owner, v, tickDmg, dom.Spec.TickElement, outbox, allowParry: false, isDomainSureHit: true);
+
+                if (dom.Spec.RainOfSlashesPerTick && _grid.GetEntity(v.EntityId) is { } vb)
+                {
+                    BroadcastToAoiPlayers(
+                        vb.Position,
+                        new SkillCinematicVfxPacket(
+                            dom.SkillId,
+                            dom.Spec.TickSlashVfxAssetId ?? "vfx_dismantle_slashes",
+                            null,
+                            VfxAnchorMode.AttachedToActor,
+                            VfxBlendMode.Additive,
+                            vb.Position,
+                            vb.Position,
+                            v.EntityId,
+                            2.2f,
+                            5),
+                        outbox);
+                }
+            }
+        }
+        if (domainListChanged || (_animeDomains.Count > 0 && CurrentTick % 10 == 0))
+        {
+            var refTile = _animeDomains.Count > 0 ? _animeDomains[0].Center : new TileCoord(0, 0, 0);
+            BroadcastActiveDomainsSnapshot(refTile, outbox);
+        }
+
+        // 7. Elásticos vivos (Goma Elástica)
+        var tetherChanged = false;
+        for (var i = _animeTethers.Count - 1; i >= 0; i--)
+        {
+            var t = _animeTethers[i];
+            if (CurrentTick >= t.ExpiresAtTick ||
+                !_actors.TryGetValue(t.SourceEntityId, out var src) || src.Hp <= 0 ||
+                !_actors.TryGetValue(t.TargetEntityId, out var tgt) || tgt.Hp <= 0 ||
+                _grid.GetEntity(src.EntityId) is not { } sBody ||
+                _grid.GetEntity(tgt.EntityId) is not { } tBody ||
+                !sBody.Position.IsSameFloor(tBody.Position) ||
+                sBody.Position.ChebyshevDistance2D(tBody.Position) > t.Spec.MaxRangeSqm)
+            {
+                _animeTethers.RemoveAt(i);
+                tetherChanged = true;
+            }
+            else
+            {
+                t.FallbackTile = tBody.Position;
+            }
+        }
+        if (tetherChanged || (_animeTethers.Count > 0 && CurrentTick % 6 == 0))
+        {
+            var refTile = _animeTethers.Count > 0 ? _animeTethers[0].FallbackTile : new TileCoord(0, 0, 0);
+            BroadcastActiveTethersSnapshot(refTile, outbox);
+        }
+
+        // 8. Clones holográficos (Textura Enganosa)
+        for (var i = _animeDecoys.Count - 1; i >= 0; i--)
+        {
+            var dec = _animeDecoys[i];
+            if (CurrentTick >= dec.ExpiresAtTick || !_actors.TryGetValue(dec.OwnerEntityId, out var owner) || owner.Hp <= 0)
+            {
+                _animeDecoys.RemoveAt(i);
+                continue;
+            }
+
+            var triggerTiles = ActiveSpatialDomain.GetCircularAreaTiles(dec.Position, 1);
+            var nearby = new List<LiveActorState>();
+            CollectTargetsInTiles(owner, triggerTiles, isOffensive: true, nearby);
+            if (nearby.Any(v => v.EntityId != owner.EntityId && v.Hp > 0))
+            {
+                var dmg = ComputeChoreoDamage(owner, dec.Step.PotencyMultiplier * dec.PotencyAmplifier);
+                foreach (var v in nearby.Where(t => t.EntityId != owner.EntityId && t.Hp > 0))
+                    ApplyDamage(owner, v, dmg, dec.Step.Element, outbox);
+                EmitCinematicVfx("elastico_textura_enganosa", dec.Step, dec.Position, dec.Position, 0, 12, 0f, outbox);
+                _animeDecoys.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Interceptação da Barreira do Infinito (Gojo) e Contra-Ataque Automático do Redemoinho (Killua Godspeed)
+    /// chamado antes do dano em ApplyDamage! Retorna true se o ataque foi completamente bloqueado pelo Infinito.
+    /// </summary>
+    private bool TryHandleAnimeDefenseHooks(
+        LiveActorState attacker,
+        LiveActorState defender,
+        bool isDomainSureHit,
+        List<OutboundEnvelope> outbox)
+    {
+        // 1. Barreira Assintótica (Infinito): para qualquer ataque não-domínio antes do contato!
+        if (!isDomainSureHit && attacker.EntityId != defender.EntityId && CurrentTick < defender.InfinityBarrierUntilTick)
+        {
+            EmitInfinityRipple(defender, outbox);
+            if (_grid.GetEntity(defender.EntityId) is { } dBody)
+            {
+                BroadcastToAoiPlayers(
+                    dBody.Position,
+                    new CombatHitEventPacket(attacker.EntityId, defender.EntityId, dBody.Position, 0, IsHeal: false, IsCritical: false, (byte)DamageElement.Astral, defender.Hp, defender.MaxHp),
+                    outbox);
+            }
+            return true;
+        }
+
+        // 2. Velocidade Relâmpago — Redemoinho Automático (Killua): contra-ataca instantaneamente quem tentar atacar!
+        if (attacker.EntityId != defender.EntityId &&
+            CurrentTick < defender.GodspeedUntilTick &&
+            CurrentTick >= defender.WhirlwindCounterIcdUntilTick &&
+            _grid.GetEntity(defender.EntityId) is { } defBody &&
+            _grid.GetEntity(attacker.EntityId) is { } atkBody &&
+            defBody.Position.IsSameFloor(atkBody.Position) &&
+            defBody.Position.ChebyshevDistance2D(atkBody.Position) <= 2)
+        {
+            defender.WhirlwindCounterIcdUntilTick = CurrentTick + 15; // 0.75s ICD
+            var counterDmg = ComputeChoreoDamage(defender, 1.85);
+            ApplyDamage(defender, attacker, counterDmg, DamageElement.Voltaic, outbox, allowParry: false);
+            if (attacker.Hp > 0)
+                ApplyAnimeStun(attacker, 550);
+            BroadcastToAoiPlayers(
+                atkBody.Position,
+                new SkillCinematicVfxPacket(
+                    "relampago_velocidade_divina",
+                    defender.GodspeedCounterVfxAssetId ?? "vfx_whirlwind_counter",
+                    null,
+                    VfxAnchorMode.AttachedToActor,
+                    VfxBlendMode.Additive,
+                    atkBody.Position,
+                    atkBody.Position,
+                    attacker.EntityId,
+                    2.6f,
+                    8),
+                outbox);
+        }
+
+        return false;
+    }
+
+    private void ApplyAnimePersistentAura(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        AnimePersistentAuraSpec aura,
+        List<OutboundEnvelope> outbox)
+    {
+        var durTicks = SimClock.MsToTicks(Math.Max(1000, aura.DurationMs));
+        actor.ActivePersistentAuraAssetId = aura.AuraAssetId;
+        actor.ActivePersistentAuraUntilTick = Math.Max(actor.ActivePersistentAuraUntilTick, CurrentTick + durTicks);
+        if (aura.GrantsZoneState)
+            actor.AnimeZoneUntilTick = Math.Max(actor.AnimeZoneUntilTick, CurrentTick + durTicks);
+        if (aura.GrantsWhirlwindCounter)
+        {
+            actor.GodspeedUntilTick = Math.Max(actor.GodspeedUntilTick, CurrentTick + durTicks);
+            actor.GodspeedCounterVfxAssetId = aura.CounterVfxAssetId ?? "vfx_whirlwind_counter";
+        }
+        if (aura.SpeedMultiplier > 1.0)
+        {
+            actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, aura.SpeedMultiplier);
+            actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
+        }
+        if (aura.OutputDamageMultiplier > 1.0)
+        {
+            actor.AnimeOutputDamageMultiplier = Math.Max(actor.AnimeOutputDamageMultiplier, aura.OutputDamageMultiplier);
+            actor.AnimeOutputDamageMultiplierUntilTick = Math.Max(actor.AnimeOutputDamageMultiplierUntilTick, CurrentTick + durTicks);
+        }
+        if (aura.PostExpiryExhaustMs > 0)
+        {
+            actor.AnimePostFormExhaustPendingAtTick = CurrentTick + durTicks;
+            actor.AnimePostFormExhaustDurationTicks = SimClock.MsToTicks(aura.PostExpiryExhaustMs);
+        }
+        BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+    }
+
+    private void ApplyWallSlamKnockbackToVictim(
+        LiveActorState caster,
+        SpatialEntityBody casterBody,
+        LiveActorState victim,
+        ChoreographyStepSpec step,
+        double potencyAmplifier,
+        List<OutboundEnvelope> outbox)
+    {
+        if (_grid.GetEntity(victim.EntityId) is not { } vBody)
+            return;
+
+        var kx = Math.Sign(vBody.Position.X - casterBody.Position.X);
+        var ky = Math.Sign(vBody.Position.Y - casterBody.Position.Y);
+        if (kx == 0 && ky == 0) (kx, ky) = casterBody.Facing.ToDelta();
+
+        var hitWall = step.KnockbackSqm > 0 && DisplaceEntityWithWallSlamCheck(victim, (kx, ky), step.KnockbackSqm, outbox);
+        if (hitWall)
+        {
+            var bonusDmg = ComputeChoreoDamage(caster, step.PotencyMultiplier * potencyAmplifier * Math.Max(0.4, step.WallSlamBonusMultiplier - 1.0));
+            ApplyDamage(caster, victim, bonusDmg, step.Element, outbox, allowParry: false);
+            if (step.WallSlamStunMs > 0 && victim.Hp > 0)
+                ApplyAnimeStun(victim, step.WallSlamStunMs);
+        }
+        else if (step.StunDurationMs > 0 && victim.Hp > 0)
+        {
+            ApplyAnimeStun(victim, step.StunDurationMs);
+        }
+    }
+
+    private bool DisplaceEntityWithWallSlamCheck(LiveActorState entity, (int Dx, int Dy) dirVec, int maxSteps, List<OutboundEnvelope> outbox)
+    {
+        if (dirVec.Dx == 0 && dirVec.Dy == 0)
+            return false;
+
+        var body = _grid.GetEntity(entity.EntityId);
+        if (body is null)
+            return false;
+
+        var start = body.Position;
+        var current = start;
+        var slammed = false;
+
+        for (var s = 0; s < Math.Clamp(maxSteps, 1, 8); s++)
+        {
+            var next = new TileCoord(current.X + dirVec.Dx, current.Y + dirVec.Dy, current.Z);
+            if (_grid.IsProtectionZone(next) != _grid.IsProtectionZone(start))
+                break;
+
+            if (_grid.TryTeleportEntity(entity.EntityId, next))
+            {
+                current = next;
+            }
+            else
+            {
+                slammed = true;
+                break;
+            }
+        }
+
+        if (current != start)
+        {
+            _aoi.Upsert(entity.EntityId, current);
+            var facing = GridDirectionExtensions.FromVector(dirVec.Dx, dirVec.Dy, body.Facing);
+            BroadcastToAoiPlayers(current, new EntityStepPacket(entity.EntityId, start, current, facing, 2), outbox);
+            if (IsHumanPlayer(entity))
+            {
+                SendViewportIfMovedFar(entity, current, force: false, outbox);
+                SyncObserverAoi(entity, outbox);
+            }
+        }
+        return slammed;
+    }
+
+    private void PushAwayFromCenter(LiveActorState victim, TileCoord center, int steps, List<OutboundEnvelope> outbox)
+    {
+        if (_grid.GetEntity(victim.EntityId) is not { } vb)
+            return;
+        var dx = Math.Sign(vb.Position.X - center.X);
+        var dy = Math.Sign(vb.Position.Y - center.Y);
+        if (dx == 0 && dy == 0) (dx, dy) = (0, 1);
+        DisplaceEntityWithWallSlamCheck(victim, (dx, dy), steps, outbox);
+    }
+
+    private void TryDashAdjacentToTarget(LiveActorState actor, SpatialEntityBody casterBody, TileCoord targetPos, List<OutboundEnvelope> outbox)
+    {
+        if (!casterBody.Position.IsSameFloor(targetPos) || casterBody.Position.ChebyshevDistance2D(targetPos) <= 1)
+            return;
+
+        var dx = Math.Sign(casterBody.Position.X - targetPos.X);
+        var dy = Math.Sign(casterBody.Position.Y - targetPos.Y);
+        TileCoord[] candidates =
+        [
+            new(targetPos.X + dx, targetPos.Y + dy, targetPos.Z),
+            new(targetPos.X + dx, targetPos.Y, targetPos.Z),
+            new(targetPos.X, targetPos.Y + dy, targetPos.Z),
+            new(targetPos.X - 1, targetPos.Y, targetPos.Z),
+            new(targetPos.X + 1, targetPos.Y, targetPos.Z),
+            new(targetPos.X, targetPos.Y - 1, targetPos.Z),
+            new(targetPos.X, targetPos.Y + 1, targetPos.Z)
+        ];
+
+        var from = casterBody.Position;
+        foreach (var cand in candidates)
+        {
+            if (_grid.IsProtectionZone(cand) != _grid.IsProtectionZone(from))
+                continue;
+            if (_grid.TryTeleportEntity(actor.EntityId, cand))
+            {
+                _aoi.Upsert(actor.EntityId, cand);
+                var facing = GridDirectionExtensions.FromVector(targetPos.X - cand.X, targetPos.Y - cand.Y, casterBody.Facing);
+                BroadcastToAoiPlayers(cand, new EntityStepPacket(actor.EntityId, from, cand, facing, 1), outbox);
+                if (IsHumanPlayer(actor))
+                {
+                    SendViewportIfMovedFar(actor, cand, force: false, outbox);
+                    SyncObserverAoi(actor, outbox);
+                }
+                return;
+            }
+        }
+    }
+
+    private void TryLeapNearTile(LiveActorState actor, SpatialEntityBody casterBody, TileCoord targetPos, List<OutboundEnvelope> outbox)
+    {
+        if (!casterBody.Position.IsSameFloor(targetPos))
+            return;
+        var from = casterBody.Position;
+        if (_grid.IsProtectionZone(targetPos) == _grid.IsProtectionZone(from) && _grid.TryTeleportEntity(actor.EntityId, targetPos))
+        {
+            _aoi.Upsert(actor.EntityId, targetPos);
+            var facing = GridDirectionExtensions.FromVector(targetPos.X - from.X, targetPos.Y - from.Y, casterBody.Facing);
+            BroadcastToAoiPlayers(targetPos, new EntityStepPacket(actor.EntityId, from, targetPos, facing, 2), outbox);
+            if (IsHumanPlayer(actor))
+            {
+                SendViewportIfMovedFar(actor, targetPos, force: false, outbox);
+                SyncObserverAoi(actor, outbox);
+            }
+            return;
+        }
+        TryDashAdjacentToTarget(actor, casterBody, targetPos, outbox);
+    }
+
+    private void DestroyTemporaryWallAtTile(TileCoord tile, List<OutboundEnvelope> outbox)
+    {
+        var idx = _temporaryWalls.FindIndex(w => w.Coord == tile);
+        if (idx < 0)
+            return;
+        var wall = _temporaryWalls[idx];
+        _temporaryWalls.RemoveAt(idx);
+        _grid.SetTerrain(wall.Coord, wall.OriginalTerrain);
+        RefreshViewportForNearbyPlayers(wall.Coord, outbox);
+    }
+
+    private int ComputeChoreoDamage(LiveActorState caster, double potencyMultiplier)
+    {
+        var formMult = CurrentTick < caster.AnimeOutputDamageMultiplierUntilTick
+            ? Math.Max(1.0, caster.AnimeOutputDamageMultiplier)
+            : 1.0;
+        var treeMult = 1.0 + caster.TreeDamageMultiplierBonus + caster.AttributeDamageMultiplierBonus;
+        return Math.Max(8, (int)Math.Round(caster.BaseAttackPower * Math.Max(0.2, potencyMultiplier) * formMult * treeMult));
+    }
+
+    private void ApplyAnimeStun(LiveActorState target, int durationMs)
+    {
+        if (target.IsTrainingDummy || target.IsNpc)
+            return;
+        var ticks = SimClock.MsToTicks(Math.Max(150, durationMs));
+        target.MovementLockedUntilTick = Math.Max(target.MovementLockedUntilTick, CurrentTick + ticks);
+    }
+
+    private void EmitInfinityRipple(LiveActorState defender, List<OutboundEnvelope> outbox)
+    {
+        if (_grid.GetEntity(defender.EntityId) is not { } dBody)
+            return;
+        BroadcastToAoiPlayers(
+            dBody.Position,
+            new SkillCinematicVfxPacket(
+                "infinito_barreira_assintotica",
+                "vfx_infinity_dome",
+                null,
+                VfxAnchorMode.AttachedToActor,
+                VfxBlendMode.Additive,
+                dBody.Position,
+                dBody.Position,
+                defender.EntityId,
+                2.8f,
+                8),
+            outbox);
+    }
+
+    private void EmitCinematicVfx(
+        string skillId,
+        ChoreographyStepSpec step,
+        TileCoord origin,
+        TileCoord target,
+        ulong anchorEntityId,
+        ushort durationTicks,
+        float rotRad,
+        List<OutboundEnvelope> outbox)
+    {
+        if (string.IsNullOrWhiteSpace(step.VfxAssetId))
+            return;
+        BroadcastToAoiPlayers(
+            origin,
+            new SkillCinematicVfxPacket(
+                skillId,
+                step.VfxAssetId,
+                step.SecondaryVfxAssetId,
+                step.AnchorMode,
+                step.BlendMode,
+                origin,
+                target,
+                anchorEntityId,
+                step.WorldScaleTiles,
+                Math.Max((ushort)4, durationTicks),
+                rotRad),
+            outbox);
+    }
+
+    private void BroadcastActorAuraAndChannelState(LiveActorState actor, TileCoord pos, List<OutboundEnvelope> outbox)
+    {
+        var auras = new List<string>();
+        if (CurrentTick < actor.ActivePersistentAuraUntilTick && !string.IsNullOrWhiteSpace(actor.ActivePersistentAuraAssetId))
+            auras.Add(actor.ActivePersistentAuraAssetId);
+        if (CurrentTick < actor.GodspeedUntilTick && !auras.Contains("vfx_godspeed_aura"))
+            auras.Add("vfx_godspeed_aura");
+
+        var ch = actor.ActiveChannel;
+        var prog = 0f;
+        if (ch is not null && ch.CompletesAtTick > ch.StartedTick)
+            prog = Math.Clamp((float)(CurrentTick - ch.StartedTick) / (ch.CompletesAtTick - ch.StartedTick), 0f, 1f);
+
+        BroadcastToAoiPlayers(
+            pos,
+            new ActorAuraAndChannelSyncPacket(
+                actor.EntityId,
+                ch?.Skill.Id,
+                prog,
+                ch?.ChannelVfxAssetId,
+                auras,
+                HasAfterimageTrail: CurrentTick < actor.GodspeedUntilTick,
+                HasInfinityBarrier: CurrentTick < actor.InfinityBarrierUntilTick,
+                InZoneState: CurrentTick < actor.AnimeZoneUntilTick),
+            outbox);
+    }
+
+    private void BroadcastActiveDomainsSnapshot(TileCoord refPos, List<OutboundEnvelope> outbox)
+    {
+        var entries = new List<ActiveDomainWireEntry>(_animeDomains.Count);
+        foreach (var d in _animeDomains)
+        {
+            if (CurrentTick >= d.ExpiresAtTick) continue;
+            entries.Add(new ActiveDomainWireEntry(
+                d.OwnerEntityId,
+                d.SkillId,
+                d.Spec.DomainThemeId,
+                d.Spec.CenterpieceAssetId,
+                d.Spec.BackdropAssetId,
+                d.Center,
+                (byte)Math.Clamp(d.Spec.RadiusSqm, 1, 12),
+                (ushort)Math.Min(ushort.MaxValue, d.ExpiresAtTick - CurrentTick),
+                d.TotalDurationTicks,
+                d.Spec.PrimaryColorHex));
+        }
+
+        var pkt = new ActiveDomainSyncPacket(entries);
+        foreach (var player in _actors.Values.Where(IsHumanPlayer))
+            outbox.Add(new OutboundEnvelope(player.EntityId, pkt));
+    }
+
+    private void BroadcastActiveTethersSnapshot(TileCoord refPos, List<OutboundEnvelope> outbox)
+    {
+        var entries = new List<ActiveTetherWireEntry>(_animeTethers.Count);
+        foreach (var t in _animeTethers)
+        {
+            if (CurrentTick >= t.ExpiresAtTick) continue;
+            entries.Add(new ActiveTetherWireEntry(
+                t.SourceEntityId,
+                t.TargetEntityId,
+                t.FallbackTile,
+                t.Spec.ColorHex,
+                t.Spec.StyleKind,
+                (ushort)Math.Min(ushort.MaxValue, t.ExpiresAtTick - CurrentTick)));
+        }
+
+        var pkt = new ActiveTetherSyncPacket(entries);
+        foreach (var player in _actors.Values.Where(IsHumanPlayer))
+            outbox.Add(new OutboundEnvelope(player.EntityId, pkt));
+    }
+}

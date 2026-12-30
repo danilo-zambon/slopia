@@ -65,27 +65,15 @@ public sealed class StudioWebPhase2InspectionTests
 
             // 1. Metadata de filtros (animes, árvores, individualidades, raridades, mecânicas)
             var meta = await client.GetFromJsonAsync<JsonElement>("/api/catalog/metadata");
-            Assert.True(meta.GetProperty("animes").GetArrayLength() >= 18);
-            Assert.True(meta.GetProperty("trees").GetArrayLength() >= 8);
+            Assert.True(meta.GetProperty("trees").GetArrayLength() >= 6);
             Assert.True(meta.GetProperty("rarities").GetArrayLength() >= 7);
 
-            // 2. Filtro combinado por anime = jjk
-            var jjkList = await client.GetFromJsonAsync<JsonElement>("/api/skills?anime=jjk");
-            Assert.True(jjkList.GetProperty("total").GetInt32() >= 3);
-            foreach (var item in jjkList.GetProperty("items").EnumerateArray())
-                Assert.Equal("jjk", item.GetProperty("workCode").GetString());
-
-            // 3. Ficha completa da skill reaper_roulette_arsenal (Kaito — HxH)
-            var detail = await client.GetFromJsonAsync<JsonElement>("/api/skills/reaper_roulette_arsenal");
-            Assert.Equal("reaper_roulette_arsenal", detail.GetProperty("skillId").GetString());
+            // 2. Ficha completa da skill infinito_roxo_imaginario
+            var detail = await client.GetFromJsonAsync<JsonElement>("/api/skills/infinito_roxo_imaginario");
+            Assert.Equal("infinito_roxo_imaginario", detail.GetProperty("skillId").GetString());
             Assert.False(string.IsNullOrWhiteSpace(detail.GetProperty("name").GetString()));
             Assert.False(string.IsNullOrWhiteSpace(detail.GetProperty("description").GetString()));
             Assert.True(detail.GetProperty("requiresIndividualApproval").GetBoolean());
-
-            // Referência privada presente apenas no Studio
-            var privRef = detail.GetProperty("privateReference");
-            Assert.Equal("hxh", privRef.GetProperty("workCode").GetString());
-            Assert.Contains("Kaito", privRef.GetProperty("characterName").GetString()!, StringComparison.OrdinalIgnoreCase);
 
             // Parecer automático (diversão, fidelidade, alertas, simulação)
             var autoReview = detail.GetProperty("autoReview");

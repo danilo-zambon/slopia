@@ -1,4 +1,4 @@
-[
+﻿[
     {
         "id":  "relic_inverted_null_spear",
         "nameKey":  "item.relic_inverted_null_spear.name",
@@ -22,11 +22,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Legendary",
-        "itemSkillPoolIds":  [
-                                 "itm_null_edge_pierce",
-                                 "itm_soul_sunder_arc",
-                                 "itm_chain_whip_flurry"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  true,
         "synergyTags":  [
                             "antimagia",
@@ -57,11 +53,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Legendary",
-        "itemSkillPoolIds":  [
-                                 "itm_judgment_bind_chain",
-                                 "itm_dowsing_ward_pulse",
-                                 "itm_vow_shackle_drain"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  true,
         "synergyTags":  [
                             "voto",
@@ -92,11 +84,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Legendary",
-        "itemSkillPoolIds":  [
-                                 "itm_antimagic_rift_cleave",
-                                 "itm_absorbed_slash_release",
-                                 "itm_causality_severance_wave"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  true,
         "synergyTags":  [
                             "antimagia",
@@ -127,11 +115,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Legendary",
-        "itemSkillPoolIds":  [
-                                 "itm_lunar_edge_crescent",
-                                 "itm_mirror_mist_feint",
-                                 "itm_soul_furnace_nova"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  true,
         "synergyTags":  [
                             "lamina",
@@ -162,11 +146,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Legendary",
-        "itemSkillPoolIds":  [
-                                 "itm_sovereign_bleed_flurry",
-                                 "itm_shadow_blink_lunge",
-                                 "itm_executioner_fang_rend"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "sombra",
@@ -196,10 +176,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_modulo_phase_shift",
-                                 "itm_prism_rebound_lance"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "astral",
@@ -229,10 +206,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_iron_slayer_cleave",
-                                 "itm_crimson_plate_frenzy"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "impacto",
@@ -262,10 +236,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_solar_halo_arc",
-                                 "itm_ember_step_parry"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "queimando",
@@ -295,10 +266,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_sovereign_pressure_wave",
-                                 "itm_gale_horizon_slash"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "impacto",
@@ -328,10 +296,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_arcane_pierce_beam",
-                                 "itm_hexagonal_mana_aegis"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "barreira",
@@ -361,10 +326,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_fate_pierce_counter",
-                                 "itm_phantom_tempo_barrage"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "crono",
@@ -394,10 +356,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Epic",
-        "itemSkillPoolIds":  [
-                                 "itm_predator_veil_absorb",
-                                 "itm_tempest_barrier_burst"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "barreira",
@@ -427,9 +386,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_sealed_kunai_flash"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "marcado",
@@ -459,9 +416,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_serrated_rev_shred"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "sangramento",
@@ -491,9 +446,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_kinetic_recoil_dash"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "choque",
@@ -523,9 +476,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_pure_brawn_shockstomp"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "impacto"
@@ -554,9 +505,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_arcana_tempo_disrupt"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "antimagia",
@@ -586,9 +535,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_ignition_thorn_surge"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "queimando",
@@ -618,9 +565,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_talisman_ward_snap"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "barreira",
@@ -650,9 +595,7 @@
         "runeRangeSqm":  0,
         "defenseMaterialTag":  "metal_plate",
         "rarity":  "Rare",
-        "itemSkillPoolIds":  [
-                                 "itm_conjured_book_spark"
-                             ],
+        "itemSkillPoolIds": [],
         "bossExclusive":  false,
         "synergyTags":  [
                             "choque",
@@ -660,3 +603,8 @@
                         ]
     }
 ]
+
+
+
+
+

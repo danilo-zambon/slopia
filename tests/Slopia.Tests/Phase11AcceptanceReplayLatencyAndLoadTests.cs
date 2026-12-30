@@ -147,7 +147,7 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
             // - Primeiro CharlieRogue desfere ataque não provocado (umbral_lance_bolt, alcance 5 sqm) contra AlphaHero -> ganha marca de agressor [!] visível nos HUDs!
             // - Em seguida AlphaHero (Ofensivo + Chase) e BravoHero (Runa via Crosshair) revidam em legítima defesa sem receber marca!
             await clientC.SendAsync(new SetTargetIntentPacket(hudA.SelfEntityId));
-            await clientC.SendAsync(new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.West, hudA.SelfEntityId, null));
+            await clientC.SendAsync(new UseSkillIntentPacket("santuario_desmantelar", GridDirection.West, hudA.SelfEntityId, null));
             await PumpServerAndClientsAsync(16, tickSleepMs: 25);
 
             Assert.Equal(PvpAggressorMark.Aggressor, loop.GetActor(hudC.SelfEntityId)!.AggressorMark);
@@ -155,7 +155,7 @@ public sealed class Phase11AcceptanceReplayLatencyAndLoadTests
 
             await clientA.SendAsync(new SetCombatModesIntentPacket(FightStance.Offensive, ChaseMode.Chase));
             await clientA.SendAsync(new SetTargetIntentPacket(hudC.SelfEntityId));
-            await clientA.SendAsync(new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.East, hudC.SelfEntityId, null));
+            await clientA.SendAsync(new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, hudC.SelfEntityId, null));
 
             var targetCharliePos = loop.Grid.GetEntity(hudC.SelfEntityId)!.Position;
             hudB.ArmCrosshairForItem("frostfire_field_rune");

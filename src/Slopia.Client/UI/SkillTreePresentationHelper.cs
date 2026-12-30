@@ -884,15 +884,14 @@ public static class SkillTreePresentationHelper
             heroTileX = Math.Clamp(plan.HeroStart.X + boostT, 0f, plan.GridCols - 1f);
         }
 
-        var vfxSheet = sprites.GetProceduralSkillVfxSheet(skill.Visual);
-        var frameCount = Math.Max(1, vfxSheet.Width / 64);
+        var (vfxSheet, _, frameCount, vfxFw, vfxFh) = sprites.GetSkillVisualSheetAndFrame0(skill.Visual);
         var vfxPhaseStart = plan.Mode is SkillPreviewMode.PassiveOnDamageTaken or SkillPreviewMode.PassiveOnKillAoe or SkillPreviewMode.PassiveOnLowVitals or SkillPreviewMode.PassiveOnParry or SkillPreviewMode.GroundTrap
             ? 0.44f
             : 0.18f;
         var vfxActive = cycle >= vfxPhaseStart && cycle < 0.88f;
         var vfxNorm = Math.Clamp((cycle - vfxPhaseStart) / Math.Max(0.1f, 0.88f - vfxPhaseStart), 0f, 0.999f);
         var vfxFrame = Math.Clamp((int)(vfxNorm * frameCount), 0, frameCount - 1);
-        var vfxSrc = new Rectangle(vfxFrame * 64, 0, 64, 64);
+        var vfxSrc = new Rectangle(vfxFrame * vfxFw, 0, vfxFw, vfxFh);
 
         // 2. Desenha destaque sutil dos tiles de área / domínio circular ANTES das entidades
         if (vfxActive && plan.Mode == SkillPreviewMode.CircularDomain)
@@ -1155,9 +1154,9 @@ public static class SkillTreePresentationHelper
         DrawBox(sb, sprites, new Rectangle(bx, by, boxW, boxH), new Color(16, 18, 26, 244), catCol);
 
         // Ícone + Nome + Categoria (com quebra de linha estrita dentro de headerTextW)
-        var sheet = sprites.GetProceduralSkillVfxSheet(skill.Visual);
+        var (sheet, sheetSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(skill.Visual);
         DrawBox(sb, sprites, new Rectangle(bx + 10, by + 10, 42, 42), new Color(24, 28, 40), catCol);
-        sb.Draw(sheet, new Rectangle(bx + 13, by + 13, 36, 36), new Rectangle(0, 0, 64, 64), Color.White);
+        sb.Draw(sheet, new Rectangle(bx + 13, by + 13, 36, 36), sheetSrc0, Color.White);
 
         var hy = by + 10;
         foreach (var nl in nameLines)

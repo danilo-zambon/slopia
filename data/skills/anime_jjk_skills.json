@@ -1,0 +1,954 @@
+﻿[
+    {
+        "id":  "infinito_barreira_assintotica",
+        "nameKey":  "skill.infinito_barreira_assintotica.name",
+        "descriptionKey":  "skill.infinito_barreira_assintotica.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "SpecialGrade",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  4000,
+        "castTimeMs":  0,
+        "resourceCost":  18,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ShieldBarrier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.8,
+                            "element":  "Astral",
+                            "durationMs":  12000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#7DD3FC",
+                       "secondaryColorHex":  "#0284C7",
+                       "accentColorHex":  "#F0F9FF",
+                       "seed":  90001,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  0,
+                       "cameraShakeDurationMs":  0,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  90001
+                                 },
+                       "vfxAssetId":  "vfx_infinity_dome",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ToggleAsymptoticBarrier",
+                                               "durationMs":  12000,
+                                               "radiusSqm":  2,
+                                               "vfxAssetId":  "vfx_infinity_dome",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.4
+                                           }
+                                       ],
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_infinity_dome",
+                                                    "durationMs":  12000,
+                                                    "grantsInfinityBarrier":  true,
+                                                    "energyDrainPerSecond":  2
+                                                }
+                         }
+    },
+    {
+        "id":  "infinito_lapso_azul",
+        "nameKey":  "skill.infinito_lapso_azul.name",
+        "descriptionKey":  "skill.infinito_lapso_azul.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade1",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "radius_disc_5x5",
+        "rangeSqm":  7,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7000,
+        "castTimeMs":  200,
+        "resourceCost":  28,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.4,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "GravityVortex",
+                       "primaryColorHex":  "#0EA5E9",
+                       "secondaryColorHex":  "#1D4ED8",
+                       "accentColorHex":  "#A5F3FC",
+                       "seed":  90002,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  4,
+                       "cameraShakeDurationMs":  220,
+                       "sound":  {
+                                     "primarySfx":  "GravityPulse",
+                                     "pitchSemitones":  0,
+                                     "seed":  90002
+                                 },
+                       "vfxAssetId":  "vfx_blue_vortex",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_blue_vortex",
+                             "steps":  [
+                                           {
+                                               "kind":  "ContinuousGravityVortex",
+                                               "durationMs":  2000,
+                                               "intervalMs":  250,
+                                               "radiusSqm":  3,
+                                               "potencyMultiplier":  0.85,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_blue_vortex",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.6,
+                                               "cameraShakePx":  4,
+                                               "cameraShakeDurationMs":  220
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "infinito_reversao_vermelho",
+        "nameKey":  "skill.infinito_reversao_vermelho.name",
+        "descriptionKey":  "skill.infinito_reversao_vermelho.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "SemiSpecial",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "special",
+        "tileMaskId":  "wide_cone_5x4",
+        "rangeSqm":  6,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  9500,
+        "castTimeMs":  450,
+        "resourceCost":  38,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3.4,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#EF4444",
+                       "secondaryColorHex":  "#F43F5E",
+                       "accentColorHex":  "#FEF08A",
+                       "seed":  90003,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  8,
+                       "cameraShakeDurationMs":  320,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  90003,
+                                     "layerSfx":  "FlameWave"
+                                 },
+                       "vfxAssetId":  "vfx_red_repulsion",
+                       "anchorMode":  "DirectionalBeam",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_red_repulsion",
+                             "channelSpeechKey":  "speech.reversao_vermelho",
+                             "steps":  [
+                                           {
+                                               "kind":  "WallSlamKnockback",
+                                               "durationMs":  550,
+                                               "radiusSqm":  2,
+                                               "distanceSqm":  6,
+                                               "potencyMultiplier":  2.6,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "knockbackSqm":  5,
+                                               "wallSlamStunMs":  1300,
+                                               "wallSlamBonusMultiplier":  1.65,
+                                               "destroysTemporaryWalls":  true,
+                                               "vfxAssetId":  "vfx_red_repulsion",
+                                               "anchorMode":  "DirectionalBeam",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.8,
+                                               "hitstopMs":  60,
+                                               "flashMode":  "CrimsonDomainTint",
+                                               "flashDurationMs":  90,
+                                               "cameraShakePx":  9,
+                                               "cameraShakeDurationMs":  340
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "infinito_roxo_imaginario",
+        "nameKey":  "skill.infinito_roxo_imaginario.name",
+        "descriptionKey":  "skill.infinito_roxo_imaginario.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "SpecialGrade",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "special",
+        "tileMaskId":  null,
+        "rangeSqm":  10,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  22000,
+        "castTimeMs":  700,
+        "resourceCost":  70,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  16,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#A855F7",
+                       "secondaryColorHex":  "#EC4899",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  90004,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  12,
+                       "cameraShakeDurationMs":  500,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  90004,
+                                     "layerSfx":  "DomainHum"
+                                 },
+                       "vfxAssetId":  "vfx_hollow_purple_orb",
+                       "anchorMode":  "MovingEntityOrOrb",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_hollow_purple_orb",
+                             "channelSpeechKey":  "speech.roxo_imaginario",
+                             "steps":  [
+                                           {
+                                               "kind":  "ConvergeOrbs",
+                                               "delayMs":  0,
+                                               "durationMs":  300,
+                                               "vfxAssetId":  "vfx_blue_vortex",
+                                               "secondaryVfxAssetId":  "vfx_red_repulsion",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.6
+                                           },
+                                           {
+                                               "kind":  "MovingWaveProjectile",
+                                               "delayMs":  0,
+                                               "durationMs":  1200,
+                                               "intervalMs":  100,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  10,
+                                               "potencyMultiplier":  4.6,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "knockbackSqm":  3,
+                                               "destroysTemporaryWalls":  true,
+                                               "vfxAssetId":  "vfx_hollow_purple_orb",
+                                               "anchorMode":  "MovingEntityOrOrb",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.2,
+                                               "hitstopMs":  95,
+                                               "flashMode":  "CosmicVoidVignette",
+                                               "flashDurationMs":  180,
+                                               "cameraShakePx":  12,
+                                               "cameraShakeDurationMs":  480
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "infinito_dominio_vazio",
+        "nameKey":  "skill.infinito_dominio_vazio.name",
+        "descriptionKey":  "skill.infinito_dominio_vazio.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "SpatialDomain",
+        "exhaustGroupId":  "domain",
+        "tileMaskId":  null,
+        "rangeSqm":  6,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  45000,
+        "castTimeMs":  550,
+        "resourceCost":  85,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ExpandSpatialDomain",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.6,
+                            "element":  "Astral",
+                            "durationMs":  8000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  6,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "DomainBarrier",
+                       "primaryColorHex":  "#6366F1",
+                       "secondaryColorHex":  "#1E1B4B",
+                       "accentColorHex":  "#E0E7FF",
+                       "seed":  90005,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  10,
+                       "cameraShakeDurationMs":  450,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  90005
+                                 },
+                       "vfxAssetId":  "vfx_unlimited_void_backdrop",
+                       "anchorMode":  "FullDomainOverlay",
+                       "blendMode":  "AlphaBlend",
+                       "worldScaleTiles":  12
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_infinity_dome",
+                             "channelSpeechKey":  "speech.dominio_vazio",
+                             "steps":  [
+                                           {
+                                               "kind":  "ExpandAnimeDomain",
+                                               "durationMs":  8000,
+                                               "radiusSqm":  6,
+                                               "vfxAssetId":  "vfx_unlimited_void_backdrop",
+                                               "anchorMode":  "FullDomainOverlay",
+                                               "blendMode":  "AlphaBlend",
+                                               "worldScaleTiles":  12,
+                                               "hitstopMs":  85,
+                                               "flashMode":  "CosmicVoidVignette",
+                                               "flashDurationMs":  350,
+                                               "cameraShakePx":  10,
+                                               "cameraShakeDurationMs":  420
+                                           }
+                                       ],
+                             "domainBehavior":  {
+                                                    "domainThemeId":  "unlimited_void",
+                                                    "centerpieceAssetId":  null,
+                                                    "backdropAssetId":  "vfx_unlimited_void_backdrop",
+                                                    "primaryColorHex":  "#6366F1",
+                                                    "radiusSqm":  6,
+                                                    "durationMs":  8000,
+                                                    "tickIntervalMs":  500,
+                                                    "paralyzesNonImmuneEnemies":  true,
+                                                    "rainOfSlashesPerTick":  false,
+                                                    "tickPotencyMultiplier":  0.75,
+                                                    "tickElement":  "Astral"
+                                                }
+                         }
+    },
+    {
+        "id":  "santuario_desmantelar",
+        "nameKey":  "skill.santuario_desmantelar.name",
+        "descriptionKey":  "skill.santuario_desmantelar.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade1",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  6,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  2400,
+        "castTimeMs":  0,
+        "resourceCost":  18,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  2.1,
+                            "element":  "Physical"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#F8FAFC",
+                       "secondaryColorHex":  "#DC2626",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  90006,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  4,
+                       "cameraShakeDurationMs":  150,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  90006
+                                 },
+                       "vfxAssetId":  "vfx_dismantle_slashes",
+                       "anchorMode":  "DirectionalBeam",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.6
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "steps":  [
+                                           {
+                                               "kind":  "DirectionalSlashFan",
+                                               "durationMs":  350,
+                                               "distanceSqm":  6,
+                                               "potencyMultiplier":  1.6,
+                                               "element":  "Physical",
+                                               "scalingStat":  "Might",
+                                               "destroysTemporaryWalls":  true,
+                                               "vfxAssetId":  "vfx_dismantle_slashes",
+                                               "anchorMode":  "DirectionalBeam",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.8,
+                                               "cameraShakePx":  4,
+                                               "cameraShakeDurationMs":  150
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "santuario_clivar",
+        "nameKey":  "skill.santuario_clivar.name",
+        "descriptionKey":  "skill.santuario_clivar.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade1",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  5500,
+        "castTimeMs":  0,
+        "resourceCost":  26,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  7.5,
+                            "element":  "Umbral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "CrystalShards",
+                       "primaryColorHex":  "#EF4444",
+                       "secondaryColorHex":  "#7F1D1D",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  90007,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  6,
+                       "cameraShakeDurationMs":  220,
+                       "sound":  {
+                                     "primarySfx":  "BloodSlash",
+                                     "pitchSemitones":  0,
+                                     "seed":  90007,
+                                     "layerSfx":  "CrystalShatter"
+                                 },
+                       "vfxAssetId":  "vfx_cleave_web",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "steps":  [
+                                           {
+                                               "kind":  "RapidMultiHitWeb",
+                                               "durationMs":  350,
+                                               "intervalMs":  100,
+                                               "hitCount":  4,
+                                               "potencyMultiplier":  0.95,
+                                               "element":  "Umbral",
+                                               "scalingStat":  "Might",
+                                               "vfxAssetId":  "vfx_cleave_web",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.9,
+                                               "cameraShakePx":  6,
+                                               "cameraShakeDurationMs":  240
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "santuario_fornalha_chama",
+        "nameKey":  "skill.santuario_fornalha_chama.name",
+        "descriptionKey":  "skill.santuario_fornalha_chama.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "SpecialGrade",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "special",
+        "tileMaskId":  "radius_disc_5x5",
+        "rangeSqm":  8,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  20000,
+        "castTimeMs":  850,
+        "resourceCost":  64,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.2,
+                            "element":  "Thermal"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#FB923C",
+                       "secondaryColorHex":  "#DC2626",
+                       "accentColorHex":  "#FEF08A",
+                       "seed":  90008,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  12,
+                       "cameraShakeDurationMs":  450,
+                       "sound":  {
+                                     "primarySfx":  "FlameWave",
+                                     "pitchSemitones":  0,
+                                     "seed":  90008,
+                                     "layerSfx":  "DomainHum"
+                                 },
+                       "vfxAssetId":  "vfx_fuga_thermobaric_pillar",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_fuga_flame_arrow",
+                             "channelSpeechKey":  "speech.fornalha_abra",
+                             "steps":  [
+                                           {
+                                               "kind":  "DomainSynergyDetonation",
+                                               "durationMs":  1100,
+                                               "radiusSqm":  3,
+                                               "potencyMultiplier":  4.4,
+                                               "element":  "Thermal",
+                                               "scalingStat":  "Focus",
+                                               "knockbackSqm":  3,
+                                               "destroysTemporaryWalls":  true,
+                                               "vfxAssetId":  "vfx_fuga_thermobaric_pillar",
+                                               "secondaryVfxAssetId":  "vfx_fuga_flame_arrow",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  5.2,
+                                               "hitstopMs":  90,
+                                               "flashMode":  "GoldenImpactFlash",
+                                               "flashDurationMs":  220,
+                                               "cameraShakePx":  12,
+                                               "cameraShakeDurationMs":  460,
+                                               "synergyDomainThemeId":  "malevolent_shrine"
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "santuario_dominio_altar",
+        "nameKey":  "skill.santuario_dominio_altar.name",
+        "descriptionKey":  "skill.santuario_dominio_altar.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Anomaly",
+        "targeting":  "SpatialDomain",
+        "exhaustGroupId":  "domain",
+        "tileMaskId":  null,
+        "rangeSqm":  7,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  45000,
+        "castTimeMs":  600,
+        "resourceCost":  88,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ExpandSpatialDomain",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  1.8,
+                            "element":  "Umbral",
+                            "durationMs":  9000,
+                            "tickIntervalMs":  250,
+                            "radiusSqm":  7,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#991B1B",
+                       "secondaryColorHex":  "#1C1917",
+                       "accentColorHex":  "#FCA5A5",
+                       "seed":  90009,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  11,
+                       "cameraShakeDurationMs":  450,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  90009,
+                                     "layerSfx":  "BloodSlash"
+                                 },
+                       "vfxAssetId":  "vfx_malevolent_shrine_center",
+                       "anchorMode":  "FullDomainOverlay",
+                       "blendMode":  "AlphaBlend",
+                       "worldScaleTiles":  4.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  true,
+                             "channelVfxAssetId":  "vfx_cleave_web",
+                             "channelSpeechKey":  "speech.dominio_altar",
+                             "steps":  [
+                                           {
+                                               "kind":  "ExpandAnimeDomain",
+                                               "durationMs":  9000,
+                                               "radiusSqm":  7,
+                                               "vfxAssetId":  "vfx_malevolent_shrine_center",
+                                               "anchorMode":  "FullDomainOverlay",
+                                               "blendMode":  "AlphaBlend",
+                                               "worldScaleTiles":  5,
+                                               "hitstopMs":  85,
+                                               "flashMode":  "CrimsonDomainTint",
+                                               "flashDurationMs":  360,
+                                               "cameraShakePx":  11,
+                                               "cameraShakeDurationMs":  460
+                                           }
+                                       ],
+                             "domainBehavior":  {
+                                                    "domainThemeId":  "malevolent_shrine",
+                                                    "centerpieceAssetId":  "vfx_malevolent_shrine_center",
+                                                    "backdropAssetId":  null,
+                                                    "primaryColorHex":  "#B91C1C",
+                                                    "radiusSqm":  7,
+                                                    "durationMs":  9000,
+                                                    "tickIntervalMs":  250,
+                                                    "paralyzesNonImmuneEnemies":  false,
+                                                    "rainOfSlashesPerTick":  true,
+                                                    "tickSlashVfxAssetId":  "vfx_dismantle_slashes",
+                                                    "tickPotencyMultiplier":  0.62,
+                                                    "tickElement":  "Physical"
+                                                }
+                         }
+    },
+    {
+        "id":  "divergente_impacto_duplo",
+        "nameKey":  "skill.divergente_impacto_duplo.name",
+        "descriptionKey":  "skill.divergente_impacto_duplo.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade2",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  3600,
+        "castTimeMs":  0,
+        "resourceCost":  18,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  1.7,
+                            "element":  "Physical"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#38BDF8",
+                       "secondaryColorHex":  "#0284C7",
+                       "accentColorHex":  "#E0F2FE",
+                       "seed":  90010,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  5,
+                       "cameraShakeDurationMs":  180,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  90010
+                                 },
+                       "vfxAssetId":  "vfx_divergent_fist_echo",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "steps":  [
+                                           {
+                                               "kind":  "DelayedBodyExplosion",
+                                               "delayMs":  650,
+                                               "durationMs":  450,
+                                               "potencyMultiplier":  2.1,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Might",
+                                               "knockbackSqm":  2,
+                                               "stunDurationMs":  450,
+                                               "vfxAssetId":  "vfx_divergent_fist_echo",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.8,
+                                               "cameraShakePx":  6,
+                                               "cameraShakeDurationMs":  200
+                                           }
+                                       ]
+                         }
+    },
+    {
+        "id":  "divergente_faisca_negra",
+        "nameKey":  "skill.divergente_faisca_negra.name",
+        "descriptionKey":  "skill.divergente_faisca_negra.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "SpecialGrade",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "special",
+        "tileMaskId":  null,
+        "rangeSqm":  3,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  11000,
+        "castTimeMs":  150,
+        "resourceCost":  34,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  4.5,
+                            "element":  "Umbral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "LightningChain",
+                       "primaryColorHex":  "#DC2626",
+                       "secondaryColorHex":  "#09090B",
+                       "accentColorHex":  "#FF1E56",
+                       "seed":  90011,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  14,
+                       "cameraShakeDurationMs":  360,
+                       "sound":  {
+                                     "primarySfx":  "LightningSnap",
+                                     "pitchSemitones":  0,
+                                     "seed":  90011,
+                                     "layerSfx":  "MeleeImpact"
+                                 },
+                       "vfxAssetId":  "vfx_black_flash_lightning",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "DualCoreAndGlow",
+                       "worldScaleTiles":  4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  false,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "BlackFlashImpact",
+                                               "durationMs":  650,
+                                               "potencyMultiplier":  2.2,
+                                               "element":  "Umbral",
+                                               "scalingStat":  "Might",
+                                               "knockbackSqm":  3,
+                                               "wallSlamStunMs":  1000,
+                                               "wallSlamBonusMultiplier":  1.4,
+                                               "vfxAssetId":  "vfx_black_flash_lightning",
+                                               "secondaryVfxAssetId":  "vfx_black_flash_core",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "DualCoreAndGlow",
+                                               "worldScaleTiles":  4.2,
+                                               "hitstopMs":  120,
+                                               "flashMode":  "BlackFlashInvert",
+                                               "flashDurationMs":  135,
+                                               "cameraShakePx":  14,
+                                               "cameraShakeDurationMs":  360
+                                           }
+                                       ],
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_black_flash_lightning",
+                                                    "durationMs":  10000,
+                                                    "grantsZoneState":  true,
+                                                    "speedMultiplier":  1.25,
+                                                    "outputDamageMultiplier":  1.2
+                                                }
+                         }
+    },
+    {
+        "id":  "divergente_salto_demolidor",
+        "nameKey":  "skill.divergente_salto_demolidor.name",
+        "descriptionKey":  "skill.divergente_salto_demolidor.desc",
+        "powerSourceId":  "iron_physique",
+        "grade":  "Grade1",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "movement",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  7000,
+        "castTimeMs":  0,
+        "resourceCost":  22,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  2.4,
+                            "element":  "Physical"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#F59E0B",
+                       "secondaryColorHex":  "#78716C",
+                       "accentColorHex":  "#FEF3C7",
+                       "seed":  90012,
+                       "frameCount":  4,
+                       "scale":  1.15,
+                       "outlineColorHex":  "#14101C",
+                       "frameDurationMs":  70,
+                       "cameraShakePx":  8,
+                       "cameraShakeDurationMs":  260,
+                       "sound":  {
+                                     "primarySfx":  "MeleeImpact",
+                                     "pitchSemitones":  0,
+                                     "seed":  90012
+                                 },
+                       "vfxAssetId":  "vfx_debris_smash",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "steps":  [
+                                           {
+                                               "kind":  "DebrisLeapSmash",
+                                               "durationMs":  500,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  5,
+                                               "potencyMultiplier":  1.4,
+                                               "element":  "Physical",
+                                               "scalingStat":  "Might",
+                                               "knockbackSqm":  2,
+                                               "destroysTemporaryWalls":  true,
+                                               "vfxAssetId":  "vfx_debris_smash",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.2,
+                                               "cameraShakePx":  8,
+                                               "cameraShakeDurationMs":  260
+                                           }
+                                       ]
+                         }
+    }
+]

@@ -280,7 +280,8 @@ public enum ItemRarity : byte
 public enum SkillScope : byte
 {
     Tree = 0,
-    Item = 1
+    Item = 1,
+    Monster = 2
 }
 
 /// <summary>
@@ -568,10 +569,41 @@ public sealed record SkillSoundSpec(
     sbyte PitchSemitones = 0,
     int Seed = 1337);
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum VfxAnchorMode : byte
+{
+    PerTile = 0,
+    CenterpieceWorld = 1,
+    DirectionalBeam = 2,
+    MovingEntityOrOrb = 3,
+    AttachedToActor = 4,
+    SkyToGround = 5,
+    FullDomainOverlay = 6
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum VfxBlendMode : byte
+{
+    Additive = 0,
+    AlphaBlend = 1,
+    DualCoreAndGlow = 2
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ScreenFlashMode : byte
+{
+    None = 0,
+    BlackFlashInvert = 1,
+    CosmicVoidVignette = 2,
+    CrimsonDomainTint = 3,
+    GoldenImpactFlash = 4,
+    ElectricWhiteFlash = 5
+}
+
 /// <summary>
-/// Especificação determinística e compacta do VFX e SFX procedural em pixel art estilo Tibia de uma habilidade:
-/// - Sprites separados por fase (projétil, impacto e área/piso), paleta, contorno pixelado, camadas, tempo, tremor e som;
-/// - Mantém compatibilidade integral com os 7 parâmetros posicionais existentes.
+/// Especificação determinística do VFX e SFX de uma habilidade:
+/// - Suporta sprite sheets 2D HD estilo anime gerados offline (VfxAssetId / SecondaryVfxAssetId) com Additive Glow,
+///   além de fallback procedural (ProceduralSkillVfxSynthesizer) para habilidades internas de monstros.
 /// </summary>
 public sealed record SkillVisualSpec(
     ProceduralVfxArchetype Archetype,
@@ -589,4 +621,9 @@ public sealed record SkillVisualSpec(
     byte CameraShakePx = 0,
     ushort CameraShakeDurationMs = 0,
     SkillSoundSpec? Sound = null,
-    IReadOnlyList<SkillVisualLayerSpec>? Layers = null);
+    IReadOnlyList<SkillVisualLayerSpec>? Layers = null,
+    string? VfxAssetId = null,
+    string? SecondaryVfxAssetId = null,
+    VfxAnchorMode AnchorMode = VfxAnchorMode.PerTile,
+    VfxBlendMode BlendMode = VfxBlendMode.Additive,
+    float WorldScaleTiles = 1.5f);

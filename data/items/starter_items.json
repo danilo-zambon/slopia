@@ -1,4 +1,4 @@
-[
+﻿[
   {
     "id": "crimson_katana_1h",
     "nameKey": "item.crimson_katana_1h.name",
@@ -388,7 +388,7 @@
     "bonusDefense": 0,
     "bonusMaxHp": 0,
     "restoreHpAmount": 0,
-    "grantedSkillId": "rune_umbral_bolt_item",
+    "grantedSkillId": null,
     "weightOz": 12,
     "restoreResourceAmount": 0,
     "bonusAgility": 0,
@@ -411,7 +411,7 @@
     "bonusDefense": 0,
     "bonusMaxHp": 0,
     "restoreHpAmount": 0,
-    "grantedSkillId": "rune_frostfire_wall_item",
+    "grantedSkillId": null,
     "weightOz": 14,
     "restoreResourceAmount": 0,
     "bonusAgility": 0,
@@ -442,3 +442,15 @@
     "runeRangeSqm": 4
   }
 ]
+
+
+
+
+
+
+
+
+
+
+
+

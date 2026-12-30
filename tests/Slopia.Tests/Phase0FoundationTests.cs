@@ -82,11 +82,11 @@ public sealed class Phase0FoundationTests
         Assert.Contains("Éter Umbral", resolved);
         Assert.DoesNotContain("{{", resolved);
 
-        // Verifica assimetria real controlada (SpecialGrade Domain >> Grade4 Slash, sem nivelamento!)
-        var grade4Eval = report.PowerEvaluations.Single(e => e.SkillId == "crimson_wave_slash");
-        var specialEval = report.PowerEvaluations.Single(e => e.SkillId == "sovereign_abyss_horizon");
-        Assert.True(specialEval.RawOutputScore > grade4Eval.RawOutputScore * 20.0);
-        Assert.True(specialEval.EffectivePowerIndex > grade4Eval.EffectivePowerIndex * 10.0);
+        // Verifica assimetria real controlada (Anomaly Domain >> Grade2 Skill, sem nivelamento!)
+        var grade2Eval = report.PowerEvaluations.Single(e => e.SkillId == "divergente_impacto_duplo");
+        var specialEval = report.PowerEvaluations.Single(e => e.SkillId == "infinito_dominio_vazio");
+        Assert.True(specialEval.RawOutputScore > grade2Eval.RawOutputScore * 5.0);
+        Assert.True(specialEval.EffectivePowerIndex > grade2Eval.EffectivePowerIndex * 5.0);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class Phase0FoundationTests
     {
         var payload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
         var grade4Band = payload.GradeBands.Single(b => b.Grade == PowerGrade.Grade4);
-        var specialDomain = payload.Skills.Single(s => s.Id == "sovereign_abyss_horizon");
+        var specialDomain = payload.Skills.Single(s => s.Id == "infinito_dominio_vazio");
 
         // Se tentarem cadastrar um Domínio de Grau Especial disfarçado de Grau 4, o calculador reprova sem nivelar silenciosamente
         var fakeGrade4 = specialDomain with { Grade = PowerGrade.Grade4 };

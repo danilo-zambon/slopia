@@ -518,6 +518,73 @@ public static class PacketCodec
                 WriteInt32(w, p.EnergyRegenPerSec);
                 break;
 
+            case SkillCinematicVfxPacket p:
+                WriteString(w, p.SkillId ?? string.Empty);
+                WriteString(w, p.VfxAssetId ?? string.Empty);
+                WriteString(w, p.SecondaryAssetId ?? string.Empty);
+                WriteByte(w, (byte)p.AnchorMode);
+                WriteByte(w, (byte)p.BlendMode);
+                WriteCoord(w, p.OriginTile);
+                WriteCoord(w, p.TargetTile);
+                WriteUInt64(w, p.AnchorEntityId);
+                WriteInt32(w, BitConverter.SingleToInt32Bits(p.WorldScaleTiles));
+                WriteUInt16(w, p.DurationTicks);
+                WriteInt32(w, BitConverter.SingleToInt32Bits(p.RotationRad));
+                WriteString(w, p.TintHex ?? string.Empty);
+                break;
+
+            case ActiveDomainSyncPacket p:
+                WriteInt32(w, p.Domains.Count);
+                foreach (var d in p.Domains)
+                {
+                    WriteUInt64(w, d.OwnerEntityId);
+                    WriteString(w, d.SkillId ?? string.Empty);
+                    WriteString(w, d.DomainThemeId ?? string.Empty);
+                    WriteString(w, d.CenterpieceAssetId ?? string.Empty);
+                    WriteString(w, d.BackdropAssetId ?? string.Empty);
+                    WriteCoord(w, d.Center);
+                    WriteByte(w, d.RadiusSqm);
+                    WriteUInt16(w, d.RemainingTicks);
+                    WriteUInt16(w, d.TotalDurationTicks);
+                    WriteString(w, d.PrimaryColorHex ?? "#6366F1");
+                }
+                break;
+
+            case ActiveTetherSyncPacket p:
+                WriteInt32(w, p.Tethers.Count);
+                foreach (var t in p.Tethers)
+                {
+                    WriteUInt64(w, t.SourceEntityId);
+                    WriteUInt64(w, t.TargetEntityId);
+                    WriteCoord(w, t.TargetFallbackTile);
+                    WriteString(w, t.ColorHex ?? "#EC4899");
+                    WriteString(w, t.StyleKind ?? "bungee_gum");
+                    WriteUInt16(w, t.RemainingTicks);
+                }
+                break;
+
+            case ActorAuraAndChannelSyncPacket p:
+                WriteUInt64(w, p.EntityId);
+                WriteString(w, p.ChannelSkillId ?? string.Empty);
+                WriteInt32(w, BitConverter.SingleToInt32Bits(p.ChannelProgress01));
+                WriteString(w, p.ChannelAssetId ?? string.Empty);
+                WriteInt32(w, p.ActiveAuraAssetIds.Count);
+                foreach (var a in p.ActiveAuraAssetIds)
+                    WriteString(w, a ?? string.Empty);
+                WriteBool(w, p.HasAfterimageTrail);
+                WriteBool(w, p.HasInfinityBarrier);
+                WriteBool(w, p.InZoneState);
+                break;
+
+            case CinematicImpactEventPacket p:
+                WriteCoord(w, p.Epicenter);
+                WriteUInt16(w, p.HitstopMs);
+                WriteByte(w, (byte)p.FlashMode);
+                WriteUInt16(w, p.FlashDurationMs);
+                WriteByte(w, p.CameraShakePx);
+                WriteUInt16(w, p.CameraShakeDurationMs);
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -993,6 +1060,122 @@ public static class PacketCodec
                     r.ReadInt32(),
                     r.ReadInt32());
 
+            case PacketOpcode.SkillCinematicVfx:
+            {
+                var skId = r.ReadString();
+                var assetId = r.ReadString();
+                var secAsset = r.ReadString();
+                var anchor = (VfxAnchorMode)r.ReadByte();
+                var blend = (VfxBlendMode)r.ReadByte();
+                var orig = r.ReadCoord();
+                var tgt = r.ReadCoord();
+                var anchorEnt = r.ReadUInt64();
+                var worldScale = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                var durTicks = r.ReadUInt16();
+                var rot = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                var tint = r.ReadString();
+                return new SkillCinematicVfxPacket(
+                    skId,
+                    assetId,
+                    string.IsNullOrEmpty(secAsset) ? null : secAsset,
+                    anchor,
+                    blend,
+                    orig,
+                    tgt,
+                    anchorEnt,
+                    worldScale,
+                    durTicks,
+                    rot,
+                    string.IsNullOrEmpty(tint) ? null : tint);
+            }
+
+            case PacketOpcode.ActiveDomainSync:
+            {
+                var count = r.ReadInt32();
+                if (count < 0 || count > 32)
+                    throw new InvalidDataException($"Quantidade inválida de domínios ativos: {count}");
+                var list = new List<ActiveDomainWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var owner = r.ReadUInt64();
+                    var skId = r.ReadString();
+                    var theme = r.ReadString();
+                    var cp = r.ReadString();
+                    var bd = r.ReadString();
+                    var center = r.ReadCoord();
+                    var rad = r.ReadByte();
+                    var rem = r.ReadUInt16();
+                    var tot = r.ReadUInt16();
+                    var col = r.ReadString();
+                    list.Add(new ActiveDomainWireEntry(
+                        owner,
+                        skId,
+                        theme,
+                        string.IsNullOrEmpty(cp) ? null : cp,
+                        string.IsNullOrEmpty(bd) ? null : bd,
+                        center,
+                        rad,
+                        rem,
+                        tot,
+                        col));
+                }
+                return new ActiveDomainSyncPacket(list);
+            }
+
+            case PacketOpcode.ActiveTetherSync:
+            {
+                var count = r.ReadInt32();
+                if (count < 0 || count > 64)
+                    throw new InvalidDataException($"Quantidade inválida de vínculos elásticos: {count}");
+                var list = new List<ActiveTetherWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    list.Add(new ActiveTetherWireEntry(
+                        r.ReadUInt64(),
+                        r.ReadUInt64(),
+                        r.ReadCoord(),
+                        r.ReadString(),
+                        r.ReadString(),
+                        r.ReadUInt16()));
+                }
+                return new ActiveTetherSyncPacket(list);
+            }
+
+            case PacketOpcode.ActorAuraAndChannelSync:
+            {
+                var eid = r.ReadUInt64();
+                var chSkill = r.ReadString();
+                var chProg = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                var chAsset = r.ReadString();
+                var aCount = r.ReadInt32();
+                if (aCount < 0 || aCount > 16)
+                    throw new InvalidDataException($"Quantidade inválida de auras ativas: {aCount}");
+                var auras = new List<string>(aCount);
+                for (var i = 0; i < aCount; i++)
+                    auras.Add(r.ReadString());
+                var after = r.ReadBool();
+                var inf = r.ReadBool();
+                var zone = r.ReadBool();
+                return new ActorAuraAndChannelSyncPacket(
+                    eid,
+                    string.IsNullOrEmpty(chSkill) ? null : chSkill,
+                    chProg,
+                    string.IsNullOrEmpty(chAsset) ? null : chAsset,
+                    auras,
+                    after,
+                    inf,
+                    zone);
+            }
+
+            case PacketOpcode.CinematicImpactEvent:
+                return new CinematicImpactEventPacket(
+                    r.ReadCoord(),
+                    r.ReadUInt16(),
+                    (ScreenFlashMode)r.ReadByte(),
+                    r.ReadUInt16(),
+                    r.ReadByte(),
+                    r.ReadUInt16());
+
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
@@ -1101,6 +1284,11 @@ public static class PacketCodec
                 WriteByte(w, layer.Alpha);
             }
         }
+        WriteString(w, v.VfxAssetId ?? string.Empty);
+        WriteString(w, v.SecondaryVfxAssetId ?? string.Empty);
+        WriteByte(w, (byte)v.AnchorMode);
+        WriteByte(w, (byte)v.BlendMode);
+        WriteInt32(w, BitConverter.SingleToInt32Bits(v.WorldScaleTiles));
     }
 
     private static SkillVisualSpec ReadVisualSpec(ref SpanReader r)
@@ -1147,6 +1335,12 @@ public static class PacketCodec
             }
         }
 
+        var vfxAssetId = r.Remaining > 0 ? r.ReadString() : string.Empty;
+        var secAssetId = r.Remaining > 0 ? r.ReadString() : string.Empty;
+        var anchorMode = r.Remaining > 0 ? (VfxAnchorMode)r.ReadByte() : VfxAnchorMode.PerTile;
+        var blendMode = r.Remaining > 0 ? (VfxBlendMode)r.ReadByte() : VfxBlendMode.Additive;
+        var worldScale = r.Remaining >= 4 ? BitConverter.Int32BitsToSingle(r.ReadInt32()) : 1.5f;
+
         return new SkillVisualSpec(
             arch,
             c1,
@@ -1163,7 +1357,12 @@ public static class PacketCodec
             shakePx,
             shakeMs,
             sound,
-            layers);
+            layers,
+            string.IsNullOrEmpty(vfxAssetId) ? null : vfxAssetId,
+            string.IsNullOrEmpty(secAssetId) ? null : secAssetId,
+            anchorMode,
+            blendMode,
+            worldScale <= 0f ? 1.5f : worldScale);
     }
 
     private static void WriteByte(IBufferWriter<byte> w, byte v)

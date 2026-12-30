@@ -7,7 +7,7 @@
 - **FAÇA todo conteúdo ser dado versionado (`data/` / `.pak`):** Skills, matrizes `sqm`, recursos, árvores, itens, monstros e faixas de poder devem poder ser atualizados via *hot-reload* entre ticks sem novo deploy.
 - **FAÇA a assimetria de poder ser fiel e controlada:** Use `PowerIndexCalculator`, faixas por Grau em dados, custos, recargas, condições, *Votos*, raridade e Simulador — **não nivele tudo**.
 - **FAÇA todo texto passar pelo Glossário/`i18n`:** Use chaves semânticas (`data/i18n/pt-BR.json`) e valide com `IpLeakScanner`.
-- **FAÇA uso de `PixelArt/` e `data/sprites/` para mundo/criaturas/itens/Paperdoll, e VFX 100% próprios para skills:** Nunca use sprites de efeitos mágicos de `PixelArt/` ou `otsp` nas habilidades.
+- **FAÇA uso de `PixelArt/` e `data/sprites/` para mundo/criaturas/itens/Paperdoll, e sprite sheets 2D HD estilo anime gerados offline pelo Nano Banana em `data/sprites/vfx/` (+ camadas cinemáticas no cliente) para skills:** Nunca use sprites de efeitos mágicos de `PixelArt/` ou `otsp` nas habilidades.
 - **FAÇA persistência assíncrona fora do tick loop:** `accounts (1) : (N) characters`, transações relacionais ACID para economia/morte e *write-behind* sem bloquear os `50 ms` do tick.
 
 ## O Que NÃO Fazer

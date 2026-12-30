@@ -96,7 +96,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
-        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).Take(2).ToList();
+        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var hero = new LiveActorState
         {
             EntityId = 10,
@@ -124,8 +124,15 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         };
         Assert.True(loop.TrySpawnActor(target, new TileCoord(11, 10, 0)));
 
-        // Escolhe 2 nós raiz ativos da árvore do personagem
-        var rootIds = hero.AssembledTree!.CenterRootNodeIds.Take(2).ToList();
+        // Escolhe 2 nós raiz ativos instantâneos da árvore do personagem
+        var rootIds = hero.AssembledTree!.CenterRootNodeIds
+            .Where(nid =>
+            {
+                var sid = hero.AssembledTree.NodesById[nid].GrantedSkillId;
+                return !string.IsNullOrWhiteSpace(sid) && content.Skills[sid!].CastTimeMs == 0;
+            })
+            .Take(2)
+            .ToList();
         var skill1 = hero.AssembledTree.NodesById[rootIds[0]].GrantedSkillId!;
         var skill2 = hero.AssembledTree.NodesById[rootIds[1]].GrantedSkillId!;
 
@@ -363,7 +370,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
         StarterRegionMapBuilder.PopulateStarterRegion(loop.Grid);
 
-        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).Take(2).ToList();
+        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var hero = new LiveActorState
         {
             EntityId = 88,
@@ -512,9 +519,9 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     public void AutoCombat_CastsTemporaryOverrideSkills_OnlyWhenTriggeringSkillIsInAutoCombatQueue()
     {
         var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
-        var tempSkillA = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
-        var tempSkillB = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.Id != tempSkillA.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
-        var fillerSkill = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.Id != tempSkillA.Id && s.Id != tempSkillB.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30);
+        var tempSkillA = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.CastTimeMs == 0 && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
+        var tempSkillB = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.CastTimeMs == 0 && s.Id != tempSkillA.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30 && s.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectDamage));
+        var fillerSkill = basePayload.Skills.First(s => s.Scope == SkillScope.Tree && s.CastTimeMs == 0 && s.Id != tempSkillA.Id && s.Id != tempSkillB.Id && s.RangeSqm >= 1 && s.ResourceCost <= 30);
 
         var overrideTriggerSkill = tempSkillA with
         {
@@ -524,10 +531,12 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             TileMaskId = null,
             RangeSqm = 1,
             ResourceCost = 5,
+            CastTimeMs = 0,
             CooldownMs = 8000,
             RequiresLineOfSight = false,
             Conditions = [],
             BindingVow = null,
+            Choreography = null,
             Visual = tempSkillA.Visual with
             {
                 PrimaryColorHex = "#12AB34",
@@ -1053,11 +1062,11 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
 
-        // 1. Valida em TODAS as 57 variantes (4.275 nós) a hierarquia estrita:
-        //    - Skills (Active/Supreme) só têm pais Skills (ou raiz)
+        // 1. Valida em TODAS as 6 variantes curadas da Wave 1 (66 nós) a hierarquia estrita:
+        //    - Skills (Active/Keystone/Supreme) só têm pais Skills (ou raiz)
         //    - Melhorias Tier-1 só ficam ligadas à sua Skill dona
         //    - Sub-melhorias Tier-2 ("melhoria de uma melhoria") só ficam ligadas à sua Melhoria pai
-        Assert.Equal(57, content.TreeVariants.Count);
+        Assert.Equal(6, content.TreeVariants.Count);
         var totalTier1 = 0;
         var totalTier2 = 0;
         var observedCategories = new HashSet<SkillFocusCategory>();
@@ -1071,13 +1080,13 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             {
                 observedCategories.Add(SkillTreePresentationHelper.ClassifyNode(node, content));
 
-                if (node.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme)
+                if (node.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme)
                 {
                     Assert.False(string.IsNullOrWhiteSpace(node.GrantedSkillId));
                     foreach (var pid in node.ParentNodeIds)
                     {
                         var parent = byId[pid];
-                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme,
+                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme,
                             $"Skill '{node.NodeId}' não deve depender de melhoria '{pid}'.");
                     }
                 }
@@ -1100,7 +1109,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
                     else
                     {
                         totalTier1++;
-                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Supreme,
+                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme,
                             $"Melhoria '{node.NodeId}' deve estar ligada somente à sua skill dona (pai atual: {parent.Kind}).");
                         Assert.Equal(parent.GrantedSkillId, bind.OwnerSkillId);
                     }
@@ -1110,8 +1119,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
         }
 
-        Assert.Equal(57 * 34, totalTier1);
-        Assert.Equal(57 * 24, totalTier2);
+        Assert.Equal(22, totalTier1);
+        Assert.Equal(22, totalTier2);
 
         // 2. Legenda de cores com 6 categorias distintas e explicação rica em português
         Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Length);

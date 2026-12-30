@@ -11,7 +11,7 @@ namespace Slopia.Tests;
 
 public sealed class WorldGenV2CoherenceAndSliceTests
 {
-    private const string ScratchRoot = @"C:\Users\danilo\.gemini\antigravity-cli\brain\c5a8bda1-1b33-47a2-b2ba-fa4f2694d09f\scratch";
+    private static readonly string ScratchRoot = Path.Combine(Path.GetTempPath(), "slopia_worldgen_v2_scratch");
 
     [Fact]
     public void SupplementSprites_PassArtStyleValidator_AndUpdateProvenanceManifest()

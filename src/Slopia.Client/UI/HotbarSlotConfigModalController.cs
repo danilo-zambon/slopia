@@ -270,8 +270,8 @@ public sealed class HotbarSlotConfigModalController
 
                 if (entry.Kind == HotbarSlotKind.Skill && hud.Content.Skills.TryGetValue(entry.TargetId, out var sk))
                 {
-                    var vfxSheet = sprites.GetProceduralSkillVfxSheet(sk.Visual);
-                    sb.Draw(vfxSheet, new Rectangle(rowRect.X + 4, rowRect.Y + 3, 32, 32), new Rectangle(0, 0, 64, 64), Color.White);
+                    var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+                    sb.Draw(vfxSheet, new Rectangle(rowRect.X + 4, rowRect.Y + 3, 32, 32), vfxSrc0, Color.White);
                 }
                 else if (entry.Kind == HotbarSlotKind.ItemTemplate && hud.Content.Items.TryGetValue(entry.TargetId, out var it))
                 {

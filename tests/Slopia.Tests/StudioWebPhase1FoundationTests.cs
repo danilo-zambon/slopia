@@ -98,12 +98,12 @@ public sealed class StudioWebPhase1FoundationTests
             var csrf = loginJson.GetProperty("csrfToken").GetString();
             Assert.False(string.IsNullOrWhiteSpace(csrf));
 
-            // 4. Catálogo inicial deve conter todas as 105 skills e as 55 referências privadas importadas
+            // 4. Catálogo inicial deve conter todas as skills do catálogo limpo da Onda 1
             var summaryResp = await client.GetAsync("/api/skills/summary");
             Assert.Equal(HttpStatusCode.OK, summaryResp.StatusCode);
             var summaryJson = await summaryResp.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.True(summaryJson.GetProperty("totalSkills").GetInt32() >= 105);
-            Assert.True(summaryJson.GetProperty("totalPrivateReferences").GetInt32() >= 55);
+            Assert.True(summaryJson.GetProperty("totalSkills").GetInt32() >= 22);
+            Assert.True(summaryJson.GetProperty("totalPrivateReferences").GetInt32() >= 1);
 
             // 5. POST sem header CSRF deve retornar 403
             var spec = new SkillVisualSpec(

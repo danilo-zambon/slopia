@@ -22,5 +22,5 @@ Este repositório utiliza um **Memory Bank** estruturado em [`memory-bank/`](./m
    - Conteúdo é dado, não código (`data/` versionado + *Content Bundles* com hot-reload entre ticks sem novo deploy).
    - Zero IA em runtime no servidor e nunca executar código gerado por IA (IA só produz JSON validado por schema dentro de `tools/ApprovalStudio`).
    - Termos do universo ficam em glossário/`i18n`. Nomes de obras, personagens ou técnicas originais jamais aparecem no jogo.
-   - Usar sprites existentes em `PixelArt/` e `data/sprites/` para mundo, itens, heróis, NPCs e monstros, **exceto** efeitos visuais de skills (100% procedurais/próprios).
+   - Usar sprites existentes em `PixelArt/` e `data/sprites/` para mundo, itens, heróis, NPCs e monstros; para efeitos visuais de skills (VFX), usar sprite sheets 2D HD estilo anime (`128px–384px`, RGBA completo, `Additive Glow`) gerados offline pelo Nano Banana em `data/sprites/vfx/` combinados com camadas cinemáticas no cliente (nunca reutilizar efeitos mágicos de `PixelArt/` ou `otsp`).
 5. **Versionamento Contínuo:** Ao concluir cada entrega validada (`dotnet build -c Release` com 0 erros/avisos e suíte `xUnit` aprovada), faça **`git commit` e `git push` automaticamente** com mensagens semânticas (Conventional Commits) em entregas pequenas.

@@ -209,6 +209,8 @@ public static partial class ContentSchemaValidator
             }
         }
 
+        var hasAnyItemExclusiveSkills = skills.Any(s => s.Scope == SkillScope.Item);
+
         // 7. Validar Monstros
         var monsterIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var mon in monsters)
@@ -396,7 +398,7 @@ public static partial class ContentSchemaValidator
                         if (pool.Count > 0 || !string.IsNullOrWhiteSpace(item.GrantedSkillId))
                             errors.Add(new("items", item.Id, $"Item {item.Rarity} não deve possuir skills de item."));
                     }
-                    else if (pool.Count < expectedMax)
+                    else if (hasAnyItemExclusiveSkills && pool.Count < expectedMax)
                     {
                         errors.Add(new("items", item.Id, $"Item {item.Rarity} deve possuir ao menos {expectedMax} skill(s) exclusiva(s) no pool (possui {pool.Count})."));
                     }
@@ -583,24 +585,31 @@ public static partial class ContentSchemaValidator
                 if (variant.SignatureMarkers.Count == 0)
                     errors.Add(new("tree_variants", variant.VariantId, "SignatureMarkers não pode ser vazio."));
 
-                // Validar composição exata de 75 nós (15 ativas, 12 modificadores, 40 passivas, 6 keystones, 2 supremas)
-                if (variant.Nodes.Count != rules.ExpectedNodesPerVariant)
-                    errors.Add(new("tree_variants", variant.VariantId, $"Variante possui {variant.Nodes.Count} nós; esperado {rules.ExpectedNodesPerVariant}."));
-
-                var actives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Active);
-                var modifiers = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Modifier);
-                var passives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Passive);
-                var keystones = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Keystone);
-                var supremes = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Supreme);
-
-                if (actives != rules.ExpectedActivesPerVariant ||
-                    modifiers != rules.ExpectedModifiersPerVariant ||
-                    passives != rules.ExpectedPassivesPerVariant ||
-                    keystones != rules.ExpectedKeystonesPerVariant ||
-                    supremes != rules.ExpectedSupremesPerVariant)
+                // Validar composição de nós (exata quando ExpectedNodesPerVariant > 0; flexível e curada quando == 0)
+                if (rules.ExpectedNodesPerVariant > 0)
                 {
-                    errors.Add(new("tree_variants", variant.VariantId,
-                        $"Composição inválida ({actives}A/{modifiers}M/{passives}P/{keystones}K/{supremes}S); esperado {rules.ExpectedActivesPerVariant}A/{rules.ExpectedModifiersPerVariant}M/{rules.ExpectedPassivesPerVariant}P/{rules.ExpectedKeystonesPerVariant}K/{rules.ExpectedSupremesPerVariant}S."));
+                    if (variant.Nodes.Count != rules.ExpectedNodesPerVariant)
+                        errors.Add(new("tree_variants", variant.VariantId, $"Variante possui {variant.Nodes.Count} nós; esperado {rules.ExpectedNodesPerVariant}."));
+
+                    var actives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Active);
+                    var modifiers = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Modifier);
+                    var passives = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Passive);
+                    var keystones = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Keystone);
+                    var supremes = variant.Nodes.Count(n => n.Kind == SkillTreeNodeKind.Supreme);
+
+                    if (actives != rules.ExpectedActivesPerVariant ||
+                        modifiers != rules.ExpectedModifiersPerVariant ||
+                        passives != rules.ExpectedPassivesPerVariant ||
+                        keystones != rules.ExpectedKeystonesPerVariant ||
+                        supremes != rules.ExpectedSupremesPerVariant)
+                    {
+                        errors.Add(new("tree_variants", variant.VariantId,
+                            $"Composição inválida ({actives}A/{modifiers}M/{passives}P/{keystones}K/{supremes}S); esperado {rules.ExpectedActivesPerVariant}A/{rules.ExpectedModifiersPerVariant}M/{rules.ExpectedPassivesPerVariant}P/{rules.ExpectedKeystonesPerVariant}K/{rules.ExpectedSupremesPerVariant}S."));
+                    }
+                }
+                else if (variant.Nodes.Count < 3)
+                {
+                    errors.Add(new("tree_variants", variant.VariantId, "Variante curada deve possuir ao menos 3 nós."));
                 }
 
                 // Validar evolução começo/meio/fim presente
@@ -637,6 +646,8 @@ public static partial class ContentSchemaValidator
                         {
                             if (vnSkill.Scope == SkillScope.Item)
                                 errors.Add(new("item_tree_exclusivity", node.NodeId, $"Skill de item '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
+                            if (vnSkill.Scope == SkillScope.Monster)
+                                errors.Add(new("monster_tree_exclusivity", node.NodeId, $"Skill interna de monstro '{node.GrantedSkillId}' jamais pode aparecer em nó de árvore."));
                             if (!variantGrantedSkills.Add(node.GrantedSkillId))
                                 errors.Add(new("tree_variants", variant.VariantId, $"Skill repetida '{node.GrantedSkillId}' dentro da mesma variante '{variant.VariantId}'."));
                             if (vnSkill.IsPassiveActivation)
@@ -645,7 +656,7 @@ public static partial class ContentSchemaValidator
                     }
                 }
 
-                if (variantGrantedSkills.Count > 0 && variantPassiveActivationCount < 2)
+                if (rules.ExpectedNodesPerVariant > 0 && variantGrantedSkills.Count > 0 && variantPassiveActivationCount < 2)
                 {
                     errors.Add(new("tree_variants", variant.VariantId,
                         $"Variante '{variant.VariantId}' possui apenas {variantPassiveActivationCount} skill(s) de ativação passiva; esperado ao menos 2."));

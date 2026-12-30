@@ -297,7 +297,9 @@ public static class SixPathTreeEngine
             .OrderBy(ind => ind.Id, StringComparer.Ordinal)
             .ToList();
 
-        var targetCount = Math.Clamp(desiredCount, content.TreeRules.MinIndividualities, Math.Min(content.TreeRules.MaxIndividualities, candidates.Count));
+        var maxAllowed = Math.Min(content.TreeRules.MaxIndividualities, candidates.Count);
+        var minAllowed = Math.Min(content.TreeRules.MinIndividualities, maxAllowed);
+        var targetCount = maxAllowed <= 0 ? 0 : Math.Clamp(desiredCount, minAllowed, maxAllowed);
         var chosen = new List<string>(targetCount);
         for (var i = 0; i < targetCount && candidates.Count > 0; i++)
         {
@@ -360,8 +362,12 @@ public static class SixPathTreeEngine
             totalApprovedCapacity += Math.Min(rules.MaxPathsPerIndividuality, approved.Count);
         }
 
-        if (totalApprovedCapacity < rules.TotalPaths)
-            errors.Add($"Capacidade total de variantes aprovadas ({totalApprovedCapacity}) é insuficiente para preencher os {rules.TotalPaths} caminhos.");
+        var effectiveTotalPaths = rules.ExpectedNodesPerVariant == 0
+            ? Math.Min(rules.TotalPaths, totalApprovedCapacity)
+            : rules.TotalPaths;
+
+        if (totalApprovedCapacity < effectiveTotalPaths || effectiveTotalPaths <= 0)
+            errors.Add($"Capacidade total de variantes aprovadas ({totalApprovedCapacity}) é insuficiente para preencher os {effectiveTotalPaths} caminhos.");
 
         if (errors.Count > 0)
         {
@@ -375,12 +381,12 @@ public static class SixPathTreeEngine
 
         var rng = new DeterministicRng(treeSeed);
 
-        // 1. Distribuir os 6 caminhos entre as N individualidades (cada uma ocupa 1..min(3, aprovadas))
+        // 1. Distribuir os caminhos entre as N individualidades (cada uma ocupa 1..min(3, aprovadas))
         var pathCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var indId in distinctInds)
             pathCounts[indId] = rules.MinPathsPerIndividuality;
 
-        var remainingPaths = rules.TotalPaths - distinctInds.Count * rules.MinPathsPerIndividuality;
+        var remainingPaths = Math.Max(0, effectiveTotalPaths - distinctInds.Count * rules.MinPathsPerIndividuality);
         while (remainingPaths > 0)
         {
             var eligible = distinctInds
@@ -440,8 +446,11 @@ public static class SixPathTreeEngine
             var markers = new HashSet<string>(variant.SignatureMarkers, StringComparer.Ordinal);
             foreach (var node in variant.Nodes)
             {
-                foreach (var pm in node.ProducedMarkers)
-                    markers.Add(pm);
+                if (node.ProducedMarkers is not null)
+                {
+                    foreach (var pm in node.ProducedMarkers)
+                        markers.Add(pm);
+                }
 
                 if (!nodesById.TryAdd(node.NodeId, node))
                     errors.Add($"Nó duplicado '{node.NodeId}' na árvore montada.");
@@ -973,8 +982,11 @@ public static class SixPathTreeEngine
                 cdrMs += node.CooldownReductionMs;
                 if (!string.IsNullOrWhiteSpace(node.GrantedSkillId))
                     skills.Add(node.GrantedSkillId);
-                foreach (var pm in node.ProducedMarkers)
-                    markers.Add(pm);
+                if (node.ProducedMarkers is not null)
+                {
+                    foreach (var pm in node.ProducedMarkers)
+                        markers.Add(pm);
+                }
             }
             else if (tree.VisibleBridgesById.TryGetValue(id, out var brInst))
             {

@@ -246,7 +246,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS skill_scope_registry (
                     skill_id TEXT PRIMARY KEY,
-                    scope TEXT NOT NULL CHECK (scope IN ('Tree', 'Item')),
+                    scope TEXT NOT NULL CHECK (scope IN ('Tree', 'Item', 'Monster')),
                     item_rarity TEXT NULL
                 );
 

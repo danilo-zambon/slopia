@@ -48,6 +48,25 @@ public sealed record ActiveVfxView(
     double SpawnTimeSec,
     double DurationSec);
 
+public sealed record ActiveCinematicVfxView(
+    SkillCinematicVfxPacket Packet,
+    double SpawnTimeSec,
+    double DurationSec);
+
+public sealed record EntityAfterimageSample(
+    Vector2 RenderPos,
+    GridDirection Facing,
+    double TimestampSec);
+
+public sealed record ClientActorAuraState(
+    string? ChannelSkillId,
+    float ChannelProgress01,
+    string? ChannelAssetId,
+    IReadOnlyList<string> ActiveAuraAssetIds,
+    bool HasAfterimageTrail,
+    bool HasInfinityBarrier,
+    bool InZoneState);
+
 public sealed record ActiveProjectileView(
     TileCoord From,
     TileCoord To,
@@ -256,6 +275,16 @@ public sealed class TibiaClientHudState
     public double GlobalCooldownUntilSec { get; private set; }
 
     public List<ActiveVfxView> ActiveVfx { get; } = [];
+    public List<ActiveCinematicVfxView> ActiveCinematicVfx { get; } = [];
+    public List<ActiveDomainWireEntry> ActiveDomains { get; } = [];
+    public List<ActiveTetherWireEntry> ActiveTethers { get; } = [];
+    public Dictionary<ulong, ClientActorAuraState> ActorAuras { get; } = [];
+    public Dictionary<ulong, List<EntityAfterimageSample>> EntityAfterimages { get; } = [];
+    public ScreenFlashMode ActiveScreenFlashMode { get; private set; } = ScreenFlashMode.None;
+    public double ActiveScreenFlashUntilSec { get; private set; }
+    public double ActiveScreenFlashDurationSec { get; private set; }
+    public double HitstopUntilSec { get; private set; }
+    private double _lastAfterimageSampleSec;
     public List<ActiveProjectileView> Projectiles { get; } = [];
     public List<FloatingSplatView> Splats { get; } = [];
     public List<SpeechBubbleView> SpeechBubbles { get; } = [];
@@ -943,6 +972,59 @@ public sealed class TibiaClientHudState
                 }
                 break;
 
+            case SkillCinematicVfxPacket cv:
+                ActiveCinematicVfx.Add(new ActiveCinematicVfxView(cv, nowSec, Math.Max(0.16, cv.DurationTicks * 0.05)));
+                break;
+
+            case ActiveDomainSyncPacket domSync:
+                ActiveDomains.Clear();
+                ActiveDomains.AddRange(domSync.Domains);
+                break;
+
+            case ActiveTetherSyncPacket tetherSync:
+                ActiveTethers.Clear();
+                ActiveTethers.AddRange(tetherSync.Tethers);
+                break;
+
+            case ActorAuraAndChannelSyncPacket auraSync:
+                if (string.IsNullOrEmpty(auraSync.ChannelSkillId) &&
+                    auraSync.ActiveAuraAssetIds.Count == 0 &&
+                    !auraSync.HasAfterimageTrail &&
+                    !auraSync.HasInfinityBarrier &&
+                    !auraSync.InZoneState)
+                {
+                    ActorAuras.Remove(auraSync.EntityId);
+                    EntityAfterimages.Remove(auraSync.EntityId);
+                }
+                else
+                {
+                    ActorAuras[auraSync.EntityId] = new ClientActorAuraState(
+                        auraSync.ChannelSkillId,
+                        auraSync.ChannelProgress01,
+                        auraSync.ChannelAssetId,
+                        auraSync.ActiveAuraAssetIds,
+                        auraSync.HasAfterimageTrail,
+                        auraSync.HasInfinityBarrier,
+                        auraSync.InZoneState);
+                }
+                break;
+
+            case CinematicImpactEventPacket impact:
+                if (impact.HitstopMs > 0)
+                    HitstopUntilSec = Math.Max(HitstopUntilSec, nowSec + (impact.HitstopMs / 1000.0));
+                if (impact.FlashMode != ScreenFlashMode.None && impact.FlashDurationMs > 0)
+                {
+                    ActiveScreenFlashMode = impact.FlashMode;
+                    ActiveScreenFlashDurationSec = impact.FlashDurationMs / 1000.0;
+                    ActiveScreenFlashUntilSec = nowSec + ActiveScreenFlashDurationSec;
+                }
+                if (impact.CameraShakePx > 0 && impact.CameraShakeDurationMs > 0)
+                {
+                    _cameraShakeIntensityPx = Math.Max(_cameraShakeIntensityPx, impact.CameraShakePx);
+                    _cameraShakeRemainingSec = Math.Max(_cameraShakeRemainingSec, impact.CameraShakeDurationMs / 1000.0);
+                }
+                break;
+
             case ActorDiedPacket died:
                 if (Entities.TryGetValue(died.EntityId, out var deadEnt))
                 {
@@ -1156,9 +1238,30 @@ public sealed class TibiaClientHudState
         }
 
         ActiveVfx.RemoveAll(v => nowSec - v.SpawnTimeSec >= v.DurationSec);
+        ActiveCinematicVfx.RemoveAll(v => nowSec - v.SpawnTimeSec >= v.DurationSec);
         Projectiles.RemoveAll(p => nowSec - p.SpawnTimeSec >= p.DurationSec);
         Splats.RemoveAll(s => nowSec - s.SpawnTimeSec >= 1.15);
         SpeechBubbles.RemoveAll(b => nowSec - b.SpawnTimeSec >= 3.50);
+
+        if (nowSec - _lastAfterimageSampleSec >= 0.045)
+        {
+            _lastAfterimageSampleSec = nowSec;
+            foreach (var (eid, aura) in ActorAuras)
+            {
+                if (!aura.HasAfterimageTrail || !Entities.TryGetValue(eid, out var ent))
+                    continue;
+                if (!EntityAfterimages.TryGetValue(eid, out var list))
+                {
+                    list = [];
+                    EntityAfterimages[eid] = list;
+                }
+                list.Add(new EntityAfterimageSample(ent.RenderPos, ent.Facing, nowSec));
+                if (list.Count > 7)
+                    list.RemoveAt(0);
+            }
+            foreach (var list in EntityAfterimages.Values)
+                list.RemoveAll(s => nowSec - s.TimestampSec > 0.36);
+        }
 
         if (_cameraShakeRemainingSec > 0)
         {

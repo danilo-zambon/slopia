@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Slopia.Client.Sprites;
 using Slopia.Client.Vfx;
+using Slopia.Content;
 using Slopia.Contracts;
 using Slopia.Simulation.WorldGen;
 
@@ -23,10 +25,20 @@ public enum StairsVisualPiece : byte
     WoodUp = 3
 }
 
+public sealed record LoadedAnimeVfxSheet(
+    string AssetId,
+    Texture2D Texture,
+    int FrameWidth,
+    int FrameHeight,
+    int FrameCount,
+    int Fps,
+    bool IsAdditive);
+
 /// <summary>
 /// Cache GPU de texturas:
-/// - Terrenos, paredes, objetos e outfits 4-direcionais vêm exclusivamente de SpritePackLoader (PixelArt/ + data/sprites/);
-/// - Efeitos visuais de skills vêm exclusivamente de ProceduralSkillVfxSynthesizer.
+/// - Terrenos, paredes, objetos e outfits 4-direcionais vêm de SpritePackLoader (PixelArt/ + data/sprites/);
+/// - Efeitos visuais de skills usam sprite sheets 2D HD estilo anime em data/sprites/vfx/ (Nano Banana + HD 2D),
+///   com fallback em ProceduralSkillVfxSynthesizer para ataques internos de monstros.
 /// </summary>
 public sealed class GpuSpriteCache : IDisposable
 {
@@ -48,6 +60,9 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
+    private readonly Dictionary<string, LoadedAnimeVfxSheet?> _animeVfxCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, VfxManifestAssetEntry> _vfxManifestById = new(StringComparer.Ordinal);
+    private readonly string? _vfxDataRootDir;
 
     public Texture2D WhitePixel => _whitePixel;
     public Texture2D CircleFilled => _circleFilled;
@@ -63,6 +78,113 @@ public sealed class GpuSpriteCache : IDisposable
         _circleFilled = CreateCircleTexture(device, 64, ringOnly: false);
         _circleRing = CreateCircleTexture(device, 64, ringOnly: true);
         _softRadialGlow = CreateSoftRadialGlowTexture(device, 64);
+        _vfxDataRootDir = ResolveVfxDirectory();
+        LoadVfxManifestMetadata();
+    }
+
+    public int RegisteredAnimeVfxCount => _vfxManifestById.Count;
+
+    private static string? ResolveVfxDirectory()
+    {
+        foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(start))
+                continue;
+            var dir = new DirectoryInfo(start);
+            for (var depth = 0; depth < 7 && dir is not null; depth++, dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, "data", "sprites", "vfx");
+                if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "vfx_manifest.json")))
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private void LoadVfxManifestMetadata()
+    {
+        if (string.IsNullOrWhiteSpace(_vfxDataRootDir))
+            return;
+        var path = Path.Combine(_vfxDataRootDir, "vfx_manifest.json");
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var doc = JsonSerializer.Deserialize<VfxManifestDocument>(File.ReadAllText(path), opts);
+            if (doc?.Assets is null)
+                return;
+            foreach (var a in doc.Assets)
+            {
+                if (!string.IsNullOrWhiteSpace(a.AssetId))
+                    _vfxManifestById[a.AssetId] = a;
+            }
+        }
+        catch
+        {
+            // Fallback seguro para sintetizador caso manifesto esteja indisponível
+        }
+    }
+
+    public LoadedAnimeVfxSheet? GetAnimeVfxSheet(string? assetId)
+    {
+        if (string.IsNullOrWhiteSpace(assetId))
+            return null;
+        if (_animeVfxCache.TryGetValue(assetId, out var cached))
+            return cached;
+
+        if (string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        {
+            _animeVfxCache[assetId] = null;
+            return null;
+        }
+
+        var pngPath = Path.Combine(_vfxDataRootDir, assetId + ".png");
+        if (!File.Exists(pngPath))
+        {
+            _animeVfxCache[assetId] = null;
+            return null;
+        }
+
+        try
+        {
+            using var fs = File.OpenRead(pngPath);
+            var tex = Texture2D.FromStream(_device, fs);
+            if (_vfxManifestById.TryGetValue(assetId, out var meta))
+            {
+                var loaded = new LoadedAnimeVfxSheet(
+                    assetId,
+                    tex,
+                    Math.Max(1, meta.FrameWidth),
+                    Math.Max(1, meta.FrameHeight),
+                    Math.Max(1, meta.FrameCount),
+                    Math.Max(1, meta.Fps),
+                    string.Equals(meta.BlendMode, "Additive", StringComparison.OrdinalIgnoreCase));
+                _animeVfxCache[assetId] = loaded;
+                return loaded;
+            }
+            var fallbackFrames = tex.Height > 0 && tex.Width >= tex.Height ? Math.Max(1, tex.Width / tex.Height) : 1;
+            var fallback = new LoadedAnimeVfxSheet(assetId, tex, tex.Width / fallbackFrames, tex.Height, fallbackFrames, 12, true);
+            _animeVfxCache[assetId] = fallback;
+            return fallback;
+        }
+        catch
+        {
+            _animeVfxCache[assetId] = null;
+            return null;
+        }
+    }
+
+    public (Texture2D Texture, Rectangle SourceRect, int FrameCount, int FrameWidth, int FrameHeight) GetSkillVisualSheetAndFrame0(SkillVisualSpec spec)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.VfxAssetId) && GetAnimeVfxSheet(spec.VfxAssetId) is { } hd)
+        {
+            var iconFrameIdx = hd.FrameCount > 1 ? Math.Min(1, hd.FrameCount - 1) : 0;
+            return (hd.Texture, new Rectangle(iconFrameIdx * hd.FrameWidth, 0, hd.FrameWidth, hd.FrameHeight), hd.FrameCount, hd.FrameWidth, hd.FrameHeight);
+        }
+        var proc = GetProceduralSkillVfxSheet(spec);
+        var fc = Math.Max(1, proc.Width / 64);
+        return (proc, new Rectangle(0, 0, 64, 64), fc, 64, 64);
     }
 
     private static Texture2D CreateSoftRadialGlowTexture(GraphicsDevice device, int size)
@@ -706,6 +828,7 @@ public sealed class GpuSpriteCache : IDisposable
         foreach (var t in _outfitCache.Values) t.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
+        foreach (var t in _animeVfxCache.Values) t?.Texture.Dispose();
         _softRadialGlow.Dispose();
         _circleFilled.Dispose();
         _circleRing.Dispose();

@@ -286,7 +286,10 @@ public sealed class AutoCombatModalController
 
                 var name = hud.Content.Skills.TryGetValue(sid, out var sk) ? hud.Content.Glossary.Resolve(sk.NameKey) : sid;
                 if (sk is not null)
-                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), new Rectangle(0, 0, 64, 64), Color.White);
+                {
+                    var (sTex, sSrc, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+                    sb.Draw(sTex, new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), sSrc, Color.White);
+                }
 
                 var remRect = new Rectangle(rowRect.Right - 30, rowRect.Y + 6, 26, 28);
                 var downRect = new Rectangle(remRect.X - 30, rowRect.Y + 6, 26, 28);
@@ -327,7 +330,10 @@ public sealed class AutoCombatModalController
 
                 var name = hud.Content.Skills.TryGetValue(sid, out var sk) ? hud.Content.Glossary.Resolve(sk.NameKey) : sid;
                 if (sk is not null)
-                    sb.Draw(sprites.GetProceduralSkillVfxSheet(sk.Visual), new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), new Rectangle(0, 0, 64, 64), Color.White);
+                {
+                    var (sTex, sSrc, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+                    sb.Draw(sTex, new Rectangle(rowRect.X + 5, rowRect.Y + 5, 30, 30), sSrc, Color.White);
+                }
 
                 var addRect = new Rectangle(rowRect.Right - 60, rowRect.Y + 6, 54, 28);
                 _availRowHits.Add((addRect, sid));

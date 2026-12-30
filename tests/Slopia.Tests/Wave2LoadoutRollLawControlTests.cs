@@ -41,8 +41,8 @@ public sealed class Wave2LoadoutRollLawControlTests
                     RollContractRule: new RollContractRuleDomainSpec(
                         WeightedOutcomes:
                         [
-                            new WeightedRollOutcomeSpec("slot_scythe", 50, "scythe_bar", ["crimson_wave_slash"], 1.35, false),
-                            new WeightedRollOutcomeSpec("slot_emergency", 5, "emergency_bar", ["umbral_lance_bolt"], 1.60, true)
+                            new WeightedRollOutcomeSpec("slot_scythe", 50, "scythe_bar", ["santuario_desmantelar"], 1.35, false),
+                            new WeightedRollOutcomeSpec("slot_emergency", 5, "emergency_bar", ["elastico_rajada_cartas"], 1.60, true)
                         ],
                         RollModifier: RollModifierMode.BiasEmergencyWeight,
                         DurationMs: 12000))
@@ -162,7 +162,7 @@ public sealed class Wave2LoadoutRollLawControlTests
             MaxPrimaryResource = 300,
             BaseAttackPower = 30
         };
-        p1.BaseUnlockedSkillBar.AddRange(["crimson_wave_slash", "test_mutual_body_swap"]);
+        p1.BaseUnlockedSkillBar.AddRange(["santuario_desmantelar", "test_mutual_body_swap"]);
 
         var p2 = new LiveActorState
         {
@@ -249,7 +249,7 @@ public sealed class Wave2LoadoutRollLawControlTests
             loop.StepSingleTick();
 
         var p2HpUnderPacifism = p2.Hp;
-        loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.West, 2, null));
+        loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.West, 2, null));
         for (var t = 0; t < 10; t++)
             loop.StepSingleTick();
         Assert.True(p2.Hp >= p2HpUnderPacifism); // A regra simétrica impediu 100% do dano até do próprio conjurador!

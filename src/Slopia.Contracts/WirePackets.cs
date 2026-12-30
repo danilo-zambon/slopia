@@ -64,7 +64,12 @@ public enum PacketOpcode : byte
     GroundItemSpawn = 0x9C,
     GroundItemDespawn = 0x9D,
     NpcShopCatalogSync = 0x9E,
-    RichViewportTiles = 0x9F
+    RichViewportTiles = 0x9F,
+    SkillCinematicVfx = 0xA0,
+    ActiveDomainSync = 0xA1,
+    ActiveTetherSync = 0xA2,
+    ActorAuraAndChannelSync = 0xA3,
+    CinematicImpactEvent = 0xA4
 }
 
 public interface IWirePacket
@@ -596,4 +601,79 @@ public sealed record RichViewportTilesPacket(
 {
     public const int BytesPerCell = 4;
     public PacketOpcode Opcode => PacketOpcode.RichViewportTiles;
+}
+
+// --- Anime HD VFX & Multi-Phase Choreography Packets (0xA0..0xA4) ---
+
+public sealed record SkillCinematicVfxPacket(
+    string SkillId,
+    string VfxAssetId,
+    string? SecondaryAssetId,
+    VfxAnchorMode AnchorMode,
+    VfxBlendMode BlendMode,
+    TileCoord OriginTile,
+    TileCoord TargetTile,
+    ulong AnchorEntityId,
+    float WorldScaleTiles,
+    ushort DurationTicks,
+    float RotationRad = 0f,
+    string? TintHex = null) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SkillCinematicVfx;
+}
+
+public sealed record ActiveDomainWireEntry(
+    ulong OwnerEntityId,
+    string SkillId,
+    string DomainThemeId,
+    string? CenterpieceAssetId,
+    string? BackdropAssetId,
+    TileCoord Center,
+    byte RadiusSqm,
+    ushort RemainingTicks,
+    ushort TotalDurationTicks,
+    string PrimaryColorHex);
+
+public sealed record ActiveDomainSyncPacket(
+    IReadOnlyList<ActiveDomainWireEntry> Domains) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActiveDomainSync;
+}
+
+public sealed record ActiveTetherWireEntry(
+    ulong SourceEntityId,
+    ulong TargetEntityId,
+    TileCoord TargetFallbackTile,
+    string ColorHex,
+    string StyleKind,
+    ushort RemainingTicks);
+
+public sealed record ActiveTetherSyncPacket(
+    IReadOnlyList<ActiveTetherWireEntry> Tethers) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActiveTetherSync;
+}
+
+public sealed record ActorAuraAndChannelSyncPacket(
+    ulong EntityId,
+    string? ChannelSkillId,
+    float ChannelProgress01,
+    string? ChannelAssetId,
+    IReadOnlyList<string> ActiveAuraAssetIds,
+    bool HasAfterimageTrail,
+    bool HasInfinityBarrier,
+    bool InZoneState) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActorAuraAndChannelSync;
+}
+
+public sealed record CinematicImpactEventPacket(
+    TileCoord Epicenter,
+    ushort HitstopMs,
+    ScreenFlashMode FlashMode,
+    ushort FlashDurationMs,
+    byte CameraShakePx,
+    ushort CameraShakeDurationMs) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.CinematicImpactEvent;
 }

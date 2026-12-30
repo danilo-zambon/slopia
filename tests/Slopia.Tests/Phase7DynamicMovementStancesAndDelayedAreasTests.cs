@@ -67,10 +67,10 @@ public sealed class Phase7DynamicMovementStancesAndDelayedAreasTests
         var sandDiagStep = loop.StepSingleTick().Select(e => e.Packet).OfType<EntityStepPacket>().First(p => p.EntityId == slowRunner.EntityId);
         Assert.Equal((ushort)(sandStep.StepDurationTicks * SimClock.DiagonalStepMultiplier), sandDiagStep.StepDurationTicks);
 
-        // 3. Efeitos de Haste/Slow (modular_circuit_reconfig concede Haste 1.35x!)
+        // 3. Efeitos de Haste/Slow (relampago_velocidade_divina concede Haste >= 1.6x!)
         slowRunner.PrimaryResource = 150;
         for (var i = 0; i < 25; i++) _ = loop.StepSingleTick();
-        loop.EnqueueIntent(slowRunner.EntityId, new UseSkillIntentPacket("modular_circuit_reconfig", GridDirection.East, 0, null));
+        loop.EnqueueIntent(slowRunner.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
         _ = loop.StepSingleTick();
         Assert.True(slowRunner.ActiveSpeedEffectMultiplier > 1.2);
     }
@@ -159,31 +159,31 @@ public sealed class Phase7DynamicMovementStancesAndDelayedAreasTests
         // Avança 20 ticks para satisfazer eventuais cargas estacionárias
         for (var i = 0; i < 20; i++) _ = loop.StepSingleTick();
 
-        // 1. Dispara skill do grupo 'attack' (crimson_wave_slash) e no MESMO tick tenta skill do grupo 'support' (mirror_parry_stance)
+        // 1. Dispara skill do grupo 'attack' (santuario_desmantelar) e no MESMO tick tenta skill do grupo 'support' (infinito_barreira_assintotica)
         // -> Bloqueada pelo Intervalo Global Curto (GCD = 250ms / 5 ticks)!
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, 0, null));
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("mirror_parry_stance", GridDirection.East, 0, null));
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, 0, null));
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("infinito_barreira_assintotica", GridDirection.East, 0, null));
         _ = loop.StepSingleTick();
 
-        Assert.True(hero.SkillCooldownUntilTick.ContainsKey("crimson_wave_slash"));
-        Assert.False(hero.SkillCooldownUntilTick.ContainsKey("mirror_parry_stance")); // GCD impediu o burst instantâneo!
+        Assert.True(hero.SkillCooldownUntilTick.ContainsKey("santuario_desmantelar"));
+        Assert.False(hero.SkillCooldownUntilTick.ContainsKey("infinito_barreira_assintotica")); // GCD impediu o burst instantâneo!
 
         // 2. Após 6 ticks (> 250ms GCD, mas ainda dentro dos 1500ms de exaustão de 'attack'):
         // - Outra skill de 'attack' continua bloqueada pela exaustão de grupo;
-        // - Mas 'mirror_parry_stance' ('support') e 'gluttonous_miasma_vortex' ('special') já estão liberadas do GCD!
+        // - Mas 'infinito_barreira_assintotica' ('support') já está liberada do GCD!
         for (var i = 0; i < 6; i++) _ = loop.StepSingleTick();
 
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.East, 0, null)); // grupo attack -> bloqueada!
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("mirror_parry_stance", GridDirection.East, 0, null)); // grupo support -> permitida!
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("divergente_impacto_duplo", GridDirection.East, 0, null)); // grupo attack -> bloqueada!
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("infinito_barreira_assintotica", GridDirection.East, 0, null)); // grupo support -> permitida!
         _ = loop.StepSingleTick();
 
-        Assert.False(hero.SkillCooldownUntilTick.ContainsKey("umbral_lance_bolt"));
-        Assert.True(hero.SkillCooldownUntilTick.ContainsKey("mirror_parry_stance"));
+        Assert.False(hero.SkillCooldownUntilTick.ContainsKey("divergente_impacto_duplo"));
+        Assert.True(hero.SkillCooldownUntilTick.ContainsKey("infinito_barreira_assintotica"));
 
-        // Avança 20 ticks (satisfaz GCD + estacionário de 750ms) e aciona grupo 'special' (gluttonous_miasma_vortex)
+        // Avança 20 ticks e aciona grupo 'special' (infinito_reversao_vermelho)
         for (var i = 0; i < 20; i++) _ = loop.StepSingleTick();
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("gluttonous_miasma_vortex", GridDirection.East, 0, null));
-        _ = loop.StepSingleTick();
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("infinito_reversao_vermelho", GridDirection.East, 0, null));
+        for (var i = 0; i < 15; i++) _ = loop.StepSingleTick();
 
         Assert.True(hero.ExhaustUntilTick.ContainsKey("special"));
     }
@@ -212,9 +212,34 @@ public sealed class Phase7DynamicMovementStancesAndDelayedAreasTests
         Assert.Equal(9, cross.Count);
         Assert.Equal(8, freeform.Count);
 
-        // 2. Efeito Atrasado Esquivável (abyssal_orb_barrage com impactDelayMs = 650ms / 13 ticks e radius_disc_5x5):
+        // 2. Efeito Atrasado Esquivável (abyssal_orb_barrage sintética com impactDelayMs = 650ms / 13 ticks e radius_disc_5x5):
         // Dois alvos estão dentro da área no instante da conjuração; Dodger sai da área antes do tick 13 e escapa 100%!
-        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 808);
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        var delayedSkill = new SpatialSkillDefinition(
+            Id: "abyssal_orb_barrage",
+            NameKey: "skill.infinito_lapso_azul.name",
+            DescriptionKey: "skill.infinito_lapso_azul.desc",
+            PowerSourceId: "umbral_vessel",
+            Grade: PowerGrade.Grade1,
+            Targeting: SpatialTargetingMode.CrosshairTileMask,
+            ExhaustGroupId: "special",
+            TileMaskId: "radius_disc_5x5",
+            RangeSqm: 6,
+            RequiresLineOfSight: true,
+            CooldownMs: 6000,
+            CastTimeMs: 0,
+            ResourceCost: 20,
+            HpPercentCost: 0,
+            Conditions: [],
+            BindingVow: null,
+            Effects: [new RealtimeEffectOperation(RealtimeEffectOpKind.DirectDamage, StatAttribute.Focus, 2.2, DamageElement.Umbral)],
+            Visual: new SkillVisualSpec(ProceduralVfxArchetype.GravityVortex, "#7C3AED", "#312E81", "#DDD6FE", 7709),
+            ImpactDelayMs: 650,
+            Scope: SkillScope.Tree);
+        var delayedContent = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { Skills = [.. basePayload.Skills, delayedSkill] },
+            "phase7_delayed_test", 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(delayedContent), rngSeed: 808);
         var caster = new LiveActorState { EntityId = 1, CharacterId = "c", Name = "Mage", PrimaryResource = 200, MaxPrimaryResource = 200, BaseAttackPower = 50 };
         var dodger = new LiveActorState { EntityId = 2, CharacterId = "d", Name = "Dodger", Hp = 300, MaxHp = 300 };
         var stationaryVictim = new LiveActorState { EntityId = 3, CharacterId = "v", Name = "Stationary", Hp = 300, MaxHp = 300 };

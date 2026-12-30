@@ -98,7 +98,7 @@ public sealed class Phase5WorldPvpEconomyAndBossTests
         Assert.True(loop.TrySpawnActor(victimWithAmulet, new TileCoord(21, 20, 0)));
 
         // 1. Killer ataca Vic1 -> ativa Combat Lock de 30s (bloqueia logout seguro) e Vic1 morre, mas o Amuleto protege 100% dos itens e ouro!
-        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, victimWithAmulet.EntityId, null));
+        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, victimWithAmulet.EntityId, null));
         _ = loop.StepSingleTick();
 
         Assert.False(loop.CanLogoutSafely(killer.EntityId));
@@ -107,13 +107,13 @@ public sealed class Phase5WorldPvpEconomyAndBossTests
         Assert.Empty(loop.WorldCorpses);
 
         // 2. Vítima sem amuleto morre em PvP -> gera WorldCorpseContainer com janela de prioridade do vencedor!
-        for (var i = 0; i < 45; i++) _ = loop.StepSingleTick();
+        for (var i = 0; i < 55; i++) _ = loop.StepSingleTick();
         var victimNoAmulet = new LiveActorState { EntityId = 4, CharacterId = "chr_vic2", Name = "Vic2", Hp = 25, MaxHp = 200, Gold = 800 };
         for (var k = 0; k < 6; k++)
             victimNoAmulet.CarriedItems.Add(new OwnedItemStack($"bag_{k}", "vital_elixir_flask", 1, null));
 
         Assert.True(loop.TrySpawnActor(victimNoAmulet, new TileCoord(21, 20, 0)));
-        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, victimNoAmulet.EntityId, null));
+        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, victimNoAmulet.EntityId, null));
         _ = loop.StepSingleTick();
 
         Assert.Single(loop.WorldCorpses);
@@ -130,13 +130,13 @@ public sealed class Phase5WorldPvpEconomyAndBossTests
         // 3. Grupo (Party): fogo amigo bloqueado e XP compartilhado com bônus!
         killer.PartyId = "party_alpha";
         bystander.PartyId = "party_alpha";
-        for (var i = 0; i < 45; i++) _ = loop.StepSingleTick();
+        for (var i = 0; i < 55; i++) _ = loop.StepSingleTick();
 
         Assert.True(loop.SpawnMonsterFromTemplate("feral_stalker", new TileCoord(21, 20, 0)));
         var monId = loop.Grid.GetOccupyingEntityId(new TileCoord(21, 20, 0))!.Value;
         loop.GetActor(monId)!.Hp = 10;
 
-        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, monId, null));
+        loop.EnqueueIntent(killer.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, monId, null));
         _ = loop.StepSingleTick();
 
         Assert.True(killer.Xp > 0);

@@ -1213,6 +1213,39 @@ public static partial class LayeredWorldGeneratorV2
             }
         }
 
+        // Garante que o bolso seguro de fuga/descanso de cada hunt permaneça 100% caminhável
+        foreach (var hunt in ctx.Document.Hunts)
+        {
+            var sp = hunt.SafeRestPocketTile;
+            if (!ctx.Grid.IsWalkableTerrain(sp))
+            {
+                var sc = ctx.Grid.GetRichCell(sp);
+                SetCellRespectingLock(ctx, sp, sc with
+                {
+                    Ground = sc.IsInsideStructure ? TerrainTileKind.WoodFloor : TerrainTileKind.Dirt,
+                    Prop = TilePropKind.None,
+                    SemanticFlags = (sc.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SafeRestPocket
+                }, regionFilter);
+            }
+        }
+
+        // Garante que todo ponto de corda (RopeSpotUp) tenha piso acima 100% caminhável e desobstruído!
+        foreach (var (_, coord, cell) in ctx.Grid.EnumerateInitializedRichCells().ToList())
+        {
+            if (cell.Ground != TerrainTileKind.RopeSpotUp || coord.Z >= WorldGrid3D.MaxZ) continue;
+            var above = new TileCoord(coord.X, coord.Y, (sbyte)(coord.Z + 1));
+            if (!ctx.Grid.IsWalkableTerrain(above))
+            {
+                var ac = ctx.Grid.GetRichCell(above);
+                SetCellRespectingLock(ctx, above, ac with
+                {
+                    Ground = TerrainTileKind.Dirt,
+                    Prop = ac.Prop == TilePropKind.ShovelMound ? TilePropKind.ShovelMound : TilePropKind.None,
+                    SemanticFlags = (ac.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SecretClue
+                }, regionFilter);
+            }
+        }
+
         SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
         SanitizeAllDoorsAndApproaches(ctx, regionFilter);
 
@@ -1417,8 +1450,8 @@ public static partial class LayeredWorldGeneratorV2
                         var hasStruct = comp.Any(t => initialized[t].IsInsideStructure);
                         if (hasStruct || comp.Count >= 400)
                         {
-                            // Vale importante ou cidade cercada por cordilheira -> abre passo natural de montanha / ponte direta até o componente principal!
-                            CarveMountainPassToConnect(ctx, target, anchor, regionFilter);
+                            // Vale importante ou cidade cercada por cordilheira/água -> abre passo natural de montanha / aterro seco (se ponte não estabilizou em healPass >= 2)
+                            CarveMountainPassToConnect(ctx, target, anchor, regionFilter, forceDryCauseway: healPass >= 2);
                         }
                         else
                         {
@@ -1508,52 +1541,48 @@ public static partial class LayeredWorldGeneratorV2
                 break;
 
             SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
+
+            // Restaura SafeRestPocket e piso acima de RopeSpotUp caso alguma passada de saneamento os tenha obstruído
+            foreach (var hunt in ctx.Document.Hunts)
+            {
+                var sp = hunt.SafeRestPocketTile;
+                if (!ctx.Grid.IsWalkableTerrain(sp))
+                {
+                    var sc = ctx.Grid.GetRichCell(sp);
+                    SetCellRespectingLock(ctx, sp, sc with
+                    {
+                        Ground = sc.IsInsideStructure ? TerrainTileKind.WoodFloor : TerrainTileKind.Dirt,
+                        Prop = TilePropKind.None,
+                        SemanticFlags = (sc.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SafeRestPocket
+                    }, regionFilter);
+                }
+            }
+            foreach (var (_, coord, cell) in ctx.Grid.EnumerateInitializedRichCells().ToList())
+            {
+                if (cell.Ground != TerrainTileKind.RopeSpotUp || coord.Z >= WorldGrid3D.MaxZ) continue;
+                var above = new TileCoord(coord.X, coord.Y, (sbyte)(coord.Z + 1));
+                if (!ctx.Grid.IsWalkableTerrain(above))
+                {
+                    var ac = ctx.Grid.GetRichCell(above);
+                    SetCellRespectingLock(ctx, above, ac with
+                    {
+                        Ground = TerrainTileKind.Dirt,
+                        Prop = ac.Prop == TilePropKind.ShovelMound ? TilePropKind.ShovelMound : TilePropKind.None,
+                        SemanticFlags = (ac.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SecretClue
+                    }, regionFilter);
+                }
+            }
         }
 
         SanitizeAllDoorsAndApproaches(ctx, regionFilter);
-
-        // Garante que o bolso seguro de fuga/descanso de cada hunt permaneça 100% caminhável
-        foreach (var hunt in ctx.Document.Hunts)
-        {
-            var sp = hunt.SafeRestPocketTile;
-            if (!ctx.Grid.IsWalkableTerrain(sp))
-            {
-                var sc = ctx.Grid.GetRichCell(sp);
-                SetCellRespectingLock(ctx, sp, sc with
-                {
-                    Ground = sc.IsInsideStructure ? TerrainTileKind.WoodFloor : TerrainTileKind.Dirt,
-                    Prop = TilePropKind.None,
-                    SemanticFlags = (sc.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SafeRestPocket
-                }, regionFilter);
-            }
-        }
-
-        // Garante que todo ponto de corda (RopeSpotUp) tenha piso acima 100% caminhável e desobstruído!
-        foreach (var (_, coord, cell) in ctx.Grid.EnumerateInitializedRichCells().ToList())
-        {
-            if (cell.Ground != TerrainTileKind.RopeSpotUp || coord.Z >= WorldGrid3D.MaxZ) continue;
-            var above = new TileCoord(coord.X, coord.Y, (sbyte)(coord.Z + 1));
-            if (!ctx.Grid.IsWalkableTerrain(above))
-            {
-                var ac = ctx.Grid.GetRichCell(above);
-                SetCellRespectingLock(ctx, above, ac with
-                {
-                    Ground = TerrainTileKind.Dirt,
-                    Prop = ac.Prop == TilePropKind.ShovelMound ? TilePropKind.ShovelMound : TilePropKind.None,
-                    SemanticFlags = (ac.SemanticFlags & ~TileSemanticFlags.MountainMassif) | TileSemanticFlags.SecretClue
-                }, regionFilter);
-            }
-        }
-
-        // Saneamento final de pontes 3×L, estradas e fronteira oceânica das 4 bordas
-        SanitizeRoadsBridgesAndTerrainCoherence(ctx, regionFilter);
     }
 
     private static void CarveMountainPassToConnect(
         WorldGenPipelineContext ctx,
         TileCoord from,
         TileCoord to,
-        WorldRect2D? regionFilter)
+        WorldRect2D? regionFilter,
+        bool forceDryCauseway = false)
     {
         // A* de passo de montanha: contorna estruturas internas (cidades/ruínas) e abre desfiladeiro natural em Z>0 ou ponte em água!
         var open = new PriorityQueue<TileCoord, int>();
@@ -1652,7 +1681,44 @@ public static partial class LayeredWorldGeneratorV2
                 }
             }
         }
-        PaintRoadPathWithBridges(ctx, path, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
+        if (!forceDryCauseway)
+        {
+            PaintRoadPathWithBridges(ctx, path, TerrainTileKind.Dirt, halfWidth: 1, regionFilter);
+        }
+        else
+        {
+            foreach (var step in path)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        var wx = step.X + dx;
+                        var wy = step.Y + dy;
+                        if (!ctx.InBounds2D(wx, wy)) continue;
+                        var c = new TileCoord(wx, wy, 0);
+                        var sc = ctx.Grid.GetRichCell(c);
+                        if (sc.IsInsideStructure || sc.IsHandLocked ||
+                            sc.Ground is TerrainTileKind.StairsUp or TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp ||
+                            WorldCoherenceValidator.IsRamp(sc.Ground))
+                            continue;
+                        var (wix, wiy) = ctx.ToIndex(wx, wy);
+                        if (ctx.SurfaceTopZ[wix, wiy] > 0)
+                        {
+                            ctx.SurfaceTopZ[wix, wiy] = 0;
+                            ClearUpperTerrainAbove(ctx, wx, wy, 1, regionFilter);
+                        }
+                        ctx.IsWaterMask[wix, wiy] = false;
+                        SetCellRespectingLock(ctx, c, sc with
+                        {
+                            Ground = TerrainTileKind.Dirt,
+                            Prop = TilePropKind.None,
+                            SemanticFlags = (sc.SemanticFlags & ~(TileSemanticFlags.MountainMassif | TileSemanticFlags.BridgeSpan)) | TileSemanticFlags.RoadCorridor
+                        }, regionFilter);
+                    }
+                }
+            }
+        }
 
         // Garantia matemática: todo passo do eixo central do passo de montanha DEVE terminar 100% caminhável!
         foreach (var step in path)

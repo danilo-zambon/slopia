@@ -1,0 +1,125 @@
+using System.Text.Json.Serialization;
+using Slopia.Contracts;
+
+namespace Slopia.Content;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ChoreographyStepKind : byte
+{
+    None = 0,
+    ConvergeOrbs = 1,
+    MovingWaveProjectile = 2,
+    ContinuousGravityVortex = 3,
+    DirectionalSlashFan = 4,
+    RapidMultiHitWeb = 5,
+    DelayedBodyExplosion = 6,
+    SkyDropStrike = 7,
+    WallSlamKnockback = 8,
+    BlackFlashImpact = 9,
+    DomainSynergyDetonation = 10,
+    DecoyStealthSwap = 11,
+    ToggleAsymptoticBarrier = 12,
+    ToggleGodspeedWhirlwind = 13,
+    ElasticTetherAttachOrYank = 14,
+    RapidCardVolley = 15,
+    SacrificeVowTransformation = 16,
+    DebrisLeapSmash = 17,
+    ExpandAnimeDomain = 18,
+    LightningDashPalm = 19
+}
+
+public sealed record ChoreographyStepSpec(
+    ChoreographyStepKind Kind,
+    int DelayMs = 0,
+    int DurationMs = 600,
+    int IntervalMs = 200,
+    int RadiusSqm = 1,
+    int DistanceSqm = 6,
+    int HitCount = 1,
+    double PotencyMultiplier = 1.0,
+    DamageElement Element = DamageElement.Physical,
+    StatAttribute ScalingStat = StatAttribute.Focus,
+    int KnockbackSqm = 0,
+    int WallSlamStunMs = 0,
+    double WallSlamBonusMultiplier = 1.0,
+    int StunDurationMs = 0,
+    bool DestroysTemporaryWalls = false,
+    string? VfxAssetId = null,
+    string? SecondaryVfxAssetId = null,
+    VfxAnchorMode AnchorMode = VfxAnchorMode.CenterpieceWorld,
+    VfxBlendMode BlendMode = VfxBlendMode.Additive,
+    float WorldScaleTiles = 2.0f,
+    ushort HitstopMs = 0,
+    ScreenFlashMode FlashMode = ScreenFlashMode.None,
+    ushort FlashDurationMs = 0,
+    byte CameraShakePx = 0,
+    ushort CameraShakeDurationMs = 0,
+    string? SynergyDomainThemeId = null);
+
+public sealed record AnimeDomainBehaviorSpec(
+    string DomainThemeId,
+    string? CenterpieceAssetId,
+    string? BackdropAssetId,
+    string PrimaryColorHex,
+    int RadiusSqm,
+    int DurationMs,
+    int TickIntervalMs,
+    bool ParalyzesNonImmuneEnemies = false,
+    bool RainOfSlashesPerTick = false,
+    string? TickSlashVfxAssetId = null,
+    double TickPotencyMultiplier = 0.65,
+    DamageElement TickElement = DamageElement.Physical);
+
+public sealed record AnimeTetherBehaviorSpec(
+    string ColorHex,
+    string StyleKind,
+    int DurationMs,
+    int MaxRangeSqm,
+    double YankPotencyMultiplier,
+    int YankWallSlamStunMs,
+    string? AttachVfxAssetId = null);
+
+public sealed record AnimePersistentAuraSpec(
+    string AuraAssetId,
+    int DurationMs,
+    bool GrantsAfterimageTrail = false,
+    bool GrantsInfinityBarrier = false,
+    bool GrantsWhirlwindCounter = false,
+    bool GrantsZoneState = false,
+    double SpeedMultiplier = 1.0,
+    double OutputDamageMultiplier = 1.0,
+    int EnergyDrainPerSecond = 0,
+    int PostExpiryExhaustMs = 0,
+    string? CounterVfxAssetId = null);
+
+/// <summary>
+/// Coreografia multi-fase 100% orientada a dados que governa como a skill se comporta
+/// tick-a-tick no servidor 20 Hz e como seus efeitos 2D HD são orquestrados no cliente.
+/// </summary>
+public sealed record SkillChoreographySpec(
+    bool CanMoveWhileChanneling = false,
+    bool InterruptibleByHardCc = true,
+    string? ChannelVfxAssetId = null,
+    string? ChannelSpeechKey = null,
+    IReadOnlyList<ChoreographyStepSpec>? Steps = null,
+    AnimeDomainBehaviorSpec? DomainBehavior = null,
+    AnimeTetherBehaviorSpec? TetherBehavior = null,
+    AnimePersistentAuraSpec? PersistentAura = null);
+
+public sealed record VfxManifestAssetEntry(
+    string AssetId,
+    string RelativePath,
+    int FrameWidth,
+    int FrameHeight,
+    int FrameCount,
+    int Fps,
+    string BlendMode,
+    string KeyMode,
+    string Source);
+
+public sealed record VfxManifestDocument(
+    int Version,
+    string GeneratedAt,
+    int NanoBananaCount,
+    int HdSynthCount,
+    IReadOnlyList<VfxManifestAssetEntry> Assets);

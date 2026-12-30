@@ -1018,8 +1018,8 @@ public sealed class SkillTreeModalController
 
             DrawCircleOrb(sb, sprites, screenPos, screenR, fill, ringColor, 1.0f);
 
-            // Apenas a imagem do efeito da skill dentro da bolinha (sem texto!)
-            var vfxSheet = sprites.GetProceduralSkillVfxSheet(pl.VisualSpec);
+            // Apenas a imagem do efeito da skill dentro da bolinha (usando sprite sheet HD 2D do Nano Banana!)
+            var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(pl.VisualSpec);
             var iconSize = Math.Max(8, (int)MathF.Round(screenR * 1.48f));
             var iconRect = new Rectangle(
                 (int)MathF.Round(screenPos.X - (iconSize * 0.5f)),
@@ -1029,7 +1029,7 @@ public sealed class SkillTreeModalController
             var iconTint = isAllocated || isAvailable || isSelected || isHovered
                 ? Color.White
                 : new Color(155, 162, 180, 215);
-            sb.Draw(vfxSheet, iconRect, new Rectangle(0, 0, 64, 64), iconTint);
+            sb.Draw(vfxSheet, iconRect, vfxSrc0, iconTint);
         }
     }
 

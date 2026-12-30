@@ -3,7 +3,7 @@
 ## Estratégia de Produção Aprovada
 - **Base Principal:** Pacote de sprites já presente no projeto (`data/sprites/otsp/`, licença **CC BY 4.0** com créditos em `data/sprites/otsp/AUTHORS.md`, e `data/sprites/monsters/`).
 - **Complementos Gerados:** Ativos faltantes (transições de terreno, estágios de decomposição de corpos, molduras de raridade, props regionais das 5 emoções, ícones e novos monstros/outfits) são gerados com base na estética do pacote do projeto e passam obrigatoriamente por **revisão visual** e pelo **`ArtStyleValidator`** antes de entrarem em produção.
-- **VFX de Skills:** 100% procedurais (`ProceduralSkillVfxSynthesizer`) em quadros `32×32`, 6–12 quadros (`75–100 ms`), montados tile-a-tile e com projéteis em 8 direções.
+- **VFX de Skills (Atualizado — Padrão Anime 2D HD):** Sprite sheets 2D em alta definição (`128×128` a `384×384`, RGBA 32-bit completo sem limitação de 216 cores) gerados offline pelo Nano Banana em `data/sprites/vfx/` (com `vfx_manifest.json` e registro em `data/art/provenance_manifest.json`), renderizados em múltiplos passes no cliente (`AlphaBlend` para núcleos opacos/estruturas de domínio + `BlendState.Additive` com *LinearClamp* para brilho/energia anime, tethers, pós-imagens, hitstop e flash de inversão de cor). `ProceduralSkillVfxSynthesizer` permanece apenas como fallback para habilidades internas de monstros.
 
 ## Regras Visuais Invioláveis
 1. **Grade e Perspectiva:** Tile base `32×32`, área visível `15×11` (personagem ao centro), visão oblíqua ~45° (topo + face lateral esquerda/frente), projeção para cima e para a esquerda, âncora no canto inferior direito para sprites maiores que 1 tile, **ampliação somente por fatores inteiros** (`1× = 32px`, `2× = 64px`, `PointClamp`).

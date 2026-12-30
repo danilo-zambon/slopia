@@ -35,7 +35,18 @@ public sealed class Phase4CustomizationAndResonanceTests
     [Fact]
     public void ConstellationProgression_EnforcesSourceAffinity_ParentLinks_AwakeningMilestones_AndAtomicRespec()
     {
-        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        ConstellationNodeDefinition[] extraNodes =
+        [
+            new("spirit_r1", "constellation.breath_r1.name", "constellation.breath_r1.desc", 1, "spirit_blade", false, ["core_origin"], 2, 1, 1, null, 10, 10, 2),
+            new("breath_r2", "constellation.breath_r1.name", "constellation.breath_r1.desc", 2, "breath_cadence", false, ["breath_r1"], 10, 1, 1, null, 20, 15, 4),
+            new("umbral_r2", "constellation.umbral_r1.name", "constellation.umbral_r1.desc", 2, "umbral_vessel", false, ["umbral_r1"], 10, 1, 1, null, 20, 15, 4),
+            new("bridge_umbral_breath", "constellation.umbral_r1.name", "constellation.umbral_r1.desc", 3, null, true, ["umbral_r2", "breath_r2"], 30, 1, 2, null, 30, 20, 6),
+            new("apex_sovereign_domain", "constellation.lexicon_r1.name", "constellation.lexicon_r1.desc", 4, null, false, ["bridge_umbral_breath"], 60, 2, 3, "infinito_dominio_vazio", 50, 40, 10)
+        ];
+        var content = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { ConstellationNodes = [.. (basePayload.ConstellationNodes ?? []), .. extraNodes] },
+            "phase4_constellation_test", 1);
         var unlocked = new HashSet<string>(StringComparer.Ordinal) { "core_origin" };
 
         // 1. Não pode desbloquear nó de Fonte não possuída pelo personagem (spirit_blade quando é umbral_vessel + breath_cadence)
@@ -68,7 +79,7 @@ public sealed class Phase4CustomizationAndResonanceTests
 
         var stats = CharacterCustomizationEngine.ComputeConstellationBonuses(unlocked, content);
         Assert.Equal(7, stats.SpentPoints);
-        Assert.Contains("sovereign_abyss_horizon", stats.GrantedSkillIds);
+        Assert.Contains("infinito_dominio_vazio", stats.GrantedSkillIds);
 
         // 5. Respec devolve 100% dos 7 pontos gastos mantendo apenas o Anel 0 gratuito
         var refunded = CharacterCustomizationEngine.RespecConstellation(unlocked, content);
@@ -107,7 +118,7 @@ public sealed class Phase4CustomizationAndResonanceTests
         Assert.Equal("???", CharacterCustomizationEngine.FormatInnateForPvpObserver(innateGravity, PvpRevealStage.Hidden, false, content.Glossary));
 
         // 1. AllyA atinge o Boss plantando semente de Gravidade e avançando revelação observada por AllyB!
-        loop.EnqueueIntent(allyA.EntityId, new UseSkillIntentPacket("ratio_weakpoint_cleave", GridDirection.East, boss.EntityId, null));
+        loop.EnqueueIntent(allyA.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, boss.EntityId, null));
         _ = loop.StepSingleTick();
 
         Assert.Equal(PvpRevealStage.PhenomenonKnown, loop.GetPvpRevealStageForObserver(allyA.EntityId, allyB.EntityId));
@@ -115,7 +126,7 @@ public sealed class Phase4CustomizationAndResonanceTests
 
         // 2. AllyB atinge o mesmo Boss com fenômeno Sever -> Dispara Ressonância Cooperativa "dimensional_rift" (dano bônus + escudo para ambos)!
         var bossHpBeforeResonance = boss.Hp;
-        loop.EnqueueIntent(allyB.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.North, boss.EntityId, null));
+        loop.EnqueueIntent(allyB.EntityId, new UseSkillIntentPacket("divergente_impacto_duplo", GridDirection.North, boss.EntityId, null));
         var events = loop.StepSingleTick();
 
         Assert.False(boss.ActivePhenomenonSeeds.ContainsKey(PhenomenonKind.Gravity)); // Semente consumida na reação!

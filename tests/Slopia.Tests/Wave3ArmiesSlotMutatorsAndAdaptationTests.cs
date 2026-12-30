@@ -109,7 +109,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
                         ComboPartnerSkillId: "test_combo_pole_beta",
                         CooperativeTwoPlayersAllowed: true,
                         ComboWindowMs: 3000,
-                        ResultCombinedSkillId: "pure_arc_lance"))
+                        ResultCombinedSkillId: "santuario_desmantelar"))
             ]);
 
         var comboPoleB = new SpatialSkillDefinition(
@@ -140,7 +140,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
                         ComboPartnerSkillId: "test_combo_pole_alpha",
                         CooperativeTwoPlayersAllowed: true,
                         ComboWindowMs: 3000,
-                        ResultCombinedSkillId: "pure_arc_lance"))
+                        ResultCombinedSkillId: "santuario_desmantelar"))
             ]);
 
         // 4. Adaptação Progressiva + Condição Dupla Sincronizada para Morrer
@@ -208,7 +208,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
             PrimaryResource = 300,
             MaxPrimaryResource = 300,
             BaseAttackPower = 40,
-            LastCastSkillId = "crimson_wave_slash"
+            LastCastSkillId = "santuario_desmantelar"
         };
         var twinSibling = new LiveActorState
         {
@@ -248,7 +248,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
             monarch.ExhaustUntilTick.Clear();
             monarch.GlobalCooldownUntilTick = 0;
             monarch.PrimaryResource = 500;
-            loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.North, mon.EntityId, null));
+            loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.North, mon.EntityId, null));
             loop.StepSingleTick();
         }
         var corpseCountBeforeArise = loop.WorldCorpses.Count;
@@ -271,8 +271,8 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
         loop.EnqueueIntent(1, new UseSkillIntentPacket("test_usurper_compendium", GridDirection.East, 2, null));
         loop.StepSingleTick();
 
-        Assert.Contains("crimson_wave_slash", monarch.DynamicMutatedSkillVaultUntilTick.Keys);
-        Assert.True(rival.SuppressedIndividualSkillsUntilTick.TryGetValue("crimson_wave_slash", out var suppressedUntil));
+        Assert.Contains("santuario_desmantelar", monarch.DynamicMutatedSkillVaultUntilTick.Keys);
+        Assert.True(rival.SuppressedIndividualSkillsUntilTick.TryGetValue("santuario_desmantelar", out var suppressedUntil));
         Assert.Equal(loop.CurrentTick + SimClock.MsToTicks(10000), suppressedUntil); // Cravado em 10000ms (10s)!
 
         // Após 205 ticks (> 10s), o jogador rival recupera integralmente o uso da skill!
@@ -317,7 +317,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
         monarch.ExhaustUntilTick.Clear();
         monarch.SkillCooldownUntilTick.Clear();
         monarch.GlobalCooldownUntilTick = 0;
-        loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.South, 4, null));
+        loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.South, 4, null));
         loop.StepSingleTick();
 
         Assert.NotNull(loop.GetActor(4)); // Ainda vivo a 1 HP!
@@ -329,7 +329,7 @@ public sealed class Wave3ArmiesSlotMutatorsAndAdaptationTests
         monarch.ExhaustUntilTick.Clear();
         monarch.SkillCooldownUntilTick.Clear();
         monarch.GlobalCooldownUntilTick = 0;
-        loop.EnqueueIntent(1, new UseSkillIntentPacket("umbral_lance_bolt", GridDirection.South, 3, null));
+        loop.EnqueueIntent(1, new UseSkillIntentPacket("elastico_rajada_cartas", GridDirection.South, 3, null));
         loop.StepSingleTick();
 
         Assert.Null(loop.GetActor(3));

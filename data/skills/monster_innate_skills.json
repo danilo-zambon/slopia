@@ -1,0 +1,225 @@
+﻿[
+    {
+        "id":  "crimson_wave_slash",
+        "nameKey":  "mskill.crimson_wave_slash.name",
+        "descriptionKey":  "mskill.crimson_wave_slash.desc",
+        "powerSourceId":  "breath_cadence",
+        "grade":  "Grade4",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "front_wave_3x3",
+        "rangeSqm":  2,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  2200,
+        "castTimeMs":  0,
+        "resourceCost":  10,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Agility",
+                            "potencyMultiplier":  1.1,
+                            "element":  "Thermal"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#FF5722",
+                       "secondaryColorHex":  "#BF360C",
+                       "accentColorHex":  "#FFE0B2",
+                       "seed":  51001,
+                       "frameCount":  6,
+                       "scale":  1
+                   },
+        "scope":  "Monster"
+    },
+    {
+        "id":  "umbral_lance_bolt",
+        "nameKey":  "mskill.umbral_lance_bolt.name",
+        "descriptionKey":  "mskill.umbral_lance_bolt.desc",
+        "powerSourceId":  "umbral_vessel",
+        "grade":  "Grade3",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  2400,
+        "castTimeMs":  0,
+        "resourceCost":  12,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.3,
+                            "element":  "Umbral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#7C4DFF",
+                       "secondaryColorHex":  "#311B92",
+                       "accentColorHex":  "#EA80FC",
+                       "seed":  51002,
+                       "frameCount":  6,
+                       "scale":  1
+                   },
+        "scope":  "Monster"
+    },
+    {
+        "id":  "bipolar_frostfire_wall",
+        "nameKey":  "mskill.bipolar_frostfire_wall.name",
+        "descriptionKey":  "mskill.bipolar_frostfire_wall.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade3",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  4,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  4500,
+        "castTimeMs":  0,
+        "resourceCost":  15,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.25,
+                            "element":  "Cryo"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#00BCD4",
+                       "secondaryColorHex":  "#FF7043",
+                       "accentColorHex":  "#E0F7FA",
+                       "seed":  51003,
+                       "frameCount":  6,
+                       "scale":  1
+                   },
+        "scope":  "Monster"
+    },
+    {
+        "id":  "quickdraw_glyph_pierce",
+        "nameKey":  "mskill.quickdraw_glyph_pierce.name",
+        "descriptionKey":  "mskill.quickdraw_glyph_pierce.desc",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "Grade3",
+        "targeting":  "LinearProjectile",
+        "exhaustGroupId":  "attack",
+        "tileMaskId":  null,
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  2600,
+        "castTimeMs":  0,
+        "resourceCost":  12,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Precision",
+                            "potencyMultiplier":  1.25,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#40C4FF",
+                       "secondaryColorHex":  "#01579B",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  51004,
+                       "frameCount":  6,
+                       "scale":  1
+                   },
+        "scope":  "Monster"
+    },
+    {
+        "id":  "sentinel_echo_summon",
+        "nameKey":  "mskill.sentinel_echo_summon.name",
+        "descriptionKey":  "mskill.sentinel_echo_summon.desc",
+        "powerSourceId":  "crimson_covenant",
+        "grade":  "Grade2",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  2,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  8000,
+        "castTimeMs":  0,
+        "resourceCost":  18,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "SummonEntity",
+                            "scalingStat":  "Willpower",
+                            "potencyMultiplier":  1,
+                            "element":  "Umbral",
+                            "durationMs":  15000
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#8E24AA",
+                       "secondaryColorHex":  "#4A148C",
+                       "accentColorHex":  "#F3E5F5",
+                       "seed":  51005,
+                       "frameCount":  6,
+                       "scale":  1
+                   },
+        "scope":  "Monster"
+    },
+    {
+        "id":  "lunar_crescent_beam",
+        "nameKey":  "mskill.lunar_crescent_beam.name",
+        "descriptionKey":  "mskill.lunar_crescent_beam.desc",
+        "powerSourceId":  "spirit_blade",
+        "grade":  "Grade2",
+        "targeting":  "DirectionalMask",
+        "exhaustGroupId":  "special",
+        "tileMaskId":  "beam_north_5",
+        "rangeSqm":  5,
+        "requiresLineOfSight":  true,
+        "cooldownMs":  5000,
+        "castTimeMs":  0,
+        "resourceCost":  20,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.55,
+                            "element":  "Astral"
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#B388FF",
+                       "secondaryColorHex":  "#311B92",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  51006,
+                       "frameCount":  6,
+                       "scale":  1.1
+                   },
+        "scope":  "Monster"
+    }
+]

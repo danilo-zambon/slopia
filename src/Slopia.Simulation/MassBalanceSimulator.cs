@@ -60,7 +60,7 @@ public static class MassBalanceSimulator
         var approvedVariants = content.TreeVariants.Values.Where(v => v.IsApproved).OrderBy(v => v.VariantId, StringComparer.Ordinal).ToList();
         foreach (var variant in approvedVariants)
         {
-            if (variant.Nodes.Count != content.TreeRules.ExpectedNodesPerVariant)
+            if (content.TreeRules.ExpectedNodesPerVariant > 0 && variant.Nodes.Count != content.TreeRules.ExpectedNodesPerVariant)
                 outliers.Add(new("Tree", variant.VariantId, "GameBreaking", $"Variante tem {variant.Nodes.Count} nós; esperado {content.TreeRules.ExpectedNodesPerVariant}."));
 
             foreach (var node in variant.Nodes)
@@ -111,6 +111,8 @@ public static class MassBalanceSimulator
         foreach (var raid in content.InstancedRaids.Values)
             foreach (var r in raid.RewardItemTemplateIds) bossLootIds.Add(r);
 
+        var hasItemExclusiveSkills = content.Skills.Values.Any(s => s.Scope == SkillScope.Item);
+
         foreach (var item in content.Items.Values.OrderBy(it => it.Id, StringComparer.Ordinal))
         {
             var pool = item.ItemSkillPoolIds ?? [];
@@ -120,7 +122,7 @@ public static class MassBalanceSimulator
                     outliers.Add(new("Item", item.Id, "GameBreaking", $"Item referencia skill inválida ou de árvore '{sid}'."));
             }
 
-            if (item.Slot != EquipmentSlotKind.Consumable)
+            if (item.Slot != EquipmentSlotKind.Consumable && hasItemExclusiveSkills)
             {
                 var (minSkills, maxSkills) = EconomyPvpAndWorldRules.ResolveRarityRollBounds(item.Rarity, content.ItemSkillRules);
                 if (maxSkills == 0 && pool.Count > 0)

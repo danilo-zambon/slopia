@@ -1,0 +1,756 @@
+﻿param(
+    [string]$ArtifactDir = "C:\Users\danilo\.gemini\antigravity-cli\brain\7c09010a-13bb-41d9-902e-896bd07a3fab",
+    [string]$RawDir = "data/sprites/vfx/raw",
+    [string]$OutDir = "data/sprites/vfx",
+    [string]$ManifestPath = "data/sprites/vfx/vfx_manifest.json"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+
+if (-not (Test-Path $RawDir)) { New-Item -ItemType Directory -Path $RawDir -Force | Out-Null }
+if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+
+# 1. Copy latest Nano Banana generated raw assets from artifact dir if present
+$copyMap = @{
+    "vfx_infinity_dome_raw"           = "vfx_infinity_dome_raw*.jpg"
+    "vfx_blue_vortex_raw"             = "vfx_blue_vortex_raw*.jpg"
+    "vfx_red_repulsion_raw"           = "vfx_red_repulsion_raw*.jpg"
+    "vfx_hollow_purple_orb_raw"       = "vfx_hollow_purple_orb_raw_v2*.jpg"
+    "vfx_unlimited_void_backdrop_raw" = "vfx_unlimited_void_backdrop_raw*.jpg"
+    "vfx_malevolent_shrine_center_raw"= "vfx_malevolent_shrine_center_oblique*.jpg"
+    "vfx_cleave_web_raw"              = "vfx_cleave_web_raw*.jpg"
+    "vfx_jajanken_charge_aura_raw"    = "vfx_jajanken_charge_aura_raw*.jpg"
+    "vfx_jajanken_rock_impact_raw"    = "vfx_jajanken_rock_impact_raw*.jpg"
+    "vfx_jajanken_paper_orb_raw"      = "vfx_jajanken_paper_orb_raw*.jpg"
+    "vfx_bungee_gum_node_raw"         = "vfx_bungee_gum_node_raw*.jpg"
+    "vfx_texture_surprise_decoy_raw"  = "vfx_texture_surprise_decoy_raw*.jpg"
+}
+
+if (Test-Path $ArtifactDir) {
+    foreach ($kv in $copyMap.GetEnumerator()) {
+        $found = Get-ChildItem -Path $ArtifactDir -Filter $kv.Value -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($null -ne $found) {
+            Copy-Item -Path $found.FullName -Destination (Join-Path $RawDir ($kv.Key + ".jpg")) -Force
+        }
+    }
+}
+
+$csharpCode = @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class VfxSheetProcessor
+{
+    public static void ProcessNanoBananaSheet(
+        string inputPath,
+        string outputPath,
+        int gridCols,
+        int gridRows,
+        int outFrameW,
+        int outFrameH,
+        string mode)
+    {
+        using (var src = new Bitmap(inputPath))
+        {
+            int cellW = src.Width / gridCols;
+            int cellH = src.Height / gridRows;
+            int totalFrames = gridCols * gridRows;
+
+            using (var strip = new Bitmap(outFrameW * totalFrames, outFrameH, PixelFormat.Format32bppArgb))
+            {
+                using (var gClear = Graphics.FromImage(strip))
+                    gClear.Clear(Color.Transparent);
+
+                int fIdx = 0;
+                for (int r = 0; r < gridRows; r++)
+                {
+                    for (int c = 0; c < gridCols; c++)
+                    {
+                        int trimX = gridCols > 1 ? Math.Max(3, (int)(cellW * 0.025)) : 0;
+                        int trimY = gridRows > 1 ? Math.Max(3, (int)(cellH * 0.025)) : 0;
+                        var cropRect = new Rectangle(
+                            c * cellW + trimX,
+                            r * cellH + trimY,
+                            Math.Max(1, cellW - trimX * 2),
+                            Math.Max(1, cellH - trimY * 2));
+
+                        using (var cellBmp = new Bitmap(cropRect.Width, cropRect.Height, PixelFormat.Format32bppArgb))
+                        {
+                            using (var g = Graphics.FromImage(cellBmp))
+                            {
+                                g.CompositingMode = CompositingMode.SourceCopy;
+                                g.DrawImage(src, new Rectangle(0, 0, cellBmp.Width, cellBmp.Height), cropRect, GraphicsUnit.Pixel);
+                            }
+
+                            ApplyKeying(cellBmp, mode);
+                            var bounds = FindOpaqueBounds(cellBmp, 16);
+
+                            using (var frameBmp = new Bitmap(outFrameW, outFrameH, PixelFormat.Format32bppArgb))
+                            {
+                                using (var g = Graphics.FromImage(frameBmp))
+                                {
+                                    g.Clear(Color.Transparent);
+                                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                    g.SmoothingMode = SmoothingMode.HighQuality;
+                                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                                    if (bounds.Width > 6 && bounds.Height > 6)
+                                    {
+                                        float maxW = outFrameW * 0.92f;
+                                        float maxH = outFrameH * 0.92f;
+                                        float scale = Math.Min(maxW / bounds.Width, maxH / bounds.Height);
+                                        int drawW = Math.Max(1, (int)Math.Round(bounds.Width * scale));
+                                        int drawH = Math.Max(1, (int)Math.Round(bounds.Height * scale));
+                                        int dx = (outFrameW - drawW) / 2;
+                                        int dy = (outFrameH - drawH) / 2;
+                                        g.DrawImage(cellBmp, new Rectangle(dx, dy, drawW, drawH), bounds, GraphicsUnit.Pixel);
+                                    }
+                                    else
+                                    {
+                                        g.DrawImage(cellBmp, new Rectangle(0, 0, outFrameW, outFrameH));
+                                    }
+                                }
+
+                                using (var gStrip = Graphics.FromImage(strip))
+                                {
+                                    gStrip.CompositingMode = CompositingMode.SourceCopy;
+                                    gStrip.DrawImage(frameBmp, new Rectangle(fIdx * outFrameW, 0, outFrameW, outFrameH));
+                                }
+                            }
+                        }
+
+                        fIdx++;
+                    }
+                }
+
+                strip.Save(outputPath, ImageFormat.Png);
+            }
+        }
+    }
+
+    private static void ApplyKeying(Bitmap bmp, string mode)
+    {
+        var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        int byteCount = Math.Abs(data.Stride) * bmp.Height;
+        byte[] pixels = new byte[byteCount];
+        Marshal.Copy(data.Scan0, pixels, 0, byteCount);
+
+        bool isChromaGreen = string.Equals(mode, "chroma_green", StringComparison.OrdinalIgnoreCase);
+        bool isAdditiveBlack = string.Equals(mode, "additive_black", StringComparison.OrdinalIgnoreCase);
+        bool isCosmicBackdrop = string.Equals(mode, "cosmic_backdrop", StringComparison.OrdinalIgnoreCase);
+
+        int w = bmp.Width;
+        int h = bmp.Height;
+        float cx = w * 0.5f;
+        float cy = h * 0.5f;
+        float maxRad = Math.Min(w, h) * 0.49f;
+
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * data.Stride;
+            for (int x = 0; x < w; x++)
+            {
+                int i = row + (x * 4);
+                byte b = pixels[i];
+                byte g = pixels[i + 1];
+                byte r = pixels[i + 2];
+
+                if (isAdditiveBlack)
+                {
+                    int maxC = Math.Max(r, Math.Max(g, b));
+                    if (maxC <= 18)
+                    {
+                        pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0;
+                    }
+                    else
+                    {
+                        float t = Math.Min(1f, (maxC - 18f) / 42f);
+                        byte newA = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Math.Pow(t, 0.85) * 255f)));
+                        pixels[i + 3] = newA;
+                    }
+                }
+                else if (isCosmicBackdrop)
+                {
+                    float dx = x - cx;
+                    float dy = y - cy;
+                    float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                    float norm = dist / Math.Max(1f, maxRad);
+                    if (norm >= 1.0f)
+                    {
+                        pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0;
+                    }
+                    else
+                    {
+                        float radialFade = norm > 0.76f ? Math.Max(0f, 1f - ((norm - 0.76f) / 0.24f)) : 1f;
+                        int maxC = Math.Max(r, Math.Max(g, b));
+                        float alpha = radialFade * (maxC < 12 ? 0.84f : 0.96f);
+                        pixels[i + 3] = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(alpha * 255f)));
+                    }
+                }
+                else if (isChromaGreen)
+                {
+                    int maxRB = Math.Max(r, b);
+                    int greenExcess = g - maxRB;
+                    if (g > 90 && greenExcess > 30)
+                    {
+                        if (greenExcess > 68)
+                        {
+                            pixels[i] = 0; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0;
+                        }
+                        else
+                        {
+                            float keep = 1f - ((greenExcess - 30f) / 38f);
+                            pixels[i + 1] = (byte)Math.Min(g, maxRB + 6);
+                            pixels[i + 3] = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(keep * 255f)));
+                        }
+                    }
+                    else
+                    {
+                        if (g > maxRB + 16 && g > 70)
+                            pixels[i + 1] = (byte)Math.Min(g, maxRB + 10);
+                        pixels[i + 3] = 255;
+                    }
+                }
+            }
+        }
+
+        Marshal.Copy(pixels, 0, data.Scan0, byteCount);
+        bmp.UnlockBits(data);
+    }
+
+    private static Rectangle FindOpaqueBounds(Bitmap bmp, byte alphaThreshold)
+    {
+        var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        int byteCount = Math.Abs(data.Stride) * bmp.Height;
+        byte[] pixels = new byte[byteCount];
+        Marshal.Copy(data.Scan0, pixels, 0, byteCount);
+        bmp.UnlockBits(data);
+
+        int minX = bmp.Width, minY = bmp.Height, maxX = -1, maxY = -1;
+        for (int y = 0; y < bmp.Height; y++)
+        {
+            int row = y * data.Stride;
+            for (int x = 0; x < bmp.Width; x++)
+            {
+                if (pixels[row + x * 4 + 3] >= alphaThreshold)
+                {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return new Rectangle(0, 0, bmp.Width, bmp.Height);
+        return Rectangle.FromLTRB(minX, minY, maxX + 1, maxY + 1);
+    }
+
+    public static void SynthesizeHdAnimeSheet(string assetId, string outputPath, int frames, int fw, int fh)
+    {
+        using (var strip = new Bitmap(fw * frames, fh, PixelFormat.Format32bppArgb))
+        using (var g = Graphics.FromImage(strip))
+        {
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            for (int f = 0; f < frames; f++)
+            {
+                float t = frames > 1 ? f / (float)(frames - 1) : 0.5f;
+                float ox = f * fw;
+                float cx = ox + fw * 0.5f;
+                float cy = fh * 0.5f;
+                var rng = new Random(assetId.GetHashCode() ^ (f * 7919 + 1337));
+
+                g.SetClip(new RectangleF(ox, 0, fw, fh));
+
+                switch (assetId)
+                {
+                    case "vfx_dismantle_slashes": DrawDismantleSlashes(g, cx, cy, fw, t, rng); break;
+                    case "vfx_fuga_flame_arrow": DrawFugaFlameArrow(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_fuga_thermobaric_pillar": DrawFugaThermobaricPillar(g, ox, cx, cy, fw, fh, t, rng); break;
+                    case "vfx_divergent_fist_echo": DrawDivergentFistEcho(g, cx, cy, fw, t, rng); break;
+                    case "vfx_black_flash_lightning": DrawBlackFlashLightning(g, cx, cy, fw, t, rng); break;
+                    case "vfx_black_flash_core": DrawBlackFlashCore(g, cx, cy, fw, t, rng); break;
+                    case "vfx_debris_smash": DrawDebrisSmash(g, cx, cy, fw, t, rng); break;
+                    case "vfx_jajanken_scissors_blade": DrawScissorsBlade(g, ox, cy, fw, fh, t); break;
+                    case "vfx_sacrifice_vow_pillar": DrawSacrificeVowPillar(g, ox, cx, fw, fh, rng); break;
+                    case "vfx_lightning_palm": DrawLightningBurst(g, cx, cy, fw * 0.42f, t, rng, Color.FromArgb(255, 56, 189, 248), Color.FromArgb(255, 240, 250, 255), 11); break;
+                    case "vfx_thunderbolt_sky_beam": DrawThunderboltSkyBeam(g, cx, fw, fh, t, rng); break;
+                    case "vfx_godspeed_aura": DrawGodspeedAura(g, cx, cy, fw, t, rng); break;
+                    case "vfx_whirlwind_counter": DrawWhirlwindCounter(g, cx, cy, fw, t, rng); break;
+                    case "vfx_shu_cards_fan": DrawShuCardsFan(g, ox, cy, fw, fh, t); break;
+                    default: DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(200, 120, 220, 255)); break;
+                }
+                g.ResetClip();
+            }
+
+            strip.Save(outputPath, ImageFormat.Png);
+        }
+    }
+
+    private static void DrawGlowCircle(Graphics g, float cx, float cy, float r, Color c)
+    {
+        if (r < 2f) return;
+        using (var path = new GraphicsPath())
+        {
+            path.AddEllipse(cx - r, cy - r, r * 2f, r * 2f);
+            using (var pgb = new PathGradientBrush(path))
+            {
+                pgb.CenterColor = c;
+                pgb.SurroundColors = new[] { Color.FromArgb(0, c.R, c.G, c.B) };
+                g.FillPath(pgb, path);
+            }
+        }
+    }
+
+    private static void DrawBolt(Graphics g, PointF a, PointF b, int depth, float jitter, Color glowCol, Color coreCol, float width, Random rng)
+    {
+        var pts = new List<PointF> { a, b };
+        float disp = jitter;
+        for (int d = 0; d < depth; d++)
+        {
+            var next = new List<PointF>(pts.Count * 2);
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                var p0 = pts[i];
+                var p1 = pts[i + 1];
+                float mx = (p0.X + p1.X) * 0.5f;
+                float my = (p0.Y + p1.Y) * 0.5f;
+                float dx = p1.X - p0.X;
+                float dy = p1.Y - p0.Y;
+                float len = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (len > 1f)
+                {
+                    float nx = -dy / len;
+                    float ny = dx / len;
+                    float off = ((float)rng.NextDouble() * 2f - 1f) * disp;
+                    mx += nx * off;
+                    my += ny * off;
+                }
+                next.Add(p0);
+                next.Add(new PointF(mx, my));
+            }
+            next.Add(pts[pts.Count - 1]);
+            pts = next;
+            disp *= 0.55f;
+        }
+
+        var arr = pts.ToArray();
+        using (var penOuter = new Pen(Color.FromArgb(85, glowCol.R, glowCol.G, glowCol.B), width * 4.2f))
+        {
+            penOuter.StartCap = LineCap.Round; penOuter.EndCap = LineCap.Round; penOuter.LineJoin = LineJoin.Round;
+            g.DrawLines(penOuter, arr);
+        }
+        using (var penMid = new Pen(Color.FromArgb(190, glowCol.R, glowCol.G, glowCol.B), width * 2.0f))
+        {
+            penMid.StartCap = LineCap.Round; penMid.EndCap = LineCap.Round; penMid.LineJoin = LineJoin.Round;
+            g.DrawLines(penMid, arr);
+        }
+        using (var penCore = new Pen(coreCol, Math.Max(1.2f, width * 0.78f)))
+        {
+            penCore.StartCap = LineCap.Round; penCore.EndCap = LineCap.Round; penCore.LineJoin = LineJoin.Round;
+            g.DrawLines(penCore, arr);
+        }
+    }
+
+    private static void DrawDismantleSlashes(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        DrawGlowCircle(g, cx, cy, size * 0.36f, Color.FromArgb(75, 220, 38, 38));
+        for (int i = 0; i < 6; i++)
+        {
+            float angle = -0.75f + (i * 0.28f) + (t * 0.45f) + ((float)rng.NextDouble() - 0.5f) * 0.15f;
+            float len = size * (0.34f + (i % 3) * 0.08f);
+            float offY = (i - 2.5f) * (size * 0.09f);
+            float bx = cx - (float)Math.Cos(angle) * len;
+            float by = cy + offY - (float)Math.Sin(angle) * len;
+            float ex = cx + (float)Math.Cos(angle) * len;
+            float ey = cy + offY + (float)Math.Sin(angle) * len;
+            float mx = (bx + ex) * 0.5f - (float)Math.Sin(angle) * (size * 0.08f);
+            float my = (by + ey) * 0.5f + (float)Math.Cos(angle) * (size * 0.08f);
+
+            using (var path = new GraphicsPath())
+            using (var pGlow = new Pen(Color.FromArgb(140, 239, 68, 68), 11f))
+            using (var pSilver = new Pen(Color.FromArgb(245, 248, 250, 252), 3.6f))
+            {
+                pGlow.StartCap = LineCap.Triangle; pGlow.EndCap = LineCap.Triangle;
+                pSilver.StartCap = LineCap.Triangle; pSilver.EndCap = LineCap.Triangle;
+                path.AddBezier(bx, by, mx, my, mx, my, ex, ey);
+                g.DrawPath(pGlow, path);
+                g.DrawPath(pSilver, path);
+            }
+        }
+    }
+
+    private static void DrawFugaFlameArrow(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        float xStart = ox + fw * 0.10f;
+        float xTip = ox + fw * 0.90f;
+        DrawGlowCircle(g, ox + fw * 0.65f, cy, fw * 0.34f, Color.FromArgb(180, 251, 146, 60));
+        DrawGlowCircle(g, ox + fw * 0.78f, cy, fw * 0.22f, Color.FromArgb(240, 254, 240, 138));
+
+        for (int i = 0; i < 9; i++)
+        {
+            float ph = (float)i / 9f;
+            float x0 = xStart + ph * (xTip - xStart) * 0.7f;
+            float amp = (14f + (i % 3) * 8f) * (1f - ph * 0.45f);
+            float sgn = (i % 2 == 0) ? 1f : -1f;
+            using (var p = new Pen(Color.FromArgb(165, 234, 88, 12), 7f - ph * 3f))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                g.DrawBezier(p, x0, cy, x0 + 28f, cy + sgn * amp * (1f + 0.3f * (float)Math.Sin(t * 6f + i)), xTip - 32f, cy - sgn * amp * 0.5f, xTip - 10f, cy);
+            }
+        }
+
+        var pts = new[] {
+            new PointF(xStart, cy),
+            new PointF(xTip - 36f, cy - 12f),
+            new PointF(xTip, cy),
+            new PointF(xTip - 36f, cy + 12f)
+        };
+        using (var bOuter = new SolidBrush(Color.FromArgb(230, 253, 224, 71)))
+        using (var bCore = new SolidBrush(Color.FromArgb(255, 255, 255, 245)))
+        using (var shaft = new Pen(Color.White, 5.5f))
+        {
+            shaft.StartCap = LineCap.Round; shaft.EndCap = LineCap.Triangle;
+            g.FillPolygon(bOuter, pts);
+            g.DrawLine(shaft, xStart + 10f, cy, xTip - 4f, cy);
+            g.FillEllipse(bCore, xTip - 32f, cy - 7f, 26f, 14f);
+        }
+    }
+
+    private static void DrawFugaThermobaricPillar(Graphics g, float ox, float cx, float cy, float fw, float fh, float t, Random rng)
+    {
+        float expand = 0.68f + (t * 0.34f);
+        DrawGlowCircle(g, cx, cy + fh * 0.14f, fw * 0.44f * expand, Color.FromArgb(205, 220, 38, 38));
+        DrawGlowCircle(g, cx, cy, fw * 0.36f * expand, Color.FromArgb(235, 249, 115, 22));
+
+        float colW = fw * 0.36f * expand;
+        using (var br = new LinearGradientBrush(new RectangleF(cx - colW, 0, colW * 2f, fh), Color.FromArgb(220, 254, 240, 138), Color.FromArgb(245, 234, 88, 12), LinearGradientMode.Vertical))
+            g.FillEllipse(br, cx - colW * 0.55f, fh * 0.06f, colW * 1.1f, fh * 0.84f);
+        using (var brCore = new SolidBrush(Color.FromArgb(245, 255, 253, 235)))
+            g.FillEllipse(brCore, cx - colW * 0.25f, fh * 0.12f, colW * 0.5f, fh * 0.72f);
+
+        for (int r = 0; r < 3; r++)
+        {
+            float rw = fw * (0.28f + r * 0.11f) * expand;
+            float rh = rw * 0.42f;
+            using (var pen = new Pen(Color.FromArgb(200 - r * 45, 254, 215, 170), 5f - r))
+                g.DrawEllipse(pen, cx - rw, cy + fh * 0.24f - rh * 0.5f, rw * 2f, rh);
+        }
+        using (var eb = new SolidBrush(Color.FromArgb(230, 255, 230, 130)))
+        {
+            for (int e = 0; e < 24; e++)
+            {
+                float ex = cx + ((float)rng.NextDouble() * 2f - 1f) * fw * 0.42f;
+                float ey = fh * 0.08f + (float)rng.NextDouble() * fh * 0.84f;
+                float sz = 2.5f + (float)rng.NextDouble() * 5f;
+                g.FillEllipse(eb, ex, ey, sz, sz);
+            }
+        }
+    }
+
+    private static void DrawDivergentFistEcho(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float rad = size * (0.22f + t * 0.24f);
+        DrawGlowCircle(g, cx, cy, rad * 1.3f, Color.FromArgb(190, 14, 165, 233));
+        DrawGlowCircle(g, cx, cy, rad * 0.65f, Color.FromArgb(245, 224, 242, 254));
+        using (var ring1 = new Pen(Color.FromArgb(230, 56, 189, 248), 7f))
+        using (var ring2 = new Pen(Color.FromArgb(210, 186, 230, 253), 3f))
+        {
+            g.DrawEllipse(ring1, cx - rad, cy - rad, rad * 2f, rad * 2f);
+            g.DrawEllipse(ring2, cx - rad * 0.72f, cy - rad * 0.72f, rad * 1.44f, rad * 1.44f);
+        }
+        for (int i = 0; i < 12; i++)
+        {
+            float a = (float)(i * Math.PI * 2.0 / 12.0) + t * 0.5f;
+            var p0 = new PointF(cx + (float)Math.Cos(a) * rad * 0.45f, cy + (float)Math.Sin(a) * rad * 0.45f);
+            var p1 = new PointF(cx + (float)Math.Cos(a) * rad * 1.35f, cy + (float)Math.Sin(a) * rad * 1.35f);
+            DrawBolt(g, p0, p1, 3, 10f, Color.FromArgb(255, 56, 189, 248), Color.White, 2.2f, rng);
+        }
+    }
+
+    private static void DrawBlackFlashLightning(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        DrawGlowCircle(g, cx, cy, size * 0.44f, Color.FromArgb(185, 220, 20, 45));
+        DrawGlowCircle(g, cx, cy, size * 0.24f, Color.FromArgb(240, 255, 30, 86));
+        int bolts = 14;
+        for (int i = 0; i < bolts; i++)
+        {
+            float a = (float)(i * Math.PI * 2.0 / bolts) + t * 0.4f + ((float)rng.NextDouble() - 0.5f) * 0.25f;
+            float r0 = size * 0.06f;
+            float r1 = size * (0.36f + (float)rng.NextDouble() * 0.12f);
+            var p0 = new PointF(cx + (float)Math.Cos(a) * r0, cy + (float)Math.Sin(a) * r0);
+            var p1 = new PointF(cx + (float)Math.Cos(a) * r1, cy + (float)Math.Sin(a) * r1);
+            DrawBolt(g, p0, p1, 4, 18f, Color.FromArgb(255, 225, 20, 50), Color.FromArgb(255, 255, 225, 230), 2.8f, rng);
+        }
+    }
+
+    private static void DrawBlackFlashCore(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        int spikes = 16;
+        var pts = new PointF[spikes * 2];
+        for (int i = 0; i < spikes * 2; i++)
+        {
+            float a = (float)(i * Math.PI / spikes) + t * 0.25f;
+            bool outer = (i % 2 == 0);
+            float rad = outer
+                ? size * (0.28f + (float)rng.NextDouble() * 0.18f)
+                : size * (0.09f + (float)rng.NextDouble() * 0.07f);
+            pts[i] = new PointF(cx + (float)Math.Cos(a) * rad, cy + (float)Math.Sin(a) * rad);
+        }
+        using (var redRim = new Pen(Color.FromArgb(255, 220, 20, 50), 5.5f))
+        using (var blackFill = new SolidBrush(Color.FromArgb(250, 5, 5, 8)))
+        {
+            redRim.LineJoin = LineJoin.Miter;
+            g.DrawPolygon(redRim, pts);
+            g.FillPolygon(blackFill, pts);
+        }
+    }
+
+    private static void DrawDebrisSmash(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float rad = size * (0.22f + t * 0.23f);
+        DrawGlowCircle(g, cx, cy, rad * 1.25f, Color.FromArgb(190, 245, 158, 11));
+        using (var pen = new Pen(Color.FromArgb(225, 254, 243, 199), 6f))
+            g.DrawEllipse(pen, cx - rad, cy - rad, rad * 2f, rad * 2f);
+        using (var br = new SolidBrush(Color.FromArgb(235, 251, 191, 36)))
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                float a = (float)(i * Math.PI * 2.0 / 10.0) + t * 0.3f;
+                float dist = rad * (0.65f + (float)rng.NextDouble() * 0.55f);
+                float rx = cx + (float)Math.Cos(a) * dist;
+                float ry = cy + (float)Math.Sin(a) * dist;
+                var poly = new[] {
+                    new PointF(rx - 9f, ry - 4f),
+                    new PointF(rx + 6f, ry - 10f),
+                    new PointF(rx + 10f, ry + 5f),
+                    new PointF(rx - 4f, ry + 9f)
+                };
+                g.FillPolygon(br, poly);
+            }
+        }
+    }
+
+    private static void DrawScissorsBlade(Graphics g, float ox, float cy, float fw, float fh, float t)
+    {
+        float startA = -1.15f + (t * 0.55f);
+        float sweep = 2.15f;
+        float r = fw * 0.39f;
+        float cx = ox + fw * 0.36f;
+        DrawGlowCircle(g, ox + fw * 0.60f, cy, fw * 0.36f, Color.FromArgb(170, 245, 158, 11));
+        using (var pOuter = new Pen(Color.FromArgb(165, 250, 204, 21), 22f))
+        using (var pMid = new Pen(Color.FromArgb(235, 254, 240, 138), 11f))
+        using (var pCore = new Pen(Color.White, 4.5f))
+        {
+            pOuter.StartCap = LineCap.Triangle; pOuter.EndCap = LineCap.Triangle;
+            pMid.StartCap = LineCap.Triangle; pMid.EndCap = LineCap.Triangle;
+            pCore.StartCap = LineCap.Triangle; pCore.EndCap = LineCap.Triangle;
+            g.DrawArc(pOuter, cx - r, cy - r, r * 2f, r * 2f, startA * 57.3f, sweep * 57.3f);
+            g.DrawArc(pMid, cx - r, cy - r, r * 2f, r * 2f, startA * 57.3f, sweep * 57.3f);
+            g.DrawArc(pCore, cx - r, cy - r, r * 2f, r * 2f, startA * 57.3f, sweep * 57.3f);
+        }
+    }
+
+    private static void DrawSacrificeVowPillar(Graphics g, float ox, float cx, float fw, float fh, Random rng)
+    {
+        DrawGlowCircle(g, cx, fh * 0.78f, fw * 0.45f, Color.FromArgb(190, 126, 34, 206));
+        DrawGlowCircle(g, cx, fh * 0.50f, fw * 0.42f, Color.FromArgb(150, 245, 158, 11));
+        var colPts = new List<PointF>();
+        for (int y = (int)(fh * 0.94f); y >= (int)(fh * 0.04f); y -= 18)
+            colPts.Add(new PointF(cx - fw * 0.22f + ((float)rng.NextDouble() * 16f - 8f), y));
+        for (int y = (int)(fh * 0.04f); y <= (int)(fh * 0.94f); y += 18)
+            colPts.Add(new PointF(cx + fw * 0.22f + ((float)rng.NextDouble() * 16f - 8f), y));
+        using (var penEdge = new Pen(Color.FromArgb(240, 245, 158, 11), 6f))
+        using (var blackBr = new SolidBrush(Color.FromArgb(245, 8, 6, 14)))
+        {
+            g.DrawPolygon(penEdge, colPts.ToArray());
+            g.FillPolygon(blackBr, colPts.ToArray());
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            float sx = cx + ((float)rng.NextDouble() * 2f - 1f) * fw * 0.22f;
+            DrawBolt(g, new PointF(sx, fh * 0.92f), new PointF(sx + ((float)rng.NextDouble() * 40f - 20f), fh * 0.06f), 4, 16f, Color.FromArgb(255, 250, 204, 21), Color.White, 2.2f, rng);
+        }
+    }
+
+    private static void DrawLightningBurst(Graphics g, float cx, float cy, float maxR, float t, Random rng, Color glow, Color core, int count)
+    {
+        DrawGlowCircle(g, cx, cy, maxR * 1.05f, Color.FromArgb(180, glow.R, glow.G, glow.B));
+        DrawGlowCircle(g, cx, cy, maxR * 0.42f, Color.FromArgb(245, core.R, core.G, core.B));
+        for (int i = 0; i < count; i++)
+        {
+            float a = (float)(i * Math.PI * 2.0 / count) + t * 0.7f;
+            var p1 = new PointF(cx + (float)Math.Cos(a) * maxR, cy + (float)Math.Sin(a) * maxR);
+            DrawBolt(g, new PointF(cx, cy), p1, 4, 14f, glow, core, 2.4f, rng);
+        }
+    }
+
+    private static void DrawThunderboltSkyBeam(Graphics g, float cx, float fw, float fh, float t, Random rng)
+    {
+        float groundY = fh * 0.84f;
+        DrawGlowCircle(g, cx, groundY, fw * 0.44f, Color.FromArgb(220, 56, 189, 248));
+        DrawGlowCircle(g, cx, groundY, fw * 0.24f, Color.FromArgb(250, 255, 255, 255));
+        DrawBolt(g, new PointF(cx, 6f), new PointF(cx, groundY), 5, 24f, Color.FromArgb(255, 56, 189, 248), Color.White, 5.2f, rng);
+        DrawBolt(g, new PointF(cx - 18f, 10f), new PointF(cx - 42f, groundY - 22f), 4, 18f, Color.FromArgb(255, 125, 211, 252), Color.White, 2.4f, rng);
+        DrawBolt(g, new PointF(cx + 18f, 10f), new PointF(cx + 42f, groundY - 18f), 4, 18f, Color.FromArgb(255, 125, 211, 252), Color.White, 2.4f, rng);
+        using (var ring = new Pen(Color.FromArgb(230, 186, 230, 253), 4.5f))
+        {
+            float rw = fw * (0.30f + t * 0.14f);
+            g.DrawEllipse(ring, cx - rw, groundY - rw * 0.35f, rw * 2f, rw * 0.70f);
+        }
+    }
+
+    private static void DrawGodspeedAura(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * 0.34f;
+        DrawGlowCircle(g, cx, cy, r * 1.25f, Color.FromArgb(130, 56, 189, 248));
+        for (int i = 0; i < 8; i++)
+        {
+            float a0 = (float)(i * Math.PI * 2.0 / 8.0) + t * 1.4f;
+            float a1 = a0 + 0.75f;
+            var p0 = new PointF(cx + (float)Math.Cos(a0) * r, cy + (float)Math.Sin(a0) * r);
+            var p1 = new PointF(cx + (float)Math.Cos(a1) * r, cy + (float)Math.Sin(a1) * r);
+            DrawBolt(g, p0, p1, 3, 12f, Color.FromArgb(255, 96, 165, 250), Color.FromArgb(255, 240, 249, 255), 2.3f, rng);
+        }
+    }
+
+    private static void DrawWhirlwindCounter(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * 0.38f;
+        DrawGlowCircle(g, cx, cy, r * 1.15f, Color.FromArgb(190, 37, 99, 235));
+        using (var p1 = new Pen(Color.FromArgb(215, 56, 189, 248), 12f))
+        using (var p2 = new Pen(Color.White, 4f))
+        {
+            p1.StartCap = LineCap.Triangle; p1.EndCap = LineCap.Triangle;
+            p2.StartCap = LineCap.Triangle; p2.EndCap = LineCap.Triangle;
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (i * 90f) + (t * 140f);
+                g.DrawArc(p1, cx - r, cy - r, r * 2f, r * 2f, a, 75f);
+                g.DrawArc(p2, cx - r, cy - r, r * 2f, r * 2f, a, 75f);
+            }
+        }
+        DrawLightningBurst(g, cx, cy, r, t, rng, Color.FromArgb(255, 125, 211, 252), Color.White, 8);
+    }
+
+    private static void DrawShuCardsFan(Graphics g, float ox, float cy, float fw, float fh, float t)
+    {
+        float[] yOffs = { -32f, 0f, 32f };
+        float[] angles = { -16f, 0f, 16f };
+        using (var trail = new Pen(Color.FromArgb(190, 236, 72, 153), 10f))
+        using (var coreTrail = new Pen(Color.FromArgb(240, 253, 242, 248), 3f))
+        using (var auraPen = new Pen(Color.FromArgb(230, 236, 72, 153), 5f))
+        using (var cardFill = new SolidBrush(Color.FromArgb(255, 252, 250, 255)))
+        using (var suitBr = new SolidBrush(Color.FromArgb(255, 225, 29, 72)))
+        {
+            trail.StartCap = LineCap.Triangle; trail.EndCap = LineCap.Round;
+            for (int i = 0; i < 3; i++)
+            {
+                float cx = ox + fw * (0.36f + t * 0.36f);
+                float y = cy + yOffs[i];
+                g.DrawLine(trail, ox + fw * 0.08f, y, cx, y);
+                g.DrawLine(coreTrail, ox + fw * 0.14f, y, cx, y);
+
+                var state = g.Save();
+                g.TranslateTransform(cx, y);
+                g.RotateTransform(angles[i] + t * 25f);
+                g.DrawRectangle(auraPen, -16, -11, 32, 22);
+                g.FillRectangle(cardFill, -15, -10, 30, 20);
+                var dia = new[] { new PointF(0, -6), new PointF(5, 0), new PointF(0, 6), new PointF(-5, 0) };
+                g.FillPolygon(suitBr, dia);
+                g.Restore(state);
+            }
+        }
+    }
+}
+"@
+
+Add-Type -TypeDefinition $csharpCode -ReferencedAssemblies System.Drawing
+
+$specs = @(
+    @{ id="vfx_infinity_dome";           raw="vfx_infinity_dome_raw.jpg";           cols=2; rows=2; fw=192; fh=192; fps=10; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_blue_vortex";             raw="vfx_blue_vortex_raw.jpg";             cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_red_repulsion";           raw="vfx_red_repulsion_raw.jpg";           cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_hollow_purple_orb";       raw="vfx_hollow_purple_orb_raw.jpg";       cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_unlimited_void_backdrop"; raw="vfx_unlimited_void_backdrop_raw.jpg"; cols=1; rows=1; fw=384; fh=384; fps=4;  mode="cosmic_backdrop"; blend="AlphaBlend" },
+
+    @{ id="vfx_dismantle_slashes";       raw="vfx_dismantle_slashes_raw.jpg";       cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_cleave_web";              raw="vfx_cleave_web_raw.jpg";              cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_fuga_flame_arrow";        raw="vfx_fuga_flame_arrow_raw.jpg";        cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_fuga_thermobaric_pillar"; raw="vfx_fuga_thermobaric_pillar_raw.jpg"; cols=2; rows=2; fw=256; fh=256; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_malevolent_shrine_center";raw="vfx_malevolent_shrine_center_raw.jpg";cols=1; rows=1; fw=384; fh=384; fps=4;  mode="chroma_green";    blend="AlphaBlend" },
+
+    @{ id="vfx_divergent_fist_echo";     raw="vfx_divergent_fist_echo_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_black_flash_lightning";   raw="vfx_black_flash_lightning_raw.jpg";   cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_black_flash_core";        raw="vfx_black_flash_core_raw.jpg";        cols=2; rows=2; fw=224; fh=224; fps=16; mode="chroma_green";    blend="AlphaBlend" },
+    @{ id="vfx_debris_smash";            raw="vfx_debris_smash_raw.jpg";            cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_jajanken_charge_aura";    raw="vfx_jajanken_charge_aura_raw.jpg";    cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_jajanken_rock_impact";    raw="vfx_jajanken_rock_impact_raw.jpg";    cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_jajanken_scissors_blade"; raw="vfx_jajanken_scissors_blade_raw.jpg"; cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_jajanken_paper_orb";      raw="vfx_jajanken_paper_orb_raw.jpg";      cols=2; rows=2; fw=192; fh=192; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_sacrifice_vow_pillar";    raw="vfx_sacrifice_vow_pillar_raw.jpg";    cols=1; rows=1; fw=256; fh=384; fps=6;  mode="chroma_green";    blend="AlphaBlend" },
+
+    @{ id="vfx_lightning_palm";          raw="vfx_lightning_palm_raw.jpg";          cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_thunderbolt_sky_beam";    raw="vfx_thunderbolt_sky_beam_raw.jpg";    cols=2; rows=2; fw=192; fh=384; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_godspeed_aura";           raw="vfx_godspeed_aura_raw.jpg";           cols=2; rows=2; fw=192; fh=192; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_whirlwind_counter";       raw="vfx_whirlwind_counter_raw.jpg";       cols=2; rows=2; fw=224; fh=224; fps=18; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_bungee_gum_node";         raw="vfx_bungee_gum_node_raw.jpg";         cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shu_cards_fan";           raw="vfx_shu_cards_fan_raw.jpg";           cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_texture_surprise_decoy";  raw="vfx_texture_surprise_decoy_raw.jpg";  cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" }
+)
+
+$manifestEntries = @()
+$nanoCount = 0
+$synthCount = 0
+
+foreach ($s in $specs) {
+    $rawFile = Join-Path $RawDir $s.raw
+    $outFile = Join-Path $OutDir ($s.id + ".png")
+    $frames = $s.cols * $s.rows
+
+    if (Test-Path $rawFile) {
+        [VfxSheetProcessor]::ProcessNanoBananaSheet($rawFile, $outFile, $s.cols, $s.rows, $s.fw, $s.fh, $s.mode)
+        $srcKind = "NanoBanana_Offline_Anime2DHD"
+        $nanoCount++
+    } else {
+        [VfxSheetProcessor]::SynthesizeHdAnimeSheet($s.id, $outFile, $frames, $s.fw, $s.fh)
+        $srcKind = "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+        $synthCount++
+    }
+
+    $manifestEntries += [ordered]@{
+        assetId      = $s.id
+        relativePath = "data/sprites/vfx/$($s.id).png"
+        frameWidth   = $s.fw
+        frameHeight  = $s.fh
+        frameCount   = $frames
+        fps          = $s.fps
+        blendMode    = $s.blend
+        keyMode      = $s.mode
+        source       = $srcKind
+    }
+    Write-Output "[$srcKind] $($s.id).png ($frames frames @ $($s.fw)x$($s.fh), $($s.blend))"
+}
+
+$manifestObj = [ordered]@{
+    version         = 1
+    generatedAt     = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    nanoBananaCount = $nanoCount
+    hdSynthCount    = $synthCount
+    assets          = $manifestEntries
+}
+$manifestObj | ConvertTo-Json -Depth 5 | Set-Content -Path $ManifestPath -Encoding UTF8
+Write-Output "=== COMPLETE: Total=$($manifestEntries.Count) | NanoBanana=$nanoCount | HdAnimeSynth=$synthCount ==="

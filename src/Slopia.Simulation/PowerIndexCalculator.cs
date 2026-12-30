@@ -53,6 +53,16 @@ public static class PowerIndexCalculator
             }
         }
 
+        if (skill.Choreography is { } ch)
+        {
+            var (cScore, cConstraintBonus, cConstraintCount, cCcMs) = ScoreChoreography(ch, skill.CastTimeMs);
+            rawOps += cScore;
+            pieceConstraintBonus += cConstraintBonus;
+            extraPieceConstraintCount += cConstraintCount;
+            if (cCcMs > maxCcDurationMs)
+                maxCcDurationMs = cCcMs;
+        }
+
         var rawOutput = Math.Round(rawOps * areaFactor, 2);
 
         // Divisor de restrição: custos reais, recarga longa, vulnerabilidade de cast, condições e Votos permitem
@@ -85,27 +95,30 @@ public static class PowerIndexCalculator
             : 1.0;
 
         var violations = new List<string>();
-        if (effectiveIndex < band.MinPowerIndex)
+        if (skill.Scope != SkillScope.Monster)
         {
-            violations.Add(
-                $"EffectivePowerIndex ({effectiveIndex:F2}) abaixo do piso do grau {skill.Grade} ({band.MinPowerIndex:F2}).");
-        }
-        else if (effectiveIndex > band.MaxPowerIndex)
-        {
-            violations.Add(
-                $"EffectivePowerIndex ({effectiveIndex:F2}) excede o teto do grau {skill.Grade} ({band.MaxPowerIndex:F2}); aumente o Grau, custos, recarga ou Votos/condições.");
-        }
+            if (effectiveIndex < band.MinPowerIndex)
+            {
+                violations.Add(
+                    $"EffectivePowerIndex ({effectiveIndex:F2}) abaixo do piso do grau {skill.Grade} ({band.MinPowerIndex:F2}).");
+            }
+            else if (effectiveIndex > band.MaxPowerIndex)
+            {
+                violations.Add(
+                    $"EffectivePowerIndex ({effectiveIndex:F2}) excede o teto do grau {skill.Grade} ({band.MaxPowerIndex:F2}); aumente o Grau, custos, recarga ou Votos/condições.");
+            }
 
-        if (activeConstraints < band.MinRequiredConstraints)
-        {
-            violations.Add(
-                $"Grau {skill.Grade} exige ao menos {band.MinRequiredConstraints} restrição(ões)/condição(ões) ativa(s), mas a skill possui {activeConstraints}.");
-        }
+            if (activeConstraints < band.MinRequiredConstraints)
+            {
+                violations.Add(
+                    $"Grau {skill.Grade} exige ao menos {band.MinRequiredConstraints} restrição(ões)/condição(ões) ativa(s), mas a skill possui {activeConstraints}.");
+            }
 
-        if (ccDutyCycle > band.MaxCrowdControlDutyCycle)
-        {
-            violations.Add(
-                $"CrowdControlDutyCycle ({ccDutyCycle:P1}) excede o limite anti-stunlock do grau ({band.MaxCrowdControlDutyCycle:P1}).");
+            if (ccDutyCycle > band.MaxCrowdControlDutyCycle)
+            {
+                violations.Add(
+                    $"CrowdControlDutyCycle ({ccDutyCycle:P1}) excede o limite anti-stunlock do grau ({band.MaxCrowdControlDutyCycle:P1}).");
+            }
         }
 
         return new PowerIndexEvaluation(
@@ -118,6 +131,84 @@ public static class PowerIndexCalculator
             ccDutyCycle,
             violations.Count == 0,
             violations);
+    }
+
+    private static (double Score, double ConstraintBonus, int ConstraintCount, int MaxCcMs) ScoreChoreography(
+        SkillChoreographySpec ch,
+        int castTimeMs)
+    {
+        var score = 0.0;
+        var cBonus = 0.0;
+        var cCount = 0;
+        var maxCc = 0;
+
+        if (castTimeMs > 0)
+        {
+            cCount++;
+            cBonus += ch.CanMoveWhileChanneling ? 0.12 : 0.25;
+            if (ch.InterruptibleByHardCc)
+                cCount++;
+        }
+
+        if (ch.Steps is { Count: > 0 })
+        {
+            foreach (var st in ch.Steps)
+            {
+                var pulses = st.Kind switch
+                {
+                    ChoreographyStepKind.ContinuousGravityVortex => Math.Min(4.0, Math.Max(1.5, st.DurationMs / Math.Max(250.0, st.IntervalMs) * 0.45)),
+                    ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley => Math.Max(1.0, st.HitCount * 0.55),
+                    ChoreographyStepKind.MovingWaveProjectile => Math.Min(3.5, Math.Max(1.5, st.DistanceSqm * 0.30)),
+                    _ => 1.0
+                };
+                var baseStep = st.Kind switch
+                {
+                    ChoreographyStepKind.ToggleAsymptoticBarrier => 480.0,
+                    ChoreographyStepKind.ToggleGodspeedWhirlwind => 780.0,
+                    ChoreographyStepKind.ExpandAnimeDomain => 180.0,
+                    ChoreographyStepKind.DomainSynergyDetonation => 420.0 + (st.PotencyMultiplier * 50.0),
+                    ChoreographyStepKind.BlackFlashImpact => 440.0 + (st.PotencyMultiplier * 65.0),
+                    ChoreographyStepKind.SacrificeVowTransformation => 3900.0 + (st.PotencyMultiplier * 220.0),
+                    ChoreographyStepKind.MovingWaveProjectile => 65.0 + (st.PotencyMultiplier * 24.0 * pulses),
+                    ChoreographyStepKind.ContinuousGravityVortex => 55.0 + (st.PotencyMultiplier * 20.0 * pulses),
+                    ChoreographyStepKind.ElasticTetherAttachOrYank => 85.0 + (st.PotencyMultiplier * 28.0),
+                    ChoreographyStepKind.DecoyStealthSwap => 180.0 + (st.PotencyMultiplier * 36.0),
+                    ChoreographyStepKind.SkyDropStrike => 65.0 + (st.PotencyMultiplier * 24.0),
+                    ChoreographyStepKind.WallSlamKnockback => 145.0 + (st.PotencyMultiplier * 45.0),
+                    _ => 38.0 + (st.PotencyMultiplier * 16.0 * pulses)
+                };
+                score += baseStep;
+                if (st.StunDurationMs > maxCc) maxCc = st.StunDurationMs;
+                if (st.WallSlamStunMs > maxCc) maxCc = st.WallSlamStunMs;
+                if (st.Kind is ChoreographyStepKind.ElasticTetherAttachOrYank or ChoreographyStepKind.DecoyStealthSwap or ChoreographyStepKind.DelayedBodyExplosion or ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley or ChoreographyStepKind.DirectionalSlashFan or ChoreographyStepKind.DebrisLeapSmash or ChoreographyStepKind.LightningDashPalm)
+                    cCount++;
+            }
+        }
+
+        if (ch.DomainBehavior is { } dom)
+        {
+            score += 140.0 + (dom.RadiusSqm * 16.0) + (dom.ParalyzesNonImmuneEnemies ? 95.0 : 85.0);
+            cCount += 2;
+            cBonus += 0.35;
+        }
+
+        if (ch.TetherBehavior is not null)
+        {
+            score += 45.0;
+            cCount++;
+        }
+
+        if (ch.PersistentAura is { } aura)
+        {
+            score += 130.0 + (aura.GrantsInfinityBarrier ? 180.0 : 0.0) + (aura.GrantsWhirlwindCounter ? 320.0 : 0.0) + (aura.GrantsZoneState ? 260.0 : 0.0);
+            if (aura.EnergyDrainPerSecond > 0 || aura.PostExpiryExhaustMs > 0 || aura.GrantsInfinityBarrier || aura.GrantsWhirlwindCounter || aura.GrantsZoneState)
+            {
+                cCount += 2;
+                cBonus += 0.25;
+            }
+        }
+
+        return (score, cBonus, cCount, maxCc);
     }
 
     private static double ComputeSpatialFactor(SpatialSkillDefinition skill, TileMaskDefinition? mask)

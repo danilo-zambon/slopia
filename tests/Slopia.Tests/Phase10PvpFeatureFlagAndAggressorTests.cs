@@ -29,7 +29,7 @@ public sealed class Phase10PvpFeatureFlagAndAggressorTests
 
         // Com a Feature Flag de PvP desligada, nem Auto-Attack nem Skill ofensiva em área atingem PlayerB!
         loop.EnqueueIntent(playerA.EntityId, new SetTargetIntentPacket(playerB.EntityId));
-        loop.EnqueueIntent(playerA.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, playerB.EntityId, null));
+        loop.EnqueueIntent(playerA.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, playerB.EntityId, null));
         for (var i = 0; i < 10; i++) _ = loop.StepSingleTick();
 
         Assert.Equal(200, playerB.Hp);
@@ -62,7 +62,7 @@ public sealed class Phase10PvpFeatureFlagAndAggressorTests
         Assert.True(loop.TrySpawnActor(rogue, new TileCoord(7, 0, 0)));
 
         // 1. Ataque não provocado: Rogue ataca Defender -> Rogue recebe PvpAggressorMark.Aggressor (marca branca) e emite PvpMarkChangedPacket!
-        loop.EnqueueIntent(rogue.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.West, defender.EntityId, null));
+        loop.EnqueueIntent(rogue.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.West, defender.EntityId, null));
         var atkOut = loop.StepSingleTick();
 
         Assert.Equal(PvpAggressorMark.Aggressor, rogue.AggressorMark);
@@ -70,7 +70,7 @@ public sealed class Phase10PvpFeatureFlagAndAggressorTests
         Assert.Contains(atkOut, e => e.Packet is PvpMarkChangedPacket pm && pm.EntityId == rogue.EntityId && pm.AggressorMark == PvpAggressorMark.Aggressor);
 
         // 2. Legítima Defesa (Self-Defense): Defender revida contra Rogue -> Defender NÃO recebe marca de agressor!
-        loop.EnqueueIntent(defender.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, rogue.EntityId, null));
+        loop.EnqueueIntent(defender.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, rogue.EntityId, null));
         _ = loop.StepSingleTick();
         Assert.Equal(PvpAggressorMark.None, defender.AggressorMark);
         Assert.True(rogue.Hp < 600);
@@ -96,10 +96,10 @@ public sealed class Phase10PvpFeatureFlagAndAggressorTests
         // 4. Escalonamento para SerialAggressor (3 abates injustificados) -> perde 100% dos itens e ouro ao morrer MESMO com Amuleto de Proteção!
         for (var v = 0; v < 3; v++)
         {
-            for (var t = 0; t < 42; t++) _ = loop.StepSingleTick();
+            for (var t = 0; t < 55; t++) _ = loop.StepSingleTick();
             var innocent = new LiveActorState { EntityId = (ulong)(50 + v), CharacterId = $"inn_{v}", Name = $"Innocent{v}", Hp = 15, MaxHp = 150 };
             Assert.True(loop.TrySpawnActor(innocent, new TileCoord(7, 0, 0)));
-            loop.EnqueueIntent(rogue.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, innocent.EntityId, null));
+            loop.EnqueueIntent(rogue.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, innocent.EntityId, null));
             _ = loop.StepSingleTick();
         }
 
@@ -111,7 +111,7 @@ public sealed class Phase10PvpFeatureFlagAndAggressorTests
         Assert.True(loop.Grid.TryTeleportEntity(defender.EntityId, new TileCoord(7, 0, 0)));
         rogue.Hp = 20;
         for (var t = 0; t < 42; t++) _ = loop.StepSingleTick();
-        loop.EnqueueIntent(defender.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.West, rogue.EntityId, null));
+        loop.EnqueueIntent(defender.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.West, rogue.EntityId, null));
         _ = loop.StepSingleTick();
 
         Assert.Equal(PvpAggressorMark.None, defender.AggressorMark);

@@ -65,7 +65,40 @@ public sealed class Phase8MonsterAiItemsLootAndDeathTests
     [Fact]
     public void Potions_Runes_Equipment_AndWeightCapacity_OperateAuthoritatively()
     {
-        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(LocateRepoDataDir());
+        var runeVisual = new SkillVisualSpec(ProceduralVfxArchetype.PiercingLance, "#38BDF8", "#1D4ED8", "#FFFFFF", 8802);
+        SpatialSkillDefinition[] syntheticRuneSkills =
+        [
+            new("test_rune_bolt_skill", "skill.santuario_desmantelar.name", "skill.santuario_desmantelar.desc",
+                "umbral_vessel", PowerGrade.Grade3, SpatialTargetingMode.TargetLock, "attack", null, 5, true,
+                1000, 0, 20, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.DirectDamage, StatAttribute.Focus, 1.8, DamageElement.Umbral)],
+                runeVisual with { PrimaryColorHex = "#33BBEE", Seed = 88021 }, Scope: SkillScope.Item),
+            new("test_rune_field_skill", "skill.infinito_lapso_azul.name", "skill.infinito_lapso_azul.desc",
+                "astral_lexicon", PowerGrade.Grade3, SpatialTargetingMode.CrosshairTileMask, "attack", "orthogonal_cross_5x5", 5, true,
+                1000, 0, 25, 0, [], null,
+                [
+                    new RealtimeEffectOperation(RealtimeEffectOpKind.DirectDamage, StatAttribute.Focus, 1.6, DamageElement.Astral),
+                    new RealtimeEffectOperation(RealtimeEffectOpKind.SpeedModifier, PotencyMultiplier: 0.65, DurationMs: 2500)
+                ],
+                runeVisual with { Archetype = ProceduralVfxArchetype.CrystalShards, PrimaryColorHex = "#55DDFF", Seed = 88022 }, Scope: SkillScope.Item),
+            new("test_rune_aux_skill", "skill.relampago_palma_eletrica.name", "skill.relampago_palma_eletrica.desc",
+                "breath_cadence", PowerGrade.Grade3, SpatialTargetingMode.Self, "support", null, 0, false,
+                1000, 0, 10, 0, [], null,
+                [new RealtimeEffectOperation(RealtimeEffectOpKind.ShieldBarrier, StatAttribute.Focus, 1.0, DamageElement.Voltaic, DurationMs: 2000)],
+                runeVisual with { Archetype = ProceduralVfxArchetype.AuraPulse, PrimaryColorHex = "#99FF88", Seed = 88023 }, Scope: SkillScope.Item)
+        ];
+        string[] allTestItemPool = ["test_rune_bolt_skill", "test_rune_field_skill", "test_rune_aux_skill"];
+        var updatedItems = (basePayload.Items ?? [])
+            .Select(i => i.Id switch
+            {
+                "umbral_bolt_rune" => i with { GrantedSkillId = "test_rune_bolt_skill" },
+                "frostfire_field_rune" => i with { GrantedSkillId = "test_rune_field_skill" },
+                _ => i.Rarity >= ItemRarity.Rare ? i with { ItemSkillPoolIds = allTestItemPool } : i
+            }).ToList();
+        var content = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { Skills = [.. basePayload.Skills, .. syntheticRuneSkills], Items = updatedItems },
+            "phase8_runes_test", 1);
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 8802);
 
         var hero = new LiveActorState
@@ -158,7 +191,7 @@ public sealed class Phase8MonsterAiItemsLootAndDeathTests
         var stalkerId = loop.Grid.GetOccupyingEntityId(new TileCoord(11, 10, 0))!.Value;
         loop.GetActor(stalkerId)!.Hp = 10;
 
-        loop.EnqueueIntent(leader.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, stalkerId, null));
+        loop.EnqueueIntent(leader.EntityId, new UseSkillIntentPacket("santuario_desmantelar", GridDirection.East, stalkerId, null));
         var killOutbox = loop.StepSingleTick();
 
         Assert.True(leader.Xp > 0 || leader.Level > 1);
