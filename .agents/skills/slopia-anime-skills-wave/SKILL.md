@@ -33,8 +33,27 @@ Siga este procedimento completo sempre que adicionar novos personagens, novas on
      - Invocação com timer curto quando no anime permanece até morrer;
      - Skill com nome canônico apenas reaproveitando passo genérico de outra obra sem o comportamento próprio.
 6. **Portão Obrigatório de Aprovação ANTES de Codificar:**
-   - Antes de alterar código, catálogo ou gerar VFX, apresente ao usuário uma tabela concisa por personagem listando **todas as skills propostas, a mecânica exata 20 Hz de cada uma, quais são Toggle, se há Domínio, se há persistência/SQLite e quais sprites únicas de invocações serão criadas**.
+   - Antes de alterar código, catálogo ou gerar VFX, apresente ao usuário uma tabela concisa por personagem listando **todas as skills propostas, a mecânica exata 20 Hz de cada uma, quais são Toggle ou Passiva Pura, se há Domínio (e se é Barreira Fechada ou Barreira Aberta `IsOpenBarrier`), quais sinergias com os 24 atributos terão, se há persistência/SQLite e quais sprites únicas de invocações serão criadas**.
    - **Aguarde a aprovação explícita do usuário** (ou os ajustes solicitados) antes de iniciar a implementação.
+
+## 1.5. Integração Obrigatória com os 24 Atributos, Domínios, Invocações & Balanceamento
+Toda skill nova já deve nascer integrada aos subsistemas modernos do motor (evitando retrabalho posterior):
+1. **Checklist dos 24 Atributos (`AuthoritativeWorldLoop.SixPathTree.cs` — Zero Hardcode):**
+   - **Buffs, Formas, Domínios, Barreiras, Furtividade e Escudos:** sempre usar `ComputeBuffTicks(actor, rawTicks)`, `ApplyBuffPotencyToHaste` e `GetEffectiveStatusPotencyBonus(actor)`.
+   - **Debuffs, Stuns, Zetsu, Marcas, Lentidão e Exaustão pós-forma:** sempre usar `ComputeDebuffTicks(caster, target, rawTicks)`, `ApplyDebuffPotencyToSlow` e `ApplyAnimeStun(target, durationMs, caster)` (sempre passando `caster`).
+   - **Qualquer Área de Efeito (Domínio, AoE, Orbe, Vórtice, Feixe, Isca, Golpe de Invocação):** usar `ScaleAreaRadius(...)`, `ScaleAreaVfxTiles(...)` e `ExpandAoETilesByAreaBonus(...)` para que tanto a hitbox quanto o VFX escalem juntos respeitando os tetos seguros.
+   - **Qualquer RNG (Sorteios, Roletas, Cópias Aleatórias, Cartas Extras, Procs):** integrar `GetEffectiveLuckBonus(actor)` com retornos assintóticos seguros (nunca banalizar em `100%`).
+   - **Velocidade, Crítico, Esquiva e Penetração:** integrar `GetEffectiveAttackSpeedBonus`, `GetEffectiveCritChance`, `GetEffectiveCritDamageBonus`, `GetEffectiveEvasionChance` e `GetEffectiveDefensePenetration`.
+2. **Padrão "Zero-Drift" para Formas, Toggles e Zonas:**
+   - **Nunca** somar/subtrair bônus temporários diretamente em campos permanentes do `LiveActorState` ao ativar formas/toggles/zonas (ex.: Kanmuru, Emperor Time, Forma Adulta, Zona). Sempre calcular nos getters `GetEffective*` e emitir `EmitCharacterAttributesSync(actor, outbox)` ao ligar/desligar, garantindo zero drift ao expirar e visualização ao vivo na aba `ATRIB [P]`.
+3. **Domínios — Barreira Fechada vs Barreira Aberta (`IsOpenBarrier`):**
+   - **Barreira Fechada (`IsOpenBarrier = false`, padrão):** bloqueia cruzar o perímetro a pé (entrada/saída) em `_animeDomains` e `_activeDomains`; raio máximo `12 SQMs`.
+   - **Barreira Aberta (`IsOpenBarrier = true`, fiel a domínios sem barreira como Santuário do Sukuna):** **jamais** impede entrada/saída de ninguém (`_animeDomains` e `_activeDomains`), mas escala `+25%` mais rápido com `Área de Efeito` até o teto de `14 SQMs`.
+4. **Skills de Dupla Ação / Canalização Dinâmica & `PowerIndex`:**
+   - Quando uma skill tiver comportamento condicional (ex.: canalização de `3s` ao liberar reserva e `0s` instantâneo ao recolher, ou `0s` CD real), declarar o `castTimeMs` real no JSON e evitar efeitos *dummy* (como `ShieldBarrier` desnecessário) que inflam o `PowerIndexCalculator` no `ApprovalStudio`, implementando a condição limpa em `TryBeginAnimeCastChannel` e `HandleUseSkillIntent`.
+5. **Invocações, Auto-Combat & Balanceamento de `Reset de Skill`:**
+   - Invocações devem usar seleção inteligente de skills na IA, passagem livre para o dono (`AreEntitiesPassThrough`, nunca dando body-block no conjurador), zero fogo amigo e herança automática de `SummonPower`/`SummonDuration` (nunca alterando invocações permanentes `ulong.MaxValue`).
+   - Novas skills de cura, purificação, buff ou toggle devem ser compatíveis com o Auto-Combat inteligente e respeitar o escalonamento de `SkillResetChance` por cooldown (`<15s: 100%`, `15–30s: 65%`, `>30s: 40%`, máx. 2 consecutivos, nunca em toggles/passivas/0s CD).
 
 ## 2. Geração de VFX 2D HD & Sprites Únicas de Invocações (Nano Banana)
 1. **VFX de Skills (`data/sprites/vfx/`) + Sprites Únicas de Invocações (`data/sprites/summons/outfit_90xx.png`):**
@@ -62,7 +81,7 @@ Siga este procedimento completo sempre que adicionar novos personagens, novas on
 
 ## 4. Validação Obrigatória, Testes Comportamentais & Versionamento
 1. **Testes `xUnit` Comportamentais (Não Apenas Smoke Tests):**
-   - Cada nova mecânica canônica deve ter teste `xUnit` validando **a regra real do anime** (ex.: monstro capturado soltando a própria skill sem fogo amigo e sumindo do acervo ao morrer; alvo sob Zetsu bloqueado ao tentar castar; tempestade estacionária permanecendo fixa após o alvo sair do tile; Roda reduzindo dano especificamente do mesmo ataque em `30%→60%→85%→100%`; Domínio sorteando skills do cofre vitalício), além da existência de todas as sprites únicas e VFX.
+   - Cada nova mecânica canônica deve ter teste `xUnit` validando **a regra real do anime** (ex.: monstro capturado soltando a própria skill sem fogo amigo e sumindo do acervo ao morrer; alvo sob Zetsu bloqueado ao tentar castar; tempestade estacionária permanecendo fixa após o alvo sair do tile; Roda reduzindo dano especificamente do mesmo ataque em `30%→60%→85%→100%`; Domínio sorteando skills do cofre vitalício), **sinergia ao vivo com os 24 atributos em `BuildAttributesSyncPacket`**, **comportamento de perímetro em Domínios (fechado bloqueando vs aberto permitindo entrada/saída)**, **`Assert.True(skill.IsPassiveActivation)`** em passivas puras e existência de todas as sprites únicas e VFX.
 2. Build Release no Windows sandbox:
    `dotnet build Slopia.sln -c Release --no-restore -p:UseSharedCompilation=false -nr:false -m:1`
 3. Validação e empacotamento `.pak`:
