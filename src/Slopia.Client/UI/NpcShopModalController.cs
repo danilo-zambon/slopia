@@ -160,7 +160,11 @@ public sealed class NpcShopModalController
             hud.Content.Items.TryGetValue(offer.ItemTemplateId, out var tmpl);
             var itemName = tmpl is not null ? hud.Content.Glossary.Resolve(tmpl.NameKey) : offer.ItemTemplateId;
             if (tmpl is not null)
-                sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(rowRect.X + 6, rowRect.Y + 7, 32, 32), Color.White);
+            {
+                var iconRect = new Rectangle(rowRect.X + 5, rowRect.Y + 6, 34, 34);
+                DrawPanel(sb, sprites, iconRect.X, iconRect.Y, iconRect.Width, iconRect.Height, new Color(18, 20, 28), ItemTooltipHelper.GetRarityColor(tmpl.Rarity));
+                sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(iconRect.X + 2, iconRect.Y + 2, 30, 30), Color.White);
+            }
 
             var shortName = itemName.Length > 26 ? itemName[..26] : itemName;
             font.DrawOutlined(sb, shortName, rowRect.X + 44, rowRect.Y + 6, Color.White, scale: 1);
@@ -216,7 +220,9 @@ public sealed class NpcShopModalController
                 var tmpl = hud.Content.Items[item.TemplateId];
                 var (_, sellUnit) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(tmpl.BaseGoldValue, 10, 10, 0);
                 var itemName = hud.Content.Glossary.Resolve(tmpl.NameKey);
-                sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(rowRect.X + 6, rowRect.Y + 7, 32, 32), Color.White);
+                var sellIconRect = new Rectangle(rowRect.X + 5, rowRect.Y + 6, 34, 34);
+                DrawPanel(sb, sprites, sellIconRect.X, sellIconRect.Y, sellIconRect.Width, sellIconRect.Height, new Color(18, 20, 28), ItemTooltipHelper.GetRarityColor(tmpl.Rarity));
+                sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(sellIconRect.X + 2, sellIconRect.Y + 2, 30, 30), Color.White);
 
                 var label = item.Quantity > 1 ? $"{itemName} (x{item.Quantity})" : itemName;
                 if (label.Length > 26) label = label[..26];

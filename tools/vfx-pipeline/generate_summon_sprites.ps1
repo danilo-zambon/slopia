@@ -416,7 +416,7 @@ public static class AnimeSummonSpriteGen
                     g.FillPolygon(body, cR); g.DrawPolygon(ink, cR);
                 }
             }
-            else
+            else if (kind == "chimera")
             {
                 using (var aura = new SolidBrush(Color.FromArgb(95, 51, 65, 85)))
                 using (var body = new SolidBrush(Color.FromArgb(30, 41, 59)))
@@ -432,6 +432,34 @@ public static class AnimeSummonSpriteGen
                     g.FillEllipse(body, 18 * s, 14 * s, 28 * s, 36 * s); g.DrawEllipse(ink, 18 * s, 14 * s, 28 * s, 36 * s);
                     g.FillEllipse(eye, 24 * s, 22 * s, 5 * s, 5 * s); g.FillEllipse(eye, 35 * s, 22 * s, 5 * s, 5 * s);
                     g.DrawArc(glow, 14 * s, 12 * s, 36 * s, 36 * s, 200, 140);
+                }
+            }
+            else if (kind == "training_dummy")
+            {
+                using (var woodDark = new SolidBrush(Color.FromArgb(118, 76, 42)))
+                using (var woodMid = new SolidBrush(Color.FromArgb(164, 114, 66)))
+                using (var straw = new SolidBrush(Color.FromArgb(228, 192, 108)))
+                using (var redRing = new SolidBrush(Color.FromArgb(215, 42, 48)))
+                using (var whiteRing = new SolidBrush(Color.FromArgb(248, 245, 238)))
+                using (var iron = new SolidBrush(Color.FromArgb(108, 116, 130)))
+                {
+                    // Wooden base stand + post
+                    g.FillEllipse(woodDark, 15 * s, 48 * s, 34 * s, 10 * s); g.DrawEllipse(ink, 15 * s, 48 * s, 34 * s, 10 * s);
+                    g.FillRectangle(woodDark, 28 * s, 36 * s, 8 * s, 16 * s); g.DrawRectangle(ink, 28 * s, 36 * s, 8 * s, 16 * s);
+                    // Crossbar arms with straw tufts
+                    g.FillRectangle(woodMid, 9 * s, 24 * s, 46 * s, 6 * s); g.DrawRectangle(ink, 9 * s, 24 * s, 46 * s, 6 * s);
+                    g.FillEllipse(straw, 5 * s, 22 * s, 8 * s, 10 * s); g.DrawEllipse(thinInk, 5 * s, 22 * s, 8 * s, 10 * s);
+                    g.FillEllipse(straw, 51 * s, 22 * s, 8 * s, 10 * s); g.DrawEllipse(thinInk, 51 * s, 22 * s, 8 * s, 10 * s);
+                    // Stuffed torso + bullseye target
+                    g.FillRectangle(straw, 20 * s, 20 * s, 24 * s, 20 * s); g.DrawRectangle(ink, 20 * s, 20 * s, 24 * s, 20 * s);
+                    g.FillEllipse(redRing, 23 * s, 22 * s, 18 * s, 16 * s); g.DrawEllipse(thinInk, 23 * s, 22 * s, 18 * s, 16 * s);
+                    g.FillEllipse(whiteRing, 26.5f * s, 25 * s, 11 * s, 10 * s);
+                    g.FillEllipse(redRing, 29.5f * s, 27.5f * s, 5 * s, 5 * s);
+                    // Burlap head + iron training helmet
+                    g.FillEllipse(straw, 23 * s, 7 * s, 18 * s, 15 * s); g.DrawEllipse(ink, 23 * s, 7 * s, 18 * s, 15 * s);
+                    g.FillPie(iron, 22 * s, 5 * s, 20 * s, 14 * s, 180, 180); g.DrawPie(ink, 22 * s, 5 * s, 20 * s, 14 * s, 180, 180);
+                    g.DrawLine(thinInk, 28 * s, 15 * s, 30 * s, 17 * s); g.DrawLine(thinInk, 30 * s, 15 * s, 28 * s, 17 * s);
+                    g.DrawLine(thinInk, 34 * s, 15 * s, 36 * s, 17 * s); g.DrawLine(thinInk, 36 * s, 15 * s, 34 * s, 17 * s);
                 }
             }
 
@@ -455,8 +483,9 @@ $specs = @(
     @{ Id = 9009; Name = "summon_sh_piercing_ox";      Kind = "ox";        Size = 128 },
     @{ Id = 9010; Name = "summon_sh_tiger_funeral";    Kind = "tiger";     Size = 128 },
     @{ Id = 9011; Name = "summon_sh_mahoraga";         Kind = "mahoraga";  Size = 192 },
-    @{ Id = 9012; Name = "summon_yuta_rika";           Kind = "rika";      Size = 192 },
-    @{ Id = 9013; Name = "summon_sh_chimera";          Kind = "chimera";   Size = 128 }
+    @{ Id = 9012; Name = "summon_yuta_rika";           Kind = "rika";           Size = 192; StaticOnly = $false },
+    @{ Id = 9013; Name = "summon_sh_chimera";          Kind = "chimera";        Size = 128; StaticOnly = $false },
+    @{ Id = 9014; Name = "prop_training_dummy";        Kind = "training_dummy"; Size = 96;  StaticOnly = $true  }
 )
 
 $nbCount = 0
@@ -473,6 +502,8 @@ foreach ($sp in $specs) {
         [AnimeSummonSpriteGen]::GenerateCreature($sp.Kind, $outPath, $sp.Size)
         $synthCount++
     }
+
+    if ($sp.ContainsKey("StaticOnly") -and $sp.StaticOnly) { continue }
 
     $walkOutPath = Join-Path $outDir ("outfit_" + $sp.Id + "_walk.png")
     $walkRawPath = Join-Path $rawDir ($sp.Name + "_walk_raw.jpg")

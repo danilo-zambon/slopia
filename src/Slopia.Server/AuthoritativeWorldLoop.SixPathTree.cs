@@ -75,12 +75,16 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AssembledTree,
             actor.AllocatedTreeNodes);
 
-        actor.MaxHp = stats.MaxHp + attrHp + actor.EquippedBonusMaxHp;
+        var uzuHp = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedMaxHpBonus : 0;
+        var uzuAtk = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedAttackBonus : 0;
+        var uzuDef = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedDefenseBonus : 0;
+
+        actor.MaxHp = stats.MaxHp + attrHp + actor.EquippedBonusMaxHp + uzuHp;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
         actor.MaxPrimaryResource = stats.MaxEnergy + attrEnergy;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
-        actor.BaseAttackPower = stats.AttackPower + attrAtk + actor.EquippedBonusAttack;
-        actor.BaseDefense = stats.Defense + attrDef + actor.EquippedBonusDefense;
+        actor.BaseAttackPower = stats.AttackPower + attrAtk + actor.EquippedBonusAttack + uzuAtk;
+        actor.BaseDefense = stats.Defense + attrDef + actor.EquippedBonusDefense + uzuDef;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
 
@@ -253,6 +257,7 @@ public sealed partial class AuthoritativeWorldLoop
             .Take(24)
             .ToList();
 
+        var wasAutoEquip = actor.AutoCombatConfig.AutoEquipBestItemsEnabled;
         actor.AutoCombatConfig = new AutoCombatConfigWireData(
             cfg.AutoCombatEnabled,
             cleanOrder,
@@ -260,14 +265,19 @@ public sealed partial class AuthoritativeWorldLoop
             (byte)Math.Clamp((int)cfg.HpPotionThresholdPercent, 10, 99),
             cfg.AutoMpPotionEnabled,
             (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 99),
-            cfg.AutoLootEnabled);
+            cfg.AutoLootEnabled,
+            cfg.AutoEquipBestItemsEnabled,
+            cfg.AutoTargetNextEnemyEnabled);
 
-        if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled || actor.AutoCombatConfig.AutoLootEnabled)
+        if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled ||
+            actor.AutoCombatConfig.AutoLootEnabled || actor.AutoCombatConfig.AutoEquipBestItemsEnabled || actor.AutoCombatConfig.AutoTargetNextEnemyEnabled)
             _autoCombatActorIds.Add(actor.EntityId);
         else
             _autoCombatActorIds.Remove(actor.EntityId);
 
         outbox.Add(new OutboundEnvelope(actor.EntityId, new AutoCombatConfigSyncPacket(actor.AutoCombatConfig)));
+        if (!wasAutoEquip && actor.AutoCombatConfig.AutoEquipBestItemsEnabled)
+            TryAutoEquipBestItems(actor, _contentStore.Current, outbox);
     }
 
     private void StepPlayerAutoCombatAndPotions(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
@@ -290,7 +300,8 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var cfg = actor.AutoCombatConfig;
-            if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled && !cfg.AutoLootEnabled)
+            if (!cfg.AutoCombatEnabled && !cfg.AutoHpPotionEnabled && !cfg.AutoMpPotionEnabled &&
+                !cfg.AutoLootEnabled && !cfg.AutoEquipBestItemsEnabled && !cfg.AutoTargetNextEnemyEnabled)
                 continue;
 
             if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
@@ -397,10 +408,8 @@ public sealed partial class AuthoritativeWorldLoop
                 }
             }
 
-            if (CurrentTick < actor.MovementLockedUntilTick)
-                continue;
-
-            // 3. Combate Automático com Fila Prioritária de Skills
+            // 3. Combate Automático Inteligente com Fila Prioritária de Skills
+            // (se a skill #1 está em cooldown/fora de alcance/desnecessária, lança imediatamente #2, #3... sem travar!)
             if (!cfg.AutoCombatEnabled || cfg.SkillPriorityOrder.Count == 0)
                 continue;
             if (CurrentTick < actor.GlobalCooldownUntilTick ||
@@ -454,6 +463,7 @@ public sealed partial class AuthoritativeWorldLoop
                 effectiveOrder = expanded;
             }
 
+            var isStunnedOrRooted = CurrentTick < actor.MovementLockedUntilTick;
             for (var sIdx = 0; sIdx < effectiveOrder.Count; sIdx++)
             {
                 var skillId = effectiveOrder[sIdx];
@@ -469,6 +479,12 @@ public sealed partial class AuthoritativeWorldLoop
                     continue;
                 if (!IsSkillAllowedForHumanCast(actor, skill))
                     continue;
+
+                // Se está sob stun/root, só permite skills de purificação/cura de emergência (ex.: Corrente Sagrada)!
+                var canCastWhileCc = skill.Choreography?.Steps is { Count: > 0 } ccSteps && ccSteps.Any(st => st.CleanseDebuffs);
+                if (isStunnedOrRooted && !canCastWhileCc)
+                    continue;
+
                 if (IsSkillConsideredOffensive(skill) && _grid.IsProtectionZone(casterBody.Position))
                     continue;
                 if (actor.PrimaryResource < skill.ResourceCost)
@@ -487,12 +503,94 @@ public sealed partial class AuthoritativeWorldLoop
                 if (dist > maxRange)
                     continue;
 
+                if (skill.RequiresLineOfSight && skill.Targeting != SpatialTargetingMode.Self &&
+                    !_grid.HasLineOfSight(casterBody.Position, targetBody.Position))
+                    continue;
+
+                if (!ShouldAutoCombatCastSkillSmart(actor, skill, target, dist, isStunnedOrRooted))
+                    continue;
+
                 var prevGcd = actor.GlobalCooldownUntilTick;
+                var prevToggleCount = actor.ActiveSustainedToggles.Count;
                 HandleUseSkillIntent(actor, new UseSkillIntentPacket(skill.Id, facing, target.EntityId, targetBody.Position), content, outbox);
-                if (actor.GlobalCooldownUntilTick > prevGcd)
+                if (actor.GlobalCooldownUntilTick > prevGcd ||
+                    actor.ActiveChannel is not null ||
+                    actor.ActiveSustainedToggles.Count > prevToggleCount)
+                {
                     break;
+                }
             }
         }
+    }
+
+    private bool ShouldAutoCombatCastSkillSmart(
+        LiveActorState actor,
+        SpatialSkillDefinition skill,
+        LiveActorState target,
+        int dist,
+        bool isStunnedOrRooted)
+    {
+        var choreo = skill.Choreography;
+        var steps = choreo?.Steps;
+        var hasSteps = steps is { Count: > 0 };
+
+        // 1. Skills de cura / purificação puras: só usa se HP < 75% ou sob CC/debuff!
+        var isPureHealOrCleanse = !IsSkillConsideredOffensive(skill) &&
+            ((hasSteps && steps!.Any(st => st.HealSelfPotency > 0 || st.CleanseDebuffs)) ||
+             skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectHeal) ||
+             skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.ShieldBarrier && skill.Effects.Count == 1 && !hasSteps));
+        if (isPureHealOrCleanse)
+        {
+            var hasHealStep = (hasSteps && steps!.Any(st => st.HealSelfPotency > 0 || st.CleanseDebuffs)) ||
+                              skill.Effects.Any(e => e.Op == RealtimeEffectOpKind.DirectHeal);
+            if (hasHealStep)
+            {
+                var hpRatio = actor.MaxHp > 0 ? (double)actor.Hp / actor.MaxHp : 1.0;
+                return hpRatio < 0.75 || isStunnedOrRooted || actor.ActiveSpeedEffectMultiplier < 0.9;
+            }
+        }
+
+        // 2. Barreira reflexiva / Parry: só usa quando o inimigo está por perto (<= 5 SQMs) e a barreira não está ativa
+        if (hasSteps && steps!.Any(st => st.Kind == ChoreographyStepKind.ReflectiveWordBarrier))
+        {
+            if (CurrentTick < actor.ReflectiveWordBarrierUntilTick)
+                return false;
+            return dist <= 5 || actor.Hp < actor.MaxHp * 0.85;
+        }
+
+        // 3. Captura de Maldição (Geto): só usa em monstros selvagens capturáveis (<= 40% HP ou 10 níveis abaixo)
+        if (hasSteps && steps!.Any(st => st.Kind == ChoreographyStepKind.AbsorbCurseOrb))
+        {
+            if (!target.IsMonster || target.IsSummon || target.IsTrainingDummy || target.IsNpc)
+                return false;
+            var hpPct = target.MaxHp > 0 ? (double)target.Hp / target.MaxHp : 1.0;
+            return hpPct <= 0.40 || (actor.Level - target.Level) >= 10;
+        }
+
+        // 4. Invocar Maldição / Liberar Exército (Geto): só usa se houver maldição na reserva (nunca recolhe o exército no meio da luta!)
+        if (hasSteps && steps!.Any(st => st.Kind is ChoreographyStepKind.SummonCapturedSpirit or ChoreographyStepKind.DeployOrRecallCapturedArmy))
+        {
+            if (actor.CapturedSpirits.Count == 0)
+                return false;
+            var deployed = GetDeployedCapturedSpiritIds(actor.EntityId);
+            return actor.CapturedSpirits.Any(s => !deployed.Contains(s.SpiritId));
+        }
+
+        // 5. Ativas Passivas (Toggle): só liga se tiver recurso/vida saudável para sustentar
+        if (skill.IsSustainedToggle && choreo?.SustainedToggle is { } tog)
+        {
+            if (tog.ResourceDrainPerSecond > 0 && actor.PrimaryResource < actor.MaxPrimaryResource * 0.35)
+                return false;
+            if (tog.HpDrainPerSecond > 0 && actor.Hp < actor.MaxHp * 0.45)
+                return false;
+        }
+
+        // 6. Zetsu/Correntes de controle puro sem dano alto: evita gastar se alvo já está sob Zetsu/stun
+        if (hasSteps && steps!.Any(st => st.Kind == ChoreographyStepKind.ChainJailZetsuBind) &&
+            CurrentTick < target.ZetsuSilencedUntilTick)
+            return false;
+
+        return true;
     }
 
     private static OwnedItemStack? FindBestCarriedConsumable(
@@ -603,7 +701,7 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        var gold = actor.Gold;
+        var gold = actor.IsAdminAccount ? AdminInfiniteGoldAmount : actor.Gold;
         var respecs = actor.RespecCount;
         if (!SixPathTreeEngine.TryPaidRespec(
                 actor.AllocatedTreeNodes,
@@ -617,7 +715,7 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        actor.Gold = gold;
+        actor.Gold = actor.IsAdminAccount ? AdminInfiniteGoldAmount : gold;
         actor.RespecCount = respecs;
         ApplyAggregatedVocationAndTreeStats(actor, content);
         outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Pontos redistribuídos por {goldPaid} ouro.")));

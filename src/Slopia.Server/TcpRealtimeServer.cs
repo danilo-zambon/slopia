@@ -326,7 +326,13 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         session.IsAdminAccount = string.Equals(normalizedLogin, "Darkaivos", StringComparison.OrdinalIgnoreCase);
 
         var chars = await _accountStore.ListAccountCharactersAsync(accId, ct);
-        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+        var entries = chars.Select(c => new AccountCharacterEntry(
+            c.CharacterId,
+            c.Name,
+            session.IsAdminAccount ? Math.Max(100, c.Level) : c.Level,
+            c.PrimarySourceId,
+            c.SecondarySourceId,
+            c.VocationId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accId, entries), ct);
         return accId;
     }
@@ -402,7 +408,13 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             await _accountStore.GrantItemAsync(created.CharacterId, "umbral_bolt_rune", 4, "inventory", null, ct);
 
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
-        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+        var entries = chars.Select(c => new AccountCharacterEntry(
+            c.CharacterId,
+            c.Name,
+            session.IsAdminAccount ? Math.Max(100, c.Level) : c.Level,
+            c.PrimarySourceId,
+            c.SecondarySourceId,
+            c.VocationId)).ToList();
         await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, accountId, entries), ct);
     }
 
@@ -422,7 +434,13 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         _onlineCharacterIds.TryRemove(characterId, out _);
         var deleted = await _accountStore.DeleteCharacterAsync(accountId, characterId, ct);
         var chars = await _accountStore.ListAccountCharactersAsync(accountId, ct);
-        var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
+        var entries = chars.Select(c => new AccountCharacterEntry(
+            c.CharacterId,
+            c.Name,
+            session.IsAdminAccount ? Math.Max(100, c.Level) : c.Level,
+            c.PrimarySourceId,
+            c.SecondarySourceId,
+            c.VocationId)).ToList();
         await session.SendPacketAsync(
             new AuthResultPacket(deleted, deleted ? string.Empty : "auth.character_not_found", accountId, entries),
             ct);
@@ -463,10 +481,10 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             EntityId = entityId,
             CharacterId = chosen.CharacterId,
             Name = chosen.Name,
-            Level = chosen.Level,
-            HighestLevelReached = Math.Max(chosen.Level, Math.Max(1, chosen.HighestLevelReached)),
+            Level = session.IsAdminAccount ? Math.Max(100, chosen.Level) : chosen.Level,
+            HighestLevelReached = session.IsAdminAccount ? Math.Max(100, chosen.HighestLevelReached) : Math.Max(chosen.Level, Math.Max(1, chosen.HighestLevelReached)),
             Xp = chosen.Xp,
-            Gold = chosen.Gold,
+            Gold = session.IsAdminAccount ? AuthoritativeWorldLoop.AdminInfiniteGoldAmount : chosen.Gold,
             Hp = Math.Max(1, chosen.Hp),
             MaxHp = Math.Max(100, chosen.MaxHp),
             PrimaryResource = Math.Clamp(chosen.PrimaryResource, 0, Math.Max(100, chosen.MaxPrimaryResource)),

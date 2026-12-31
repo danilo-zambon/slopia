@@ -645,13 +645,19 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var (loop, caster, target) = CreateArenaWorld();
         loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
 
-        // 1. Yuta: Manifestação da Guardiã (Toggle invoca Rika física 9012!) + Mímica (grava skill permanente) + Domínio de Katanas!
+        // 1. Yuta: Manifestação da Guardiã é PASSIVA REATIVA (0 Mana)! Ao sofrer ataque, Rika física (9012) aparece para defender e reduz 20% do dano!
         caster.PrimaryResource = 500;
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
-        loop.StepSingleTick();
-        Assert.True(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
-        Assert.True(caster.AnimeOutputDamageMultiplier >= 1.30);
+        caster.UnlockedTreeSkillIds.Add("espelho_manifestacao_guardia");
+        target.LockedTargetEntityId = caster.EntityId;
+        target.NextAutoAttackTick = 0;
+        target.BaseAttackPower = 100;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(1, 0, 0));
+        var mpBeforeHit = caster.PrimaryResource;
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        Assert.Equal(mpBeforeHit, caster.PrimaryResource); // 0 custo de mana!
         Assert.Contains(loop.GetActorsSnapshot(), a => a.IsSummon && a.IsRikaToggleGuardian && a.OutfitId == 9012 && a.OwnerEntityId == caster.EntityId);
+        target.LockedTargetEntityId = 0;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
 
         // Mímica copia skill do alvo e salva permanentemente no Grimório (CopiedSkillVault)
         target.LastCastSkillId = "santuario_desmantelar";
@@ -680,12 +686,10 @@ public sealed class AnimeChoreographyAndHdVfxTests
         for (var i = 0; i < 8; i++) loop.StepSingleTick();
         Assert.True(target.MovementLockedUntilTick > loop.CurrentTick, "Decreto Vocal deve paralisar inimigos no cone.");
 
-        // Desliga Manifestação -> Rika física despawna junto!
-        caster.GlobalCooldownUntilTick = 0;
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
+        // Limpa Rika reativa antes de testar Kurapika
+        foreach (var r in loop.GetActorsSnapshot().Where(a => a.IsRikaToggleGuardian).ToList())
+            r.SummonExpiresAtTick = 1;
         loop.StepSingleTick();
-        Assert.False(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
-        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.IsSummon && a.IsRikaToggleGuardian && a.OwnerEntityId == caster.EntityId);
 
         // 2. Kurapika: Tempo do Imperador (Toggle com 15% MaxHP Reserve + dreno crescente de HP/s + restauração ao desligar!)
         caster.MaxHp = 2000;
@@ -881,5 +885,174 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Contains(allowedEvs, e => e.Packet is CharacterTreeSyncPacket ts && ts.IsAdminAccount && ts.AssignedVariantIds.Contains("var_acervo_espirito_v1"));
         Assert.Equal(6, caster.AssembledTree!.Paths.Count);
         Assert.All(caster.AssembledTree.Paths, p => Assert.Contains(p.IndividualityId, wave2Inds));
+    }
+
+    [Fact]
+    public void PlaytestBatch12_SmartSummons_NoMonsterFriendlyFire_NoOwnSummonTarget_GetoRegenAndUzumakiStats_SmartAutoCombat_AutoEquipAndNextTarget_DummyReturn_AndAdmin100()
+    {
+        var (loop, caster, mob1) = CreateArenaWorld();
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        loop.Grid.TryTeleportEntity(mob1.EntityId, new TileCoord(3, 0, 0));
+
+        // 1 & 2. Inimigos do mapa NÃO podem se atacar (salvo sob confusão!)
+        var mob2 = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "mob_ally_test",
+            Name = "Monstro Aliado",
+            IsMonster = true,
+            Hp = 800,
+            MaxHp = 800,
+            BaseAttackPower = 90,
+            AutoAttackIntervalTicks = 5,
+            HomeSpawn = new TileCoord(4, 0, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mob2, new TileCoord(4, 0, 0)));
+        mob1.LockedTargetEntityId = mob2.EntityId;
+        mob1.NextAutoAttackTick = 0;
+        for (var i = 0; i < 10; i++) loop.StepSingleTick();
+        Assert.Equal(800, mob2.Hp); // Sem confusão: NÃO se atacam!
+
+        // Com confusão (BerserkLossOfControlUntilTick): podem se atacar!
+        mob1.BerserkLossOfControlUntilTick = loop.CurrentTick + 20;
+        mob1.NextAutoAttackTick = 0;
+        for (var i = 0; i < 10; i++) loop.StepSingleTick();
+        Assert.True(mob2.Hp < 800, "Sob confusao/perda de controle, monstros devem poder se atingir.");
+        mob1.BerserkLossOfControlUntilTick = 0;
+        mob1.LockedTargetEntityId = 0;
+
+        // 3, 4 & 5. Jogador NÃO pode mirar na própria invocação + Geto regen passivo de invocações + Uzumaki absorve soma dos status por 20s!
+        string[] w2Inds = ["ind_acervo_espirito", "ind_dez_sombras", "ind_rainha_espelho", "ind_correntes_escarlate", "ind_cem_palmas", "ind_verbo_abissal"];
+        Assert.True(loop.InitializeCharacterVocationAndTree(caster, "guerreiro", w2Inds, 555UL,
+            allocatedNodes: ["var_acervo_espirito_v1_sk_1", "var_acervo_espirito_v1_sk_2", "var_acervo_espirito_v1_upg_2", "var_acervo_espirito_v1_sub_2"]));
+        Assert.True(caster.TreeEffects.SummonPassiveRegenRatio > 0, "Upgrade Regeneracao do Acervo deve ativar SummonPassiveRegenRatio.");
+
+        caster.CapturedSpirits.Add(new CapturedSpiritEntry("sp_test_1", "cursed_wisp", "Maldicao Teste", 10, 400, 400, 45, 25, 67, 1, []));
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_enxame_centopeias", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        var mySum = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.OwnerEntityId == caster.EntityId);
+        Assert.NotNull(mySum);
+
+        // Jogador tenta dar SetTargetIntent na própria invocação -> REJEITADO!
+        loop.EnqueueIntent(caster.EntityId, new SetTargetIntentPacket(mySum!.EntityId));
+        loop.StepSingleTick();
+        Assert.Equal(0UL, caster.LockedTargetEntityId);
+
+        // Regeneração passiva de vida das invocações do Geto (a cada 2s = 40 ticks)
+        mySum.Hp = 200;
+        for (var i = 0; i < 45; i++) loop.StepSingleTick();
+        Assert.True(mySum.Hp > 200, "Upgrade de Geto deve regenerar vida das invocacoes passivamente.");
+
+        // Invocação ataca inimigos automaticamente mesmo sem o jogador travar alvo!
+        Assert.True(mySum.LockedTargetEntityId != 0, "Invocacao deve adquirir inimigo automaticamente.");
+
+        // Uzumaki sacrifica a invocação e soma seus status (MaxHp, Attack, Defense) temporariamente no Geto!
+        var maxHpBeforeUzu = caster.MaxHp;
+        var atkBeforeUzu = caster.BaseAttackPower;
+        var defBeforeUzu = caster.BaseDefense;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_espiral_maxima", GridDirection.East, mob1.EntityId, new TileCoord(3, 0, 0)));
+        for (var i = 0; i < 20; i++) loop.StepSingleTick();
+        Assert.True(caster.UzumakiStatsBuffUntilTick > loop.CurrentTick);
+        Assert.Equal(maxHpBeforeUzu + 400, caster.MaxHp);
+        Assert.Equal(atkBeforeUzu + 45, caster.BaseAttackPower);
+        Assert.Equal(defBeforeUzu + 25, caster.BaseDefense);
+
+        // 7. Combate Automático Inteligente: pula cura quando HP está cheio e pula skill #1 em CD disparando #2 imediatamente!
+        caster.Hp = caster.MaxHp;
+        caster.PrimaryResource = 500;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.SkillCooldownUntilTick["divergente_faisca_negra"] = loop.CurrentTick + 200; // #1 em cooldown!
+        caster.LockedTargetEntityId = mob1.EntityId;
+        loop.Grid.TryTeleportEntity(mob1.EntityId, new TileCoord(1, 0, 0));
+        loop.EnqueueIntent(caster.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(
+                AutoCombatEnabled: true,
+                SkillPriorityOrder: ["escarlate_corrente_cura", "divergente_faisca_negra", "santuario_desmantelar"],
+                AutoHpPotionEnabled: false,
+                HpPotionThresholdPercent: 50,
+                AutoMpPotionEnabled: false,
+                MpPotionThresholdPercent: 50,
+                AutoLootEnabled: false,
+                AutoEquipBestItemsEnabled: true,
+                AutoTargetNextEnemyEnabled: true)));
+        var hpMobBeforeSmart = mob1.Hp;
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        Assert.True(mob1.Hp < hpMobBeforeSmart, "Auto-Combat inteligente deve pular cura com HP cheio e skill #1 em CD para lançar skill #2!");
+        Assert.False(caster.SkillCooldownUntilTick.ContainsKey("escarlate_corrente_cura"), "Nao deve gastar cura com HP em 100%.");
+
+        // 8A. Auto-Equipar Melhores Itens: item melhor na mochila equipa automaticamente!
+        var eqTemplate = content.Items.Values.First(it => it.Slot == EquipmentSlotKind.MainHand && it.RequiredLevel <= caster.Level);
+        caster.CarriedItems.Add(new OwnedItemStack("inst_auto_eq_1", eqTemplate.Id, 1, null));
+        loop.EnqueueIntent(caster.EntityId, new UpdateAutoCombatConfigIntentPacket(caster.AutoCombatConfig with { AutoEquipBestItemsEnabled = false }));
+        loop.StepSingleTick();
+        loop.EnqueueIntent(caster.EntityId, new UpdateAutoCombatConfigIntentPacket(caster.AutoCombatConfig with { AutoEquipBestItemsEnabled = true }));
+        loop.StepSingleTick();
+        Assert.Contains(caster.CarriedItems, i => i.InstanceId == "inst_auto_eq_1" && i.EquippedSlot == EquipmentSlotKind.MainHand);
+
+        // 8B. Auto-Mirar Próximo Inimigo: quando mob1 morre, mira automaticamente em mobNext e envia TargetLockSyncPacket!
+        var mobNext = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "mob_next_target_test",
+            Name = "Proximo Inimigo",
+            IsMonster = true,
+            Hp = 600,
+            MaxHp = 600,
+            BaseAttackPower = 15,
+            HomeSpawn = new TileCoord(2, 1, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mobNext, new TileCoord(2, 1, 0)));
+        mob1.Hp = 1;
+        caster.LockedTargetEntityId = mob1.EntityId;
+        caster.NextAutoAttackTick = 0;
+        var sawTargetSync = false;
+        for (var i = 0; i < 12; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (evs.Any(e => e.TargetEntityId == caster.EntityId && e.Packet is TargetLockSyncPacket tls && tls.TargetEntityId == mobNext.EntityId))
+                sawTargetSync = true;
+        }
+        Assert.True(sawTargetSync, "Ao matar alvo com AutoTargetNextEnemy ligado, deve mirar automaticamente no proximo inimigo.");
+        Assert.Equal(mobNext.EntityId, caster.LockedTargetEntityId);
+
+        // 10 & 11. Boneco de Treino: usa sprite exclusiva 9014 e volta a HomeSpawn apos 10s (200 ticks) sem ataque!
+        Assert.True(File.Exists(Path.Combine(DataDir, "sprites", "summons", "outfit_9014.png")));
+        var dummy = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "dummy_return_test",
+            Name = "Boneco Teste",
+            IsMonster = true,
+            IsTrainingDummy = true,
+            HomeSpawn = new TileCoord(-5, 0, 0),
+            OutfitId = 9014,
+            Hp = 1_000_000,
+            MaxHp = 1_000_000
+        };
+        Assert.True(loop.TrySpawnActor(dummy, new TileCoord(-5, 0, 0)));
+        Assert.True(loop.Grid.TryTeleportEntity(dummy.EntityId, new TileCoord(-8, 0, 0)));
+        dummy.LastDamagedAtTick = loop.CurrentTick;
+        for (var i = 0; i < 215; i++) loop.StepSingleTick();
+        Assert.Equal(new TileCoord(-5, 0, 0), loop.Grid.GetEntity(dummy.EntityId)!.Position);
+
+        // 12. Conta Admin (Darkaivos): nivel 100 e dinheiro infinito!
+        var admin = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "chr_darkaivos_admin",
+            Name = "Darkaivos",
+            Level = 1,
+            Gold = 50,
+            IsAdminAccount = true
+        };
+        Assert.True(loop.TrySpawnActor(admin, new TileCoord(0, -4, 0)));
+        Assert.Equal(100, admin.Level);
+        Assert.Equal(AuthoritativeWorldLoop.AdminInfiniteGoldAmount, admin.Gold);
     }
 }

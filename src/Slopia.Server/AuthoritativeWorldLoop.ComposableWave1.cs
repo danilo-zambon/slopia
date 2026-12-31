@@ -220,7 +220,9 @@ public sealed partial class AuthoritativeWorldLoop
         {
             sum.CurrentSummonCommand = cmd.Command;
             sum.SummonHoldAnchorTile = cmd.AnchorTile;
-            if (cmd.TargetEntityId != 0 && _actors.ContainsKey(cmd.TargetEntityId))
+            if (cmd.Command == SummonCommandKind.HoldTile)
+                sum.LockedTargetEntityId = 0;
+            else if (cmd.TargetEntityId != 0 && _actors.ContainsKey(cmd.TargetEntityId))
                 sum.LockedTargetEntityId = cmd.TargetEntityId;
         }
     }

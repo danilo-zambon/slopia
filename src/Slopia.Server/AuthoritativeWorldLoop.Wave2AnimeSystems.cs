@@ -63,6 +63,15 @@ public sealed partial class LiveActorState
     public int NextTenShadowRotationIndex { get; set; }
     public bool HasActiveAdaptationWheel { get; set; }
     public Dictionary<string, int> WheelAdaptationBySignature { get; } = new(StringComparer.Ordinal);
+
+    // Boneco de treino: timestamp do último golpe recebido para retorno em 10s
+    public ulong LastDamagedAtTick { get; set; }
+
+    // Geto Uzumaki: absorção temporária (20s) da soma dos status das criaturas sacrificadas
+    public int UzumakiAbsorbedMaxHpBonus { get; set; }
+    public int UzumakiAbsorbedAttackBonus { get; set; }
+    public int UzumakiAbsorbedDefenseBonus { get; set; }
+    public ulong UzumakiStatsBuffUntilTick { get; set; }
 }
 
 public sealed partial class AuthoritativeWorldLoop
@@ -151,6 +160,450 @@ public sealed partial class AuthoritativeWorldLoop
                 (!vBody.Position.IsSameFloor(js.AnchorTile) || vBody.Position.ChebyshevDistance2D(js.AnchorTile) > 2))
             {
                 TriggerJudgmentChainExecution(victim, "quebrou a regra de movimento", outbox);
+            }
+        }
+
+        // 3. Regeneração passiva de vida das invocações do Geto (upgrade effect_summon_regen: a cada 2s = 40 ticks)
+        if (CurrentTick % 40 == 0)
+        {
+            foreach (var sum in _actors.Values)
+            {
+                if (!sum.IsSummon || sum.Hp <= 0 || sum.Hp >= sum.MaxHp)
+                    continue;
+                if (!_actors.TryGetValue(sum.OwnerEntityId, out var owner) || owner.TreeEffects.SummonPassiveRegenRatio <= 0)
+                    continue;
+
+                var heal = Math.Max(5, (int)Math.Round(sum.MaxHp * owner.TreeEffects.SummonPassiveRegenRatio));
+                var actual = Math.Min(heal, sum.MaxHp - sum.Hp);
+                if (actual <= 0)
+                    continue;
+
+                sum.Hp += actual;
+                SyncDeployedCapturedSpiritHp(owner, sum);
+                if (_grid.GetEntity(sum.EntityId) is { } sBody)
+                {
+                    BroadcastToAoiPlayers(
+                        sBody.Position,
+                        new CombatHitEventPacket(owner.EntityId, sum.EntityId, sBody.Position, actual, IsHeal: true, IsCritical: false, (byte)DamageElement.Astral, sum.Hp, sum.MaxHp),
+                        outbox);
+                }
+            }
+        }
+
+        // 4. Expiração do buff temporário de status somados do Uzumaki (Geto)
+        foreach (var act in _actors.Values)
+        {
+            if (act.UzumakiStatsBuffUntilTick > 0 && CurrentTick >= act.UzumakiStatsBuffUntilTick)
+            {
+                act.UzumakiStatsBuffUntilTick = 0;
+                act.UzumakiAbsorbedMaxHpBonus = 0;
+                act.UzumakiAbsorbedAttackBonus = 0;
+                act.UzumakiAbsorbedDefenseBonus = 0;
+                ApplyAggregatedVocationAndTreeStats(act, content);
+                if (IsHumanPlayer(act))
+                {
+                    outbox.Add(new OutboundEnvelope(act.EntityId, new VitalsAndCooldownDeltaPacket(act.EntityId, act.Hp, act.MaxHp, act.PrimaryResource, act.MaxPrimaryResource, null, 0, null, 0)));
+                    outbox.Add(new OutboundEnvelope(act.EntityId, new SystemLogMessagePacket(0, "Os status absorvidos pela Espiral Maxima expiraram.")));
+                }
+            }
+        }
+
+        // 5. Retorno automático de Bonecos de Treino à posição original após 10s (200 ticks) sem sofrer ataque
+        if (CurrentTick % 10 == 0)
+        {
+            foreach (var dummy in _actors.Values)
+            {
+                if (!dummy.IsTrainingDummy || dummy.Hp <= 0)
+                    continue;
+                if (_grid.GetEntity(dummy.EntityId) is not { } dBody)
+                    continue;
+                if (dBody.Position == dummy.HomeSpawn)
+                    continue;
+                if (CurrentTick < dummy.LastDamagedAtTick + 200UL)
+                    continue;
+
+                var movedHome = _grid.TryTeleportEntity(dummy.EntityId, dummy.HomeSpawn);
+                var dest = dummy.HomeSpawn;
+                if (!movedHome)
+                {
+                    dest = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, dummy.HomeSpawn, dummy.FootprintW, dummy.FootprintH);
+                    movedHome = _grid.TryTeleportEntity(dummy.EntityId, dest);
+                }
+                if (movedHome)
+                {
+                    dummy.Hp = dummy.MaxHp;
+                    _aoi.Upsert(dummy.EntityId, dest);
+                    BroadcastSpawnToNearbyPlayers(dummy, dest, outbox);
+                }
+            }
+        }
+    }
+
+    public const int AdminInfiniteGoldAmount = 999_999_999;
+
+    public void EnforceAdminPrivileges(LiveActorState actor, ImmutableWorldContent content)
+    {
+        if (!actor.IsAdminAccount)
+            return;
+
+        var changedLevel = false;
+        if (actor.Level < 100)
+        {
+            actor.Level = 100;
+            changedLevel = true;
+        }
+        if (actor.HighestLevelReached < 100)
+            actor.HighestLevelReached = 100;
+
+        actor.Gold = AdminInfiniteGoldAmount;
+        if (changedLevel)
+        {
+            ApplyAggregatedVocationAndTreeStats(actor, content);
+            actor.Hp = actor.MaxHp;
+            actor.PrimaryResource = actor.MaxPrimaryResource;
+        }
+    }
+
+    /// <summary>
+    /// Passiva Reativa da Rika (Yuta — 0 Mana):
+    /// Sempre que Yuta com espelho_manifestacao_guardia desbloqueada sofre um ataque,
+    /// Rika aparece automaticamente para defende-lo e contra-atacar por 15s, reduzindo em 20% todo dano recebido!
+    /// </summary>
+    private double TryTriggerReactiveRikaDefense(
+        LiveActorState attacker,
+        LiveActorState defender,
+        List<OutboundEnvelope> outbox)
+    {
+        if (!IsHumanPlayer(defender) || attacker.EntityId == defender.EntityId)
+            return 1.0;
+
+        var hasRikaPassive = defender.UnlockedTreeSkillIds.Contains("espelho_manifestacao_guardia")
+            || defender.ActiveEquippedItemSkillIds.Contains("espelho_manifestacao_guardia");
+
+        var existingRika = _actors.Values.FirstOrDefault(a =>
+            a.IsSummon && a.IsRikaToggleGuardian && a.OwnerEntityId == defender.EntityId && a.Hp > 0);
+
+        if (!hasRikaPassive && existingRika is null)
+            return 1.0;
+
+        if (existingRika is not null)
+        {
+            // Atualiza duração defensiva de 15s e foca o agressor se ociosa
+            if (existingRika.SummonExpiresAtTick != ulong.MaxValue)
+                existingRika.SummonExpiresAtTick = CurrentTick + 300UL;
+            if (existingRika.LockedTargetEntityId == 0 && CanActorOffensivelyTarget(existingRika, attacker))
+                existingRika.LockedTargetEntityId = attacker.EntityId;
+            return 0.80;
+        }
+
+        // Manifesta Rika automaticamente (custo 0 de Mana!) para defender Yuta
+        if (_grid.GetEntity(defender.EntityId) is { } defBody)
+        {
+            var rika = SpawnReactiveRikaGuardian(defender, defBody, attacker, outbox);
+            if (rika is not null)
+            {
+                BroadcastToAoiPlayers(
+                    defBody.Position,
+                    new SkillCinematicVfxPacket(
+                        "espelho_manifestacao_guardia",
+                        "vfx_yuta_rika_aura",
+                        null,
+                        VfxAnchorMode.AttachedToActor,
+                        VfxBlendMode.Additive,
+                        defBody.Position,
+                        defBody.Position,
+                        defender.EntityId,
+                        3.2f,
+                        14),
+                    outbox);
+                outbox.Add(new OutboundEnvelope(
+                    defender.EntityId,
+                    new SystemLogMessagePacket(0, "Guardia Espectral manifestou-se para defende-lo (-20% dano sofrido)!")));
+            }
+        }
+        return 0.80;
+    }
+
+    private LiveActorState? SpawnReactiveRikaGuardian(
+        LiveActorState owner,
+        SpatialEntityBody ownerBody,
+        LiveActorState? aggressor,
+        List<OutboundEnvelope> outbox)
+    {
+        var summonId = AllocateEntityId();
+        var rika = new LiveActorState
+        {
+            EntityId = summonId,
+            CharacterId = $"rika_{summonId}",
+            Name = "Guardia Espectral",
+            Level = Math.Max(1, owner.Level),
+            IsMonster = false,
+            IsSummon = true,
+            IsRikaToggleGuardian = true,
+            RikaToggleSkillId = "espelho_manifestacao_guardia",
+            OwnerEntityId = owner.EntityId,
+            SummonExpiresAtTick = CurrentTick + 300UL, // 15s defensivos (renovados ao ser atacado)
+            OutfitId = 9012,
+            Hp = Math.Max(280, (int)Math.Round(owner.MaxHp * 1.25)),
+            MaxHp = Math.Max(280, (int)Math.Round(owner.MaxHp * 1.25)),
+            PrimaryResource = 250,
+            MaxPrimaryResource = 250,
+            BaseAttackPower = Math.Max(22, (int)Math.Round(owner.BaseAttackPower * 0.95)),
+            BaseDefense = Math.Max(14, owner.BaseDefense),
+            PreferredAiRangeSqm = 1,
+            AutoAttackIntervalTicks = 18,
+            LockedTargetEntityId = aggressor is not null && aggressor.Hp > 0 && CanActorOffensivelyTarget(owner, aggressor) ? aggressor.EntityId : 0UL
+        };
+        var desired = new TileCoord(ownerBody.Position.X + 1, ownerBody.Position.Y, ownerBody.Position.Z);
+        return TrySpawnActor(rika, desired, baseStepTicks: 3, outbox) ? rika : null;
+    }
+
+    private TenShadowKind SelectSmartTenShadowAbility(LiveActorState summon, LiveActorState owner, LiveActorState target, int dist)
+    {
+        if (summon.TenShadowAbilities.Count == 1)
+            return summon.TenShadowAbilities[0];
+
+        // Prioridade 1: Cura/anti-escudo (Cervo Redondo) quando dono ferido ou alvo com escudo
+        if (summon.TenShadowAbilities.Contains(TenShadowKind.RoundDeer) &&
+            (owner.Hp < owner.MaxHp * 0.78 || target.ShieldHp > 0 || target.EnergyArmorHp > 0))
+            return TenShadowKind.RoundDeer;
+
+        // Prioridade 2: À distância (>= 2 SQMs), prefere habilidades de alcance/investida
+        if (dist >= 2)
+        {
+            TenShadowKind[] rangedPref = [TenShadowKind.PiercingOx, TenShadowKind.MaxElephant, TenShadowKind.Nue, TenShadowKind.Toad, TenShadowKind.GreatSerpent];
+            var rangedMatches = summon.TenShadowAbilities.Where(a => rangedPref.Contains(a)).ToList();
+            if (rangedMatches.Count > 0)
+                return rangedMatches[_rng.NextInt(0, rangedMatches.Count)];
+        }
+        else
+        {
+            // Curta distância: prefere golpes brutais de contato
+            TenShadowKind[] meleePref = [TenShadowKind.Mahoraga, TenShadowKind.TigerFuneral, TenShadowKind.DivineDogs, TenShadowKind.GreatSerpent];
+            var meleeMatches = summon.TenShadowAbilities.Where(a => meleePref.Contains(a)).ToList();
+            if (meleeMatches.Count > 0)
+                return meleeMatches[_rng.NextInt(0, meleeMatches.Count)];
+        }
+
+        return summon.TenShadowAbilities[_rng.NextInt(0, summon.TenShadowAbilities.Count)];
+    }
+
+    private static int ComputeAutoEquipItemScore(OwnedItemStack stack, ItemTemplateDefinition tmpl)
+    {
+        var score = ((int)tmpl.Rarity * 140)
+            + ((int)tmpl.Grade * 85)
+            + (tmpl.BonusAttack * 14)
+            + (tmpl.BonusDefense * 12)
+            + (tmpl.BonusMaxHp * 2)
+            + (tmpl.BonusAgility * 16)
+            + ((stack.RolledSkillIds?.Count ?? 0) * 150)
+            + (tmpl.RequiredLevel * 4);
+        return score;
+    }
+
+    private void TryAutoEquipBestItems(LiveActorState actor, ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        if (!IsHumanPlayer(actor) || !actor.AutoCombatConfig.AutoEquipBestItemsEnabled || actor.CarriedItems.Count == 0)
+            return;
+
+        var changed = false;
+        var equippedNames = new List<string>();
+
+        // 1. Slots unitários padrão
+        EquipmentSlotKind[] simpleSlots =
+        [
+            EquipmentSlotKind.Helmet,
+            EquipmentSlotKind.Amulet,
+            EquipmentSlotKind.Armor,
+            EquipmentSlotKind.Pants,
+            EquipmentSlotKind.Boots
+        ];
+
+        foreach (var slot in simpleSlots)
+        {
+            var curIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == slot);
+            var curScore = (curIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curIdx].TemplateId, out var curTmpl))
+                ? ComputeAutoEquipItemScore(actor.CarriedItems[curIdx], curTmpl)
+                : -1;
+
+            var bestIdx = -1;
+            var bestScore = curScore;
+            for (var i = 0; i < actor.CarriedItems.Count; i++)
+            {
+                var st = actor.CarriedItems[i];
+                if (st.EquippedSlot.HasValue || !content.Items.TryGetValue(st.TemplateId, out var tmpl))
+                    continue;
+                if (tmpl.Slot != slot || actor.Level < tmpl.RequiredLevel)
+                    continue;
+                var sc = ComputeAutoEquipItemScore(st, tmpl);
+                if (sc > bestScore)
+                {
+                    bestScore = sc;
+                    bestIdx = i;
+                }
+            }
+
+            if (bestIdx >= 0)
+            {
+                if (curIdx >= 0)
+                    actor.CarriedItems[curIdx] = actor.CarriedItems[curIdx] with { EquippedSlot = null };
+                actor.CarriedItems[bestIdx] = actor.CarriedItems[bestIdx] with { EquippedSlot = slot };
+                if (content.Items.TryGetValue(actor.CarriedItems[bestIdx].TemplateId, out var eqTmpl))
+                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                changed = true;
+            }
+        }
+
+        // 2. Anéis (Ring1 & Ring2): equipa os 2 melhores anéis disponíveis
+        EquipmentSlotKind[] ringSlots = [EquipmentSlotKind.Ring1, EquipmentSlotKind.Ring2];
+        foreach (var rSlot in ringSlots)
+        {
+            var curIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == rSlot);
+            var curScore = (curIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curIdx].TemplateId, out var curTmpl))
+                ? ComputeAutoEquipItemScore(actor.CarriedItems[curIdx], curTmpl)
+                : -1;
+
+            var bestIdx = -1;
+            var bestScore = curScore;
+            for (var i = 0; i < actor.CarriedItems.Count; i++)
+            {
+                var st = actor.CarriedItems[i];
+                if (st.EquippedSlot.HasValue || !content.Items.TryGetValue(st.TemplateId, out var tmpl))
+                    continue;
+                if (tmpl.Slot is not (EquipmentSlotKind.Ring1 or EquipmentSlotKind.Ring2) || actor.Level < tmpl.RequiredLevel)
+                    continue;
+                var sc = ComputeAutoEquipItemScore(st, tmpl);
+                if (sc > bestScore)
+                {
+                    bestScore = sc;
+                    bestIdx = i;
+                }
+            }
+
+            if (bestIdx >= 0)
+            {
+                if (curIdx >= 0)
+                    actor.CarriedItems[curIdx] = actor.CarriedItems[curIdx] with { EquippedSlot = null };
+                actor.CarriedItems[bestIdx] = actor.CarriedItems[bestIdx] with { EquippedSlot = rSlot };
+                if (content.Items.TryGetValue(actor.CarriedItems[bestIdx].TemplateId, out var eqTmpl))
+                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                changed = true;
+            }
+        }
+
+        // 3. Mãos: compara melhor 2H vs melhor (1H + OffHand)
+        var curMhIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == EquipmentSlotKind.MainHand);
+        var curOhIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == EquipmentSlotKind.OffHand);
+        var curHandScore = 0;
+        if (curMhIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curMhIdx].TemplateId, out var curMhT))
+            curHandScore += ComputeAutoEquipItemScore(actor.CarriedItems[curMhIdx], curMhT);
+        if (curOhIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curOhIdx].TemplateId, out var curOhT))
+            curHandScore += ComputeAutoEquipItemScore(actor.CarriedItems[curOhIdx], curOhT);
+
+        int best1H = -1, best1HScore = -1, best2H = -1, best2HScore = -1, bestOh = -1, bestOhScore = -1;
+        for (var i = 0; i < actor.CarriedItems.Count; i++)
+        {
+            var st = actor.CarriedItems[i];
+            if (!content.Items.TryGetValue(st.TemplateId, out var tmpl) || actor.Level < tmpl.RequiredLevel)
+                continue;
+            if (tmpl.Slot == EquipmentSlotKind.MainHand)
+            {
+                var sc = ComputeAutoEquipItemScore(st, tmpl);
+                if (tmpl.IsTwoHanded)
+                {
+                    if (sc > best2HScore) { best2HScore = sc; best2H = i; }
+                }
+                else
+                {
+                    if (sc > best1HScore) { best1HScore = sc; best1H = i; }
+                }
+            }
+            else if (tmpl.Slot == EquipmentSlotKind.OffHand)
+            {
+                var sc = ComputeAutoEquipItemScore(st, tmpl);
+                if (sc > bestOhScore) { bestOhScore = sc; bestOh = i; }
+            }
+        }
+
+        var combo1HScore = (best1H >= 0 ? best1HScore : 0) + (bestOh >= 0 ? bestOhScore : 0);
+        if (best2H >= 0 && best2HScore > combo1HScore && best2HScore > curHandScore)
+        {
+            if (curMhIdx >= 0 && curMhIdx != best2H)
+                actor.CarriedItems[curMhIdx] = actor.CarriedItems[curMhIdx] with { EquippedSlot = null };
+            if (curOhIdx >= 0)
+                actor.CarriedItems[curOhIdx] = actor.CarriedItems[curOhIdx] with { EquippedSlot = null };
+            actor.CarriedItems[best2H] = actor.CarriedItems[best2H] with { EquippedSlot = EquipmentSlotKind.MainHand };
+            if (content.Items.TryGetValue(actor.CarriedItems[best2H].TemplateId, out var eqTmpl))
+                equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+            changed = true;
+        }
+        else if (combo1HScore > curHandScore)
+        {
+            if (best1H >= 0 && best1H != curMhIdx)
+            {
+                if (curMhIdx >= 0)
+                    actor.CarriedItems[curMhIdx] = actor.CarriedItems[curMhIdx] with { EquippedSlot = null };
+                actor.CarriedItems[best1H] = actor.CarriedItems[best1H] with { EquippedSlot = EquipmentSlotKind.MainHand };
+                if (content.Items.TryGetValue(actor.CarriedItems[best1H].TemplateId, out var eqTmpl))
+                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                changed = true;
+            }
+            if (bestOh >= 0 && bestOh != curOhIdx)
+            {
+                if (curOhIdx >= 0)
+                    actor.CarriedItems[curOhIdx] = actor.CarriedItems[curOhIdx] with { EquippedSlot = null };
+                actor.CarriedItems[bestOh] = actor.CarriedItems[bestOh] with { EquippedSlot = EquipmentSlotKind.OffHand };
+                if (content.Items.TryGetValue(actor.CarriedItems[bestOh].TemplateId, out var eqTmpl))
+                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RecalculateEquipmentBonuses(actor, content);
+            SendInventorySync(actor, outbox);
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+            if (equippedNames.Count > 0)
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Auto-Equip: equipou {string.Join(", ", equippedNames)}!")));
+        }
+    }
+
+    private void TryAutoTargetNextEnemyOnKill(LiveActorState deadVictim, List<OutboundEnvelope> outbox)
+    {
+        foreach (var player in _actors.Values)
+        {
+            if (!IsHumanPlayer(player) || player.Hp <= 0 || player.LockedTargetEntityId != deadVictim.EntityId)
+                continue;
+            if (!player.AutoCombatConfig.AutoTargetNextEnemyEnabled)
+                continue;
+            if (_grid.GetEntity(player.EntityId) is not { } pBody || _grid.IsProtectionZone(pBody.Position))
+                continue;
+
+            var nextEnemy = _aoi.QueryViewport(pBody.Position, 8, 8)
+                .Where(id => id != player.EntityId && id != deadVictim.EntityId &&
+                             _actors.TryGetValue(id, out var cand) &&
+                             cand.Hp > 0 &&
+                             cand.IsMonster &&
+                             !cand.IsSummon &&
+                             !cand.IsNpc &&
+                             (deadVictim.IsTrainingDummy || !cand.IsTrainingDummy) &&
+                             _grid.GetEntity(cand.EntityId) is { } cb &&
+                             cb.Position.IsSameFloor(pBody.Position) &&
+                             !_grid.IsProtectionZone(cb.Position) &&
+                             CanObserverPerceiveActor(player, cand) &&
+                             CanActorOffensivelyTarget(player, cand))
+                .Select(id => _actors[id])
+                .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(pBody.Position) ?? 99)
+                .ThenBy(a => a.EntityId)
+                .FirstOrDefault();
+
+            if (nextEnemy is not null)
+            {
+                player.LockedTargetEntityId = nextEnemy.EntityId;
+                outbox.Add(new OutboundEnvelope(player.EntityId, new TargetLockSyncPacket(nextEnemy.EntityId)));
             }
         }
     }

@@ -24,7 +24,7 @@ public sealed partial class LiveActorState
     public string? TelegraphSkillId { get; init; }
     public bool IsSummon { get; init; }
     public ulong OwnerEntityId { get; init; }
-    public ulong SummonExpiresAtTick { get; init; }
+    public ulong SummonExpiresAtTick { get; set; }
     public string? MonsterTemplateId { get; init; }
     public TileCoord HomeSpawn { get; init; }
     public ushort OutfitId { get; set; } = 128;
@@ -374,8 +374,16 @@ public sealed partial class AuthoritativeWorldLoop
                 ActiveReplayRecorder?.RecordSpawn(CurrentTick, actor, desiredPos, baseStepTicks, outbox is not null);
 
             _actors[actor.EntityId] = actor;
+            if (actor.IsAdminAccount)
+                EnforceAdminPrivileges(actor, _contentStore.Current);
+            if (actor.IsSummon && actor.NextAutoAttackTick == 0)
+                actor.NextAutoAttackTick = CurrentTick + 6;
+            if (actor.IsSummon && actor.GlobalCooldownUntilTick == 0)
+                actor.GlobalCooldownUntilTick = CurrentTick + 6;
+
             if (IsHumanPlayer(actor) &&
-                (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled || actor.AutoCombatConfig.AutoLootEnabled))
+                (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled ||
+                 actor.AutoCombatConfig.AutoLootEnabled || actor.AutoCombatConfig.AutoEquipBestItemsEnabled || actor.AutoCombatConfig.AutoTargetNextEnemyEnabled))
             {
                 _autoCombatActorIds.Add(actor.EntityId);
             }
@@ -518,7 +526,7 @@ public sealed partial class AuthoritativeWorldLoop
                 IsMonster = true,
                 IsTrainingDummy = true,
                 HomeSpawn = pos,
-                OutfitId = 67,
+                OutfitId = 9014,
                 FootprintW = 1,
                 FootprintH = 1,
                 Level = 1,
@@ -629,6 +637,8 @@ public sealed partial class AuthoritativeWorldLoop
                     if (target.TargetEntityId != actor.EntityId &&
                         _actors.TryGetValue(target.TargetEntityId, out var lockedTarget) &&
                         !lockedTarget.IsNpc &&
+                        !(lockedTarget.IsSummon && lockedTarget.OwnerEntityId == actor.EntityId) &&
+                        CanActorOffensivelyTarget(actor, lockedTarget) &&
                         lockedTarget.Hp > 0 &&
                         _grid.GetEntity(actor.EntityId) is { } selfTargetBody &&
                         _grid.GetEntity(lockedTarget.EntityId) is { } destTargetBody &&
@@ -2780,7 +2790,13 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         if (outbox is not null && IsHumanPlayer(looter))
+        {
+            if (looter.IsAdminAccount)
+                looter.Gold = AdminInfiniteGoldAmount;
             SendInventorySync(looter, outbox);
+            if (itemsLooted > 0)
+                TryAutoEquipBestItems(looter, _contentStore.Current, outbox);
+        }
 
         return true;
     }
@@ -2914,6 +2930,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         RemoveWorldGroundItem(groundItem.GroundItemId, outbox);
         SendInventorySync(actor, outbox);
+        TryAutoEquipBestItems(actor, content, outbox);
     }
 
     private void SpawnWorldGroundItem(WorldGroundItem groundItem, List<OutboundEnvelope> outbox)
@@ -2995,7 +3012,7 @@ public sealed partial class AuthoritativeWorldLoop
             var (buyUnit, _) = EconomyPvpAndWorldRules.QuoteNpcItemPrices(tmpl.BaseGoldValue, currentStock: 10, targetStock: 10, playerReputation: 0);
             var totalCost = buyUnit * qty;
 
-            if (actor.Gold < totalCost)
+            if (!actor.IsAdminAccount && actor.Gold < totalCost)
             {
                 outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"Ouro insuficiente ({actor.Gold}/{totalCost}g).")));
                 return;
@@ -3035,9 +3052,15 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.CarriedItems[existingIdx] = ex with { Quantity = ex.Quantity + qty };
             }
 
-            actor.Gold -= totalCost;
+            if (actor.IsAdminAccount)
+                actor.Gold = AdminInfiniteGoldAmount;
+            else
+                actor.Gold -= totalCost;
             SendInventorySync(actor, outbox);
-            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Comprou {qty}x {content.Glossary.Resolve(tmpl.NameKey)} por {totalCost}g.")));
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, actor.IsAdminAccount
+                ? $"Comprou {qty}x {content.Glossary.Resolve(tmpl.NameKey)} (Ouro Infinito Admin)."
+                : $"Comprou {qty}x {content.Glossary.Resolve(tmpl.NameKey)} por {totalCost}g.")));
+            TryAutoEquipBestItems(actor, content, outbox);
             return;
         }
 
@@ -3301,6 +3324,21 @@ public sealed partial class AuthoritativeWorldLoop
 
         // Agressão PvP entre jogadores humanos (atrás de Feature Flag + Marcação de Agressor + Legítima Defesa)!
         var effectiveAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var sumOwner) ? sumOwner : attacker;
+        var effectiveDefender = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var defOwner) ? defOwner : target;
+
+        // Regra de facção: inimigos do mapa NÃO podem se atacar, salvo sob confusão/perda de controle!
+        if (effectiveAttacker.IsMonster && effectiveDefender.IsMonster &&
+            !IsActorUnderConfusionEffect(attacker) && effectiveAttacker.EntityId != effectiveDefender.EntityId)
+        {
+            return;
+        }
+        // Jogador nunca causa dano em suas próprias invocações
+        if (effectiveAttacker.EntityId == effectiveDefender.EntityId && attacker.EntityId != target.EntityId)
+            return;
+
+        if (target.IsTrainingDummy)
+            target.LastDamagedAtTick = CurrentTick;
+
         if (target.IsRitualTrialEntity && effectiveAttacker.EntityId != target.RitualChallengerEntityId)
             target.RitualInvalidatedByInterference = true;
         if (IsHumanPlayer(effectiveAttacker) && IsHumanPlayer(target) && effectiveAttacker.EntityId != target.EntityId)
@@ -3349,6 +3387,9 @@ public sealed partial class AuthoritativeWorldLoop
         if (wheelMult <= 0.0)
             return;
         mult *= wheelMult;
+
+        // Passiva Reativa da Rika (Yuta — 0 Mana): aparece automaticamente ao ser atacado e reduz 20% do dano sofrido!
+        mult *= TryTriggerReactiveRikaDefense(attacker, target, outbox);
 
         mult *= GetActiveCatalogVowDamageMultiplier(attacker, content);
         mult *= GetBestiaryBonusDamageMultiplier(attacker, target, content);
@@ -3484,6 +3525,7 @@ public sealed partial class AuthoritativeWorldLoop
                 if (victim.IsRikaToggleGuardian && !string.IsNullOrEmpty(victim.RikaToggleSkillId))
                     DeactivateSustainedToggle(sOwner, victim.RikaToggleSkillId, "desativada (Guardia abatida)", _contentStore.Current, outbox, applyOffCooldown: true);
             }
+            TryAutoTargetNextEnemyOnKill(victim, outbox);
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -3496,6 +3538,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 challenger.UnlockedTamedSummonTags.Add(victim.SummonArchetypeTag);
             }
+            TryAutoTargetNextEnemyOnKill(victim, outbox);
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -3504,6 +3547,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             var simPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
             OnSimulatedNpcDied(victim, simPos, outbox);
+            TryAutoTargetNextEnemyOnKill(victim, outbox);
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -3622,6 +3666,7 @@ public sealed partial class AuthoritativeWorldLoop
                 _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + respTicks, victim.MonsterTemplateId, victim.HomeSpawn, victim.OwningHuntId, respTicks));
             }
 
+            TryAutoTargetNextEnemyOnKill(victim, outbox);
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -3800,6 +3845,7 @@ public sealed partial class AuthoritativeWorldLoop
         if (leveledUp)
         {
             ApplyAggregatedVocationAndTreeStats(player, _contentStore.Current);
+            TryAutoEquipBestItems(player, _contentStore.Current, outbox);
             EmitCharacterTreeSync(player, _contentStore.Current, outbox);
             EmitCharacterAttributesSync(player, outbox);
             outbox.Add(new OutboundEnvelope(
@@ -4131,12 +4177,13 @@ public sealed partial class AuthoritativeWorldLoop
         if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner))
             return;
 
-        // Regeneração natural de energia para invocações com skills capturadas (maldições do Geto)
-        if (summon.CapturedSkillIds.Count > 0 && CurrentTick % 20 == 0 && summon.PrimaryResource < summon.MaxPrimaryResource)
+        // Regeneração natural de energia para invocações com skills (maldições do Geto ou invocações de monstros)
+        if ((summon.CapturedSkillIds.Count > 0 || summon.MonsterTemplateId is not null) && CurrentTick % 20 == 0 && summon.PrimaryResource < summon.MaxPrimaryResource)
             summon.PrimaryResource = Math.Min(summon.MaxPrimaryResource, summon.PrimaryResource + 20);
 
         if (summon.CurrentSummonCommand == SummonCommandKind.HoldTile && summon.SummonHoldAnchorTile.HasValue)
         {
+            summon.LockedTargetEntityId = 0;
             var anchor = summon.SummonHoldAnchorTile.Value;
             if (sBody.Position.IsSameFloor(anchor) && sBody.Position != anchor && CurrentTick >= sBody.NextStepAllowedTick)
                 TryStepToward(summon, anchor, outbox);
@@ -4160,19 +4207,38 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
+        // Valida se o alvo atual ainda é vivo, válido, no mesmo andar, fora de PZ e ofensivamente atacável
+        if (summon.LockedTargetEntityId != 0)
+        {
+            if (!_actors.TryGetValue(summon.LockedTargetEntityId, out var curT) ||
+                curT.Hp <= 0 ||
+                _grid.GetEntity(curT.EntityId) is not { } curTb ||
+                !sBody.Position.IsSameFloor(curTb.Position) ||
+                _grid.IsProtectionZone(curTb.Position) ||
+                !CanActorOffensivelyTarget(summon, curT) ||
+                sBody.Position.ChebyshevDistance2D(curTb.Position) > 12)
+            {
+                summon.LockedTargetEntityId = 0;
+            }
+        }
+
         if (summon.CurrentSummonCommand is SummonCommandKind.DefendOwner or SummonCommandKind.Intercept &&
             _grid.GetEntity(owner.EntityId) is { } ownerBody)
         {
-            var threat = _aoi.QueryViewport(ownerBody.Position, 6, 6)
+            var threat = _aoi.QueryViewport(ownerBody.Position, 7, 7)
                 .Where(id => id != owner.EntityId &&
                              id != summon.EntityId &&
                              _actors.TryGetValue(id, out var a) &&
                              a.Hp > 0 &&
+                             !a.IsNpc &&
+                             !a.IsTrainingDummy &&
                              _grid.GetEntity(a.EntityId) is { } ab &&
                              ab.Position.IsSameFloor(sBody.Position) &&
-                             CanActorOffensivelyTarget(owner, a))
+                             !_grid.IsProtectionZone(ab.Position) &&
+                             CanActorOffensivelyTarget(summon, a))
                 .Select(id => _actors[id])
-                .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(ownerBody.Position) ?? 99)
+                .OrderByDescending(a => a.LockedTargetEntityId == owner.EntityId ? 1 : 0)
+                .ThenBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(ownerBody.Position) ?? 99)
                 .FirstOrDefault();
 
             if (threat is not null && _grid.GetEntity(threat.EntityId) is { } thBody && sBody.Position.IsSameFloor(thBody.Position))
@@ -4186,19 +4252,45 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        if (summon.CurrentSummonCommand != SummonCommandKind.AttackTarget || summon.LockedTargetEntityId == 0)
-            summon.LockedTargetEntityId = owner.LockedTargetEntityId;
-
-        // Se o dono não tiver alvo travado e a invocação for uma maldição capturada, adquire automaticamente o inimigo hostil mais próximo!
-        if (summon.LockedTargetEntityId == 0 && !string.IsNullOrEmpty(summon.CapturedSpiritId) && _grid.GetEntity(owner.EntityId) is { } oPosBody && !_grid.IsProtectionZone(oPosBody.Position))
+        // Prioriza alvo do dono se o dono está atacando alguém válido; caso contrário, TODA invocação (de jogador OU de monstro/boss!)
+        // adquire automaticamente o inimigo hostil mais próximo (priorizando quem está atacando o dono)!
+        if (summon.CurrentSummonCommand != SummonCommandKind.AttackTarget &&
+            owner.LockedTargetEntityId != 0 &&
+            _actors.TryGetValue(owner.LockedTargetEntityId, out var ownerTarget) &&
+            ownerTarget.Hp > 0 &&
+            CanActorOffensivelyTarget(summon, ownerTarget) &&
+            _grid.GetEntity(ownerTarget.EntityId) is { } otb &&
+            otb.Position.IsSameFloor(sBody.Position) &&
+            !_grid.IsProtectionZone(otb.Position))
         {
-            var autoTarget = _aoi.QueryViewport(oPosBody.Position, 7, 7)
+            summon.LockedTargetEntityId = ownerTarget.EntityId;
+        }
+
+        if (summon.LockedTargetEntityId == 0 && !_grid.IsProtectionZone(sBody.Position))
+        {
+            var scanCenter = _grid.GetEntity(owner.EntityId)?.Position ?? sBody.Position;
+            if (!scanCenter.IsSameFloor(sBody.Position))
+                scanCenter = sBody.Position;
+
+            var ownerIsPlayer = IsHumanPlayer(owner);
+            var autoTarget = _aoi.QueryViewport(scanCenter, 8, 8)
                 .Where(id => id != owner.EntityId && id != summon.EntityId &&
-                             _actors.TryGetValue(id, out var cand) && cand.Hp > 0 && cand.IsMonster && !cand.IsSummon && !cand.IsTrainingDummy && !cand.IsNpc &&
-                             _grid.GetEntity(cand.EntityId) is { } cb && cb.Position.IsSameFloor(sBody.Position) && !_grid.IsProtectionZone(cb.Position))
+                             _actors.TryGetValue(id, out var cand) &&
+                             cand.Hp > 0 &&
+                             !cand.IsNpc &&
+                             !cand.IsTrainingDummy &&
+                             (ownerIsPlayer ? (cand.IsMonster || (cand.IsSummon && _actors.TryGetValue(cand.OwnerEntityId, out var co) && co.IsMonster) || CanActorOffensivelyTarget(owner, cand)) : (!cand.IsMonster || (cand.IsSummon && _actors.TryGetValue(cand.OwnerEntityId, out var po) && IsHumanPlayer(po)))) &&
+                             CanActorOffensivelyTarget(summon, cand) &&
+                             _grid.GetEntity(cand.EntityId) is { } cb &&
+                             cb.Position.IsSameFloor(sBody.Position) &&
+                             !_grid.IsProtectionZone(cb.Position) &&
+                             CanObserverPerceiveActor(summon, cand))
                 .Select(id => _actors[id])
-                .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(sBody.Position) ?? 99)
+                .OrderByDescending(a => a.LockedTargetEntityId == owner.EntityId || a.LockedTargetEntityId == summon.EntityId ? 1 : 0)
+                .ThenBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(sBody.Position) ?? 99)
+                .ThenBy(a => a.EntityId)
                 .FirstOrDefault();
+
             if (autoTarget is not null)
                 summon.LockedTargetEntityId = autoTarget.EntityId;
         }
@@ -4220,14 +4312,15 @@ public sealed partial class AuthoritativeWorldLoop
                     TryStepAwayFrom(summon, tBody.Position, outbox);
             }
 
-            // Revalida posição e conjura as EXATAS skills originais que a maldição possuía antes de ser capturada!
+            // Revalida posição e conjura skills de forma inteligente (maldições do Geto OU invocações de monstros/bosses!)
             sBody = _grid.GetEntity(summon.EntityId) ?? sBody;
+            dist = sBody.Position.ChebyshevDistance2D(tBody.Position);
             TryCastCapturedSpiritSkills(summon, sBody, target, tBody, content, outbox);
 
-            // Se for uma das Dez Sombras ou Quimera do Megumi, executa sua(s) habilidade(s) canônica(s)!
+            // Se for uma das Dez Sombras ou Quimera do Megumi, escolhe inteligentemente a melhor habilidade canônica!
             if (summon.TenShadowAbilities.Count > 0 && CurrentTick >= summon.NextTenShadowAbilityTick && !_grid.IsProtectionZone(sBody.Position))
             {
-                var abKind = summon.TenShadowAbilities[_rng.NextInt(0, summon.TenShadowAbilities.Count)];
+                var abKind = SelectSmartTenShadowAbility(summon, owner, target, dist);
                 ExecuteTenShadowAbility(summon, owner, sBody, abKind, target, tBody.Position, 0.72, outbox);
                 summon.NextTenShadowAbilityTick = CurrentTick + 50; // a cada 2.5s
             }
@@ -4261,18 +4354,33 @@ public sealed partial class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        if (summon.CapturedSkillIds.Count == 0 || CurrentTick < summon.GlobalCooldownUntilTick)
+        if (CurrentTick < summon.GlobalCooldownUntilTick)
             return;
         if (_grid.IsProtectionZone(sBody.Position) || _grid.IsProtectionZone(tBody.Position))
+            return;
+
+        IReadOnlyList<string> skillPool = summon.CapturedSkillIds;
+        if (skillPool.Count == 0 && !string.IsNullOrEmpty(summon.MonsterTemplateId) &&
+            content.Monsters.TryGetValue(summon.MonsterTemplateId, out var mTmpl) && mTmpl.SkillIds.Count > 0)
+        {
+            skillPool = mTmpl.SkillIds;
+        }
+        if (skillPool.Count == 0)
             return;
 
         var dist = sBody.Position.ChebyshevDistance2D(tBody.Position);
         var facing = GridDirectionExtensions.FromVector(tBody.Position.X - sBody.Position.X, tBody.Position.Y - sBody.Position.Y, sBody.Facing);
 
-        foreach (var skId in summon.CapturedSkillIds)
+        // Escolhe inteligentemente a melhor skill pronta (cura/escudo se ferido, controle/AoE/dano mais forte no alcance e LoS!)
+        SpatialSkillDefinition? bestSkill = null;
+        var bestScore = double.MinValue;
+
+        foreach (var skId in skillPool)
         {
             if (!content.Skills.TryGetValue(skId, out var sk))
                 continue;
+            if (sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.SummonEntity))
+                continue; // Invocações não invocam em cascata infinita
             if (summon.PrimaryResource < sk.ResourceCost)
                 continue;
             if (summon.SkillCooldownUntilTick.TryGetValue(skId, out var skCd) && CurrentTick < skCd)
@@ -4283,11 +4391,32 @@ public sealed partial class AuthoritativeWorldLoop
             var inRange = sk.Targeting == SpatialTargetingMode.Self || dist <= Math.Max(1, sk.RangeSqm);
             if (!inRange)
                 continue;
+            if (sk.RequiresLineOfSight && sk.Targeting != SpatialTargetingMode.Self &&
+                !_grid.HasLineOfSight(sBody.Position, tBody.Position))
+                continue;
 
-            var prevGcd = summon.GlobalCooldownUntilTick;
-            HandleUseSkillIntent(summon, new UseSkillIntentPacket(skId, facing, target.EntityId, tBody.Position), content, outbox);
-            if (summon.GlobalCooldownUntilTick > prevGcd)
-                break;
+            var isShieldOrSupport = sk.Targeting == SpatialTargetingMode.Self && sk.Effects.Any(e => e.Op is RealtimeEffectOpKind.ShieldBarrier or RealtimeEffectOpKind.SpeedModifier);
+            if (isShieldOrSupport && summon.Hp > summon.MaxHp * 0.78 && summon.ShieldHp > 0)
+                continue;
+
+            var score = sk.Effects.Sum(e => e.PotencyMultiplier) * 10.0;
+            if (isShieldOrSupport && summon.Hp <= summon.MaxHp * 0.65)
+                score += 40.0;
+            if (sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.MovementControl) && CurrentTick >= target.MovementLockedUntilTick)
+                score += 18.0;
+            if (sk.RangeSqm >= dist && dist >= 2)
+                score += 10.0;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestSkill = sk;
+            }
+        }
+
+        if (bestSkill is not null)
+        {
+            HandleUseSkillIntent(summon, new UseSkillIntentPacket(bestSkill.Id, facing, target.EntityId, tBody.Position), content, outbox);
         }
     }
 
@@ -4525,6 +4654,11 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    private bool IsActorUnderConfusionEffect(LiveActorState actor) =>
+        CurrentTick < actor.BerserkLossOfControlUntilTick ||
+        CurrentTick < actor.PuppeteerUntilTick ||
+        CurrentTick < actor.InvertControlsUntilTick;
+
     private bool CanActorOffensivelyTarget(LiveActorState attacker, LiveActorState target)
     {
         if (attacker.IsNpc || target.IsNpc)
@@ -4534,6 +4668,10 @@ public sealed partial class AuthoritativeWorldLoop
         var effTarget = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var tOwner) ? tOwner : target;
 
         if (effAttacker.EntityId == effTarget.EntityId)
+            return false;
+
+        // Inimigos do mapa NÃO podem se atacar, exceto quando sob efeito de confusão / perda de controle!
+        if (effAttacker.IsMonster && effTarget.IsMonster && !IsActorUnderConfusionEffect(attacker))
             return false;
 
         if (IsHumanPlayer(effAttacker) && IsHumanPlayer(effTarget) && effAttacker.EntityId != effTarget.EntityId)
@@ -4646,5 +4784,6 @@ public sealed partial class AuthoritativeWorldLoop
             actor.FootprintH,
             actor.Hp,
             actor.MaxHp,
-            actor.AggressorMark);
+            actor.AggressorMark,
+            actor.OwnerEntityId);
 }

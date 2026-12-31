@@ -121,7 +121,7 @@
                                                 "var_acervo_espirito_v1_upg_2"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:acervo_enxame_centopeias|subupgrade:var_acervo_espirito_v1_upg_2|effect_slow_chill",
+                          "targetModifierTag":  "skill:acervo_enxame_centopeias|subupgrade:var_acervo_espirito_v1_upg_2|effect_summon_regen",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [

@@ -753,7 +753,8 @@ public sealed class SlopiaRealtimeGame : Game
                     return;
                 }
 
-                var nextTarget = clickedActor is not null && clickedActor.EntityId != _hud.SelfEntityId && clickedActor.EntityId != _hud.LockedTargetId
+                var isOwnSummon = clickedActor is not null && clickedActor.OwnerEntityId == _hud.SelfEntityId;
+                var nextTarget = clickedActor is not null && !isOwnSummon && clickedActor.EntityId != _hud.SelfEntityId && clickedActor.EntityId != _hud.LockedTargetId
                     ? clickedActor.EntityId
                     : 0UL;
                 _hud.LockedTargetId = nextTarget;
@@ -871,6 +872,8 @@ public sealed class SlopiaRealtimeGame : Game
             if (idx >= 0 && idx < Math.Min(7, battleList.Count))
             {
                 var chosen = battleList[idx];
+                if (chosen.OwnerEntityId == _hud.SelfEntityId)
+                    return;
                 if (_hud.IsCrosshairArmed)
                 {
                     var crossPkt = _hud.ResolveArmedCrosshairClick(chosen.LogicalPos, chosen.EntityId);
@@ -2022,7 +2025,8 @@ public sealed class SlopiaRealtimeGame : Game
                 var healCdRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault("healing") - _nowSec);
                 waitSec = healCdRem;
                 var armed = _hud.ArmedCrosshairItemId == tmpl.Id;
-                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: false, highlightBorder: armed ? new Color(64, 235, 255) : null);
+                var itemRarityCol = ItemTooltipHelper.GetRarityColor(tmpl.Rarity);
+                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: false, highlightBorder: armed ? new Color(64, 235, 255) : itemRarityCol);
 
                 var iTex = sprites.GetItemTexture(tmpl.SpriteItemId);
                 sb.Draw(iTex, new Rectangle(bx + 5, by + 5, 32, 32), qty == 0 ? new Color(120, 120, 120) : Color.White);
@@ -2152,10 +2156,13 @@ public sealed class SlopiaRealtimeGame : Game
                 var sy = 204 + (r * 38);
                 var slotRect = new Rectangle(sx, sy, 35, 35);
                 var slotHover = slotRect.Contains(sidebarMouse.X, sidebarMouse.Y);
-                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: slotHover);
                 var slot = PaperdollGrid[r, c];
-                if (slot.HasValue && _hud.EquippedSlots.TryGetValue(slot.Value, out var eq) &&
-                    _hud.Content.Items.TryGetValue(eq.TemplateId, out var eqTmpl))
+                ItemTemplateDefinition? eqTmpl = null;
+                var hasEq = slot.HasValue && _hud.EquippedSlots.TryGetValue(slot.Value, out var eq) &&
+                    _hud.Content.Items.TryGetValue(eq.TemplateId, out eqTmpl);
+                Color? eqBorder = hasEq && eqTmpl is not null ? ItemTooltipHelper.GetRarityColor(eqTmpl.Rarity) : null;
+                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: slotHover, highlightBorder: eqBorder);
+                if (hasEq && eqTmpl is not null)
                 {
                     sb.Draw(sprites.GetItemTexture(eqTmpl.SpriteItemId), new Rectangle(sx + 2, sy + 2, 31, 31), Color.White);
                 }
@@ -2197,7 +2204,7 @@ public sealed class SlopiaRealtimeGame : Game
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         var autoCfgHover = autoCfgRect.Contains(sidebarMouse.X, sidebarMouse.Y);
         var cfgLbl = activeAutoCount > 0
-            ? $"AUTOMATICO [O] ({activeAutoCount}/4 ATIVOS)"
+            ? $"AUTOMATICO [O] ({activeAutoCount}/6 ATIVOS)"
             : "AUTOMATICO [O] (CONFIGURAR)";
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, autoCfgRect, cfgLbl,
             active: activeAutoCount > 0, hovered: autoCfgHover,
@@ -2284,7 +2291,13 @@ public sealed class SlopiaRealtimeGame : Game
             var slotRect = new Rectangle(ix, iy, BackpackCellW, BackpackCellH);
             var isBeingDragged = _dragActive && _dragKind == DragSourceKind.InventoryItem && _dragInventorySlotIndex == slotIdx;
             var isHovered = slotRect.Contains(sidebarMouse.X, sidebarMouse.Y);
-            TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: isHovered, highlightBorder: isBeingDragged ? TibiaUiTheme.TextGold : null);
+            Color? bpBorder = isBeingDragged ? TibiaUiTheme.TextGold : null;
+            if (!isBeingDragged && slotIdx < _hud.BackpackItems.Count &&
+                _hud.Content.Items.TryGetValue(_hud.BackpackItems[slotIdx].TemplateId, out var bpRarityTmpl))
+            {
+                bpBorder = ItemTooltipHelper.GetRarityColor(bpRarityTmpl.Rarity);
+            }
+            TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: isHovered, highlightBorder: bpBorder);
 
             if (slotIdx < _hud.BackpackItems.Count)
             {

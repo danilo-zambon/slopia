@@ -70,7 +70,8 @@ public enum PacketOpcode : byte
     ActiveDomainSync = 0xA1,
     ActiveTetherSync = 0xA2,
     ActorAuraAndChannelSync = 0xA3,
-    CinematicImpactEvent = 0xA4
+    CinematicImpactEvent = 0xA4,
+    TargetLockSync = 0xA5
 }
 
 public interface IWirePacket
@@ -287,7 +288,8 @@ public sealed record EntitySpawnPacket(
     byte FootprintH,
     int Hp,
     int MaxHp,
-    PvpAggressorMark AggressorMark = PvpAggressorMark.None) : IWirePacket
+    PvpAggressorMark AggressorMark = PvpAggressorMark.None,
+    ulong OwnerEntityId = 0) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.EntitySpawn;
 }
@@ -480,7 +482,9 @@ public sealed record AutoCombatConfigWireData(
     byte HpPotionThresholdPercent,
     bool AutoMpPotionEnabled,
     byte MpPotionThresholdPercent,
-    bool AutoLootEnabled = false);
+    bool AutoLootEnabled = false,
+    bool AutoEquipBestItemsEnabled = false,
+    bool AutoTargetNextEnemyEnabled = false);
 
 public sealed record AllocateAttributePointIntentPacket(
     byte AttributeCode,
@@ -685,4 +689,9 @@ public sealed record CinematicImpactEventPacket(
     ushort CameraShakeDurationMs) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CinematicImpactEvent;
+}
+
+public sealed record TargetLockSyncPacket(ulong TargetEntityId) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.TargetLockSync;
 }

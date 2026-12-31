@@ -688,27 +688,32 @@
         "nameKey":  "skill.espelho_manifestacao_guardia.name",
         "descriptionKey":  "skill.espelho_manifestacao_guardia.desc",
         "powerSourceId":  "astral_lexicon",
-        "grade":  "SemiSpecial",
+        "grade":  "Grade2",
         "targeting":  "Self",
         "exhaustGroupId":  "support",
         "tileMaskId":  null,
         "rangeSqm":  0,
         "requiresLineOfSight":  false,
-        "cooldownMs":  2500,
+        "cooldownMs":  15000,
         "castTimeMs":  0,
-        "resourceCost":  18,
+        "resourceCost":  0,
         "hpPercentCost":  0,
+        "isPassiveActivation":  true,
+        "passiveTrigger":  "OnDamageTaken",
         "conditions":  [
-
+                           {
+                               "kind":  "SelfHpBelowPercent",
+                               "thresholdValue":  100
+                           }
                        ],
         "bindingVow":  null,
         "effects":  [
                         {
                             "op":  "ShieldBarrier",
                             "scalingStat":  "Focus",
-                            "potencyMultiplier":  1.6,
+                            "potencyMultiplier":  1,
                             "element":  "Astral",
-                            "durationMs":  12000
+                            "durationMs":  4000
                         }
                     ],
         "visual":  {
@@ -751,23 +756,11 @@
                                        ],
                              "persistentAura":  {
                                                     "auraAssetId":  "vfx_yuta_rika_aura",
-                                                    "durationMs":  12000,
-                                                    "speedMultiplier":  1.15,
-                                                    "outputDamageMultiplier":  1.35,
-                                                    "energyDrainPerSecond":  10
-                                                },
-                             "sustainedToggle":  {
-                                                     "resourceDrainPerSecond":  10,
-                                                     "resourceDrainRampPerSecond":  2,
-                                                     "maxResourceDrainPerSecond":  24,
-                                                     "toggleOffCooldownMs":  3000,
-                                                     "empowerSkillTagBonus":  0.45,
-                                                     "empowerSkillIdPrefix":  "espelho_raio_puro",
-                                                     "auraWorldScaleTiles":  3.2,
-                                                     "summonsGuardianWhileActive":  true,
-                                                     "guardianOutfitId":  9012,
-                                                     "guardianName":  "Guardia Espectral"
-                                                 }
+                                                    "durationMs":  15000,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1,
+                                                    "energyDrainPerSecond":  0
+                                                }
                          }
     },
     {

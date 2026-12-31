@@ -24,6 +24,8 @@ public sealed class AutoCombatModalController
     private Rectangle _closeBtnRect;
     private Rectangle _toggleCombatRect;
     private Rectangle _toggleLootRect;
+    private Rectangle _toggleAutoEquipRect;
+    private Rectangle _toggleAutoNextTargetRect;
     private Rectangle _toggleHpRect;
     private Rectangle _hpMinusRect;
     private Rectangle _hpPlusRect;
@@ -40,6 +42,8 @@ public sealed class AutoCombatModalController
     public static int CountEnabledAutomations(AutoCombatConfigWireData cfg) =>
         (cfg.AutoCombatEnabled ? 1 : 0) +
         (cfg.AutoLootEnabled ? 1 : 0) +
+        (cfg.AutoEquipBestItemsEnabled ? 1 : 0) +
+        (cfg.AutoTargetNextEnemyEnabled ? 1 : 0) +
         (cfg.AutoHpPotionEnabled ? 1 : 0) +
         (cfg.AutoMpPotionEnabled ? 1 : 0);
 
@@ -104,6 +108,10 @@ public sealed class AutoCombatModalController
             return hud.ToggleAutoCombat();
         if (_toggleLootRect.Contains(mouse.X, mouse.Y))
             return hud.ToggleAutoLoot();
+        if (_toggleAutoEquipRect.Contains(mouse.X, mouse.Y))
+            return hud.ToggleAutoEquipBestItems();
+        if (_toggleAutoNextTargetRect.Contains(mouse.X, mouse.Y))
+            return hud.ToggleAutoTargetNextEnemy();
         if (_toggleHpRect.Contains(mouse.X, mouse.Y))
             return hud.ToggleAutoHpPotion();
         if (_hpMinusRect.Contains(mouse.X, mouse.Y))
@@ -155,7 +163,7 @@ public sealed class AutoCombatModalController
         sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, viewportW, viewportH), new Color(0, 0, 0, 180));
 
         var pw = Math.Min(980, Math.Max(780, viewportW - 50));
-        var ph = Math.Min(680, Math.Max(540, viewportH - 48));
+        var ph = Math.Min(720, Math.Max(580, viewportH - 36));
         var px = (viewportW - pw) / 2;
         var py = (viewportH - ph) / 2;
         _panelRect = new Rectangle(px, py, pw, ph);
@@ -169,7 +177,7 @@ public sealed class AutoCombatModalController
         // Cabeçalho com contador de automações ligadas
         font.DrawOutlined(sb, "CENTRAL DE AUTOMATICO [O]", px + 16, py + 12, new Color(255, 224, 140), scale: 2);
 
-        var badgeText = activeCount > 0 ? $"{activeCount}/4 ATIVOS" : "TUDO DESLIGADO";
+        var badgeText = activeCount > 0 ? $"{activeCount}/6 ATIVOS" : "TUDO DESLIGADO";
         var badgeW = Math.Max(120, font.MeasureWidth(badgeText, 1) + 20);
         var badgeRect = new Rectangle(px + pw - 140 - badgeW - 10, py + 12, badgeW, 28);
         DrawPanel(sb, sprites, badgeRect.X, badgeRect.Y, badgeRect.Width, badgeRect.Height,
@@ -184,21 +192,22 @@ public sealed class AutoCombatModalController
             closeHover ? new Color(118, 40, 46) : new Color(74, 28, 34), new Color(228, 108, 108));
         font.DrawOutlined(sb, "FECHAR [O]", _closeBtnRect.X + 14, _closeBtnRect.Y + 8, Color.White, scale: 1);
 
-        font.DrawOutlined(sb, "Todas as funcoes automaticas reunidas aqui: clique nos botoes para ligar/desligar.", px + 16, py + 42, new Color(175, 192, 218), scale: 1);
+        font.DrawOutlined(sb, "Todas as 6 funcoes automaticas reunidas aqui: clique nos botoes para ligar/desligar.", px + 16, py + 42, new Color(175, 192, 218), scale: 1);
 
-        // Grade 2x2 de Cards Explicativos para os 4 sistemas automáticos
-        var cardsTop = py + 62;
+        // Grade 3x2 de Cards Explicativos para os 6 sistemas automáticos
+        var cardsTop = py + 60;
         var halfW = (pw - 44) / 2;
         var col1X = px + 16;
         var col2X = col1X + halfW + 12;
-        const int row1H = 74;
-        const int row2H = 96;
+        const int row1H = 66;
+        const int row2H = 66;
+        const int row3H = 88;
 
-        // Card 1: Combate Automático
+        // Card 1: Combate Automático Inteligente
         var combatCard = new Rectangle(col1X, cardsTop, halfW, row1H);
         DrawFeatureCard(sb, font, sprites, combatCard,
             title: "COMBATE AUTOMATICO",
-            description: "Lanca skills da fila (#1, #2, #3...) no alvo travado [TAB].",
+            description: "Lanca skills prontas da fila de forma inteligente no alvo.",
             active: cfg.AutoCombatEnabled,
             accent: new Color(115, 240, 155),
             fillActive: new Color(24, 52, 36),
@@ -216,10 +225,34 @@ public sealed class AutoCombatModalController
             mouse: mouse,
             out _toggleLootRect);
 
-        var row2Y = cardsTop + row1H + 10;
+        var row2Y = cardsTop + row1H + 8;
 
-        // Card 3: Auto-Poção de Vida
-        var hpCard = new Rectangle(col1X, row2Y, halfW, row2H);
+        // Card 3: Auto-Equipar Melhores Itens
+        var equipCard = new Rectangle(col1X, row2Y, halfW, row2H);
+        DrawFeatureCard(sb, font, sprites, equipCard,
+            title: "AUTO-EQUIPAR MELHORES ITENS",
+            description: "Equipa automaticamente equipamentos mais fortes ao obtê-los.",
+            active: cfg.AutoEquipBestItemsEnabled,
+            accent: new Color(210, 145, 255),
+            fillActive: new Color(46, 26, 66),
+            mouse: mouse,
+            out _toggleAutoEquipRect);
+
+        // Card 4: Auto-Mirar Próximo Inimigo
+        var nextTargetCard = new Rectangle(col2X, row2Y, halfW, row2H);
+        DrawFeatureCard(sb, font, sprites, nextTargetCard,
+            title: "AUTO-MIRAR PROXIMO INIMIGO",
+            description: "Quando o alvo atual morre, mira automaticamente no proximo.",
+            active: cfg.AutoTargetNextEnemyEnabled,
+            accent: new Color(255, 165, 95),
+            fillActive: new Color(64, 38, 18),
+            mouse: mouse,
+            out _toggleAutoNextTargetRect);
+
+        var row3Y = row2Y + row2H + 8;
+
+        // Card 5: Auto-Poção de Vida
+        var hpCard = new Rectangle(col1X, row3Y, halfW, row3H);
         DrawPotionFeatureCard(sb, font, sprites, hpCard,
             title: "AUTO-POCAO DE VIDA",
             description: $"Usa a maior pocao de Vida quando HP ficar abaixo de {cfg.HpPotionThresholdPercent}%.",
@@ -231,8 +264,8 @@ public sealed class AutoCombatModalController
             mouse: mouse,
             out _toggleHpRect, out _hpMinusRect, out _hpPlusRect);
 
-        // Card 4: Auto-Poção de Mana/Fluxo
-        var mpCard = new Rectangle(col2X, row2Y, halfW, row2H);
+        // Card 6: Auto-Poção de Mana/Fluxo
+        var mpCard = new Rectangle(col2X, row3Y, halfW, row3H);
         DrawPotionFeatureCard(sb, font, sprites, mpCard,
             title: "AUTO-POCAO DE MANA",
             description: $"Usa a maior pocao de Mana quando Fluxo ficar abaixo de {cfg.MpPotionThresholdPercent}%.",
@@ -245,7 +278,7 @@ public sealed class AutoCombatModalController
             out _toggleMpRect, out _mpMinusRect, out _mpPlusRect);
 
         // Seção Inferior: Fila de Prioridade vs Skills Ativas Disponíveis
-        var listHeaderY = row2Y + row2H + 12;
+        var listHeaderY = row3Y + row3H + 10;
         var listTop = listHeaderY + 32;
         var listH = ph - (listTop - py) - 30;
         _leftListRect = new Rectangle(col1X, listTop, halfW, listH);

@@ -25,6 +25,7 @@ public sealed class ClientEntityView
     public int Hp { get; set; } = 100;
     public int MaxHp { get; set; } = 100;
     public PvpAggressorMark AggressorMark { get; set; } = PvpAggressorMark.None;
+    public ulong OwnerEntityId { get; set; }
 }
 
 public sealed record ClientCorpseView(
@@ -569,6 +570,18 @@ public sealed class TibiaClientHudState
         return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
     }
 
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoEquipBestItems()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoEquipBestItemsEnabled = !AutoCombatConfig.AutoEquipBestItemsEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleAutoTargetNextEnemy()
+    {
+        AutoCombatConfig = AutoCombatConfig with { AutoTargetNextEnemyEnabled = !AutoCombatConfig.AutoTargetNextEnemyEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
     public UpdateAutoCombatConfigIntentPacket AdjustHpPotionThreshold(int delta)
     {
         var next = (byte)Math.Clamp(AutoCombatConfig.HpPotionThresholdPercent + delta, 10, 99);
@@ -634,7 +647,7 @@ public sealed class TibiaClientHudState
             return 0UL;
 
         var candidates = Entities.Values
-            .Where(e => e.EntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && IsEntityVisibleOnScreen(e, self))
+            .Where(e => e.EntityId != SelfEntityId && e.OwnerEntityId != SelfEntityId && e.IsMonster && e.Hp > 0 && IsEntityVisibleOnScreen(e, self))
             .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
             .ThenBy(e =>
             {
@@ -863,7 +876,8 @@ public sealed class TibiaClientHudState
                     FootprintH = sp.FootprintH,
                     Hp = sp.Hp,
                     MaxHp = sp.MaxHp,
-                    AggressorMark = sp.AggressorMark
+                    AggressorMark = sp.AggressorMark,
+                    OwnerEntityId = sp.OwnerEntityId
                 };
                 if (changedSelfFloorOrTeleported)
                 {
@@ -1209,6 +1223,10 @@ public sealed class TibiaClientHudState
                 AutoCombatConfig = autoSync.Config;
                 break;
 
+            case TargetLockSyncPacket lockSync:
+                LockedTargetId = lockSync.TargetEntityId;
+                break;
+
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:
                 foreach (var m in smd.Meters)
                     SecondaryMeters[m.MeterId] = m;
@@ -1468,7 +1486,7 @@ public sealed class TibiaClientHudState
             return [];
 
         return Entities.Values
-            .Where(e => e.EntityId != SelfEntityId && IsEntityVisibleOnScreen(e, self))
+            .Where(e => e.EntityId != SelfEntityId && e.OwnerEntityId != SelfEntityId && IsEntityVisibleOnScreen(e, self))
             .OrderBy(e => e.LogicalPos.ChebyshevDistance2D(self.LogicalPos))
             .ThenBy(e => e.EntityId)
             .ToList();

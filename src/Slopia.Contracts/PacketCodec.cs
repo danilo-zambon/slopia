@@ -259,6 +259,7 @@ public static class PacketCodec
                 WriteInt32(w, p.Hp);
                 WriteInt32(w, p.MaxHp);
                 WriteByte(w, (byte)p.AggressorMark);
+                WriteUInt64(w, p.OwnerEntityId);
                 break;
 
             case EntityDespawnPacket p:
@@ -599,6 +600,10 @@ public static class PacketCodec
                 WriteUInt16(w, p.CameraShakeDurationMs);
                 break;
 
+            case TargetLockSyncPacket p:
+                WriteUInt64(w, p.TargetEntityId);
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -802,7 +807,8 @@ public static class PacketCodec
                     r.ReadByte(),
                     r.ReadInt32(),
                     r.ReadInt32(),
-                    (PvpAggressorMark)r.ReadByte());
+                    (PvpAggressorMark)r.ReadByte(),
+                    r.ReadUInt64());
 
             case PacketOpcode.EntityDespawn:
                 return new EntityDespawnPacket(r.ReadUInt64());
@@ -1208,6 +1214,9 @@ public static class PacketCodec
                     r.ReadByte(),
                     r.ReadUInt16());
 
+            case PacketOpcode.TargetLockSync:
+                return new TargetLockSyncPacket(r.ReadUInt64());
+
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
@@ -1251,6 +1260,8 @@ public static class PacketCodec
         WriteBool(w, cfg.AutoMpPotionEnabled);
         WriteByte(w, cfg.MpPotionThresholdPercent);
         WriteBool(w, cfg.AutoLootEnabled);
+        WriteBool(w, cfg.AutoEquipBestItemsEnabled);
+        WriteBool(w, cfg.AutoTargetNextEnemyEnabled);
     }
 
     private static AutoCombatConfigWireData ReadAutoCombatConfig(ref SpanReader r)
@@ -1267,7 +1278,9 @@ public static class PacketCodec
         var autoMp = r.ReadBool();
         var mpPct = r.ReadByte();
         var autoLoot = r.ReadBool();
-        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct, autoLoot);
+        var autoEquip = r.ReadBool();
+        var autoNextTarget = r.ReadBool();
+        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct, autoLoot, autoEquip, autoNextTarget);
     }
 
     private static void WriteVisualSpec(IBufferWriter<byte> w, SkillVisualSpec v)

@@ -80,7 +80,8 @@ public sealed record AggregatedTreeMechanicalEffects(
     double AoeDamageBonus,
     double ThornsReflectRatio,
     int HasteOnCastTicks,
-    double MarkComboDamageBonus);
+    double MarkComboDamageBonus,
+    double SummonPassiveRegenRatio = 0.0);
 
 public sealed record AggregatedSixPathBuildStats(
     string VocationId,
@@ -174,6 +175,7 @@ public static class SixPathTreeEngine
         double thorns = 0;
         int hasteTicks = 0;
         double markCombo = 0;
+        double summonRegen = 0;
 
         foreach (var id in allocatedIds)
         {
@@ -204,6 +206,8 @@ public static class SixPathTreeEngine
                     thorns += 0.03 * mult;
                 else if (tag.Contains("effect_dash_momentum", StringComparison.OrdinalIgnoreCase))
                     hasteTicks += Math.Max(6, (int)Math.Round(10.0 * mult));
+                else if (tag.Contains("effect_summon_regen", StringComparison.OrdinalIgnoreCase))
+                    summonRegen += 0.03 * mult;
                 else if (tag.Contains("effect_mark_detonator", StringComparison.OrdinalIgnoreCase))
                     markCombo += 0.035 * mult;
             }
@@ -224,7 +228,8 @@ public static class SixPathTreeEngine
             AoeDamageBonus: Math.Min(0.50, Math.Round(aoeBonus, 4)),
             ThornsReflectRatio: Math.Min(0.35, Math.Round(thorns, 4)),
             HasteOnCastTicks: Math.Min(80, hasteTicks),
-            MarkComboDamageBonus: Math.Min(0.60, Math.Round(markCombo, 4)));
+            MarkComboDamageBonus: Math.Min(0.60, Math.Round(markCombo, 4)),
+            SummonPassiveRegenRatio: Math.Min(0.15, Math.Round(summonRegen, 4)));
     }
 
     public static int ComputeRespecGoldCost(int allocatedNodeCount, int previousRespecCount, CharacterTreeRulesDefinition rules)

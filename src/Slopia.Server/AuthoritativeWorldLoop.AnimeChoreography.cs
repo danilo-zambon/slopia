@@ -660,9 +660,9 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    private static double GetActiveSustainedEmpowerBonus(LiveActorState actor, string skillId)
+    private double GetActiveSustainedEmpowerBonus(LiveActorState actor, string skillId)
     {
-        if (actor.ActiveSustainedToggles.Count == 0 || string.IsNullOrWhiteSpace(skillId))
+        if (string.IsNullOrWhiteSpace(skillId))
             return 1.0;
 
         var bonus = 0.0;
@@ -674,6 +674,12 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 bonus += st.Spec.EmpowerSkillTagBonus;
             }
+        }
+        // Raio Puro de Yuta ganha +45% quando Rika (passiva ou toggle) está manifestada em campo!
+        if (skillId.StartsWith("espelho_raio_puro", StringComparison.OrdinalIgnoreCase) &&
+            _actors.Values.Any(a => a.IsSummon && a.IsRikaToggleGuardian && a.OwnerEntityId == actor.EntityId && a.Hp > 0))
+        {
+            bonus += 0.45;
         }
         return 1.0 + bonus;
     }
@@ -1290,16 +1296,35 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.ConsumeStockpileSpiralBeam:
                 {
-                    // Uzumaki: sacrifica permanentemente TODAS as maldições capturadas atualmente em campo (+ outras invocações/cargas) escalando sem teto artificial!
+                    // Uzumaki: sacrifica permanentemente TODAS as maldições capturadas atualmente em campo (+ outras invocações/cargas) escalando sem teto artificial
+                    // E absorve temporariamente (20s) a soma de TODOS os status (HP Max, Ataque e Defesa) das criaturas sacrificadas!
                     var ownedSummons = _actors.Values.Where(a => a.IsSummon && a.OwnerEntityId == actor.EntityId && a.Hp > 0).ToList();
                     var consumedSummons = ownedSummons.Count;
                     var sacrificedLevelSum = 0;
+                    var summedMaxHp = 0;
+                    var summedAtk = 0;
+                    var summedDef = 0;
                     foreach (var sum in ownedSummons)
                     {
                         sacrificedLevelSum += Math.Max(1, sum.Level);
+                        summedMaxHp += Math.Max(0, sum.MaxHp);
+                        summedAtk += Math.Max(0, sum.BaseAttackPower);
+                        summedDef += Math.Max(0, sum.BaseDefense);
                         if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
                             actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
+                    }
+
+                    if (consumedSummons > 0)
+                    {
+                        actor.UzumakiAbsorbedMaxHpBonus = summedMaxHp;
+                        actor.UzumakiAbsorbedAttackBonus = summedAtk;
+                        actor.UzumakiAbsorbedDefenseBonus = summedDef;
+                        actor.UzumakiStatsBuffUntilTick = CurrentTick + SimClock.MsToTicks(20_000);
+                        ApplyAggregatedVocationAndTreeStats(actor, content);
+                        actor.Hp = Math.Min(actor.MaxHp, actor.Hp + summedMaxHp);
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
                     }
 
                     var consumedStacks = actor.CurseStockpileStacks;
@@ -1336,7 +1361,7 @@ public sealed partial class AuthoritativeWorldLoop
                             DisplaceEntityWithWallSlamCheck(v, (dirX, dirY), step.KnockbackSqm, outbox);
                     }
                     if (IsHumanPlayer(actor) && totalFuel > 0)
-                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} maldicao(oes) sacrificada(s) ({scaleBonus:0.00}x dano)!")));
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} maldicao(oes) sacrificada(s) ({scaleBonus:0.00}x dano) | +{summedMaxHp} HP Max, +{summedAtk} ATQ, +{summedDef} DEF por 20s!")));
                     break;
                 }
 
@@ -2225,6 +2250,8 @@ public sealed partial class AuthoritativeWorldLoop
         var body = _grid.GetEntity(entity.EntityId);
         if (body is null)
             return false;
+        if (entity.IsTrainingDummy)
+            entity.LastDamagedAtTick = CurrentTick;
 
         var start = body.Position;
         var current = start;

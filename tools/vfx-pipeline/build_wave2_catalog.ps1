@@ -469,26 +469,30 @@ $wave2Skills = @(
         }
     },
 
-    # --- 3. RAINHA & ESPELHO (Yuta Okkotsu — 5 Skills: Rika Fisica Toggle, Mimica Permanente, Fala, Love Beam & Dominio Katanas) ---
+    # --- 3. RAINHA & ESPELHO (Yuta Okkotsu — 5 Skills: Rika Passiva Reativa, Mimica Permanente, Fala, Love Beam & Dominio Katanas) ---
     [ordered]@{
         id = "espelho_manifestacao_guardia"
         nameKey = "skill.espelho_manifestacao_guardia.name"
         descriptionKey = "skill.espelho_manifestacao_guardia.desc"
         powerSourceId = "astral_lexicon"
-        grade = "SemiSpecial"
+        grade = "Grade2"
         targeting = "Self"
         exhaustGroupId = "support"
         tileMaskId = $null
         rangeSqm = 0
         requiresLineOfSight = $false
-        cooldownMs = 2500
+        cooldownMs = 15000
         castTimeMs = 0
-        resourceCost = 18
+        resourceCost = 0
         hpPercentCost = 0.0
-        conditions = @()
+        isPassiveActivation = $true
+        passiveTrigger = "OnDamageTaken"
+        conditions = @(
+            [ordered]@{ kind = "SelfHpBelowPercent"; thresholdValue = 100.0 }
+        )
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.6; element = "Astral"; durationMs = 12000 }
+            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.0; element = "Astral"; durationMs = 4000 }
         )
         visual = (New-Visual -Arch "AuraPulse" -C1 "#38BDF8" -C2 "#7C3AED" -C3 "#F5F3FF" -Seed 90031 -AssetId "vfx_yuta_rika_aura" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 3.2 -ShakePx 6 -ShakeMs 220 -Sfx "DomainHum")
         scope = "Tree"
@@ -509,22 +513,10 @@ $wave2Skills = @(
             )
             persistentAura = [ordered]@{
                 auraAssetId = "vfx_yuta_rika_aura"
-                durationMs = 12000
-                speedMultiplier = 1.15
-                outputDamageMultiplier = 1.35
-                energyDrainPerSecond = 10
-            }
-            sustainedToggle = [ordered]@{
-                resourceDrainPerSecond = 10.0
-                resourceDrainRampPerSecond = 2.0
-                maxResourceDrainPerSecond = 24.0
-                toggleOffCooldownMs = 3000
-                empowerSkillTagBonus = 0.45
-                empowerSkillIdPrefix = "espelho_raio_puro"
-                auraWorldScaleTiles = 3.2
-                summonsGuardianWhileActive = $true
-                guardianOutfitId = 9012
-                guardianName = "Guardia Espectral"
+                durationMs = 15000
+                speedMultiplier = 1.0
+                outputDamageMultiplier = 1.0
+                energyDrainPerSecond = 0
             }
         }
     },
@@ -1415,7 +1407,7 @@ function Add-PathVariant {
 $w2Variants = @(
     (Add-PathVariant -IndId "ind_acervo_espirito" -VarId "var_acervo_espirito_v1" -Archetype "SpiritCommander" -Markers @("mk_swarm", "mk_spiral") -SkillChain @(
         @{ skillId="acervo_esfera_absorcao"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_energy_leech"; upg1Name="Fome do Acervo"; upg1Desc="Amplifica a recuperacao de energia e o dano de execucao da Esfera de Absorcao."; upg2Effect="effect_execute_low_hp"; upg2Name="Subjugacao Rapida"; upg2Desc="Aumenta o dano contra inimigos com vida baixa para acumular cargas mais rapido." },
-        @{ skillId="acervo_enxame_centopeias"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Horda Rastejante"; upg1Desc="Fortalece o impacto em area e a ofensiva das Centopeias Sombrias."; upg2Effect="effect_slow_chill"; upg2Name="Cerco Sufocante"; upg2Desc="Desacelera inimigos envolvidos pelo enxame invocado." },
+        @{ skillId="acervo_enxame_centopeias"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Horda Rastejante"; upg1Desc="Fortalece o impacto em area e a ofensiva das entidades invocadas do Acervo."; upg2Effect="effect_summon_regen"; upg2Name="Regeneracao do Acervo"; upg2Desc="Suas invocacoes em campo recuperam vida passivamente aos poucos (+3% HP Max a cada 2s)." },
         @{ skillId="acervo_exercito_maldicoes"; stage="Mid"; kind="Keystone"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Legiao da Noite"; upg1Desc="Concede barreira ao abrir o portal de espectros e acelera recarga."; upg2Effect="effect_lifesteal"; upg2Name="Tributo Espectral"; upg2Desc="Drena vitalidade dos alvos cercados pelos espectros do acervo." },
         @{ skillId="acervo_espiral_maxima"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_mark_detonator"; upg1Name="Compressao Maxima"; upg1Desc="Amplifica o multiplicador por espirito fundido na Espiral Maxima."; upg2Effect="effect_crit_surge"; upg2Name="Nucleo Desenfreado"; upg2Desc="Eleva a chance de critico do feixe espiral condensado." }
     ) -Bridges @(
@@ -1435,7 +1427,7 @@ $w2Variants = @(
     (Add-PathVariant -IndId "ind_rainha_espelho" -VarId "var_rainha_espelho_v1" -Archetype "MimicryDuelist" -Markers @("mk_mimic", "mk_beam") -SkillChain @(
         @{ skillId="espelho_lamina_copiada"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_lifesteal"; upg1Name="Fluxo Reverso"; upg1Desc="Aumenta a cura vital e o dano da Mimica e da skill copiada."; upg2Effect="effect_crit_surge"; upg2Name="Corte Preciso"; upg2Desc="Eleva a chance de critico ao copiar e disparar tecnicas." },
         @{ skillId="espelho_decreto_vocal"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Eco Amplificado"; upg1Desc="Amplifica o impacto da onda sonica paralisante."; upg2Effect="effect_mark_detonator"; upg2Name="Palavra Absoluta"; upg2Desc="Aumenta o dano contra inimigos imobilizados pelo decreto." },
-        @{ skillId="espelho_manifestacao_guardia"; stage="Mid"; kind="Active"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Vinculo Total"; upg1Desc="Reforca a Guardia fisica e a barreira enquanto a manifestacao esta ligada."; upg2Effect="effect_energy_leech"; upg2Name="Reserva Infinita"; upg2Desc="Melhora a sustentacao de energia enquanto a Guardia luta ao seu lado." },
+        @{ skillId="espelho_manifestacao_guardia"; stage="Mid"; kind="Active"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Vinculo Total"; upg1Desc="Reforca a protecao da Guardia quando ela aparece para defende-lo."; upg2Effect="effect_energy_leech"; upg2Name="Reserva Infinita"; upg2Desc="Amplifica a recuperacao de energia durante os contra-ataques da Guardia." },
         @{ skillId="espelho_raio_puro"; stage="Late"; kind="Keystone"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Convergencia Pura"; upg1Desc="Amplifica a largura e o dano massivo do Raio de Energia Pura."; upg2Effect="effect_execute_low_hp"; upg2Name="Ruptura Luminosa"; upg2Desc="Causa dano devastador extra em inimigos ja enfraquecidos." },
         @{ skillId="espelho_dominio_amor_verdadeiro"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_crit_surge"; upg1Name="Arsenal Infinito"; upg1Desc="Eleva o potencial critico das katanas aleatorias do Grimorio permanente."; upg2Effect="effect_shield_on_cast"; upg2Name="Laco Eterno"; upg2Desc="Concede barreira extra ao expandir o campo de katanas." }
     ) -Bridges @(
@@ -1524,7 +1516,7 @@ $w2PublicStrings = [ordered]@{
     "skill.acervo_exercito_maldicoes.name"     = "Exercito do Acervo (Liberar/Recolher)"
     "skill.acervo_exercito_maldicoes.desc"     = "Abre fenda dimensional invocando TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Tecnica Maxima: Espiral"
-    "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo, fundindo-as em um feixe espiral colossal (+30% dano por criatura + bonus por nivel, sem teto!)."
+    "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo em um feixe espiral colossal (+30% por criatura + bonus por nivel) e absorve a soma de TODOS os status delas (HP Max, Ataque e Defesa) por 20s!"
 
     "skill.sombras_invocar_shikigami.name"     = "Invocar uma das Dez Sombras"
     "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (apenas 1 sombra ativa por vez; multi-entidades como Caes 2x, Sapos 2x e Coelhos 5x nascem juntas), cada uma com sprite unico e habilidade propria!"
@@ -1538,7 +1530,7 @@ $w2PublicStrings = [ordered]@{
     "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao da Guardia"
-    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): invoca a Guardia fisicamente ao seu lado com +35% dano, +15% velocidade e +45% no Raio Puro. Consome 10->24 Fluxo/s."
+    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que voce sofre um ataque, a Guardia aparece automaticamente por 15s para defende-lo e contra-atacar, reduzindo em 20% todo dano recebido enquanto estiver em campo!"
     "skill.espelho_decreto_vocal.name"         = "Decreto Vocal: Parar"
     "skill.espelho_decreto_vocal.desc"         = "Projeta onda sonica imperativa em cone que paralisa imediatamente todos os inimigos atingidos por 1,5s."
     "skill.espelho_lamina_copiada.name"        = "Mimica: Copia & Katana"
@@ -1659,7 +1651,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.acervo_exercito_maldicoes.name"     = "Desfile Noturno: Liberar/Recolher"
     "skill.acervo_exercito_maldicoes.desc"     = "Invoca TODAS as maldicoes capturadas da sua reserva ao mesmo tempo (sem limite!). Se todas ja estiverem fora, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Gokuban: Uzumaki"
-    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel, sem teto!)."
+    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel) e absorve a soma de TODOS os status delas (HP Max, Ataque e Defesa) por 20s!"
 
     "skill.sombras_invocar_shikigami.name"     = "Dez Sombras: Invocar Shikigami"
     "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (Caes Divinos 2x, Nue, Orochi, Sapos 2x, Elefante Maximo, Coelhos 5x, Cervo Redondo, Touro Perfurante, Tigre Funebre ou Mahoraga), cada uma com sprite unico e poder fiel!"
@@ -1673,7 +1665,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada de Mahoraga; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao Total: Rika"
-    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): invoca Rika fisicamente lutando ao lado de Yuta com +35% dano, +15% velocidade e +45% no Love Beam. Consome 10->24 Fluxo/s."
+    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que Yuta sofre um ataque, Rika aparece automaticamente por 15s para defende-lo e contra-atacar, reduzindo em 20% todo dano sofrido enquanto ela estiver ativa!"
     "skill.espelho_decreto_vocal.name"         = "Fala Amaldicoada: Nao se Mova!"
     "skill.espelho_decreto_vocal.desc"         = "Tecnica copiada por Yuta: grito amplificado com selos de cobra que congela todos os inimigos no cone por 1,5s."
     "skill.espelho_lamina_copiada.name"        = "Copia (Mimica) & Katana"

@@ -3,7 +3,8 @@
   "summonCreatureSprites": [
     { "outfitId": 9011, "rawFile": "data/sprites/summons/raw/summon_sh_mahoraga_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Divine General Mahoraga pale muscular colossus with eye wings, golden 8-handled Dharma wheel and Sword of Extermination on #00FF00" },
     { "outfitId": 9012, "rawFile": "data/sprites/summons/raw/summon_yuta_rika_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Rika Orimoto Queen of Curses manifested spectral entity with pale mask, glowing eye, dark flowing hair and violet-cyan aura on #00FF00" },
-    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Merged Beast Agito / Ten Shadows Chimera winged dark beast shikigami with lightning aura on #00FF00" }
+    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Merged Beast Agito / Ten Shadows Chimera winged dark beast shikigami with lightning aura on #00FF00" },
+    { "outfitId": 9014, "rawFile": "data/sprites/summons/raw/prop_training_dummy_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Classic 2D RPG wooden knight training dummy post with straw arms, red-white bullseye target painted on chest and iron helmet on #00FF00" }
   ],
   "summonWalkAnimations": [
     { "outfitId": 9001, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_white_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime walk/run cycle sprite sheet of Divine Dog White wolf shikigami prowling/running facing bottom-left on flat #00FF00" },
