@@ -52,33 +52,34 @@ public sealed class SkillTreeModalController
     private Rectangle _tabTreeRect;
     private Rectangle _tabAttrRect;
     private Rectangle _attrRespecBtnRect;
+    private Rectangle _attrListRect;
+    private Rectangle _attrScrollbarRect;
+    private int _attrScrollRow;
+    private int _attrMaxVisibleRows = 7;
     private readonly Rectangle[] _attrPlusBtnRects = new Rectangle[CharacterAttributeAllocation.AttributeCount];
     private readonly Rectangle[] _attrPlus5BtnRects = new Rectangle[CharacterAttributeAllocation.AttributeCount];
     private readonly Rectangle[] _equipHotbarBtnRects = new Rectangle[8];
 
     private static readonly (StatAttribute Attr, string Name, Color Col)[] AttributeUiLayout =
     [
-        // Coluna 1 — Ofensivos (0..5)
-        (StatAttribute.Might, "Ataque", new Color(255, 155, 115)),
-        (StatAttribute.Focus, "Poder Skill", new Color(125, 205, 255)),
-        (StatAttribute.AttackSpeed, "Vel. Ataque", new Color(255, 205, 110)),
-        (StatAttribute.Precision, "Chance Crit.", new Color(255, 130, 170)),
-        (StatAttribute.CritDamage, "Dano Critico", new Color(255, 95, 125)),
-        (StatAttribute.DefensePenetration, "Penetracao", new Color(255, 175, 95)),
-        // Coluna 2 — Defensivos (6..11)
-        (StatAttribute.Fortitude, "Vida Maxima", new Color(130, 240, 155)),
-        (StatAttribute.VitalRegen, "Regen. Vida", new Color(115, 245, 195)),
-        (StatAttribute.Defense, "Armadura", new Color(175, 210, 255)),
-        (StatAttribute.MagicResist, "Resist. Magica", new Color(180, 160, 255)),
-        (StatAttribute.Tenacity, "Tenacidade", new Color(210, 185, 255)),
-        (StatAttribute.Evasion, "Esquiva", new Color(245, 235, 145)),
-        // Coluna 3 — Energia & Táticos (12..17)
-        (StatAttribute.MaxEnergy, "Energia Max", new Color(110, 195, 255)),
-        (StatAttribute.Willpower, "Regen. Energia", new Color(155, 240, 225)),
-        (StatAttribute.CooldownHaste, "Aceleracao CD", new Color(145, 225, 255)),
-        (StatAttribute.Agility, "Vel. Movim.", new Color(255, 235, 125)),
-        (StatAttribute.Lifesteal, "Roubo de Vida", new Color(245, 115, 140)),
-        (StatAttribute.SummonPower, "Poder Invoc.", new Color(135, 235, 245))
+        (StatAttribute.Might, "ATAQUE", new Color(255, 155, 115)),
+        (StatAttribute.Fortitude, "VIDA MAXIMA", new Color(130, 240, 155)),
+        (StatAttribute.VitalRegen, "REGENERACAO DE VIDA", new Color(115, 245, 195)),
+        (StatAttribute.MaxEnergy, "ENERGIA MAXIMA", new Color(110, 195, 255)),
+        (StatAttribute.Willpower, "REGENERACAO DE ENERGIA", new Color(155, 240, 225)),
+        (StatAttribute.Focus, "PODER DE SKILL", new Color(125, 205, 255)),
+        (StatAttribute.AttackSpeed, "VELOCIDADE DE ATAQUE", new Color(255, 205, 110)),
+        (StatAttribute.Defense, "ARMADURA (DEF. FISICA)", new Color(175, 210, 255)),
+        (StatAttribute.MagicResist, "RESISTENCIA MAGICA", new Color(180, 160, 255)),
+        (StatAttribute.Precision, "CHANCE CRITICA", new Color(255, 130, 170)),
+        (StatAttribute.CritDamage, "DANO CRITICO", new Color(255, 95, 125)),
+        (StatAttribute.CooldownHaste, "ACELERACAO DE RECARGA", new Color(145, 225, 255)),
+        (StatAttribute.Agility, "VELOCIDADE DE MOVIMENTO", new Color(255, 235, 125)),
+        (StatAttribute.Lifesteal, "ROUBO DE VIDA", new Color(245, 115, 140)),
+        (StatAttribute.Tenacity, "TENACIDADE (RES. CC)", new Color(210, 185, 255)),
+        (StatAttribute.DefensePenetration, "PENETRACAO DE DEFESA", new Color(255, 175, 95)),
+        (StatAttribute.SummonPower, "PODER DE INVOCACAO", new Color(135, 235, 245)),
+        (StatAttribute.Evasion, "ESQUIVA", new Color(245, 235, 145))
     ];
     private string? _equipHotbarSkillId;
 
@@ -199,6 +200,11 @@ public sealed class SkillTreeModalController
                 ApplyPanDelta(new Vector2(0f, wheelDelta * 0.45f));
             }
         }
+        else if (ActiveTab == 1 && wheelDelta != 0 && _attrListRect.Contains(mouse.X, mouse.Y))
+        {
+            var maxScroll = Math.Max(0, AttributeUiLayout.Length - Math.Max(1, _attrMaxVisibleRows));
+            _attrScrollRow = Math.Clamp(_attrScrollRow - Math.Sign(wheelDelta), 0, maxScroll);
+        }
 
         // 2. Arrasto livre da tela com o clique do scroll (botão do meio do mouse)
         if (ActiveTab == 0 && mouse.MiddleButton == ButtonState.Pressed)
@@ -262,18 +268,29 @@ public sealed class SkillTreeModalController
             return null;
         }
 
-        // Cliques na aba de Atributos (18 atributos 1-para-1 com botões +1 / +5 e Shift = +10 / +25)
+        // Cliques na aba de Atributos (18 atributos 1-para-1 em linhas com scroll + botões +1 / +5 e Shift = +10 / +25)
         if (ActiveTab == 1)
         {
             if (leftClick)
             {
+                if (_attrScrollbarRect.Width > 0 && _attrScrollbarRect.Contains(mouse.X, mouse.Y))
+                {
+                    var maxScroll = Math.Max(0, AttributeUiLayout.Length - Math.Max(1, _attrMaxVisibleRows));
+                    if (maxScroll > 0)
+                    {
+                        var ratio = Math.Clamp((mouse.Y - _attrScrollbarRect.Y) / (float)Math.Max(1, _attrScrollbarRect.Height), 0f, 1f);
+                        _attrScrollRow = Math.Clamp((int)Math.Round(ratio * maxScroll), 0, maxScroll);
+                    }
+                    return null;
+                }
+
                 var shiftDown = kb.IsKeyDown(Keys.LeftShift) || kb.IsKeyDown(Keys.RightShift);
                 for (var i = 0; i < AttributeUiLayout.Length; i++)
                 {
                     var code = (byte)AttributeUiLayout[i].Attr;
-                    if (_attrPlusBtnRects[i].Contains(mouse.X, mouse.Y))
+                    if (_attrPlusBtnRects[i].Width > 0 && _attrPlusBtnRects[i].Contains(mouse.X, mouse.Y))
                         return new AllocateAttributePointIntentPacket(code, (ushort)(shiftDown ? 10 : 1));
-                    if (_attrPlus5BtnRects[i].Contains(mouse.X, mouse.Y))
+                    if (_attrPlus5BtnRects[i].Width > 0 && _attrPlus5BtnRects[i].Contains(mouse.X, mouse.Y))
                         return new AllocateAttributePointIntentPacket(code, (ushort)(shiftDown ? 25 : 5));
                 }
                 if (_attrRespecBtnRect.Contains(mouse.X, mouse.Y) && (hud.AttributesState?.SpentPoints ?? 0) > 0)
@@ -1537,67 +1554,92 @@ public sealed class SkillTreeModalController
 
         var contentTop = my + 68;
         var contentH = mh - (contentTop - my) - 30;
-        var rightW = Math.Clamp((int)(mw * 0.28f), 285, 360);
+        var rightW = Math.Clamp((int)(mw * 0.34f), 310, 400);
         var leftW = mw - rightW - 42;
         var leftRect = new Rectangle(mx + 16, contentTop, leftW, contentH);
         var rightRect = new Rectangle(leftRect.Right + 10, contentTop, rightW, contentH);
+        _attrListRect = leftRect;
 
         DrawPanel(sb, sprites, leftRect.X, leftRect.Y, leftRect.Width, leftRect.Height, new Color(16, 19, 27), new Color(100, 145, 195));
         DrawPanel(sb, sprites, rightRect.X, rightRect.Y, rightRect.Width, rightRect.Height, new Color(22, 25, 34), new Color(165, 136, 78));
 
-        const int cols = 3;
-        const int rowsPerCol = 6;
-        const int pad = 10;
-        const int gapX = 8;
-        const int gapY = 6;
-        var colW = (leftRect.Width - (pad * 2) - (gapX * (cols - 1))) / cols;
-        var headerH = 26;
-        var gridTop = leftRect.Y + headerH + 6;
-        var cardH = Math.Clamp((leftRect.Height - headerH - 18 - (gapY * (rowsPerCol - 1))) / rowsPerCol, 56, 86);
+        font.DrawOutlined(sb, "ATRIBUTOS DO PERSONAGEM (1-PARA-1)", leftRect.X + 16, leftRect.Y + 12, new Color(255, 224, 140), scale: 2);
 
-        string[] colHeaders = ["OFENSIVOS (1-PARA-1)", "DEFENSIVOS (1-PARA-1)", "ENERGIA & TATICOS"];
-        Color[] colHeaderCols = [new Color(255, 175, 130), new Color(145, 240, 170), new Color(140, 215, 255)];
-        for (var c = 0; c < cols; c++)
+        const int listTopOffset = 44;
+        const int listBottomPad = 12;
+        const int rowH = 62;
+        var listAvailH = Math.Max(rowH, leftRect.Height - listTopOffset - listBottomPad);
+        _attrMaxVisibleRows = Math.Max(1, listAvailH / rowH);
+        var maxScroll = Math.Max(0, AttributeUiLayout.Length - _attrMaxVisibleRows);
+        _attrScrollRow = Math.Clamp(_attrScrollRow, 0, maxScroll);
+
+        var showScroll = maxScroll > 0;
+        var scrollW = showScroll ? 14 : 0;
+        var rowW = leftRect.Width - 28 - (showScroll ? scrollW + 8 : 0);
+
+        // Limpa hitboxes de linhas fora da janela visível para evitar cliques acidentais
+        for (var k = 0; k < AttributeUiLayout.Length; k++)
         {
-            var cx = leftRect.X + pad + (c * (colW + gapX));
-            font.DrawOutlined(sb, colHeaders[c], cx + 4, leftRect.Y + 9, colHeaderCols[c], scale: 1);
+            _attrPlusBtnRects[k] = Rectangle.Empty;
+            _attrPlus5BtnRects[k] = Rectangle.Empty;
         }
 
-        for (var i = 0; i < AttributeUiLayout.Length; i++)
+        var visibleCount = Math.Min(_attrMaxVisibleRows, AttributeUiLayout.Length - _attrScrollRow);
+        if (showScroll)
         {
-            var col = i / rowsPerCol;
-            var row = i % rowsPerCol;
+            var rangeTxt = $"Exibindo {_attrScrollRow + 1}-{_attrScrollRow + visibleCount} de {AttributeUiLayout.Length} (Role com o scroll)";
+            var rangeW = font.MeasureWidth(rangeTxt, 1);
+            font.DrawOutlined(sb, rangeTxt, leftRect.Right - rangeW - 16, leftRect.Y + 18, new Color(155, 195, 230), scale: 1);
+        }
+
+        for (var v = 0; v < visibleCount; v++)
+        {
+            var i = _attrScrollRow + v;
             var item = AttributeUiLayout[i];
             var pts = attrs?.GetAllocatedPoints((byte)item.Attr) ?? 0;
             var (curTxt, nxtTxt) = AttributeScalingEngine.FormatCardSummary(item.Attr, pts, attrRules);
 
-            var cx = leftRect.X + pad + (col * (colW + gapX));
-            var cy = gridTop + (row * (cardH + gapY));
-            var card = new Rectangle(cx, cy, colW, cardH);
-            DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(24, 28, 40), new Color(72, 82, 108));
+            var ry = leftRect.Y + listTopOffset + (v * rowH);
+            var card = new Rectangle(leftRect.X + 14, ry, rowW, rowH - 6);
+            DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(26, 30, 42), new Color(75, 86, 110));
 
-            font.DrawOutlined(sb, $"{item.Name}: {pts}", card.X + 8, card.Y + 6, item.Col, scale: 1);
-            font.DrawOutlined(sb, curTxt, card.X + 8, card.Y + 23, Color.White, scale: 1);
-            font.DrawOutlined(sb, $"Prox: {nxtTxt}", card.X + 8, card.Y + 39, new Color(155, 215, 195), scale: 1);
+            font.DrawOutlined(sb, $"{item.Name}: {pts}", card.X + 14, card.Y + 7, item.Col, scale: 2);
+            font.DrawOutlined(sb, $"{curTxt}   |   Prox. ponto: {nxtTxt}", card.X + 14, card.Y + 32, new Color(205, 220, 238), scale: 1);
 
-            var btnY = card.Bottom - 26;
-            var btn5 = new Rectangle(card.Right - 42, btnY, 36, 20);
-            var btn1 = new Rectangle(btn5.X - 38, btnY, 34, 20);
+            var btnY = card.Y + ((card.Height - 32) / 2);
+            var btn5 = new Rectangle(card.Right - 60, btnY, 50, 32);
+            var btn1 = new Rectangle(btn5.X - 78, btnY, 72, 32);
             _attrPlusBtnRects[i] = btn1;
             _attrPlus5BtnRects[i] = btn5;
 
             var canAdd = avail > 0;
             var hover1 = btn1.Contains(mouse.X, mouse.Y);
             DrawPanel(sb, sprites, btn1.X, btn1.Y, btn1.Width, btn1.Height,
-                canAdd ? (hover1 ? new Color(52, 142, 88) : new Color(34, 96, 58)) : new Color(34, 36, 44),
+                canAdd ? (hover1 ? new Color(50, 138, 84) : new Color(34, 96, 58)) : new Color(34, 36, 44),
                 canAdd ? new Color(135, 250, 170) : new Color(80, 85, 98));
-            font.DrawOutlined(sb, "+1", btn1.X + 8, btn1.Y + 4, canAdd ? Color.White : new Color(120, 125, 138), scale: 1);
+            font.DrawOutlined(sb, "+1 PT", btn1.X + 12, btn1.Y + 9, canAdd ? Color.White : new Color(120, 125, 138), scale: 2);
 
             var hover5 = btn5.Contains(mouse.X, mouse.Y);
             DrawPanel(sb, sprites, btn5.X, btn5.Y, btn5.Width, btn5.Height,
                 canAdd ? (hover5 ? new Color(58, 126, 170) : new Color(36, 82, 118)) : new Color(34, 36, 44),
                 canAdd ? new Color(140, 215, 255) : new Color(80, 85, 98));
-            font.DrawOutlined(sb, "+5", btn5.X + 9, btn5.Y + 4, canAdd ? Color.White : new Color(120, 125, 138), scale: 1);
+            font.DrawOutlined(sb, "+5", btn5.X + 12, btn5.Y + 9, canAdd ? Color.White : new Color(120, 125, 138), scale: 2);
+        }
+
+        // Barra de rolagem vertical visível quando há mais atributos do que cabem na tela
+        if (showScroll)
+        {
+            var track = new Rectangle(leftRect.Right - scrollW - 10, leftRect.Y + listTopOffset, scrollW, (visibleCount * rowH) - 6);
+            _attrScrollbarRect = track;
+            DrawPanel(sb, sprites, track.X, track.Y, track.Width, track.Height, new Color(18, 22, 32), new Color(65, 76, 98));
+            var thumbH = Math.Max(26, (int)Math.Round(track.Height * (visibleCount / (float)AttributeUiLayout.Length)));
+            var thumbRange = Math.Max(1, track.Height - thumbH);
+            var thumbY = track.Y + (int)Math.Round(thumbRange * (_attrScrollRow / (float)maxScroll));
+            DrawPanel(sb, sprites, track.X + 2, thumbY, track.Width - 4, thumbH, new Color(125, 155, 205), new Color(185, 215, 255));
+        }
+        else
+        {
+            _attrScrollbarRect = Rectangle.Empty;
         }
 
         // Resumo completo de todos os 18 status derivados no painel direito

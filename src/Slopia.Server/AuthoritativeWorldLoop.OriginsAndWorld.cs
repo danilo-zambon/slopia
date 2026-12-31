@@ -81,11 +81,23 @@ public sealed partial class AuthoritativeWorldLoop
                 switch (clan.BonusStat)
                 {
                     case StatAttribute.Might: actor.Might += clan.BonusAmount; actor.BaseAttackPower += clan.BonusAmount; break;
-                    case StatAttribute.Fortitude: actor.BaseDefense += clan.BonusAmount; break;
+                    case StatAttribute.Fortitude: actor.MaxHp += clan.BonusAmount * 12; actor.Hp = Math.Min(actor.MaxHp, actor.Hp + (clan.BonusAmount * 12)); break;
                     case StatAttribute.Agility: actor.Agility += clan.BonusAmount; break;
                     case StatAttribute.Focus: actor.EnergyOutput += clan.BonusAmount; break;
                     case StatAttribute.Willpower: actor.EnergyControl += clan.BonusAmount; break;
-                    case StatAttribute.Precision: actor.EnergyControl += clan.BonusAmount / 2; actor.BaseAttackPower += clan.BonusAmount / 2; break;
+                    case StatAttribute.Precision: actor.EnergyControl += clan.BonusAmount / 2; actor.AttributeCritChanceBonus = Math.Min(0.85, actor.AttributeCritChanceBonus + (clan.BonusAmount * 0.005)); break;
+                    case StatAttribute.Defense: actor.BaseDefense += clan.BonusAmount; break;
+                    case StatAttribute.MagicResist: actor.BaseMagicDefense += clan.BonusAmount; break;
+                    case StatAttribute.MaxEnergy: actor.MaxPrimaryResource += clan.BonusAmount * 10; actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + (clan.BonusAmount * 10)); break;
+                    case StatAttribute.CooldownHaste: actor.AttributeCooldownReductionRatio = Math.Min(0.75, actor.AttributeCooldownReductionRatio + (clan.BonusAmount * 0.005)); break;
+                    case StatAttribute.AttackSpeed: actor.AttributeAttackSpeedBonus = Math.Min(3.0, actor.AttributeAttackSpeedBonus + (clan.BonusAmount * 0.01)); break;
+                    case StatAttribute.VitalRegen: actor.AttributeHpRegenBonus += clan.BonusAmount; break;
+                    case StatAttribute.CritDamage: actor.AttributeCritDamageBonus += clan.BonusAmount * 0.01; break;
+                    case StatAttribute.Lifesteal: actor.AttributeLifestealRatio = Math.Min(0.45, actor.AttributeLifestealRatio + (clan.BonusAmount * 0.003)); break;
+                    case StatAttribute.Tenacity: actor.AttributeTenacityRatio = Math.Min(0.70, actor.AttributeTenacityRatio + (clan.BonusAmount * 0.005)); break;
+                    case StatAttribute.DefensePenetration: actor.AttributeDefensePenetrationRatio = Math.Min(0.70, actor.AttributeDefensePenetrationRatio + (clan.BonusAmount * 0.005)); break;
+                    case StatAttribute.SummonPower: actor.AttributeSummonPowerBonus += clan.BonusAmount * 0.01; break;
+                    case StatAttribute.Evasion: actor.AttributeEvasionChance = Math.Min(0.55, actor.AttributeEvasionChance + (clan.BonusAmount * 0.003)); break;
                 }
             }
         }

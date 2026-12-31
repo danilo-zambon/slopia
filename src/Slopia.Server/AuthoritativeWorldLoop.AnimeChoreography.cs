@@ -1297,7 +1297,7 @@ public sealed partial class AuthoritativeWorldLoop
                 case ChoreographyStepKind.ConsumeStockpileSpiralBeam:
                 {
                     // Uzumaki: sacrifica permanentemente TODAS as maldições capturadas atualmente em campo (+ outras invocações/cargas) escalando sem teto artificial
-                    // E absorve temporariamente (20s) a soma de TODOS os atributos e status das criaturas sacrificadas!
+                    // E absorve temporariamente (20s) a soma de TODOS os 18 atributos e status das criaturas sacrificadas!
                     var ownedSummons = _actors.Values.Where(a => a.IsSummon && a.OwnerEntityId == actor.EntityId && a.Hp > 0).ToList();
                     var consumedSummons = ownedSummons.Count;
                     var sacrificedLevelSum = 0;
@@ -1305,12 +1305,22 @@ public sealed partial class AuthoritativeWorldLoop
                     var summedMaxResource = 0;
                     var summedAtk = 0;
                     var summedDef = 0;
+                    var summedMagicDef = 0;
                     var summedMight = 0;
                     var summedAgility = 0;
                     var summedCrit = 0.0;
+                    var summedCritDmg = 0.0;
                     var summedDmgMult = 0.0;
                     var summedCdrMs = 0;
+                    var summedCdrRatio = 0.0;
                     var summedEnergyRegen = 0;
+                    var summedHpRegen = 0;
+                    var summedAttackSpeed = 0.0;
+                    var summedLifesteal = 0.0;
+                    var summedTenacity = 0.0;
+                    var summedPen = 0.0;
+                    var summedSummonPower = 0.0;
+                    var summedEvasion = 0.0;
                     foreach (var sum in ownedSummons)
                     {
                         var lv = Math.Max(1, sum.Level);
@@ -1319,12 +1329,22 @@ public sealed partial class AuthoritativeWorldLoop
                         summedMaxResource += Math.Max(0, sum.MaxPrimaryResource);
                         summedAtk += Math.Max(0, sum.BaseAttackPower);
                         summedDef += Math.Max(0, sum.BaseDefense);
+                        summedMagicDef += sum.BaseMagicDefense > 0 ? sum.BaseMagicDefense : Math.Max(0, (int)Math.Round(sum.BaseDefense * 0.85));
                         summedMight += sum.Might > 0 ? sum.Might : Math.Max(2, sum.BaseAttackPower / 4);
                         summedAgility += sum.Agility > 0 ? sum.Agility : Math.Max(2, (lv / 2) + 2);
                         summedCrit += sum.AttributeCritChanceBonus > 0 ? sum.AttributeCritChanceBonus : Math.Min(0.05, 0.01 + (lv * 0.001));
+                        summedCritDmg += sum.AttributeCritDamageBonus > 0 ? sum.AttributeCritDamageBonus : Math.Min(0.20, 0.05 + (lv * 0.003));
                         summedDmgMult += sum.AttributeDamageMultiplierBonus > 0 ? sum.AttributeDamageMultiplierBonus : Math.Min(0.12, 0.02 + (lv * 0.002));
                         summedCdrMs += sum.AttributeCooldownReductionMs > 0 ? sum.AttributeCooldownReductionMs : Math.Min(250, 30 + (lv * 5));
+                        summedCdrRatio += sum.AttributeCooldownReductionRatio > 0 ? sum.AttributeCooldownReductionRatio : Math.Min(0.06, 0.015 + (lv * 0.001));
                         summedEnergyRegen += sum.AttributeEnergyRegenBonus > 0 ? sum.AttributeEnergyRegenBonus : Math.Max(2, 1 + (lv / 4));
+                        summedHpRegen += sum.AttributeHpRegenBonus > 0 ? sum.AttributeHpRegenBonus : Math.Max(2, 1 + (lv / 3));
+                        summedAttackSpeed += sum.AttributeAttackSpeedBonus > 0 ? sum.AttributeAttackSpeedBonus : Math.Min(0.18, 0.04 + (lv * 0.002));
+                        summedLifesteal += sum.AttributeLifestealRatio > 0 ? sum.AttributeLifestealRatio : Math.Min(0.04, 0.01 + (lv * 0.0008));
+                        summedTenacity += sum.AttributeTenacityRatio > 0 ? sum.AttributeTenacityRatio : Math.Min(0.08, 0.02 + (lv * 0.001));
+                        summedPen += sum.AttributeDefensePenetrationRatio > 0 ? sum.AttributeDefensePenetrationRatio : Math.Min(0.08, 0.02 + (lv * 0.001));
+                        summedSummonPower += sum.AttributeSummonPowerBonus > 0 ? sum.AttributeSummonPowerBonus : Math.Min(0.10, 0.03 + (lv * 0.002));
+                        summedEvasion += sum.AttributeEvasionChance > 0 ? sum.AttributeEvasionChance : Math.Min(0.04, 0.01 + (lv * 0.0008));
                         if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
                             actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
@@ -1336,12 +1356,22 @@ public sealed partial class AuthoritativeWorldLoop
                         actor.UzumakiAbsorbedMaxResourceBonus = summedMaxResource;
                         actor.UzumakiAbsorbedAttackBonus = summedAtk;
                         actor.UzumakiAbsorbedDefenseBonus = summedDef;
+                        actor.UzumakiAbsorbedMagicDefenseBonus = summedMagicDef;
                         actor.UzumakiAbsorbedMightBonus = summedMight;
                         actor.UzumakiAbsorbedAgilityBonus = summedAgility;
                         actor.UzumakiAbsorbedCritBonus = Math.Min(0.45, summedCrit);
+                        actor.UzumakiAbsorbedCritDamageBonus = Math.Min(1.50, summedCritDmg);
                         actor.UzumakiAbsorbedDamageMultBonus = Math.Min(1.50, summedDmgMult);
                         actor.UzumakiAbsorbedCooldownReductionMs = Math.Min(2500, summedCdrMs);
+                        actor.UzumakiAbsorbedCooldownReductionRatio = Math.Min(0.40, summedCdrRatio);
                         actor.UzumakiAbsorbedEnergyRegenBonus = Math.Min(60, summedEnergyRegen);
+                        actor.UzumakiAbsorbedHpRegenBonus = Math.Min(120, summedHpRegen);
+                        actor.UzumakiAbsorbedAttackSpeedBonus = Math.Min(1.50, summedAttackSpeed);
+                        actor.UzumakiAbsorbedLifestealRatio = Math.Min(0.25, summedLifesteal);
+                        actor.UzumakiAbsorbedTenacityRatio = Math.Min(0.45, summedTenacity);
+                        actor.UzumakiAbsorbedDefensePenetrationRatio = Math.Min(0.45, summedPen);
+                        actor.UzumakiAbsorbedSummonPowerBonus = Math.Min(1.50, summedSummonPower);
+                        actor.UzumakiAbsorbedEvasionChance = Math.Min(0.30, summedEvasion);
                         actor.UzumakiStatsBuffUntilTick = CurrentTick + SimClock.MsToTicks(20_000);
                         ApplyAggregatedVocationAndTreeStats(actor, content);
                         actor.Hp = Math.Min(actor.MaxHp, actor.Hp + summedMaxHp);
@@ -1349,6 +1379,7 @@ public sealed partial class AuthoritativeWorldLoop
                         if (IsHumanPlayer(actor))
                         {
                             SendInventorySync(actor, outbox);
+                            EmitCharacterAttributesSync(actor, outbox);
                             outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
                         }
                     }

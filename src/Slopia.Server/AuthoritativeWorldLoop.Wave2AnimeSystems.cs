@@ -67,17 +67,27 @@ public sealed partial class LiveActorState
     // Boneco de treino: timestamp do último golpe recebido para retorno em 10s
     public ulong LastDamagedAtTick { get; set; }
 
-    // Geto Uzumaki: absorção temporária (20s) da soma de TODOS os atributos e status das criaturas sacrificadas
+    // Geto Uzumaki: absorção temporária (20s) da soma de TODOS os 18 atributos e status das criaturas sacrificadas
     public int UzumakiAbsorbedMaxHpBonus { get; set; }
     public int UzumakiAbsorbedMaxResourceBonus { get; set; }
     public int UzumakiAbsorbedAttackBonus { get; set; }
     public int UzumakiAbsorbedDefenseBonus { get; set; }
+    public int UzumakiAbsorbedMagicDefenseBonus { get; set; }
     public int UzumakiAbsorbedMightBonus { get; set; }
     public int UzumakiAbsorbedAgilityBonus { get; set; }
     public double UzumakiAbsorbedCritBonus { get; set; }
+    public double UzumakiAbsorbedCritDamageBonus { get; set; }
     public double UzumakiAbsorbedDamageMultBonus { get; set; }
     public int UzumakiAbsorbedCooldownReductionMs { get; set; }
+    public double UzumakiAbsorbedCooldownReductionRatio { get; set; }
     public int UzumakiAbsorbedEnergyRegenBonus { get; set; }
+    public int UzumakiAbsorbedHpRegenBonus { get; set; }
+    public double UzumakiAbsorbedAttackSpeedBonus { get; set; }
+    public double UzumakiAbsorbedLifestealRatio { get; set; }
+    public double UzumakiAbsorbedTenacityRatio { get; set; }
+    public double UzumakiAbsorbedDefensePenetrationRatio { get; set; }
+    public double UzumakiAbsorbedSummonPowerBonus { get; set; }
+    public double UzumakiAbsorbedEvasionChance { get; set; }
     public ulong UzumakiStatsBuffUntilTick { get; set; }
 }
 
@@ -207,16 +217,27 @@ public sealed partial class AuthoritativeWorldLoop
                 act.UzumakiAbsorbedMaxResourceBonus = 0;
                 act.UzumakiAbsorbedAttackBonus = 0;
                 act.UzumakiAbsorbedDefenseBonus = 0;
+                act.UzumakiAbsorbedMagicDefenseBonus = 0;
                 act.UzumakiAbsorbedMightBonus = 0;
                 act.UzumakiAbsorbedAgilityBonus = 0;
                 act.UzumakiAbsorbedCritBonus = 0;
+                act.UzumakiAbsorbedCritDamageBonus = 0;
                 act.UzumakiAbsorbedDamageMultBonus = 0;
                 act.UzumakiAbsorbedCooldownReductionMs = 0;
+                act.UzumakiAbsorbedCooldownReductionRatio = 0;
                 act.UzumakiAbsorbedEnergyRegenBonus = 0;
+                act.UzumakiAbsorbedHpRegenBonus = 0;
+                act.UzumakiAbsorbedAttackSpeedBonus = 0;
+                act.UzumakiAbsorbedLifestealRatio = 0;
+                act.UzumakiAbsorbedTenacityRatio = 0;
+                act.UzumakiAbsorbedDefensePenetrationRatio = 0;
+                act.UzumakiAbsorbedSummonPowerBonus = 0;
+                act.UzumakiAbsorbedEvasionChance = 0;
                 ApplyAggregatedVocationAndTreeStats(act, content);
                 if (IsHumanPlayer(act))
                 {
                     SendInventorySync(act, outbox);
+                    EmitCharacterAttributesSync(act, outbox);
                     outbox.Add(new OutboundEnvelope(act.EntityId, new VitalsAndCooldownDeltaPacket(act.EntityId, act.Hp, act.MaxHp, act.PrimaryResource, act.MaxPrimaryResource, null, 0, null, 0)));
                     outbox.Add(new OutboundEnvelope(act.EntityId, new SystemLogMessagePacket(0, "Os atributos absorvidos pela Espiral Maxima expiraram.")));
                 }
@@ -646,6 +667,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             RecalculateEquipmentBonuses(actor, content);
             SendInventorySync(actor, outbox);
+            EmitCharacterAttributesSync(actor, outbox);
             outbox.Add(new OutboundEnvelope(
                 actor.EntityId,
                 new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));

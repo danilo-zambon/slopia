@@ -265,119 +265,119 @@ public static class AttributeScalingEngine
             {
                 var cur = ComputeSublinearValue(p, r.AttackBasePerPoint, knee, exp);
                 var nxt = ComputeSublinearValue(p + 1, r.AttackBasePerPoint, knee, exp) - cur;
-                return ($"+{(int)Math.Round(cur)} ATQ", $"+{nxt:F2} ATQ");
+                return ($"Ataque: +{(int)Math.Round(cur)} ATQ Base", $"+{nxt:F2} ATQ");
             }
             case StatAttribute.Fortitude:
             {
                 var cur = ComputeSublinearValue(p, r.MaxHpBasePerPoint, knee, exp);
                 var nxt = ComputeSublinearValue(p + 1, r.MaxHpBasePerPoint, knee, exp) - cur;
-                return ($"+{(int)Math.Round(cur)} HP", $"+{nxt:F1} HP");
+                return ($"Vida Maxima: +{(int)Math.Round(cur)} HP", $"+{nxt:F1} HP");
             }
             case StatAttribute.Focus:
             {
                 var cur = ComputeSublinearValue(p, r.SkillPowerBasePerPoint, knee, exp) * 100.0;
                 var nxt = (ComputeSublinearValue(p + 1, r.SkillPowerBasePerPoint, knee, exp) * 100.0) - cur;
-                return ($"+{cur:F1}% Skill", $"+{nxt:F2}%");
+                return ($"Poder de Skill: +{cur:F1}% Dano", $"+{nxt:F2}%");
             }
             case StatAttribute.Willpower:
             {
                 var cur = ComputeSublinearValue(p, r.EnergyRegenBasePerPoint, knee, exp);
                 var nxt = ComputeSublinearValue(p + 1, r.EnergyRegenBasePerPoint, knee, exp) - cur;
-                return ($"+{(int)Math.Round(cur)} MP/s", $"+{nxt:F2}/s");
+                return ($"Regen. de Energia: +{(int)Math.Round(cur)} MP/s", $"+{nxt:F2}/s");
             }
             case StatAttribute.Agility:
             {
                 var raw = p * r.MoveSpeedRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.MoveSpeedMaxBonus, r.MoveSpeedHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.MoveSpeedRawPerPoint, r.MoveSpeedMaxBonus, r.MoveSpeedHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+                return ($"Agilidade: {raw:F0} (+{cur:F1}% Vel. Mov.)", $"+{nxt:F2}%");
             }
             case StatAttribute.Precision:
             {
                 var raw = p * r.CritChanceRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.CritChanceMaxBonus, r.CritChanceHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.CritChanceRawPerPoint, r.CritChanceMaxBonus, r.CritChanceHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+                return ($"Precisao: {raw:F0} (+{cur:F1}% Critico)", $"+{nxt:F2}%");
             }
             case StatAttribute.Defense:
             {
                 var raw = p * r.ArmorRawPerPoint;
                 var cur = ComputeLolMitigationRatio(raw, r.ArmorHalfPointK) * 100.0;
                 var nxt = (ComputeLolMitigationRatio((p + 1) * r.ArmorRawPerPoint, r.ArmorHalfPointK) * 100.0) - cur;
-                return ($"+{raw:F0} Arm ({cur:F1}%)", $"+{nxt:F2}%");
+                return ($"Armadura: {raw:F0} (-{cur:F1}% Dano Fis.)", $"+{nxt:F2}%");
             }
             case StatAttribute.MaxEnergy:
             {
                 var cur = ComputeSublinearValue(p, r.MaxEnergyBasePerPoint, knee, exp);
                 var nxt = ComputeSublinearValue(p + 1, r.MaxEnergyBasePerPoint, knee, exp) - cur;
-                return ($"+{(int)Math.Round(cur)} MP", $"+{nxt:F1} MP");
+                return ($"Energia Maxima: +{(int)Math.Round(cur)} MP", $"+{nxt:F1} MP");
             }
             case StatAttribute.CooldownHaste:
             {
                 var raw = p * r.CooldownHasteRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.CooldownHasteMaxRatio, r.CooldownHasteHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.CooldownHasteRawPerPoint, r.CooldownHasteMaxRatio, r.CooldownHasteHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> -{cur:F1}% CD", $"+{nxt:F2}%");
+                return ($"Aceleracao de Recarga: {raw:F0} (-{cur:F1}% CD)", $"+{nxt:F2}%");
             }
             case StatAttribute.AttackSpeed:
             {
                 var raw = p * r.AttackSpeedRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.AttackSpeedMaxBonus, r.AttackSpeedHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.AttackSpeedRawPerPoint, r.AttackSpeedMaxBonus, r.AttackSpeedHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+                return ($"Vel. de Ataque: {raw:F0} (+{cur:F1}% Vel. Atq.)", $"+{nxt:F2}%");
             }
             case StatAttribute.VitalRegen:
             {
                 var cur = ComputeSublinearValue(p, r.VitalRegenBasePerPoint, knee, exp);
                 var nxt = ComputeSublinearValue(p + 1, r.VitalRegenBasePerPoint, knee, exp) - cur;
-                return ($"+{(int)Math.Round(cur)} HP/s", $"+{nxt:F2}/s");
+                return ($"Regen. de Vida: +{(int)Math.Round(cur)} HP/s", $"+{nxt:F2}/s");
             }
             case StatAttribute.CritDamage:
             {
                 var cur = ComputeSublinearValue(p, r.CritDamageBasePerPoint, knee, exp) * 100.0;
                 var nxt = (ComputeSublinearValue(p + 1, r.CritDamageBasePerPoint, knee, exp) * 100.0) - cur;
-                return ($"+{cur:F1}% Dano", $"+{nxt:F2}%");
+                return ($"Dano Critico: +{cur:F1}% Mult. Crit.", $"+{nxt:F2}%");
             }
             case StatAttribute.MagicResist:
             {
                 var raw = p * r.MagicResistRawPerPoint;
                 var cur = ComputeLolMitigationRatio(raw, r.MagicResistHalfPointK) * 100.0;
                 var nxt = (ComputeLolMitigationRatio((p + 1) * r.MagicResistRawPerPoint, r.MagicResistHalfPointK) * 100.0) - cur;
-                return ($"+{raw:F0} RM ({cur:F1}%)", $"+{nxt:F2}%");
+                return ($"Resist. Magica: {raw:F0} (-{cur:F1}% Dano Mag.)", $"+{nxt:F2}%");
             }
             case StatAttribute.Lifesteal:
             {
                 var raw = p * r.LifestealRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.LifestealMaxRatio, r.LifestealHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.LifestealRawPerPoint, r.LifestealMaxRatio, r.LifestealHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+                return ($"Roubo de Vida: {raw:F0} ({cur:F1}% Cura)", $"+{nxt:F2}%");
             }
             case StatAttribute.Tenacity:
             {
                 var raw = p * r.TenacityRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.TenacityRawPerPoint, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+                return ($"Tenacidade: {raw:F0} (-{cur:F1}% Duracao CC)", $"+{nxt:F2}%");
             }
             case StatAttribute.DefensePenetration:
             {
                 var raw = p * r.DefensePenetrationRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.DefensePenetrationMaxRatio, r.DefensePenetrationHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.DefensePenetrationRawPerPoint, r.DefensePenetrationMaxRatio, r.DefensePenetrationHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+                return ($"Penetracao: {raw:F0} ({cur:F1}% Def/RM)", $"+{nxt:F2}%");
             }
             case StatAttribute.SummonPower:
             {
                 var cur = ComputeSublinearValue(p, r.SummonPowerBasePerPoint, knee, exp) * 100.0;
                 var nxt = (ComputeSublinearValue(p + 1, r.SummonPowerBasePerPoint, knee, exp) * 100.0) - cur;
-                return ($"+{cur:F1}% Invoc.", $"+{nxt:F2}%");
+                return ($"Poder de Invocacao: +{cur:F1}% HP/ATQ", $"+{nxt:F2}%");
             }
             case StatAttribute.Evasion:
             {
                 var raw = p * r.EvasionRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.EvasionRawPerPoint, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0) - cur;
-                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+                return ($"Esquiva: {raw:F0} ({cur:F1}% Chance)", $"+{nxt:F2}%");
             }
             default:
                 return ("0", "+0");

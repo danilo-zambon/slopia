@@ -1215,6 +1215,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         actor.BaseAttackPower = Math.Max(1, actor.BaseAttackPower + (newAtk - actor.EquippedBonusAttack));
         actor.BaseDefense = Math.Max(0, actor.BaseDefense + (newDef - actor.EquippedBonusDefense));
+        actor.BaseMagicDefense = Math.Max(0, actor.BaseMagicDefense + (newDef - actor.EquippedBonusDefense));
         actor.MaxHp = Math.Max(50, actor.MaxHp + (newHp - actor.EquippedBonusMaxHp));
         actor.Hp = Math.Min(actor.Hp, actor.MaxHp);
         actor.Agility = Math.Max(0, actor.Agility + (newAgi - actor.EquippedBonusAgility));
@@ -1292,6 +1293,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         RecalculateEquipmentBonuses(actor, content);
         SendInventorySync(actor, outbox);
+        EmitCharacterAttributesSync(actor, outbox);
         outbox.Add(new OutboundEnvelope(
             actor.EntityId,
             new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));

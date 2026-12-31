@@ -465,10 +465,10 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 var actorScore = rc.ContestUsesMaxResource
                     ? actor.MaxPrimaryResource * (actor.LimiterReleasedActive ? 1.5 : 1.0)
-                    : actor.BaseAttackPower + actor.Level * 5.0;
+                    : ResolveContestStatScore(actor, rc.AttributeContestStat ?? StatAttribute.Might);
                 var rivalScore = rc.ContestUsesMaxResource
                     ? rival.MaxPrimaryResource * (rival.LimiterReleasedActive ? 1.5 : 1.0)
-                    : rival.BaseAttackPower + rival.Level * 5.0;
+                    : ResolveContestStatScore(rival, rc.AttributeContestStat ?? StatAttribute.Might);
 
                 // A balança é estrita: se o próprio conjurador tiver menos reserva real que o alvo, o conjurador perde!
                 var winner = actorScore >= rivalScore ? actor : rival;
@@ -996,6 +996,29 @@ public sealed partial class AuthoritativeWorldLoop
         StepWave2Systems(content, outbox);
         StepWave3And4Systems(content, outbox);
     }
+
+    private static double ResolveContestStatScore(LiveActorState actor, StatAttribute stat) => stat switch
+    {
+        StatAttribute.Might => actor.BaseAttackPower + (actor.Level * 5.0),
+        StatAttribute.Fortitude => actor.MaxHp * 0.25,
+        StatAttribute.Focus => (1.0 + actor.AttributeDamageMultiplierBonus) * 100.0 + actor.EnergyOutput,
+        StatAttribute.Willpower => (Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus) * 5.0 + actor.EnergyControl,
+        StatAttribute.Agility => (actor.Agility * 4.0) + (actor.Level * 3.0),
+        StatAttribute.Precision => (0.10 + actor.AttributeCritChanceBonus) * 200.0,
+        StatAttribute.Defense => actor.BaseDefense + (actor.Level * 3.0),
+        StatAttribute.MaxEnergy => actor.MaxPrimaryResource,
+        StatAttribute.CooldownHaste => actor.AttributeCooldownReductionRatio * 200.0,
+        StatAttribute.AttackSpeed => (1.0 + actor.AttributeAttackSpeedBonus) * 100.0,
+        StatAttribute.VitalRegen => (2 + actor.AttributeHpRegenBonus) * 5.0,
+        StatAttribute.CritDamage => (1.50 + actor.AttributeCritDamageBonus) * 100.0,
+        StatAttribute.MagicResist => (actor.BaseMagicDefense > 0 ? actor.BaseMagicDefense : actor.BaseDefense) + (actor.Level * 3.0),
+        StatAttribute.Lifesteal => actor.AttributeLifestealRatio * 300.0,
+        StatAttribute.Tenacity => actor.AttributeTenacityRatio * 200.0,
+        StatAttribute.DefensePenetration => actor.AttributeDefensePenetrationRatio * 200.0,
+        StatAttribute.SummonPower => (1.0 + actor.AttributeSummonPowerBonus) * 100.0,
+        StatAttribute.Evasion => actor.AttributeEvasionChance * 250.0,
+        _ => actor.BaseAttackPower + (actor.Level * 5.0)
+    };
 
     partial void AppendAdvancedWaveDigest(StringBuilder sb)
     {

@@ -57,30 +57,40 @@ public sealed partial class AuthoritativeWorldLoop
         var uzuMp = hasUzu ? actor.UzumakiAbsorbedMaxResourceBonus : 0;
         var uzuAtk = hasUzu ? actor.UzumakiAbsorbedAttackBonus : 0;
         var uzuDef = hasUzu ? actor.UzumakiAbsorbedDefenseBonus : 0;
+        var uzuMagicDef = hasUzu ? actor.UzumakiAbsorbedMagicDefenseBonus : 0;
         var uzuMight = hasUzu ? actor.UzumakiAbsorbedMightBonus : 0;
         var uzuAgi = hasUzu ? actor.UzumakiAbsorbedAgilityBonus : 0;
         var uzuCrit = hasUzu ? actor.UzumakiAbsorbedCritBonus : 0.0;
+        var uzuCritDmg = hasUzu ? actor.UzumakiAbsorbedCritDamageBonus : 0.0;
         var uzuDmgMult = hasUzu ? actor.UzumakiAbsorbedDamageMultBonus : 0.0;
         var uzuCdr = hasUzu ? actor.UzumakiAbsorbedCooldownReductionMs : 0;
+        var uzuCdrRatio = hasUzu ? actor.UzumakiAbsorbedCooldownReductionRatio : 0.0;
         var uzuRegen = hasUzu ? actor.UzumakiAbsorbedEnergyRegenBonus : 0;
+        var uzuHpRegen = hasUzu ? actor.UzumakiAbsorbedHpRegenBonus : 0;
+        var uzuAtkSpeed = hasUzu ? actor.UzumakiAbsorbedAttackSpeedBonus : 0.0;
+        var uzuLifesteal = hasUzu ? actor.UzumakiAbsorbedLifestealRatio : 0.0;
+        var uzuTenacity = hasUzu ? actor.UzumakiAbsorbedTenacityRatio : 0.0;
+        var uzuPen = hasUzu ? actor.UzumakiAbsorbedDefensePenetrationRatio : 0.0;
+        var uzuSummonPow = hasUzu ? actor.UzumakiAbsorbedSummonPowerBonus : 0.0;
+        var uzuEvasion = hasUzu ? actor.UzumakiAbsorbedEvasionChance : 0.0;
 
         // Isolamento estrito 1-para-1: cada atributo altera EXCLUSIVAMENTE o seu único status correspondente!
         actor.Might = attrs.Might + uzuMight;
         actor.Agility = attrs.Agility + actor.EquippedBonusAgility + uzuAgi;
         actor.AttributeDamageMultiplierBonus = bonuses.SkillPowerBonus + uzuDmgMult;
         actor.AttributeCooldownReductionMs = uzuCdr;
-        actor.AttributeCooldownReductionRatio = bonuses.CooldownReductionRatio;
+        actor.AttributeCooldownReductionRatio = Math.Min(0.75, bonuses.CooldownReductionRatio + uzuCdrRatio);
         actor.AttributeCritChanceBonus = Math.Min(0.85, bonuses.CritChanceBonus + uzuCrit);
-        actor.AttributeCritDamageBonus = bonuses.CritDamageBonus;
+        actor.AttributeCritDamageBonus = bonuses.CritDamageBonus + uzuCritDmg;
         actor.AttributeEnergyRegenBonus = bonuses.EnergyRegenPerSecBonus + uzuRegen;
-        actor.AttributeHpRegenBonus = bonuses.HpRegenPerSecBonus;
-        actor.AttributeAttackSpeedBonus = bonuses.AttackSpeedBonus;
+        actor.AttributeHpRegenBonus = bonuses.HpRegenPerSecBonus + uzuHpRegen;
+        actor.AttributeAttackSpeedBonus = Math.Min(3.0, bonuses.AttackSpeedBonus + uzuAtkSpeed);
         actor.AttributeMoveSpeedBonus = bonuses.MoveSpeedBonus;
-        actor.AttributeLifestealRatio = bonuses.LifestealRatio;
-        actor.AttributeTenacityRatio = bonuses.TenacityRatio;
-        actor.AttributeDefensePenetrationRatio = bonuses.DefensePenetrationRatio;
-        actor.AttributeSummonPowerBonus = bonuses.SummonPowerBonus;
-        actor.AttributeEvasionChance = bonuses.EvasionChance;
+        actor.AttributeLifestealRatio = Math.Min(0.45, bonuses.LifestealRatio + uzuLifesteal);
+        actor.AttributeTenacityRatio = Math.Min(0.70, bonuses.TenacityRatio + uzuTenacity);
+        actor.AttributeDefensePenetrationRatio = Math.Min(0.70, bonuses.DefensePenetrationRatio + uzuPen);
+        actor.AttributeSummonPowerBonus = bonuses.SummonPowerBonus + uzuSummonPow;
+        actor.AttributeEvasionChance = Math.Min(0.55, bonuses.EvasionChance + uzuEvasion);
 
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
             return;
@@ -100,7 +110,7 @@ public sealed partial class AuthoritativeWorldLoop
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
         actor.BaseAttackPower = stats.AttackPower + bonuses.AttackBonus + actor.EquippedBonusAttack + uzuAtk;
         actor.BaseDefense = stats.Defense + bonuses.PhysicalDefenseRawBonus + actor.EquippedBonusDefense + uzuDef;
-        actor.BaseMagicDefense = stats.Defense + bonuses.MagicResistRawBonus + actor.EquippedBonusDefense + uzuDef;
+        actor.BaseMagicDefense = stats.Defense + bonuses.MagicResistRawBonus + actor.EquippedBonusDefense + uzuMagicDef;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
 

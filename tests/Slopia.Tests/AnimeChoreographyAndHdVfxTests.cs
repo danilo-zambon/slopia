@@ -971,16 +971,26 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.False(loop.Grid.TryStepEntity(mob1.EntityId, GridDirection.West, loop.CurrentTick + 20, out _, out _, out _),
             "Inimigos ainda devem sofrer body-block ao tentar atravessar invocacoes do jogador.");
 
-        // Uzumaki sacrifica a invocação e soma TODOS os atributos/status dela (HP, MP, ATQ, DEF, FOR, AGI, CRIT, CDR, Regen, DmgMult) temporariamente no Geto!
+        // Uzumaki sacrifica a invocação e soma TODOS os 18 atributos/status dela temporariamente no Geto!
         var maxHpBeforeUzu = caster.MaxHp;
         var maxMpBeforeUzu = caster.MaxPrimaryResource;
         var atkBeforeUzu = caster.BaseAttackPower;
         var defBeforeUzu = caster.BaseDefense;
+        var mrBeforeUzu = caster.BaseMagicDefense;
         var mightBeforeUzu = caster.Might;
         var agiBeforeUzu = caster.Agility;
         var critBeforeUzu = caster.AttributeCritChanceBonus;
+        var critDmgBeforeUzu = caster.AttributeCritDamageBonus;
         var cdrBeforeUzu = caster.AttributeCooldownReductionMs;
+        var cdrRatioBeforeUzu = caster.AttributeCooldownReductionRatio;
         var regenBeforeUzu = caster.AttributeEnergyRegenBonus;
+        var hpRegenBeforeUzu = caster.AttributeHpRegenBonus;
+        var asBeforeUzu = caster.AttributeAttackSpeedBonus;
+        var lsBeforeUzu = caster.AttributeLifestealRatio;
+        var tenBeforeUzu = caster.AttributeTenacityRatio;
+        var penBeforeUzu = caster.AttributeDefensePenetrationRatio;
+        var sumPowBeforeUzu = caster.AttributeSummonPowerBonus;
+        var evaBeforeUzu = caster.AttributeEvasionChance;
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
@@ -992,11 +1002,21 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(caster.MaxPrimaryResource > maxMpBeforeUzu, "Uzumaki deve absorver Mana Maxima da invocacao.");
         Assert.Equal(atkBeforeUzu + 45, caster.BaseAttackPower);
         Assert.Equal(defBeforeUzu + 25, caster.BaseDefense);
+        Assert.True(caster.BaseMagicDefense > mrBeforeUzu, "Uzumaki deve absorver Resistencia Magica da invocacao.");
         Assert.True(caster.Might > mightBeforeUzu, "Uzumaki deve absorver Forca da invocacao.");
         Assert.True(caster.Agility > agiBeforeUzu, "Uzumaki deve absorver Agilidade da invocacao.");
         Assert.True(caster.AttributeCritChanceBonus > critBeforeUzu, "Uzumaki deve absorver Chance Critica da invocacao.");
-        Assert.True(caster.AttributeCooldownReductionMs > cdrBeforeUzu, "Uzumaki deve absorver Reducao de Recarga da invocacao.");
+        Assert.True(caster.AttributeCritDamageBonus > critDmgBeforeUzu, "Uzumaki deve absorver Dano Critico da invocacao.");
+        Assert.True(caster.AttributeCooldownReductionMs > cdrBeforeUzu, "Uzumaki deve absorver Reducao de Recarga ms da invocacao.");
+        Assert.True(caster.AttributeCooldownReductionRatio > cdrRatioBeforeUzu, "Uzumaki deve absorver Aceleracao de Recarga (%) da invocacao.");
         Assert.True(caster.AttributeEnergyRegenBonus > regenBeforeUzu, "Uzumaki deve absorver Regeneracao de Fluxo da invocacao.");
+        Assert.True(caster.AttributeHpRegenBonus > hpRegenBeforeUzu, "Uzumaki deve absorver Regeneracao de Vida da invocacao.");
+        Assert.True(caster.AttributeAttackSpeedBonus > asBeforeUzu, "Uzumaki deve absorver Velocidade de Ataque da invocacao.");
+        Assert.True(caster.AttributeLifestealRatio > lsBeforeUzu, "Uzumaki deve absorver Roubo de Vida da invocacao.");
+        Assert.True(caster.AttributeTenacityRatio > tenBeforeUzu, "Uzumaki deve absorver Tenacidade da invocacao.");
+        Assert.True(caster.AttributeDefensePenetrationRatio > penBeforeUzu, "Uzumaki deve absorver Penetracao de Defesa da invocacao.");
+        Assert.True(caster.AttributeSummonPowerBonus > sumPowBeforeUzu, "Uzumaki deve absorver Poder de Invocacao da invocacao.");
+        Assert.True(caster.AttributeEvasionChance > evaBeforeUzu, "Uzumaki deve absorver Esquiva da invocacao.");
 
         // 7. Combate Automático Inteligente: pula cura quando HP está cheio e pula skill #1 em CD disparando #2 imediatamente!
         caster.Hp = caster.MaxHp;
