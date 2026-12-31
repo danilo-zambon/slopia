@@ -23,7 +23,10 @@ public enum StatAttribute : byte
     Tenacity = 14,
     DefensePenetration = 15,
     SummonPower = 16,
-    Evasion = 17
+    Evasion = 17,
+    StatusDuration = 18,
+    StatusPotency = 19,
+    SummonDuration = 20
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

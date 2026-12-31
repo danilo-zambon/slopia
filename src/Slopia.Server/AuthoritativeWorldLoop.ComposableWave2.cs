@@ -1017,6 +1017,9 @@ public sealed partial class AuthoritativeWorldLoop
         StatAttribute.DefensePenetration => actor.AttributeDefensePenetrationRatio * 200.0,
         StatAttribute.SummonPower => (1.0 + actor.AttributeSummonPowerBonus) * 100.0,
         StatAttribute.Evasion => actor.AttributeEvasionChance * 250.0,
+        StatAttribute.StatusDuration => (1.0 + actor.AttributeStatusDurationBonus) * 100.0,
+        StatAttribute.StatusPotency => (1.0 + actor.AttributeStatusPotencyBonus) * 100.0,
+        StatAttribute.SummonDuration => (1.0 + actor.AttributeSummonDurationBonus) * 100.0,
         _ => actor.BaseAttackPower + (actor.Level * 5.0)
     };
 

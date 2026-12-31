@@ -749,11 +749,12 @@ public sealed partial class AuthoritativeWorldLoop
 
         foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
         {
-            victim.ActiveMarksUntilTick[mk.MarkTag] = CurrentTick + durTicks;
+            var effMarkTicks = ComputeDebuffTicks(actor, victim, durTicks);
+            victim.ActiveMarksUntilTick[mk.MarkTag] = CurrentTick + effMarkTicks;
 
             if (mk.WeakSpotCritMultiplier > 1.0)
             {
-                victim.WeakSpotExposedUntilTick = CurrentTick + durTicks;
+                victim.WeakSpotExposedUntilTick = CurrentTick + effMarkTicks;
                 victim.WeakSpotCritMultiplier = mk.WeakSpotCritMultiplier;
             }
 
@@ -1065,7 +1066,8 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var ctx = DetermineCombatContext(actor, victim);
                     var effMs = ctx == CombatContextKind.Pvp ? Math.Min(ic.DurationMs, 4000) : ic.DurationMs;
-                    victim.PowerNullifiedUntilTick = Math.Max(victim.PowerNullifiedUntilTick, CurrentTick + SimClock.MsToTicks(effMs));
+                    var effNullTicks = ComputeDebuffTicks(actor, victim, SimClock.MsToTicks(effMs));
+                    victim.PowerNullifiedUntilTick = Math.Max(victim.PowerNullifiedUntilTick, CurrentTick + effNullTicks);
                     victim.ShieldHp = 0;
                     victim.SpatialBarrierUntilTick = 0;
                 }

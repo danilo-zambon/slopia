@@ -71,8 +71,12 @@ public sealed partial class AuthoritativeWorldLoop
         var uzuLifesteal = hasUzu ? actor.UzumakiAbsorbedLifestealRatio : 0.0;
         var uzuTenacity = hasUzu ? actor.UzumakiAbsorbedTenacityRatio : 0.0;
         var uzuPen = hasUzu ? actor.UzumakiAbsorbedDefensePenetrationRatio : 0.0;
+        var prevTenacity = actor.AttributeTenacityRatio;
         var uzuSummonPow = hasUzu ? actor.UzumakiAbsorbedSummonPowerBonus : 0.0;
         var uzuEvasion = hasUzu ? actor.UzumakiAbsorbedEvasionChance : 0.0;
+        var uzuStatusDur = hasUzu ? actor.UzumakiAbsorbedStatusDurationBonus : 0.0;
+        var uzuStatusPot = hasUzu ? actor.UzumakiAbsorbedStatusPotencyBonus : 0.0;
+        var uzuSummonDur = hasUzu ? actor.UzumakiAbsorbedSummonDurationBonus : 0.0;
 
         // Isolamento estrito 1-para-1: cada atributo altera EXCLUSIVAMENTE o seu único status correspondente!
         actor.Might = attrs.Might + uzuMight;
@@ -91,6 +95,11 @@ public sealed partial class AuthoritativeWorldLoop
         actor.AttributeDefensePenetrationRatio = Math.Min(0.70, bonuses.DefensePenetrationRatio + uzuPen);
         actor.AttributeSummonPowerBonus = bonuses.SummonPowerBonus + uzuSummonPow;
         actor.AttributeEvasionChance = Math.Min(0.55, bonuses.EvasionChance + uzuEvasion);
+        actor.AttributeStatusDurationBonus = Math.Min(1.50, bonuses.StatusDurationBonus + uzuStatusDur);
+        actor.AttributeStatusPotencyBonus = Math.Min(1.50, bonuses.StatusPotencyBonus + uzuStatusPot);
+        actor.AttributeSummonDurationBonus = Math.Min(2.00, bonuses.SummonDurationBonus + uzuSummonDur);
+        if (actor.AttributeTenacityRatio > prevTenacity)
+            TrimActiveDebuffsOnTenacityIncrease(actor, prevTenacity, actor.AttributeTenacityRatio);
 
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
             return;
@@ -174,6 +183,9 @@ public sealed partial class AuthoritativeWorldLoop
         var penPermille = (int)Math.Round(actor.AttributeDefensePenetrationRatio * 1000.0);
         var sumPowPermille = (int)Math.Round(actor.AttributeSummonPowerBonus * 1000.0);
         var evasionPermille = (int)Math.Round(actor.AttributeEvasionChance * 1000.0);
+        var statusDurPermille = (int)Math.Round(actor.AttributeStatusDurationBonus * 1000.0);
+        var statusPotPermille = (int)Math.Round(actor.AttributeStatusPotencyBonus * 1000.0);
+        var sumDurPermille = (int)Math.Round(actor.AttributeSummonDurationBonus * 1000.0);
 
         return new CharacterAttributesSyncPacket(
             actor.Level,
@@ -216,7 +228,13 @@ public sealed partial class AuthoritativeWorldLoop
             TenacityPermille: tenacityPermille,
             DefensePenetrationPermille: penPermille,
             SummonPowerBonusPermille: sumPowPermille,
-            EvasionPermille: evasionPermille);
+            EvasionPermille: evasionPermille,
+            StatusDurationPoints: attrs.StatusDuration,
+            StatusDurationBonusPermille: statusDurPermille,
+            StatusPotencyPoints: attrs.StatusPotency,
+            StatusPotencyBonusPermille: statusPotPermille,
+            SummonDurationPoints: attrs.SummonDuration,
+            SummonDurationBonusPermille: sumDurPermille);
     }
 
     private static ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
@@ -227,24 +245,123 @@ public sealed partial class AuthoritativeWorldLoop
         return (ushort)Math.Clamp(scaled, 6, ushort.MaxValue);
     }
 
-    private static ulong ApplyTenacityToCcTicks(LiveActorState target, ulong rawTicks)
+    private static ulong ComputeBuffTicks(LiveActorState? caster, ulong rawTicks)
     {
-        if (rawTicks <= 2 || target.AttributeTenacityRatio <= 0.0)
+        if (rawTicks == 0 || rawTicks == ulong.MaxValue)
             return rawTicks;
-        var mult = Math.Clamp(1.0 - target.AttributeTenacityRatio, 0.25, 1.0);
-        return Math.Max(2UL, (ulong)Math.Round(rawTicks * mult));
+        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusDurationBonus) : 0.0;
+        if (bonus <= 0.0)
+            return rawTicks;
+        return Math.Max(1UL, (ulong)Math.Round(rawTicks * (1.0 + bonus)));
+    }
+
+    private static ulong ComputeDebuffTicks(LiveActorState? caster, LiveActorState target, ulong rawTicks)
+    {
+        if (rawTicks == 0)
+            return 0;
+        var casterMult = caster is not null ? (1.0 + Math.Max(0.0, caster.AttributeStatusDurationBonus)) : 1.0;
+        var targetTenacityMult = Math.Clamp(1.0 - Math.Max(0.0, target.AttributeTenacityRatio), 0.25, 1.0);
+        var combined = casterMult * targetTenacityMult;
+        if (Math.Abs(combined - 1.0) < 0.0001)
+            return rawTicks;
+        return Math.Max(2UL, (ulong)Math.Round(rawTicks * combined));
+    }
+
+    private static ulong ApplyTenacityToCcTicks(LiveActorState target, ulong rawTicks) =>
+        ComputeDebuffTicks(null, target, rawTicks);
+
+    private void TrimActiveDebuffsOnTenacityIncrease(LiveActorState actor, double prevTenacity, double nextTenacity)
+    {
+        if (nextTenacity <= prevTenacity)
+            return;
+        var prevRemain = Math.Clamp(1.0 - prevTenacity, 0.25, 1.0);
+        var nextRemain = Math.Clamp(1.0 - nextTenacity, 0.25, 1.0);
+        var shrinkRatio = nextRemain / prevRemain;
+
+        ulong ShrinkUntil(ulong untilTick)
+        {
+            if (untilTick <= CurrentTick)
+                return untilTick;
+            var rem = untilTick - CurrentTick;
+            return CurrentTick + Math.Max(1UL, (ulong)Math.Round(rem * shrinkRatio));
+        }
+
+        actor.MovementLockedUntilTick = ShrinkUntil(actor.MovementLockedUntilTick);
+        actor.ZetsuSilencedUntilTick = ShrinkUntil(actor.ZetsuSilencedUntilTick);
+        actor.PowerNullifiedUntilTick = ShrinkUntil(actor.PowerNullifiedUntilTick);
+        actor.BerserkLossOfControlUntilTick = ShrinkUntil(actor.BerserkLossOfControlUntilTick);
+        actor.PuppeteerUntilTick = ShrinkUntil(actor.PuppeteerUntilTick);
+        actor.SealedUntilTick = ShrinkUntil(actor.SealedUntilTick);
+        if (actor.ActiveSpeedEffectMultiplier < 1.0)
+            actor.ActiveSpeedEffectUntilTick = ShrinkUntil(actor.ActiveSpeedEffectUntilTick);
+
+        if (actor.ActiveMarksUntilTick.Count > 0)
+        {
+            foreach (var key in actor.ActiveMarksUntilTick.Keys.ToList())
+                actor.ActiveMarksUntilTick[key] = ShrinkUntil(actor.ActiveMarksUntilTick[key]);
+        }
+
+        for (var i = 0; i < actor.ActiveDots.Count; i++)
+        {
+            var dot = actor.ActiveDots[i];
+            if (dot.EndTick > CurrentTick)
+                actor.ActiveDots[i] = dot with { EndTick = ShrinkUntil(dot.EndTick) };
+        }
+    }
+
+    private static ulong ComputeSummonDurationTicks(LiveActorState? owner, ulong rawTicks)
+    {
+        // Invocações permanentes (ulong.MaxValue) jamais são alteradas!
+        if (rawTicks == 0 || rawTicks == ulong.MaxValue)
+            return rawTicks;
+        var bonus = owner is not null ? Math.Max(0.0, owner.AttributeSummonDurationBonus) : 0.0;
+        if (bonus <= 0.0)
+            return rawTicks;
+        return Math.Max(1UL, (ulong)Math.Round(rawTicks * (1.0 + bonus)));
+    }
+
+    private static double ApplyBuffPotencyToHaste(LiveActorState? caster, double baseSpeedMult)
+    {
+        var clamped = Math.Clamp(baseSpeedMult, 1.0, 2.5);
+        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusPotencyBonus) : 0.0;
+        if (bonus <= 0.0)
+            return clamped;
+        return Math.Clamp(1.0 + ((clamped - 1.0) * (1.0 + bonus)), 1.0, 2.8);
+    }
+
+    private static double ApplyDebuffPotencyToSlow(LiveActorState? caster, double baseSlowMult)
+    {
+        var clamped = Math.Clamp(baseSlowMult, 0.30, 0.99);
+        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusPotencyBonus) : 0.0;
+        if (bonus <= 0.0)
+            return clamped;
+        var reduction = (1.0 - clamped) * (1.0 + bonus);
+        return Math.Clamp(1.0 - reduction, 0.20, 0.99);
     }
 
     private void ApplyOwnerSummonPowerBonus(LiveActorState summon)
     {
         if (!summon.IsSummon || summon.OwnerEntityId == 0)
             return;
-        if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner) || owner.AttributeSummonPowerBonus <= 0.0)
+        if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner))
             return;
-        var mult = 1.0 + owner.AttributeSummonPowerBonus;
-        summon.MaxHp = Math.Max(1, (int)Math.Round(summon.MaxHp * mult));
-        summon.Hp = summon.MaxHp;
-        summon.BaseAttackPower = Math.Max(1, (int)Math.Round(summon.BaseAttackPower * mult));
+
+        if (owner.AttributeSummonPowerBonus > 0.0)
+        {
+            var mult = 1.0 + owner.AttributeSummonPowerBonus;
+            summon.MaxHp = Math.Max(1, (int)Math.Round(summon.MaxHp * mult));
+            summon.Hp = summon.MaxHp;
+            summon.BaseAttackPower = Math.Max(1, (int)Math.Round(summon.BaseAttackPower * mult));
+        }
+
+        // Tempo de Invocação: estende automaticamente toda invocação TEMPORÁRIA; permanentes (ulong.MaxValue) permanecem inalteradas!
+        if (owner.AttributeSummonDurationBonus > 0.0 &&
+            summon.SummonExpiresAtTick > CurrentTick &&
+            summon.SummonExpiresAtTick != ulong.MaxValue)
+        {
+            var baseRemaining = summon.SummonExpiresAtTick - CurrentTick;
+            summon.SummonExpiresAtTick = CurrentTick + ComputeSummonDurationTicks(owner, baseRemaining);
+        }
     }
 
     private void EmitCharacterAttributesSync(LiveActorState actor, List<OutboundEnvelope> outbox)

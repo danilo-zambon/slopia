@@ -53,9 +53,12 @@ public sealed record CharacterAttributeAllocation(
     int Tenacity = 0,
     int DefensePenetration = 0,
     int SummonPower = 0,
-    int Evasion = 0)
+    int Evasion = 0,
+    int StatusDuration = 0,
+    int StatusPotency = 0,
+    int SummonDuration = 0)
 {
-    public const int AttributeCount = 18;
+    public const int AttributeCount = 21;
 
     public int TotalSpent =>
         Math.Max(0, Might) + Math.Max(0, Fortitude) + Math.Max(0, Focus)
@@ -63,7 +66,8 @@ public sealed record CharacterAttributeAllocation(
         + Math.Max(0, Defense) + Math.Max(0, MaxEnergy) + Math.Max(0, CooldownHaste)
         + Math.Max(0, AttackSpeed) + Math.Max(0, VitalRegen) + Math.Max(0, CritDamage)
         + Math.Max(0, MagicResist) + Math.Max(0, Lifesteal) + Math.Max(0, Tenacity)
-        + Math.Max(0, DefensePenetration) + Math.Max(0, SummonPower) + Math.Max(0, Evasion);
+        + Math.Max(0, DefensePenetration) + Math.Max(0, SummonPower) + Math.Max(0, Evasion)
+        + Math.Max(0, StatusDuration) + Math.Max(0, StatusPotency) + Math.Max(0, SummonDuration);
 
     public int Get(StatAttribute attr) => attr switch
     {
@@ -85,6 +89,9 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.DefensePenetration => DefensePenetration,
         StatAttribute.SummonPower => SummonPower,
         StatAttribute.Evasion => Evasion,
+        StatAttribute.StatusDuration => StatusDuration,
+        StatAttribute.StatusPotency => StatusPotency,
+        StatAttribute.SummonDuration => SummonDuration,
         _ => 0
     };
 
@@ -108,6 +115,9 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.DefensePenetration => this with { DefensePenetration = Math.Max(0, DefensePenetration + delta) },
         StatAttribute.SummonPower => this with { SummonPower = Math.Max(0, SummonPower + delta) },
         StatAttribute.Evasion => this with { Evasion = Math.Max(0, Evasion + delta) },
+        StatAttribute.StatusDuration => this with { StatusDuration = Math.Max(0, StatusDuration + delta) },
+        StatAttribute.StatusPotency => this with { StatusPotency = Math.Max(0, StatusPotency + delta) },
+        StatAttribute.SummonDuration => this with { SummonDuration = Math.Max(0, SummonDuration + delta) },
         _ => this
     };
 }
@@ -142,7 +152,13 @@ public readonly record struct ComputedAttributeBonuses(
     double DefensePenetrationRatio,
     double SummonPowerBonus,
     double EvasionRaw,
-    double EvasionChance);
+    double EvasionChance,
+    double StatusDurationRaw,
+    double StatusDurationBonus,
+    double StatusPotencyRaw,
+    double StatusPotencyBonus,
+    double SummonDurationRaw,
+    double SummonDurationBonus);
 
 /// <summary>
 /// Motor determinístico e data-driven de escalonamento dos 18 atributos puros 1-para-1.
@@ -219,6 +235,12 @@ public static class AttributeScalingEngine
         var sumPow = ComputeSublinearValue(alloc.SummonPower, r.SummonPowerBasePerPoint, knee, exp);
         var evaRaw = Math.Max(0, alloc.Evasion) * r.EvasionRawPerPoint;
         var evaChance = ComputeHyperbolicRate(evaRaw, r.EvasionMaxChance, r.EvasionHalfPointK);
+        var statusDurRaw = Math.Max(0, alloc.StatusDuration) * r.StatusDurationRawPerPoint;
+        var statusDurBonus = ComputeHyperbolicRate(statusDurRaw, r.StatusDurationMaxBonus, r.StatusDurationHalfPointK);
+        var statusPotRaw = Math.Max(0, alloc.StatusPotency) * r.StatusPotencyRawPerPoint;
+        var statusPotBonus = ComputeHyperbolicRate(statusPotRaw, r.StatusPotencyMaxBonus, r.StatusPotencyHalfPointK);
+        var sumDurRaw = Math.Max(0, alloc.SummonDuration) * r.SummonDurationRawPerPoint;
+        var sumDurBonus = ComputeHyperbolicRate(sumDurRaw, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK);
 
         return new ComputedAttributeBonuses(
             AttackBonus: atk,
@@ -246,7 +268,13 @@ public static class AttributeScalingEngine
             DefensePenetrationRatio: penRatio,
             SummonPowerBonus: sumPow,
             EvasionRaw: evaRaw,
-            EvasionChance: evaChance);
+            EvasionChance: evaChance,
+            StatusDurationRaw: statusDurRaw,
+            StatusDurationBonus: statusDurBonus,
+            StatusPotencyRaw: statusPotRaw,
+            StatusPotencyBonus: statusPotBonus,
+            SummonDurationRaw: sumDurRaw,
+            SummonDurationBonus: sumDurBonus);
     }
 
     public static (string CurrentBonusText, string NextGainText) FormatCardSummary(
@@ -357,7 +385,7 @@ public static class AttributeScalingEngine
                 var raw = p * r.TenacityRawPerPoint;
                 var cur = ComputeHyperbolicRate(raw, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.TenacityRawPerPoint, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0) - cur;
-                return ($"Tenacidade: {raw:F0} (-{cur:F1}% Duracao CC)", $"+{nxt:F2}%");
+                return ($"Tenacidade: {raw:F0} (-{cur:F1}% CC/Debuffs)", $"+{nxt:F2}%");
             }
             case StatAttribute.DefensePenetration:
             {
@@ -378,6 +406,27 @@ public static class AttributeScalingEngine
                 var cur = ComputeHyperbolicRate(raw, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.EvasionRawPerPoint, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0) - cur;
                 return ($"Esquiva: {raw:F0} ({cur:F1}% Chance)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.StatusDuration:
+            {
+                var raw = p * r.StatusDurationRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.StatusDurationMaxBonus, r.StatusDurationHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.StatusDurationRawPerPoint, r.StatusDurationMaxBonus, r.StatusDurationHalfPointK) * 100.0) - cur;
+                return ($"Tempo Buff/Debuff: {raw:F0} (+{cur:F1}% Duracao)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.StatusPotency:
+            {
+                var raw = p * r.StatusPotencyRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.StatusPotencyMaxBonus, r.StatusPotencyHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.StatusPotencyRawPerPoint, r.StatusPotencyMaxBonus, r.StatusPotencyHalfPointK) * 100.0) - cur;
+                return ($"Efeito Buff/Debuff: {raw:F0} (+{cur:F1}% Potencia)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.SummonDuration:
+            {
+                var raw = p * r.SummonDurationRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.SummonDurationRawPerPoint, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK) * 100.0) - cur;
+                return ($"Tempo Invocacao: {raw:F0} (+{cur:F1}% Tempo)", $"+{nxt:F2}%");
             }
             default:
                 return ("0", "+0");

@@ -40,7 +40,10 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
                 CritDamagePercent: 152, CooldownReductionPermille: 24, HpRegenPerSec: 4,
                 AttackSpeedBonusPermille: 83, EffectiveAutoAttackMs: 1450, MoveSpeedBonusPermille: 22,
                 SkillPowerBonusPermille: 10, LifestealPermille: 4, TenacityPermille: 10,
-                DefensePenetrationPermille: 8, SummonPowerBonusPermille: 12, EvasionPermille: 4)
+                DefensePenetrationPermille: 8, SummonPowerBonusPermille: 12, EvasionPermille: 4,
+                StatusDurationPoints: 2, StatusDurationBonusPermille: 39,
+                StatusPotencyPoints: 2, StatusPotencyBonusPermille: 39,
+                SummonDurationPoints: 2, SummonDurationBonusPermille: 52)
         ];
 
         foreach (var pkt in packets)

@@ -98,6 +98,9 @@ public sealed partial class AuthoritativeWorldLoop
                     case StatAttribute.DefensePenetration: actor.AttributeDefensePenetrationRatio = Math.Min(0.70, actor.AttributeDefensePenetrationRatio + (clan.BonusAmount * 0.005)); break;
                     case StatAttribute.SummonPower: actor.AttributeSummonPowerBonus += clan.BonusAmount * 0.01; break;
                     case StatAttribute.Evasion: actor.AttributeEvasionChance = Math.Min(0.55, actor.AttributeEvasionChance + (clan.BonusAmount * 0.003)); break;
+                    case StatAttribute.StatusDuration: actor.AttributeStatusDurationBonus = Math.Min(1.50, actor.AttributeStatusDurationBonus + (clan.BonusAmount * 0.01)); break;
+                    case StatAttribute.StatusPotency: actor.AttributeStatusPotencyBonus = Math.Min(1.50, actor.AttributeStatusPotencyBonus + (clan.BonusAmount * 0.01)); break;
+                    case StatAttribute.SummonDuration: actor.AttributeSummonDurationBonus = Math.Min(2.00, actor.AttributeSummonDurationBonus + (clan.BonusAmount * 0.01)); break;
                 }
             }
         }

@@ -551,6 +551,12 @@ public static class PacketCodec
                 WriteInt32(w, p.DefensePenetrationPermille);
                 WriteInt32(w, p.SummonPowerBonusPermille);
                 WriteInt32(w, p.EvasionPermille);
+                WriteInt32(w, p.StatusDurationPoints);
+                WriteInt32(w, p.StatusDurationBonusPermille);
+                WriteInt32(w, p.StatusPotencyPoints);
+                WriteInt32(w, p.StatusPotencyBonusPermille);
+                WriteInt32(w, p.SummonDurationPoints);
+                WriteInt32(w, p.SummonDurationBonusPermille);
                 break;
 
             case SkillCinematicVfxPacket p:
@@ -1103,6 +1109,12 @@ public static class PacketCodec
 
             case PacketOpcode.CharacterAttributesSync:
                 return new CharacterAttributesSyncPacket(
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),

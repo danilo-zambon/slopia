@@ -36,5 +36,14 @@
   "defensePenetrationHalfPointK": 320.0,
   "evasionRawPerPoint": 3.0,
   "evasionMaxChance": 0.45,
-  "evasionHalfPointK": 340.0
+  "evasionHalfPointK": 340.0,
+  "statusDurationRawPerPoint": 4.0,
+  "statusDurationMaxBonus": 1.50,
+  "statusDurationHalfPointK": 300.0,
+  "statusPotencyRawPerPoint": 4.0,
+  "statusPotencyMaxBonus": 1.50,
+  "statusPotencyHalfPointK": 300.0,
+  "summonDurationRawPerPoint": 4.0,
+  "summonDurationMaxBonus": 2.00,
+  "summonDurationHalfPointK": 300.0
 }

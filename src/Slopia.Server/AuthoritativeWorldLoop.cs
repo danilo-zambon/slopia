@@ -126,6 +126,9 @@ public sealed partial class LiveActorState
     public double AttributeDefensePenetrationRatio { get; set; }
     public double AttributeSummonPowerBonus { get; set; }
     public double AttributeEvasionChance { get; set; }
+    public double AttributeStatusDurationBonus { get; set; }
+    public double AttributeStatusPotencyBonus { get; set; }
+    public double AttributeSummonDurationBonus { get; set; }
     public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
     public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
@@ -1851,7 +1854,8 @@ public sealed partial class AuthoritativeWorldLoop
 
             if (trap.RootTicks > 0 && CurrentTick >= stepper.CcDiminishingImmunityUntilTick)
             {
-                var effRoot = ApplyTenacityToCcTicks(stepper, trap.RootTicks);
+                var trapOwner = _actors.GetValueOrDefault(trap.OwnerEntityId);
+                var effRoot = ComputeDebuffTicks(trapOwner, stepper, trap.RootTicks);
                 stepper.MovementLockedUntilTick = Math.Max(stepper.MovementLockedUntilTick, CurrentTick + effRoot);
                 stepper.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(effRoot * 2);
             }
@@ -2170,13 +2174,14 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (actor.TreeEffects.ShieldOnCastAmount > 0)
             {
-                actor.ShieldHp = Math.Max(actor.ShieldHp, actor.TreeEffects.ShieldOnCastAmount);
-                actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + 80);
+                var boostedTreeShield = Math.Max(1, (int)Math.Round(actor.TreeEffects.ShieldOnCastAmount * (1.0 + actor.AttributeStatusPotencyBonus)));
+                actor.ShieldHp = Math.Max(actor.ShieldHp, boostedTreeShield);
+                actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + ComputeBuffTicks(actor, 80));
             }
             if (actor.TreeEffects.HasteOnCastTicks > 0)
             {
-                actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, 1.25);
-                actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + (ulong)actor.TreeEffects.HasteOnCastTicks);
+                actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, ApplyBuffPotencyToHaste(actor, 1.25));
+                actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + ComputeBuffTicks(actor, (ulong)actor.TreeEffects.HasteOnCastTicks));
             }
         }
 
@@ -2417,17 +2422,20 @@ public sealed partial class AuthoritativeWorldLoop
                             actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + actor.TreeEffects.EnergyLeechOnHit);
                             procEnergyLeeched = true;
                         }
-                        // Queimadura Residual (DoT) da árvore
+                        // Queimadura Residual (DoT) da árvore (escala com Tempo/Efeito Buff/Debuff do conjurador e Tenacidade do alvo)
                         if (!procBurnApplied && victim.Hp > 0 && actor.TreeEffects.BurnDotDamagePerTick > 0)
                         {
-                            victim.ActiveDots.Add(new PeriodicDotInstance(actor.EntityId, actor.TreeEffects.BurnDotDamagePerTick, DamageElement.Thermal, 20, CurrentTick + 20, CurrentTick + 60));
+                            var burnDur = ComputeDebuffTicks(actor, victim, 60);
+                            var burnDmg = Math.Max(1, (int)Math.Round(actor.TreeEffects.BurnDotDamagePerTick * (1.0 + actor.AttributeStatusPotencyBonus)));
+                            victim.ActiveDots.Add(new PeriodicDotInstance(actor.EntityId, burnDmg, DamageElement.Thermal, 20, CurrentTick + 20, CurrentTick + burnDur));
                             procBurnApplied = true;
                         }
-                        // Pressão Paralisante (Slow) da árvore
+                        // Pressão Paralisante (Slow) da árvore (escala com Tempo/Efeito Buff/Debuff do conjurador e Tenacidade do alvo)
                         if (victim.Hp > 0 && actor.TreeEffects.SlowOnHitTicks > 0)
                         {
-                            victim.ActiveSpeedEffectMultiplier = Math.Min(victim.ActiveSpeedEffectMultiplier, 0.72);
-                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + (ulong)actor.TreeEffects.SlowOnHitTicks);
+                            var slowDur = ComputeDebuffTicks(actor, victim, (ulong)actor.TreeEffects.SlowOnHitTicks);
+                            victim.ActiveSpeedEffectMultiplier = Math.Min(victim.ActiveSpeedEffectMultiplier, ApplyDebuffPotencyToSlow(actor, 0.72));
+                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + slowDur);
                         }
                     }
                     break;
@@ -2435,18 +2443,19 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.PeriodicDamage:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
+                    var rawDurTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
                     var intTicks = SimClock.MsToTicks(Math.Max(250, op.TickIntervalMs > 0 ? op.TickIntervalMs : 500));
-                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * 0.45));
+                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * 0.45 * (1.0 + actor.AttributeStatusPotencyBonus)));
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
+                        var effDur = ComputeDebuffTicks(actor, victim, rawDurTicks);
                         victim.ActiveDots.Add(new PeriodicDotInstance(
                             actor.EntityId,
                             tickDmg,
                             op.Element,
                             intTicks,
                             CurrentTick + intTicks,
-                            CurrentTick + durTicks));
+                            CurrentTick + effDur));
                     }
                     break;
                 }
@@ -2479,8 +2488,8 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.ShieldBarrier:
                 {
-                    var shield = Math.Max(12, (int)Math.Round((25 + (actor.Level * 5)) * op.PotencyMultiplier));
-                    var durTicks = SimClock.MsToTicks(Math.Max(1000, op.DurationMs));
+                    var shield = Math.Max(12, (int)Math.Round((25 + (actor.Level * 5)) * op.PotencyMultiplier * (1.0 + actor.AttributeStatusPotencyBonus)));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(1000, op.DurationMs)));
                     actor.ShieldHp = Math.Max(actor.ShieldHp, shield);
                     actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + durTicks);
                     break;
@@ -2500,7 +2509,7 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         if (CurrentTick < victim.CcDiminishingImmunityUntilTick)
                             continue;
-                        var effCc = ApplyTenacityToCcTicks(victim, ccTicks);
+                        var effCc = ComputeDebuffTicks(actor, victim, ccTicks);
                         victim.MovementLockedUntilTick = Math.Max(victim.MovementLockedUntilTick, CurrentTick + effCc);
                         victim.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(effCc * 2);
                     }
@@ -2535,17 +2544,17 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.ParryWindow:
                 {
-                    var parryTicks = SimClock.MsToTicks(Math.Max(250, op.DurationMs));
+                    var parryTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(250, op.DurationMs)));
                     actor.ParryUntilTick = CurrentTick + parryTicks;
-                    actor.ParryCounterMultiplier = Math.Max(0.5, op.PotencyMultiplier);
+                    actor.ParryCounterMultiplier = Math.Max(0.5, op.PotencyMultiplier * (1.0 + actor.AttributeStatusPotencyBonus));
                     break;
                 }
 
                 case RealtimeEffectOpKind.ApplyMark when !string.IsNullOrWhiteSpace(op.StatusOrMarkTag):
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
+                    var rawDurTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
-                        victim.ActiveMarksUntilTick[op.StatusOrMarkTag] = CurrentTick + durTicks;
+                        victim.ActiveMarksUntilTick[op.StatusOrMarkTag] = CurrentTick + ComputeDebuffTicks(actor, victim, rawDurTicks);
                     break;
                 }
 
@@ -2561,7 +2570,8 @@ public sealed partial class AuthoritativeWorldLoop
                         if (hadMark && string.IsNullOrEmpty(tag))
                             victim.ActiveMarksUntilTick.Clear();
 
-                        var mult = hadMark ? op.PotencyMultiplier * 1.75 : op.PotencyMultiplier;
+                        var markDetonateBonus = 1.0 + (0.75 * (1.0 + actor.AttributeStatusPotencyBonus));
+                        var mult = hadMark ? op.PotencyMultiplier * markDetonateBonus : op.PotencyMultiplier;
                         var rawDmg = (int)Math.Round(actor.BaseAttackPower * mult);
                         if (hadMark)
                             actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + 15);
@@ -2593,7 +2603,7 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.SpawnGroundTrap:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(2000, op.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(2000, op.DurationMs)));
                     var dmg = Math.Max(10, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier));
                     foreach (var tile in affectedTiles)
                     {
@@ -2653,7 +2663,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var eval = PowerIndexCalculator.Evaluate(skill, band);
                     var vowBonus = 1.0 + (actor.ActiveBindingVows.Count * 0.15);
                     var refinement = eval.EffectivePowerIndex * vowBonus * (1.0 + (actor.Level * 0.02));
-                    var durTicks = SimClock.MsToTicks(Math.Max(2000, op.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(2000, op.DurationMs)));
                     var pulseTicks = SimClock.MsToTicks(Math.Max(500, op.TickIntervalMs > 0 ? op.TickIntervalMs : 1000));
                     var pulseDmg = Math.Max(10, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * 0.55));
 
@@ -2687,19 +2697,21 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.SpeedModifier:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
+                    var rawDurTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
                     if (op.PotencyMultiplier >= 1.0)
                     {
-                        actor.ActiveSpeedEffectMultiplier = Math.Clamp(op.PotencyMultiplier, 1.0, 2.5);
-                        actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
+                        var buffDur = ComputeBuffTicks(actor, rawDurTicks);
+                        actor.ActiveSpeedEffectMultiplier = ApplyBuffPotencyToHaste(actor, op.PotencyMultiplier);
+                        actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + buffDur);
                     }
                     else
                     {
-                        var slowMult = Math.Clamp(op.PotencyMultiplier, 0.30, 0.99);
+                        var slowMult = ApplyDebuffPotencyToSlow(actor, op.PotencyMultiplier);
                         foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                         {
+                            var debuffDur = ComputeDebuffTicks(actor, victim, rawDurTicks);
                             victim.ActiveSpeedEffectMultiplier = slowMult;
-                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
+                            victim.ActiveSpeedEffectUntilTick = Math.Max(victim.ActiveSpeedEffectUntilTick, CurrentTick + debuffDur);
                         }
                     }
                     break;

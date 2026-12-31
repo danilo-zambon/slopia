@@ -991,6 +991,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var penBeforeUzu = caster.AttributeDefensePenetrationRatio;
         var sumPowBeforeUzu = caster.AttributeSummonPowerBonus;
         var evaBeforeUzu = caster.AttributeEvasionChance;
+        var statusDurBeforeUzu = caster.AttributeStatusDurationBonus;
+        var statusPotBeforeUzu = caster.AttributeStatusPotencyBonus;
+        var sumDurBeforeUzu = caster.AttributeSummonDurationBonus;
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
@@ -1017,6 +1020,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(caster.AttributeDefensePenetrationRatio > penBeforeUzu, "Uzumaki deve absorver Penetracao de Defesa da invocacao.");
         Assert.True(caster.AttributeSummonPowerBonus > sumPowBeforeUzu, "Uzumaki deve absorver Poder de Invocacao da invocacao.");
         Assert.True(caster.AttributeEvasionChance > evaBeforeUzu, "Uzumaki deve absorver Esquiva da invocacao.");
+        Assert.True(caster.AttributeStatusDurationBonus > statusDurBeforeUzu, "Uzumaki deve absorver Tempo de Buff/Debuff da invocacao.");
+        Assert.True(caster.AttributeStatusPotencyBonus > statusPotBeforeUzu, "Uzumaki deve absorver Efeito de Buff/Debuff da invocacao.");
+        Assert.True(caster.AttributeSummonDurationBonus > sumDurBeforeUzu, "Uzumaki deve absorver Tempo de Invocacao da invocacao.");
 
         // 7. Combate Automático Inteligente: pula cura quando HP está cheio e pula skill #1 em CD disparando #2 imediatamente!
         caster.Hp = caster.MaxHp;
@@ -1290,7 +1296,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
             Might: 100_000, Fortitude: 100_000, Focus: 100_000, Willpower: 100_000, Agility: 100_000, Precision: 100_000,
             Defense: 100_000, MaxEnergy: 100_000, CooldownHaste: 100_000, AttackSpeed: 100_000, VitalRegen: 100_000,
             CritDamage: 100_000, MagicResist: 100_000, Lifesteal: 100_000, Tenacity: 100_000, DefensePenetration: 100_000,
-            SummonPower: 100_000, Evasion: 100_000), rules);
+            SummonPower: 100_000, Evasion: 100_000, StatusDuration: 100_000, StatusPotency: 100_000, SummonDuration: 100_000), rules);
         Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.PhysicalDefenseRawBonus, rules.ArmorHalfPointK) < 1.0);
         Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.MagicResistRawBonus, rules.MagicResistHalfPointK) < 1.0);
         Assert.True(extreme.CooldownReductionRatio < rules.CooldownHasteMaxRatio);
@@ -1301,6 +1307,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(extreme.TenacityRatio < rules.TenacityMaxRatio);
         Assert.True(extreme.DefensePenetrationRatio < rules.DefensePenetrationMaxRatio);
         Assert.True(extreme.EvasionChance < rules.EvasionMaxChance);
+        Assert.True(extreme.StatusDurationBonus < rules.StatusDurationMaxBonus);
+        Assert.True(extreme.StatusPotencyBonus < rules.StatusPotencyMaxBonus);
+        Assert.True(extreme.SummonDurationBonus < rules.SummonDurationMaxBonus);
 
         // Retorno marginal estritamente decrescente nas curvas sublineares (Ataque: ganho do ponto 200 < ponto 50 < ponto 1)
         var atkGain1 = AttributeScalingEngine.ComputeSublinearValue(1, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent);
@@ -1392,18 +1401,80 @@ public sealed class AnimeChoreographyAndHdVfxTests
         for (var i = 0; i < 6; i++) loop.StepSingleTick();
         Assert.True(slowHero.Hp > 100, "Lifesteal dos atributos deve curar o atacante ao causar dano.");
 
-        // 8. Tenacidade (Tenacity): reduz duração de CC aplicado no alvo!
+        // 8. Tenacidade (Tenacity) reduz TODOS os debuffs (CC, DoTs, Slow, Marcas, Zetsu) — inclusive debuffs JA ATIVOS —
+        // e Tempo de Buff/Debuff (StatusDuration) estende buffs e debuffs aplicados pelo conjurador!
         var ccNoTen = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "cc_0", Name = "NoTen", Level = 100, HighestLevelReached = 100 };
         var ccWithTen = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "cc_1", Name = "WithTen", Level = 100, HighestLevelReached = 100 };
         Assert.True(loop.InitializeCharacterVocationAndTree(ccNoTen, "guerreiro", inds, 201UL));
         Assert.True(loop.InitializeCharacterVocationAndTree(ccWithTen, "guerreiro", inds, 202UL));
         Assert.True(loop.TrySpawnActor(ccNoTen, new TileCoord(4, 4, 0)));
         Assert.True(loop.TrySpawnActor(ccWithTen, new TileCoord(4, -4, 0)));
+
+        // Aplica debuffs ativos (DoT, Slow, Marca e Zetsu) em ccWithTen ANTES de alocar Tenacidade e verifica redução imediata!
+        var baseEndTick = loop.CurrentTick + 200UL;
+        ccWithTen.ActiveDots.Add(new PeriodicDotInstance(ccNoTen.EntityId, 5, DamageElement.Thermal, 20, loop.CurrentTick + 20, baseEndTick));
+        ccWithTen.ActiveSpeedEffectMultiplier = 0.60;
+        ccWithTen.ActiveSpeedEffectUntilTick = baseEndTick;
+        ccWithTen.ActiveMarksUntilTick["test_debuff_mark"] = baseEndTick;
+        ccWithTen.ZetsuSilencedUntilTick = baseEndTick;
+
         loop.EnqueueIntent(ccWithTen.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Tenacity, 100));
         loop.StepSingleTick();
         Assert.True(ccWithTen.AttributeTenacityRatio > 0.35);
+        Assert.True(ccWithTen.ActiveDots[0].EndTick < baseEndTick - 50, "Tenacidade deve reduzir duracao de DoTs ativos no personagem.");
+        Assert.True(ccWithTen.ActiveSpeedEffectUntilTick < baseEndTick - 50, "Tenacidade deve reduzir duracao de Slow ativo no personagem.");
+        Assert.True(ccWithTen.ActiveMarksUntilTick["test_debuff_mark"] < baseEndTick - 50, "Tenacidade deve reduzir duracao de Marcas ativas no personagem.");
+        Assert.True(ccWithTen.ZetsuSilencedUntilTick < baseEndTick - 50, "Tenacidade deve reduzir duracao de Zetsu ativo no personagem.");
 
-        // 9. Retrocompatibilidade JSON SQLite (save antigo com apenas 6 campos carrega novos 12 atributos como 0)
+        // Tempo de Buff/Debuff (StatusDuration), Efeito de Buff/Debuff (StatusPotency) e Tempo de Invocacao (SummonDuration)!
+        loop.EnqueueIntent(ccNoTen.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.StatusDuration, 100));
+        loop.EnqueueIntent(ccNoTen.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.StatusPotency, 100));
+        loop.StepSingleTick();
+        Assert.True(ccNoTen.AttributeStatusDurationBonus > 0.70, $"StatusDuration deve escalar assintoticamente (obtido={ccNoTen.AttributeStatusDurationBonus}).");
+        Assert.True(ccNoTen.AttributeStatusPotencyBonus > 0.70, $"StatusPotency deve escalar assintoticamente (obtido={ccNoTen.AttributeStatusPotencyBonus}).");
+        Assert.Equal(100, loop.BuildAttributesSyncPacket(ccNoTen).StatusDurationPoints);
+        Assert.Equal(100, loop.BuildAttributesSyncPacket(ccNoTen).StatusPotencyPoints);
+
+        // Tempo de Invocação (SummonDuration): estende invocações temporárias (ex.: 600 ticks -> > 1100 ticks),
+        // e NÃO altera invocações permanentes (ulong.MaxValue)!
+        var sumDurOwner = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "sumdur_owner", Name = "SumDur", Level = 100, HighestLevelReached = 100 };
+        Assert.True(loop.InitializeCharacterVocationAndTree(sumDurOwner, "guerreiro", inds, 203UL));
+        Assert.True(loop.TrySpawnActor(sumDurOwner, new TileCoord(-6, 4, 0)));
+        loop.EnqueueIntent(sumDurOwner.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.SummonDuration, 100));
+        loop.StepSingleTick();
+        Assert.True(sumDurOwner.AttributeSummonDurationBonus > 1.0);
+
+        var timedSum = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "sum_timed_dur",
+            Name = "TimedSum",
+            IsSummon = true,
+            OwnerEntityId = sumDurOwner.EntityId,
+            SummonExpiresAtTick = loop.CurrentTick + 600UL,
+            Hp = 300,
+            MaxHp = 300,
+            BaseAttackPower = 30
+        };
+        var permSum = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "sum_perm_dur",
+            Name = "PermSum",
+            IsSummon = true,
+            OwnerEntityId = sumDurOwner.EntityId,
+            SummonExpiresAtTick = ulong.MaxValue,
+            Hp = 300,
+            MaxHp = 300,
+            BaseAttackPower = 30
+        };
+        Assert.True(loop.TrySpawnActor(timedSum, new TileCoord(-5, 4, 0)));
+        Assert.True(loop.TrySpawnActor(permSum, new TileCoord(-7, 4, 0)));
+        Assert.True(timedSum.SummonExpiresAtTick >= loop.CurrentTick + 1200UL,
+            $"SummonDuration deve aumentar o tempo em campo de invocacoes temporarias (expira em {timedSum.SummonExpiresAtTick - loop.CurrentTick} ticks).");
+        Assert.Equal(ulong.MaxValue, permSum.SummonExpiresAtTick);
+
+        // 9. Retrocompatibilidade JSON SQLite (save antigo com apenas 6 campos carrega novos 15 atributos como 0)
         var legacyJson = """{"Might":10,"Fortitude":8,"Focus":6,"Willpower":4,"Agility":3,"Precision":2}""";
         var parsedLegacy = RelationalAccountStore.ParseAllocatedAttributesJson(legacyJson);
         Assert.Equal(10, parsedLegacy.Might);
@@ -1412,6 +1483,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(0, parsedLegacy.VitalRegen);
         Assert.Equal(0, parsedLegacy.MagicResist);
         Assert.Equal(0, parsedLegacy.Evasion);
+        Assert.Equal(0, parsedLegacy.StatusDuration);
+        Assert.Equal(0, parsedLegacy.StatusPotency);
+        Assert.Equal(0, parsedLegacy.SummonDuration);
         Assert.Equal(33, parsedLegacy.TotalSpent);
     }
 }

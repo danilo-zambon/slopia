@@ -1321,6 +1321,9 @@ public sealed partial class AuthoritativeWorldLoop
                     var summedPen = 0.0;
                     var summedSummonPower = 0.0;
                     var summedEvasion = 0.0;
+                    var summedStatusDuration = 0.0;
+                    var summedStatusPotency = 0.0;
+                    var summedSummonDuration = 0.0;
                     foreach (var sum in ownedSummons)
                     {
                         var lv = Math.Max(1, sum.Level);
@@ -1345,6 +1348,9 @@ public sealed partial class AuthoritativeWorldLoop
                         summedPen += sum.AttributeDefensePenetrationRatio > 0 ? sum.AttributeDefensePenetrationRatio : Math.Min(0.08, 0.02 + (lv * 0.001));
                         summedSummonPower += sum.AttributeSummonPowerBonus > 0 ? sum.AttributeSummonPowerBonus : Math.Min(0.10, 0.03 + (lv * 0.002));
                         summedEvasion += sum.AttributeEvasionChance > 0 ? sum.AttributeEvasionChance : Math.Min(0.04, 0.01 + (lv * 0.0008));
+                        summedStatusDuration += sum.AttributeStatusDurationBonus > 0 ? sum.AttributeStatusDurationBonus : Math.Min(0.10, 0.02 + (lv * 0.0015));
+                        summedStatusPotency += sum.AttributeStatusPotencyBonus > 0 ? sum.AttributeStatusPotencyBonus : Math.Min(0.10, 0.02 + (lv * 0.0015));
+                        summedSummonDuration += sum.AttributeSummonDurationBonus > 0 ? sum.AttributeSummonDurationBonus : Math.Min(0.12, 0.03 + (lv * 0.002));
                         if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
                             actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
@@ -1372,7 +1378,10 @@ public sealed partial class AuthoritativeWorldLoop
                         actor.UzumakiAbsorbedDefensePenetrationRatio = Math.Min(0.45, summedPen);
                         actor.UzumakiAbsorbedSummonPowerBonus = Math.Min(1.50, summedSummonPower);
                         actor.UzumakiAbsorbedEvasionChance = Math.Min(0.30, summedEvasion);
-                        actor.UzumakiStatsBuffUntilTick = CurrentTick + SimClock.MsToTicks(20_000);
+                        actor.UzumakiAbsorbedStatusDurationBonus = Math.Min(1.00, summedStatusDuration);
+                        actor.UzumakiAbsorbedStatusPotencyBonus = Math.Min(1.00, summedStatusPotency);
+                        actor.UzumakiAbsorbedSummonDurationBonus = Math.Min(1.20, summedSummonDuration);
+                        actor.UzumakiStatsBuffUntilTick = CurrentTick + ComputeBuffTicks(actor, SimClock.MsToTicks(20_000));
                         ApplyAggregatedVocationAndTreeStats(actor, content);
                         actor.Hp = Math.Min(actor.MaxHp, actor.Hp + summedMaxHp);
                         actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + summedMaxResource);
@@ -1574,9 +1583,9 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         var durMs = Math.Max(2000, step.DurationMs);
                         var durTicks = SimClock.MsToTicks(durMs);
-                        // Prende o alvo (root), impõe Zetsu Forçado (reduzido por Tenacidade) e derruba escudos/toggles!
-                        ApplyAnimeStun(target, durMs);
-                        var effZetsu = ApplyTenacityToCcTicks(target, durTicks);
+                        // Prende o alvo (root), impõe Zetsu Forçado (Tempo Buff/Debuff do conjurador × Tenacidade do alvo) e derruba escudos/toggles!
+                        ApplyAnimeStun(target, durMs, actor);
+                        var effZetsu = ComputeDebuffTicks(actor, target, durTicks);
                         target.ZetsuSilencedUntilTick = Math.Max(target.ZetsuSilencedUntilTick, CurrentTick + effZetsu);
                         target.ShieldHp = 0;
                         target.EnergyArmorHp = 0;
@@ -2434,11 +2443,11 @@ public sealed partial class AuthoritativeWorldLoop
         return Math.Max(8, (int)Math.Round(caster.BaseAttackPower * Math.Max(0.2, potencyMultiplier) * formMult * treeMult));
     }
 
-    private void ApplyAnimeStun(LiveActorState target, int durationMs)
+    private void ApplyAnimeStun(LiveActorState target, int durationMs, LiveActorState? caster = null)
     {
         if (target.IsTrainingDummy || target.IsNpc)
             return;
-        var ticks = ApplyTenacityToCcTicks(target, SimClock.MsToTicks(Math.Max(150, durationMs)));
+        var ticks = ComputeDebuffTicks(caster, target, SimClock.MsToTicks(Math.Max(150, durationMs)));
         target.MovementLockedUntilTick = Math.Max(target.MovementLockedUntilTick, CurrentTick + ticks);
     }
 

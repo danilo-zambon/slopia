@@ -280,4 +280,13 @@ public sealed record AttributeScalingRulesDefinition(
     double DefensePenetrationHalfPointK = 320.0,
     double EvasionRawPerPoint = 3.0,
     double EvasionMaxChance = 0.45,
-    double EvasionHalfPointK = 340.0);
+    double EvasionHalfPointK = 340.0,
+    double StatusDurationRawPerPoint = 4.0,
+    double StatusDurationMaxBonus = 1.50,
+    double StatusDurationHalfPointK = 300.0,
+    double StatusPotencyRawPerPoint = 4.0,
+    double StatusPotencyMaxBonus = 1.50,
+    double StatusPotencyHalfPointK = 300.0,
+    double SummonDurationRawPerPoint = 4.0,
+    double SummonDurationMaxBonus = 2.00,
+    double SummonDurationHalfPointK = 300.0);

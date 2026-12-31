@@ -88,6 +88,9 @@ public sealed partial class LiveActorState
     public double UzumakiAbsorbedDefensePenetrationRatio { get; set; }
     public double UzumakiAbsorbedSummonPowerBonus { get; set; }
     public double UzumakiAbsorbedEvasionChance { get; set; }
+    public double UzumakiAbsorbedStatusDurationBonus { get; set; }
+    public double UzumakiAbsorbedStatusPotencyBonus { get; set; }
+    public double UzumakiAbsorbedSummonDurationBonus { get; set; }
     public ulong UzumakiStatsBuffUntilTick { get; set; }
 }
 
@@ -233,6 +236,9 @@ public sealed partial class AuthoritativeWorldLoop
                 act.UzumakiAbsorbedDefensePenetrationRatio = 0;
                 act.UzumakiAbsorbedSummonPowerBonus = 0;
                 act.UzumakiAbsorbedEvasionChance = 0;
+                act.UzumakiAbsorbedStatusDurationBonus = 0;
+                act.UzumakiAbsorbedStatusPotencyBonus = 0;
+                act.UzumakiAbsorbedSummonDurationBonus = 0;
                 ApplyAggregatedVocationAndTreeStats(act, content);
                 if (IsHumanPlayer(act))
                 {
@@ -324,9 +330,9 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (existingRika is not null)
         {
-            // Atualiza duração defensiva de 15s e foca o agressor se ociosa
+            // Atualiza duração defensiva de 15s (escalada por Tempo de Invocação) e foca o agressor se ociosa
             if (existingRika.SummonExpiresAtTick != ulong.MaxValue)
-                existingRika.SummonExpiresAtTick = CurrentTick + 300UL;
+                existingRika.SummonExpiresAtTick = CurrentTick + ComputeSummonDurationTicks(defender, 300UL);
             if (existingRika.LockedTargetEntityId == 0 && CanActorOffensivelyTarget(existingRika, attacker))
                 existingRika.LockedTargetEntityId = attacker.EntityId;
             return 0.80;
@@ -409,7 +415,7 @@ public sealed partial class AuthoritativeWorldLoop
         var rika = CreateRikaGuardianActor(
             owner,
             "espelho_manifestacao_guardia",
-            CurrentTick + 300UL, // 15s defensivos (renovados ao ser atacado)
+            CurrentTick + 300UL, // 15s defensivos (escalados por Tempo de Invocação no TrySpawnActor)
             9012,
             "Guardia Espectral",
             aggressor);
@@ -1284,12 +1290,12 @@ public sealed partial class AuthoritativeWorldLoop
                 CollectTargetsInTiles(executor, ring, isOffensive: true, victims);
                 foreach (var v in victims.Where(x => x.EntityId != owner.EntityId && x.Hp > 0 && !x.IsTrainingDummy && !x.IsNpc))
                 {
-                    v.ActiveSpeedEffectMultiplier = Math.Min(v.ActiveSpeedEffectMultiplier, 0.55);
-                    v.ActiveSpeedEffectUntilTick = Math.Max(v.ActiveSpeedEffectUntilTick, CurrentTick + 40);
+                    v.ActiveSpeedEffectMultiplier = Math.Min(v.ActiveSpeedEffectMultiplier, ApplyDebuffPotencyToSlow(owner, 0.55));
+                    v.ActiveSpeedEffectUntilTick = Math.Max(v.ActiveSpeedEffectUntilTick, CurrentTick + ComputeDebuffTicks(owner, v, 40));
                 }
-                owner.ActiveSpeedEffectMultiplier = Math.Max(owner.ActiveSpeedEffectMultiplier, 1.35);
-                owner.ActiveSpeedEffectUntilTick = Math.Max(owner.ActiveSpeedEffectUntilTick, CurrentTick + 40);
-                owner.TrueStealthUntilTick = Math.Max(owner.TrueStealthUntilTick, CurrentTick + 30);
+                owner.ActiveSpeedEffectMultiplier = Math.Max(owner.ActiveSpeedEffectMultiplier, ApplyBuffPotencyToHaste(owner, 1.35));
+                owner.ActiveSpeedEffectUntilTick = Math.Max(owner.ActiveSpeedEffectUntilTick, CurrentTick + ComputeBuffTicks(owner, 40));
+                owner.TrueStealthUntilTick = Math.Max(owner.TrueStealthUntilTick, CurrentTick + ComputeBuffTicks(owner, 30));
                 BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_rabbit_swarm_burst", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, execBody.Position, execBody.Position, 0, 3.2f, 11), outbox);
                 break;
             }

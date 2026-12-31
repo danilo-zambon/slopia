@@ -527,7 +527,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var effMs = ctx == CombatContextKind.Pvp
                         ? Math.Min(ic.DurationMs, content.ContextPolicies.PvpCaptureOrPocketMaxMs)
                         : (victim.IsBoss ? Math.Min(ic.DurationMs, 3000) : ic.DurationMs);
-                    var sealTicks = SimClock.MsToTicks(Math.Max(500, effMs));
+                    var sealTicks = ComputeDebuffTicks(actor, victim, SimClock.MsToTicks(Math.Max(500, effMs)));
 
                     victim.SealedUntilTick = CurrentTick + sealTicks;
                     victim.SealReleaseConditionTag = ic.SealReleaseConditionTag;
