@@ -148,11 +148,11 @@
         "grade":  "SpecialGrade",
         "targeting":  "CrosshairTileMask",
         "exhaustGroupId":  "special",
-        "tileMaskId":  "radius_disc_5x5",
+        "tileMaskId":  "adjacent_ring_3x3",
         "rangeSqm":  6,
         "requiresLineOfSight":  false,
         "cooldownMs":  100,
-        "castTimeMs":  3000,
+        "castTimeMs":  1500,
         "resourceCost":  0,
         "hpPercentCost":  0,
         "conditions":  [

@@ -807,6 +807,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepPlayerChaseMovement(outbox);
         StepComposableRuntimeSystems(content, outbox);
         StepAnimeChoreographies(content, outbox);
+        StepSyncPlayerActiveEffectsHud(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
         StepPendingBossTelegraphs(content, outbox);
         StepPendingDelayedSkills(content, outbox);

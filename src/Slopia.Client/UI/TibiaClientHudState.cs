@@ -68,6 +68,18 @@ public sealed record ClientActorAuraState(
     bool HasInfinityBarrier,
     bool InZoneState);
 
+public sealed record ClientActiveEffectView(
+    ActiveEffectWireEntry Wire,
+    double ReceivedAtSec,
+    double ExpiresAtSec)
+{
+    public bool IsTimed => Wire.TotalDurationMs > 0;
+    public double TotalDurationSec => Wire.TotalDurationMs / 1000.0;
+    public double GetRemainingSec(double nowSec) => IsTimed ? Math.Max(0.0, ExpiresAtSec - nowSec) : 0.0;
+    public float GetRemainingRatio01(double nowSec) =>
+        !IsTimed ? 1.0f : (TotalDurationSec > 0.001 ? Math.Clamp((float)(GetRemainingSec(nowSec) / TotalDurationSec), 0f, 1f) : 0f);
+}
+
 public sealed record ActiveProjectileView(
     TileCoord From,
     TileCoord To,
@@ -281,6 +293,8 @@ public sealed class TibiaClientHudState
     public List<ActiveTetherWireEntry> ActiveTethers { get; } = [];
     public Dictionary<ulong, ClientActorAuraState> ActorAuras { get; } = [];
     public HashSet<string> ActiveToggleSkillIds { get; } = new(StringComparer.Ordinal);
+    public List<ClientActiveEffectView> ActiveEffects { get; } = [];
+    public List<LiveStatSnapshotWireEntry> LiveStats { get; } = [];
     public Dictionary<ulong, List<EntityAfterimageSample>> EntityAfterimages { get; } = [];
     public ScreenFlashMode ActiveScreenFlashMode { get; private set; } = ScreenFlashMode.None;
     public double ActiveScreenFlashUntilSec { get; private set; }
@@ -1233,6 +1247,20 @@ public sealed class TibiaClientHudState
 
             case TargetLockSyncPacket lockSync:
                 LockedTargetId = lockSync.TargetEntityId;
+                break;
+
+            case ActorActiveEffectsSyncPacket effSync:
+                ActiveEffects.Clear();
+                foreach (var e in effSync.Effects)
+                {
+                    var expiresAt = e.TotalDurationMs > 0 ? nowSec + (e.RemainingMs / 1000.0) : 0.0;
+                    ActiveEffects.Add(new ClientActiveEffectView(e, nowSec, expiresAt));
+                }
+                if (effSync.LiveStats is not null)
+                {
+                    LiveStats.Clear();
+                    LiveStats.AddRange(effSync.LiveStats);
+                }
                 break;
 
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:

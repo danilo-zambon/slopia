@@ -509,7 +509,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
-        for (var i = 0; i < 62; i++) loop.StepSingleTick();
+        for (var i = 0; i < 32; i++) loop.StepSingleTick();
         var deployedCurses = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.OwnerEntityId == caster.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId)).ToList();
         Assert.Equal(4, deployedCurses.Count);
         Assert.All(deployedCurses, c =>
@@ -1738,19 +1738,19 @@ public sealed class AnimeChoreographyAndHdVfxTests
 
         int CountDeployed() => loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == geto.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId));
 
-        // Cast 1: Liberar da reserva -> inicia canalização de exatamente 60 ticks (3.0s)!
+        // Cast 1: Liberar da reserva -> inicia canalização de exatamente 30 ticks (1,5s)!
         loop.EnqueueIntent(geto.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
         loop.StepSingleTick();
         Assert.NotNull(geto.ActiveChannel);
         Assert.Equal("acervo_exercito_maldicoes", geto.ActiveChannel!.Skill.Id);
-        Assert.Equal(60UL, geto.ActiveChannel.CompletesAtTick - loop.CurrentTick);
+        Assert.Equal(30UL, geto.ActiveChannel.CompletesAtTick - loop.CurrentTick);
         Assert.Equal(0, CountDeployed());
 
-        // Durante os 3s (59 ticks), ainda não liberou
-        for (var i = 0; i < 59; i++) loop.StepSingleTick();
+        // Durante os 1,5s (29 ticks), ainda não liberou
+        for (var i = 0; i < 29; i++) loop.StepSingleTick();
         Assert.Equal(0, CountDeployed());
 
-        // Tick 60: canalização completa, ambos liberados e 0 cooldown na skill!
+        // Tick 30: canalização completa, ambos liberados e 0 cooldown na skill!
         loop.StepSingleTick();
         Assert.Equal(2, CountDeployed());
         Assert.False(geto.SkillCooldownUntilTick.ContainsKey("acervo_exercito_maldicoes"), "Liberar/Recolher nao deve ter cooldown.");
@@ -1907,5 +1907,104 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var domain = loop.ActiveAnimeDomains.FirstOrDefault(d => d.OwnerEntityId == sukuna.EntityId);
         Assert.NotNull(domain);
         Assert.True(domain.ExpiresAtTick > loop.CurrentTick + 250UL, "StatusDuration deve estender a duracao do Dominio Espacial.");
+    }
+
+    [Fact]
+    public void ActiveEffectsTopLeftHudSync_TracksPassivesTogglesAndTimedBuffsWithDrainingBarAndCodecRoundTrip()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
+        var inds = content.Individualities.Keys.Take(6).ToArray();
+
+        // 1. Round-trip binário do novo pacote ActorActiveEffectsSyncPacket (0xA6)
+        var samplePkt = new ActorActiveEffectsSyncPacket([
+            new ActiveEffectWireEntry("passive_rika", 1, "Manifestacao da Guardia", "-20% Dano Recebido", "espelho_manifestacao_guardia", "#E879F9", 0, 0),
+            new ActiveEffectWireEntry("toggle_kanmuru", 2, "Velocidade Relampago", "+85% Vel. Atq., +20% Esquiva", "relampago_velocidade_divina", "#2DD4BF", 0, 0),
+            new ActiveEffectWireEntry("buff_zone", 0, "Zona", "+20% Critico", "divergente_faisca_negra", "#FB7185", 4500, 8000)
+        ]);
+        var bytes = PacketCodec.Encode(samplePkt);
+        var decoded = Assert.IsType<ActorActiveEffectsSyncPacket>(PacketCodec.DecodeFrame(bytes));
+        Assert.Equal(3, decoded.Effects.Count);
+        Assert.Equal("buff_zone", decoded.Effects[2].EffectId);
+        Assert.Equal(4500u, decoded.Effects[2].RemainingMs);
+        Assert.Equal(8000u, decoded.Effects[2].TotalDurationMs);
+
+        // 2. Servidor sincroniza passivas puras (Rika), passivas ativas (Kanmuru) e buffs temporários (Escudo + Zona) com barra decrescente!
+        var hero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "hud_effects_hero",
+            Name = "EffectsHero",
+            Level = 60,
+            HighestLevelReached = 60
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 701UL));
+        hero.Hp = hero.MaxHp;
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+        hero.EquippedReactiveSkillIds.Add("espelho_manifestacao_guardia");
+        hero.UnlockedTreeSkillIds.Add("relampago_velocidade_divina");
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(0, 0, 0)));
+
+        // Ativa Kanmuru (toggle) + Escudo temporário (4s) + Zona (8s)
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
+        hero.ShieldHp = 350;
+        hero.ShieldUntilTick = loop.CurrentTick + 80UL;
+        hero.AnimeZoneUntilTick = loop.CurrentTick + 160UL;
+        var evs1 = loop.StepSingleTick();
+
+        var sync1 = evs1.Select(e => e.Packet).OfType<ActorActiveEffectsSyncPacket>().LastOrDefault();
+        Assert.NotNull(sync1);
+        Assert.Contains(sync1.Effects, e => e.Category == 1 && e.IconSkillId == "espelho_manifestacao_guardia");
+        Assert.Contains(sync1.Effects, e => e.Category == 2 && e.IconSkillId == "relampago_velocidade_divina");
+        var zone1 = Assert.Single(sync1.Effects, e => e.EffectId == "buff_zone");
+        var shield1 = Assert.Single(sync1.Effects, e => e.EffectId == "buff_shield");
+        Assert.True(zone1.RemainingMs > 0 && zone1.RemainingMs <= zone1.TotalDurationMs);
+        Assert.True(shield1.RemainingMs > 0 && shield1.RemainingMs <= shield1.TotalDurationMs);
+
+        // Avança 20 ticks (1,0s) e confirma que RemainingMs diminui proporcionalmente mantendo o mesmo TotalDurationMs!
+        for (var t = 0; t < 20; t++) loop.StepSingleTick();
+        var sync2 = loop.BuildActiveEffectsSyncPacket(hero, content);
+        var zone2 = Assert.Single(sync2.Effects, e => e.EffectId == "buff_zone");
+        Assert.True(zone2.RemainingMs < zone1.RemainingMs, "Barra de duracao deve diminuir conforme o tempo passa.");
+        Assert.Equal(zone1.TotalDurationMs, zone2.TotalDurationMs);
+
+        // Após expirar o Escudo (mais 70 ticks), ele some automaticamente da lista de efeitos ativos!
+        for (var t = 0; t < 70; t++) loop.StepSingleTick();
+        var sync3 = loop.BuildActiveEffectsSyncPacket(hero, content);
+        Assert.DoesNotContain(sync3.Effects, e => e.EffectId == "buff_shield");
+
+        // 3. LiveStats (24 atributos ao vivo com delta (+buff) e (-debuff)) + round-trip no PacketCodec!
+        Assert.NotNull(sync1.LiveStats);
+        Assert.Equal(24, sync1.LiveStats!.Count);
+        var asRow = Assert.Single(sync1.LiveStats, s => s.StatCode == (byte)StatAttribute.AttackSpeed);
+        Assert.True(asRow.BuffDelta >= 1100, $"Kanmuru (+85%) + Zona (+25%) devem aparecer como BuffDelta positivo (obtido={asRow.BuffDelta}).");
+        Assert.Equal(asRow.BaseValue + asRow.BuffDelta, asRow.TotalValue);
+
+        // Debuff de Lentidão aparece com BuffDelta negativo em Vel. de Movimento (Agility)!
+        hero.ActiveSpeedEffectMultiplier = 0.55;
+        hero.ActiveSpeedEffectUntilTick = loop.CurrentTick + 60UL;
+        var syncDebuff = loop.BuildActiveEffectsSyncPacket(hero, content);
+        var moveRow = Assert.Single(syncDebuff.LiveStats!, s => s.StatCode == (byte)StatAttribute.Agility);
+        Assert.True(moveRow.BuffDelta < 0, $"Slow deve gerar BuffDelta negativo na aba de Atributos (obtido={moveRow.BuffDelta}).");
+        Assert.Equal(moveRow.BaseValue + moveRow.BuffDelta, moveRow.TotalValue);
+
+        var rtPkt = Assert.IsType<ActorActiveEffectsSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(syncDebuff)));
+        Assert.Equal(24, rtPkt.LiveStats!.Count);
+        Assert.Equal(moveRow.BuffDelta, rtPkt.LiveStats.Single(s => s.StatCode == (byte)StatAttribute.Agility).BuffDelta);
+
+        // 4. Janelas modulares estilo Tibia: ordem padrão [Equipment, Attributes, Inventory], duplicar, fechar e reabrir!
+        var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
+        Assert.Equal(3, winMgr.Windows.Count);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Equipment, winMgr.Windows[0].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Attributes, winMgr.Windows[1].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Inventory, winMgr.Windows[2].Kind);
+
+        var dup = winMgr.DuplicateWindow(winMgr.Windows[1].WindowId);
+        Assert.NotNull(dup);
+        Assert.Equal(4, winMgr.Windows.Count);
+        Assert.Equal(2, winMgr.Windows.Count(w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.Attributes));
+
+        Assert.True(winMgr.CloseWindow(dup!.WindowId));
+        Assert.Equal(3, winMgr.Windows.Count);
     }
 }

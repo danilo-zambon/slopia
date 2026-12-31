@@ -41134,7 +41134,7 @@
     "skill.acervo_enxame_centopeias.name":  "Liberar Espirito Capturado",
     "skill.acervo_enxame_centopeias.desc":  "Invoca uma criatura capturada do seu Acervo no ponto alvo com todas as habilidades originais dela. Sem limite de quantidade e sem tempo: permanece com voce ate morrer! (Use /acervo para listar)",
     "skill.acervo_exercito_maldicoes.name":  "Exercito do Acervo (Liberar/Recolher)",
-    "skill.acervo_exercito_maldicoes.desc":  "Sem tempo de recarga (0s CD, 0 Mana): canaliza por 3s para invocar TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes INSTANTANEAMENTE (0s) de volta ao Acervo.",
+    "skill.acervo_exercito_maldicoes.desc":  "Sem tempo de recarga (0s CD, 0 Mana): canaliza por 1,5s para invocar TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes INSTANTANEAMENTE (0s) de volta ao Acervo.",
     "skill.acervo_espiral_maxima.name":  "Tecnica Maxima: Espiral",
     "skill.acervo_espiral_maxima.desc":  "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo em um feixe espiral colossal (+30% por criatura + bonus por nivel) e absorve a soma de TODOS os atributos e status delas (HP, Mana, Ataque, Defesa, Forca, Agilidade, Critico, Recarga e Regeneracao) por 20s!",
     "skill.sombras_caes_divinos.name":  "Lobo das Sombras",

@@ -643,6 +643,37 @@ public static class PacketCodec
                 WriteUInt64(w, p.TargetEntityId);
                 break;
 
+            case ActorActiveEffectsSyncPacket p:
+            {
+                var count = Math.Min(32, p.Effects.Count);
+                WriteInt32(w, count);
+                for (var i = 0; i < count; i++)
+                {
+                    var e = p.Effects[i];
+                    WriteString(w, e.EffectId ?? string.Empty);
+                    WriteByte(w, e.Category);
+                    WriteString(w, e.Title ?? string.Empty);
+                    WriteString(w, e.Details ?? string.Empty);
+                    WriteString(w, e.IconSkillId ?? string.Empty);
+                    WriteString(w, e.AccentColorHex ?? "#38BDF8");
+                    WriteUInt32(w, e.RemainingMs);
+                    WriteUInt32(w, e.TotalDurationMs);
+                }
+                var stats = p.LiveStats;
+                var sCount = stats is null ? 0 : Math.Min(32, stats.Count);
+                WriteInt32(w, sCount);
+                for (var i = 0; i < sCount; i++)
+                {
+                    var s = stats![i];
+                    WriteByte(w, s.StatCode);
+                    WriteInt32(w, s.BaseValue);
+                    WriteInt32(w, s.BuffDelta);
+                    WriteInt32(w, s.TotalValue);
+                    WriteByte(w, s.UnitKind);
+                }
+                break;
+            }
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -1294,6 +1325,48 @@ public static class PacketCodec
 
             case PacketOpcode.TargetLockSync:
                 return new TargetLockSyncPacket(r.ReadUInt64());
+
+            case PacketOpcode.ActorActiveEffectsSync:
+            {
+                var count = r.ReadInt32();
+                if (count < 0 || count > 32)
+                    throw new InvalidDataException($"Quantidade inválida de efeitos ativos no HUD: {count}");
+                var list = new List<ActiveEffectWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var effId = r.ReadString();
+                    var cat = r.ReadByte();
+                    var title = r.ReadString();
+                    var details = r.ReadString();
+                    var iconSk = r.ReadString();
+                    var colorHex = r.ReadString();
+                    var remMs = r.ReadUInt32();
+                    var totMs = r.ReadUInt32();
+                    list.Add(new ActiveEffectWireEntry(
+                        effId,
+                        cat,
+                        title,
+                        details,
+                        string.IsNullOrEmpty(iconSk) ? null : iconSk,
+                        colorHex,
+                        remMs,
+                        totMs));
+                }
+                var sCount = r.ReadInt32();
+                if (sCount < 0 || sCount > 32)
+                    throw new InvalidDataException($"Quantidade inválida de status ao vivo no HUD: {sCount}");
+                var stats = new List<LiveStatSnapshotWireEntry>(sCount);
+                for (var i = 0; i < sCount; i++)
+                {
+                    stats.Add(new LiveStatSnapshotWireEntry(
+                        r.ReadByte(),
+                        r.ReadInt32(),
+                        r.ReadInt32(),
+                        r.ReadInt32(),
+                        r.ReadByte()));
+                }
+                return new ActorActiveEffectsSyncPacket(list, stats);
+            }
 
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");

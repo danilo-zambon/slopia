@@ -71,7 +71,8 @@ public enum PacketOpcode : byte
     ActiveTetherSync = 0xA2,
     ActorAuraAndChannelSync = 0xA3,
     CinematicImpactEvent = 0xA4,
-    TargetLockSync = 0xA5
+    TargetLockSync = 0xA5,
+    ActorActiveEffectsSync = 0xA6
 }
 
 public interface IWirePacket
@@ -762,4 +763,28 @@ public sealed record CinematicImpactEventPacket(
 public sealed record TargetLockSyncPacket(ulong TargetEntityId) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.TargetLockSync;
+}
+
+public sealed record ActiveEffectWireEntry(
+    string EffectId,
+    byte Category, // 0 = Buff, 1 = Passive, 2 = ActivePassiveToggle
+    string Title,
+    string Details,
+    string? IconSkillId,
+    string AccentColorHex,
+    uint RemainingMs,
+    uint TotalDurationMs);
+
+public sealed record LiveStatSnapshotWireEntry(
+    byte StatCode,  // 0..23 matching StatAttribute
+    int BaseValue,  // Valor base sem buffs/debuffs (inteiro plano, décimos de % ou /s conforme UnitKind)
+    int BuffDelta,  // Diferença de buffs (+) ou debuffs (-) ativos
+    int TotalValue, // Valor atual total em combate (BaseValue + BuffDelta)
+    byte UnitKind); // 0 = FlatInt, 1 = PercentTenth (ex.: 850 = 85.0%), 2 = PerSec (ex.: +12/s)
+
+public sealed record ActorActiveEffectsSyncPacket(
+    IReadOnlyList<ActiveEffectWireEntry> Effects,
+    IReadOnlyList<LiveStatSnapshotWireEntry>? LiveStats = null) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActorActiveEffectsSync;
 }
