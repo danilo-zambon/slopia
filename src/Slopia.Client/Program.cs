@@ -2371,7 +2371,11 @@ public sealed class SlopiaRealtimeGame : Game
                 {
                     var candidate = Path.Combine(dir.FullName, "data");
                     if (File.Exists(Path.Combine(candidate, "i18n", "pt-BR.json")))
-                        return ContentBundleCompiler.LoadFromDirectory(candidate);
+                    {
+                        var loaded = ContentBundleCompiler.LoadFromDirectory(candidate);
+                        loaded.Glossary.TryLoadLocalOverlayFromDirectory(candidate);
+                        return loaded;
+                    }
                 }
             }
         }

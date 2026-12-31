@@ -47,6 +47,12 @@ public static class Program
             return 0;
         }
 
+        // Overlay local opcional de nomes (data/i18n/pt-BR.local.json, ignorado pelo Git):
+        // só afeta textos exibidos na máquina local (balões de fala/logs) sem alterar o bundle público.
+        var localOverlayCount = initialContent.Glossary.TryLoadLocalOverlayFromDirectory(dataDir);
+        if (localOverlayCount > 0)
+            Console.WriteLine($"[Slopia.Server] Overlay local de i18n ativo ({localOverlayCount} entradas locais carregadas).");
+
         var dbPath = Environment.GetEnvironmentVariable("SLOPIA_DB_PATH") ?? Path.Combine("worlds", "realtime", "slopia.db");
         await using var accountStore = new RelationalAccountStore(dbPath);
         await accountStore.SyncSkillScopeRegistryAsync(initialContent.Skills.Values.ToList());

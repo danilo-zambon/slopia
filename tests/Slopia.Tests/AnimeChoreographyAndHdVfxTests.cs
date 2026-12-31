@@ -425,4 +425,29 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(400, hero2.MaxPrimaryResource);
         Assert.Equal(725, hero2.Hp);
     }
+
+    [Fact]
+    public void GlossaryCatalog_LocalOverlay_OverridesDisplayWithoutAffectingPublicEntriesOrIpScan()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var report = ApprovalPipeline.AuditPayload(payload);
+        Assert.Empty(report.IpLeaks);
+
+        var glossary = new GlossaryCatalog(payload.Locale, payload.Glossary);
+        var publicName = glossary.Resolve("skill.infinito_roxo_imaginario.name");
+        Assert.Equal("Massa Imaginaria: Roxo", publicName);
+        Assert.False(glossary.HasLocalOverlay);
+
+        var count = glossary.ApplyLocalOverlay(new Dictionary<string, string>
+        {
+            ["skill.infinito_roxo_imaginario.name"] = "Nome Local Sobrescrito"
+        });
+        Assert.Equal(1, count);
+        Assert.True(glossary.HasLocalOverlay);
+        Assert.Equal("Nome Local Sobrescrito", glossary.Resolve("skill.infinito_roxo_imaginario.name"));
+        // Entradas públicas originais permanecem intactas (nunca vazam para o scanner/bundle)
+        Assert.Equal("Massa Imaginaria: Roxo", glossary.Entries["skill.infinito_roxo_imaginario.name"]);
+        // Chaves não sobrescritas continuam resolvendo normalmente do glossário público
+        Assert.Equal("Desmantelar", glossary.Resolve("skill.santuario_desmantelar.name"));
+    }
 }

@@ -39,6 +39,7 @@ PixelArt/
 # Private anime reference dossiers for Approval Studio (never public!)
 tools/ApprovalStudio/private-references/
 tools/ApprovalStudio.Web/private-state/
+data/i18n/*.local.json
 *.signing.key
 
 # Runtime Data (SQLite/logs/local overrides)
