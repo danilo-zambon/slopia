@@ -1777,15 +1777,17 @@ public sealed class SlopiaRealtimeGame : Game
             var isWalkingAnim = ent.StepTotalSec > 0 || ent.WalkAnimHoldRemainingSec > 0;
             var walkPhase = isWalkingAnim ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
             var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
-            var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
-            var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
             if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099)
             {
+                var hdDrawW = Math.Max(TilePx, (int)Math.Round(outfitTex.Width * (TilePx / 64.0)));
+                var hdDrawH = Math.Max(TilePx, (int)Math.Round(outfitTex.Height * (TilePx / 64.0)));
                 var flip = ent.Facing.ToCardinalFacing() == GridDirection.East ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-                sb.Draw(outfitTex, new Rectangle(sx + ((footW - drawW) / 2), sy + footH - drawH, drawW, drawH), null, Color.White, 0f, Vector2.Zero, flip, 0f);
+                sb.Draw(outfitTex, new Rectangle(sx + ((footW - hdDrawW) / 2), sy + footH - hdDrawH, hdDrawW, hdDrawH), null, Color.White, 0f, Vector2.Zero, flip, 0f);
             }
             else
             {
+                var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
+                var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
                 sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
             }
 

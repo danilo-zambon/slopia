@@ -322,19 +322,19 @@ public static class AnimeSummonSpriteGen
 Add-Type -TypeDefinition $csCode -ReferencedAssemblies System.Drawing
 
 $specs = @(
-    @{ Id = 9001; Name = "summon_sh_divine_dog_white"; Kind = "dog_white"; Size = 64 },
-    @{ Id = 9002; Name = "summon_sh_divine_dog_black"; Kind = "dog_black"; Size = 64 },
-    @{ Id = 9003; Name = "summon_sh_nue";              Kind = "nue";       Size = 64 },
-    @{ Id = 9004; Name = "summon_sh_great_serpent";    Kind = "serpent";   Size = 64 },
-    @{ Id = 9005; Name = "summon_sh_toad";             Kind = "toad";      Size = 64 },
-    @{ Id = 9006; Name = "summon_sh_max_elephant";     Kind = "elephant";  Size = 96 },
-    @{ Id = 9007; Name = "summon_sh_rabbit_escape";    Kind = "rabbit";    Size = 32 },
-    @{ Id = 9008; Name = "summon_sh_round_deer";       Kind = "deer";      Size = 64 },
-    @{ Id = 9009; Name = "summon_sh_piercing_ox";      Kind = "ox";        Size = 64 },
-    @{ Id = 9010; Name = "summon_sh_tiger_funeral";    Kind = "tiger";     Size = 64 },
-    @{ Id = 9011; Name = "summon_sh_mahoraga";         Kind = "mahoraga";  Size = 96 },
-    @{ Id = 9012; Name = "summon_yuta_rika";           Kind = "rika";      Size = 96 },
-    @{ Id = 9013; Name = "summon_sh_chimera";          Kind = "chimera";   Size = 64 }
+    @{ Id = 9001; Name = "summon_sh_divine_dog_white"; Kind = "dog_white"; Size = 128 },
+    @{ Id = 9002; Name = "summon_sh_divine_dog_black"; Kind = "dog_black"; Size = 128 },
+    @{ Id = 9003; Name = "summon_sh_nue";              Kind = "nue";       Size = 128 },
+    @{ Id = 9004; Name = "summon_sh_great_serpent";    Kind = "serpent";   Size = 128 },
+    @{ Id = 9005; Name = "summon_sh_toad";             Kind = "toad";      Size = 128 },
+    @{ Id = 9006; Name = "summon_sh_max_elephant";     Kind = "elephant";  Size = 192 },
+    @{ Id = 9007; Name = "summon_sh_rabbit_escape";    Kind = "rabbit";    Size = 64  },
+    @{ Id = 9008; Name = "summon_sh_round_deer";       Kind = "deer";      Size = 128 },
+    @{ Id = 9009; Name = "summon_sh_piercing_ox";      Kind = "ox";        Size = 128 },
+    @{ Id = 9010; Name = "summon_sh_tiger_funeral";    Kind = "tiger";     Size = 128 },
+    @{ Id = 9011; Name = "summon_sh_mahoraga";         Kind = "mahoraga";  Size = 192 },
+    @{ Id = 9012; Name = "summon_yuta_rika";           Kind = "rika";      Size = 192 },
+    @{ Id = 9013; Name = "summon_sh_chimera";          Kind = "chimera";   Size = 128 }
 )
 
 $nbCount = 0
