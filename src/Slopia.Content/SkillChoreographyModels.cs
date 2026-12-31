@@ -93,6 +93,29 @@ public sealed record AnimePersistentAuraSpec(
     string? CounterVfxAssetId = null);
 
 /// <summary>
+/// Especificação declarativa para skills "ativas passivas" (ligar/desligar) com suporte aos 4 modelos de custo:
+/// 1) Dreno de Mana/Energia por segundo (fixo ou crescente até um teto);
+/// 2) Dreno de Vida por segundo (fixo ou crescente até um teto);
+/// 3) Sacrifício/Reserva de Vida Máxima enquanto ativa (restaurada ao desligar);
+/// 4) Sacrifício/Reserva de Mana/Energia Máxima enquanto ativa (restaurada ao desligar).
+/// </summary>
+public sealed record AnimeSustainedToggleSpec(
+    double ResourceDrainPerSecond = 0.0,
+    double ResourceDrainRampPerSecond = 0.0,
+    double MaxResourceDrainPerSecond = 0.0,
+    int TriggerExtraResourceCost = 0,
+    double HpDrainPerSecond = 0.0,
+    double HpDrainRampPerSecond = 0.0,
+    double MaxHpDrainPerSecond = 0.0,
+    int MinHpFloor = 1,
+    double ReservedMaxHpPercent = 0.0,
+    int ReservedMaxHpFlat = 0,
+    double ReservedMaxResourcePercent = 0.0,
+    int ReservedMaxResourceFlat = 0,
+    int ToggleOffCooldownMs = 1500,
+    int PostDeactivateExhaustMs = 0);
+
+/// <summary>
 /// Coreografia multi-fase 100% orientada a dados que governa como a skill se comporta
 /// tick-a-tick no servidor 20 Hz e como seus efeitos 2D HD são orquestrados no cliente.
 /// </summary>
@@ -104,7 +127,8 @@ public sealed record SkillChoreographySpec(
     IReadOnlyList<ChoreographyStepSpec>? Steps = null,
     AnimeDomainBehaviorSpec? DomainBehavior = null,
     AnimeTetherBehaviorSpec? TetherBehavior = null,
-    AnimePersistentAuraSpec? PersistentAura = null);
+    AnimePersistentAuraSpec? PersistentAura = null,
+    AnimeSustainedToggleSpec? SustainedToggle = null);
 
 public sealed record VfxManifestAssetEntry(
     string AssetId,

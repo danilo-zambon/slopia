@@ -10,9 +10,9 @@
         "tileMaskId":  null,
         "rangeSqm":  0,
         "requiresLineOfSight":  false,
-        "cooldownMs":  4000,
+        "cooldownMs":  2000,
         "castTimeMs":  0,
-        "resourceCost":  18,
+        "resourceCost":  12,
         "hpPercentCost":  0,
         "conditions":  [
 
@@ -68,8 +68,14 @@
                                                     "auraAssetId":  "vfx_infinity_dome",
                                                     "durationMs":  12000,
                                                     "grantsInfinityBarrier":  true,
-                                                    "energyDrainPerSecond":  2
-                                                }
+                                                    "energyDrainPerSecond":  6
+                                                },
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  6,
+                                                     "resourceDrainRampPerSecond":  2,
+                                                     "maxResourceDrainPerSecond":  26,
+                                                     "toggleOffCooldownMs":  2000
+                                                 }
                          }
     },
     {

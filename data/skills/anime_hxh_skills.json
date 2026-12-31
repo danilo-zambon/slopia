@@ -486,9 +486,9 @@
         "tileMaskId":  null,
         "rangeSqm":  0,
         "requiresLineOfSight":  false,
-        "cooldownMs":  24000,
+        "cooldownMs":  3000,
         "castTimeMs":  0,
-        "resourceCost":  45,
+        "resourceCost":  18,
         "hpPercentCost":  0,
         "conditions":  [
 
@@ -555,7 +555,14 @@
                                                     "speedMultiplier":  1.65,
                                                     "outputDamageMultiplier":  1.25,
                                                     "counterVfxAssetId":  "vfx_whirlwind_counter"
-                                                }
+                                                },
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  12,
+                                                     "resourceDrainRampPerSecond":  1.5,
+                                                     "maxResourceDrainPerSecond":  24,
+                                                     "triggerExtraResourceCost":  6,
+                                                     "toggleOffCooldownMs":  3000
+                                                 }
                          }
     },
     {

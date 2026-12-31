@@ -208,6 +208,8 @@ public sealed record SpatialSkillDefinition(
     }
 
     public bool IsPassiveActivation => GetPrimaryTriggerKind() != SkillTriggerKind.OnManualCast;
+
+    public bool IsSustainedToggle => Choreography?.SustainedToggle is not null;
 }
 
 /// <summary>

@@ -1977,13 +1977,29 @@ public sealed class SlopiaRealtimeGame : Game
             var boundKey = b.BoundKey != Keys.None ? b.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
             var keyLabel = TibiaClientHudState.FormatKeyLabel(boundKey);
 
+            var isToggleOn = false;
             if (b.Kind == HotbarSlotKind.Skill && _hud.Content.Skills.TryGetValue(b.TargetId, out var sk))
             {
-                var cdRem = Math.Max(0.0, _hud.SkillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
-                var exRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
-                waitSec = Math.Max(waitSec, Math.Max(cdRem, exRem));
+                isToggleOn = _hud.ActiveToggleSkillIds.Contains(sk.Id);
+                var cdRem = isToggleOn ? 0.0 : Math.Max(0.0, _hud.SkillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
+                var exRem = isToggleOn ? 0.0 : Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
+                waitSec = isToggleOn ? 0.0 : Math.Max(waitSec, Math.Max(cdRem, exRem));
                 var armed = _hud.ArmedCrosshairSkillId == sk.Id;
-                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: false, highlightBorder: armed ? new Color(64, 235, 255) : (waitSec > 0 ? new Color(185, 70, 70) : null));
+
+                Color? borderCol;
+                if (isToggleOn)
+                {
+                    var pulse = (float)(0.5 + 0.5 * Math.Sin(_nowSec * 6.0));
+                    borderCol = Color.Lerp(new Color(64, 240, 215), new Color(255, 224, 96), pulse);
+                }
+                else
+                {
+                    borderCol = armed ? new Color(64, 235, 255) : (waitSec > 0 ? new Color(185, 70, 70) : null);
+                }
+
+                TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: false, highlightBorder: borderCol);
+                if (isToggleOn)
+                    sb.Draw(sprites.WhitePixel, new Rectangle(slotRect.X + 2, slotRect.Y + 2, slotRect.Width - 4, slotRect.Height - 4), new Color(36, 190, 175, 48));
 
                 var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
                 sb.Draw(vfxSheet, new Rectangle(bx + 4, by + 4, 34, 34), vfxSrc0, waitSec > 0 ? new Color(145, 145, 155) : Color.White);
@@ -2010,8 +2026,8 @@ public sealed class SlopiaRealtimeGame : Game
 
             if (label.Length > 10) label = label[..10];
             var textX = b.Kind == HotbarSlotKind.Empty ? bx + 8 : bx + 44;
-            font.DrawOutlined(sb, $"[{keyLabel}]", textX, by + 8, new Color(255, 224, 140), scale: 1);
-            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, textX, by + 28, waitSec > 0.05 ? new Color(255, 120, 120) : (b.Kind == HotbarSlotKind.Empty ? new Color(135, 145, 165) : Color.White), scale: 1);
+            font.DrawOutlined(sb, isToggleOn ? $"[{keyLabel}] ON" : $"[{keyLabel}]", textX, by + 8, isToggleOn ? new Color(110, 255, 190) : new Color(255, 224, 140), scale: 1);
+            font.DrawOutlined(sb, waitSec > 0.05 ? $"{waitSec:F1}s" : label, textX, by + 28, waitSec > 0.05 ? new Color(255, 120, 120) : (isToggleOn ? new Color(220, 255, 245) : (b.Kind == HotbarSlotKind.Empty ? new Color(135, 145, 165) : Color.White)), scale: 1);
         }
     }
 

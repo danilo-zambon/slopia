@@ -395,6 +395,36 @@ public static class SkillTreePresentationHelper
         if (trigger != SkillTriggerKind.OnManualCast)
             return $"PASSIVA ({TranslateTrigger(trigger)}) | Recarga int.: {cdSec:F1}s";
 
+        if (skill.Choreography?.SustainedToggle is { } tog)
+        {
+            var costs = new List<string>();
+            if (tog.ResourceDrainPerSecond > 0)
+            {
+                costs.Add(tog.ResourceDrainRampPerSecond > 0 && tog.MaxResourceDrainPerSecond > tog.ResourceDrainPerSecond
+                    ? $"{tog.ResourceDrainPerSecond:0.#}->{tog.MaxResourceDrainPerSecond:0.#} Fluxo/s"
+                    : $"{tog.ResourceDrainPerSecond:0.#} Fluxo/s");
+            }
+            if (tog.TriggerExtraResourceCost > 0)
+                costs.Add($"+{tog.TriggerExtraResourceCost}/proc");
+            if (tog.HpDrainPerSecond > 0)
+            {
+                costs.Add(tog.HpDrainRampPerSecond > 0 && tog.MaxHpDrainPerSecond > tog.HpDrainPerSecond
+                    ? $"{tog.HpDrainPerSecond:0.#}->{tog.MaxHpDrainPerSecond:0.#} HP/s"
+                    : $"{tog.HpDrainPerSecond:0.#} HP/s");
+            }
+            if (tog.ReservedMaxHpPercent > 0)
+                costs.Add($"-{Math.Round(tog.ReservedMaxHpPercent * 100)}% HP Max");
+            else if (tog.ReservedMaxHpFlat > 0)
+                costs.Add($"-{tog.ReservedMaxHpFlat} HP Max");
+            if (tog.ReservedMaxResourcePercent > 0)
+                costs.Add($"-{Math.Round(tog.ReservedMaxResourcePercent * 100)}% Fluxo Max");
+            else if (tog.ReservedMaxResourceFlat > 0)
+                costs.Add($"-{tog.ReservedMaxResourceFlat} Fluxo Max");
+
+            var costStr = costs.Count > 0 ? string.Join(" | ", costs) : $"{skill.ResourceCost} Fluxo";
+            return $"ATIVA PASSIVA (Ligar/Desligar) | {costStr} | CD off: {tog.ToggleOffCooldownMs / 1000.0:F1}s";
+        }
+
         var rangeText = skill.Targeting == SpatialTargetingMode.Self ? "Proprio" : $"{Math.Max(1, skill.RangeSqm)} SQM";
         return $"Alcance: {rangeText} | Custo: {skill.ResourceCost} Fluxo | Recarga: {cdSec:F1}s";
     }

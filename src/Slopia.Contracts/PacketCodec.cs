@@ -574,6 +574,13 @@ public static class PacketCodec
                 WriteBool(w, p.HasAfterimageTrail);
                 WriteBool(w, p.HasInfinityBarrier);
                 WriteBool(w, p.InZoneState);
+                var toggles = p.ActiveToggleSkillIds;
+                WriteInt32(w, toggles?.Count ?? 0);
+                if (toggles is not null)
+                {
+                    foreach (var tid in toggles)
+                        WriteString(w, tid ?? string.Empty);
+                }
                 break;
 
             case CinematicImpactEventPacket p:
@@ -1156,6 +1163,12 @@ public static class PacketCodec
                 var after = r.ReadBool();
                 var inf = r.ReadBool();
                 var zone = r.ReadBool();
+                var tCount = r.ReadInt32();
+                if (tCount < 0 || tCount > 16)
+                    throw new InvalidDataException($"Quantidade inválida de skills toggle ativas: {tCount}");
+                var toggles = new List<string>(tCount);
+                for (var i = 0; i < tCount; i++)
+                    toggles.Add(r.ReadString());
                 return new ActorAuraAndChannelSyncPacket(
                     eid,
                     string.IsNullOrEmpty(chSkill) ? null : chSkill,
@@ -1164,7 +1177,8 @@ public static class PacketCodec
                     auras,
                     after,
                     inf,
-                    zone);
+                    zone,
+                    toggles);
             }
 
             case PacketOpcode.CinematicImpactEvent:

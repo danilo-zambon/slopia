@@ -208,6 +208,18 @@ public static class PowerIndexCalculator
             }
         }
 
+        if (ch.SustainedToggle is { } tog)
+        {
+            var upkeepBonus =
+                Math.Min(0.45, (tog.ResourceDrainPerSecond + (tog.ResourceDrainRampPerSecond * 2.0)) * 0.015) +
+                Math.Min(0.55, (tog.HpDrainPerSecond + (tog.HpDrainRampPerSecond * 2.0)) * 0.025) +
+                (tog.TriggerExtraResourceCost > 0 ? 0.08 : 0.0) +
+                (tog.ReservedMaxHpPercent * 0.90) +
+                (tog.ReservedMaxResourcePercent * 0.65);
+            cBonus += upkeepBonus;
+            cCount += 1;
+        }
+
         return (score, cBonus, cCount, maxCc);
     }
 

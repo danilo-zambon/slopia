@@ -1554,6 +1554,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
             return;
 
+        // Skills "ativas passivas" (Ligar/Desligar): se já estiver LIGADA, clicar novamente DESLIGA imediatamente (mesmo em PZ ou sob GCD)!
+        if (TryDeactivateSustainedToggleIfActive(actor, skill, content, outbox))
+            return;
+
         // Skills internas de monstros jamais podem ser conjuradas por jogadores humanos
         if (skill.Scope == SkillScope.Monster && IsHumanPlayer(actor))
             return;
@@ -1656,6 +1660,10 @@ public sealed partial class AuthoritativeWorldLoop
 
         // Canalização real (castTimeMs > 0) para skills com coreografia de anime antes de disparar o efeito!
         if (!bypassCastChannel && TryBeginAnimeCastChannel(actor, body, skill, cast, content, outbox))
+            return;
+
+        // Ativação de skill "ativa passiva" (Ligar/Desligar) com manutenção contínua e/ou reserva de HP/Mana Máximos
+        if (skill.IsSustainedToggle && TryActivateSustainedToggle(actor, body, skill, content, outbox))
             return;
 
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
@@ -3620,6 +3628,9 @@ public sealed partial class AuthoritativeWorldLoop
         }
         victim.Level = newLevel;
         victim.Xp = newXp;
+        // Desliga todas as skills toggle ativas antes de recalcular vida/mana máximas no respawn!
+        DeactivateAllSustainedToggles(victim, contentOnDeath, outbox);
+
         victim.ForbidSelfHealFromVow = false;
         victim.ForbidSelfHealFromVowUntilTick = 0;
         RecalculateEquipmentBonuses(victim, contentOnDeath);
@@ -3779,9 +3790,11 @@ public sealed partial class AuthoritativeWorldLoop
 
             var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
-            var hpRegen = inPz ? 8 : 2;
+            var hpRegen = HasActiveHpDrainingToggle(actor) ? 0 : (inPz ? 8 : 2);
             var baseResRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
-            var resRegen = CurrentTick < actor.PowerNullifiedUntilTick ? 0 : (inPz ? baseResRegen + 5 : baseResRegen);
+            var resRegen = (CurrentTick < actor.PowerNullifiedUntilTick || HasActiveResourceDrainingToggle(actor))
+                ? 0
+                : (inPz ? baseResRegen + 5 : baseResRegen);
 
             StepEnergySystemsPerSecond(actor, _contentStore.Current, outbox);
 

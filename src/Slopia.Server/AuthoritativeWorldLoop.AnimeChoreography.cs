@@ -20,6 +20,27 @@ public sealed partial class LiveActorState
     public string? ActivePersistentAuraAssetId { get; set; }
     public ulong ActivePersistentAuraUntilTick { get; set; }
     public string? GodspeedCounterVfxAssetId { get; set; }
+    public Dictionary<string, ActiveSustainedToggleState> ActiveSustainedToggles { get; } = new(StringComparer.Ordinal);
+}
+
+public sealed class ActiveSustainedToggleState
+{
+    public required string SkillId { get; init; }
+    public required string ExhaustGroupId { get; init; }
+    public required AnimeSustainedToggleSpec Spec { get; init; }
+    public AnimePersistentAuraSpec? AuraSpec { get; init; }
+    public required ulong ActivatedAtTick { get; init; }
+    public required ulong NextUpkeepTick { get; set; }
+    public int ReservedMaxHpApplied { get; set; }
+    public int ReservedMaxResourceApplied { get; set; }
+    public bool GrantsInfinityBarrier { get; init; }
+    public bool GrantsGodspeedWhirlwind { get; init; }
+    public bool GrantsAfterimageTrail { get; init; }
+    public bool GrantsZoneState { get; init; }
+    public double SpeedMultiplier { get; init; } = 1.0;
+    public double OutputDamageMultiplier { get; init; } = 1.0;
+    public string? AuraAssetId { get; init; }
+    public string? CounterVfxAssetId { get; init; }
 }
 
 public sealed class ActiveAnimeCastChannel
@@ -204,6 +225,357 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool IsActorLockedByStationaryChannel(LiveActorState actor) =>
         actor.ActiveChannel is { CanMoveWhileChanneling: false };
+
+    public static bool HasActiveResourceDrainingToggle(LiveActorState actor)
+    {
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (st.Spec.ResourceDrainPerSecond > 0 || st.Spec.ResourceDrainRampPerSecond > 0)
+                return true;
+        }
+        return false;
+    }
+
+    public static bool HasActiveHpDrainingToggle(LiveActorState actor)
+    {
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (st.Spec.HpDrainPerSecond > 0 || st.Spec.HpDrainRampPerSecond > 0)
+                return true;
+        }
+        return false;
+    }
+
+    private bool TryDeactivateSustainedToggleIfActive(
+        LiveActorState actor,
+        SpatialSkillDefinition skill,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (!skill.IsSustainedToggle || !actor.ActiveSustainedToggles.ContainsKey(skill.Id))
+            return false;
+
+        DeactivateSustainedToggle(actor, skill.Id, reason: "desativada", content, outbox, applyOffCooldown: true);
+        return true;
+    }
+
+    private bool TryActivateSustainedToggle(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        SpatialSkillDefinition skill,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        var toggleSpec = skill.Choreography?.SustainedToggle;
+        if (toggleSpec is null)
+            return false;
+
+        if (actor.ActiveSustainedToggles.ContainsKey(skill.Id))
+        {
+            DeactivateSustainedToggle(actor, skill.Id, reason: "desativada", content, outbox, applyOffCooldown: true);
+            return true;
+        }
+
+        // Verifica se há vida/mana suficiente para a reserva permanente enquanto ativa
+        var reqHpReserve = Math.Max(0, toggleSpec.ReservedMaxHpFlat + (int)Math.Round(actor.MaxHp * toggleSpec.ReservedMaxHpPercent));
+        var reqMpReserve = Math.Max(0, toggleSpec.ReservedMaxResourceFlat + (int)Math.Round(actor.MaxPrimaryResource * toggleSpec.ReservedMaxResourcePercent));
+        var appliedHpReserve = Math.Min(reqHpReserve, Math.Max(0, actor.MaxHp - 50));
+        var appliedMpReserve = Math.Min(reqMpReserve, Math.Max(0, actor.MaxPrimaryResource - 10));
+
+        if (reqHpReserve > 0 && appliedHpReserve < reqHpReserve)
+        {
+            if (IsHumanPlayer(actor))
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Vida maxima insuficiente para reservar esta tecnica.")));
+            return true;
+        }
+        if (reqMpReserve > 0 && appliedMpReserve < reqMpReserve)
+        {
+            if (IsHumanPlayer(actor))
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Energia maxima insuficiente para reservar esta tecnica.")));
+            return true;
+        }
+
+        // Deduz custo inicial de ativação e aplica reservas de HP/Mana Máximos
+        actor.PrimaryResource = Math.Max(0, actor.PrimaryResource - skill.ResourceCost);
+        if (appliedHpReserve > 0)
+        {
+            actor.MaxHp -= appliedHpReserve;
+            actor.Hp = Math.Min(actor.Hp, actor.MaxHp);
+        }
+        if (appliedMpReserve > 0)
+        {
+            actor.MaxPrimaryResource -= appliedMpReserve;
+            actor.PrimaryResource = Math.Min(actor.PrimaryResource, actor.MaxPrimaryResource);
+        }
+
+        var aura = skill.Choreography?.PersistentAura;
+        var primaryStep = skill.Choreography?.Steps?.FirstOrDefault();
+        var grantsInf = (aura?.GrantsInfinityBarrier ?? false) || primaryStep?.Kind == ChoreographyStepKind.ToggleAsymptoticBarrier;
+        var grantsGod = (aura?.GrantsWhirlwindCounter ?? false) || primaryStep?.Kind == ChoreographyStepKind.ToggleGodspeedWhirlwind;
+        var grantsAfter = (aura?.GrantsAfterimageTrail ?? false) || grantsGod;
+        var grantsZone = aura?.GrantsZoneState ?? false;
+
+        var state = new ActiveSustainedToggleState
+        {
+            SkillId = skill.Id,
+            ExhaustGroupId = skill.ExhaustGroupId,
+            Spec = toggleSpec,
+            AuraSpec = aura,
+            ActivatedAtTick = CurrentTick,
+            NextUpkeepTick = CurrentTick + SimClock.TickRateHz, // 1º dreno após 1.0s
+            ReservedMaxHpApplied = appliedHpReserve,
+            ReservedMaxResourceApplied = appliedMpReserve,
+            GrantsInfinityBarrier = grantsInf,
+            GrantsGodspeedWhirlwind = grantsGod,
+            GrantsAfterimageTrail = grantsAfter,
+            GrantsZoneState = grantsZone,
+            SpeedMultiplier = aura?.SpeedMultiplier ?? 1.0,
+            OutputDamageMultiplier = aura?.OutputDamageMultiplier ?? 1.0,
+            AuraAssetId = aura?.AuraAssetId ?? primaryStep?.VfxAssetId ?? skill.Visual.VfxAssetId,
+            CounterVfxAssetId = aura?.CounterVfxAssetId ?? primaryStep?.SecondaryVfxAssetId ?? "vfx_whirlwind_counter"
+        };
+
+        actor.ActiveSustainedToggles[skill.Id] = state;
+        RecomputeSustainedToggleEffects(actor);
+
+        // GCD curto apenas para evitar duplo clique no mesmo tick; recarga maior só ocorre ao DESLIGAR!
+        var gcdTicks = SimClock.MsToTicks(Math.Max(200, content.CombatRules.GlobalCooldownMs));
+        actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
+
+        if (primaryStep is not null)
+        {
+            if (primaryStep.HitstopMs > 0 || primaryStep.FlashMode != ScreenFlashMode.None || primaryStep.CameraShakePx > 0)
+            {
+                BroadcastToAoiPlayers(
+                    body.Position,
+                    new CinematicImpactEventPacket(
+                        body.Position,
+                        primaryStep.HitstopMs,
+                        primaryStep.FlashMode,
+                        primaryStep.FlashDurationMs,
+                        primaryStep.CameraShakePx,
+                        primaryStep.CameraShakeDurationMs),
+                    outbox);
+            }
+            EmitCinematicVfx(skill.Id, primaryStep, body.Position, body.Position, actor.EntityId, 14, 0f, outbox);
+        }
+
+        if (IsHumanPlayer(actor))
+        {
+            var skillName = content.Glossary.Resolve(skill.NameKey);
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"{skillName}: ATIVADA.")));
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new VitalsAndCooldownDeltaPacket(
+                    actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource,
+                    null, 0, null, 0)));
+        }
+
+        BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
+        return true;
+    }
+
+    private void DeactivateSustainedToggle(
+        LiveActorState actor,
+        string skillId,
+        string reason,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox,
+        bool applyOffCooldown)
+    {
+        if (!actor.ActiveSustainedToggles.Remove(skillId, out var st))
+            return;
+
+        // Restaura integralmente HP Máximo e Mana Máxima reservados enquanto a skill estava ligada
+        if (st.ReservedMaxHpApplied > 0)
+            actor.MaxHp += st.ReservedMaxHpApplied;
+        if (st.ReservedMaxResourceApplied > 0)
+            actor.MaxPrimaryResource += st.ReservedMaxResourceApplied;
+
+        RecomputeSustainedToggleEffects(actor);
+
+        ushort offCdTicks = 0;
+        if (applyOffCooldown && st.Spec.ToggleOffCooldownMs > 0)
+        {
+            offCdTicks = SimClock.MsToTicks(st.Spec.ToggleOffCooldownMs);
+            actor.SkillCooldownUntilTick[skillId] = CurrentTick + offCdTicks;
+        }
+
+        if (st.Spec.PostDeactivateExhaustMs > 0)
+        {
+            actor.ActiveSpeedEffectMultiplier = 0.60;
+            actor.ActiveSpeedEffectUntilTick = CurrentTick + SimClock.MsToTicks(st.Spec.PostDeactivateExhaustMs);
+        }
+
+        if (IsHumanPlayer(actor))
+        {
+            var skillName = content.Skills.TryGetValue(skillId, out var sk) ? content.Glossary.Resolve(sk.NameKey) : skillId;
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"{skillName}: {reason}.")));
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new VitalsAndCooldownDeltaPacket(
+                    actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource,
+                    null, 0, offCdTicks > 0 ? skillId : null, offCdTicks)));
+        }
+
+        if (_grid.GetEntity(actor.EntityId) is { } posBody)
+            BroadcastActorAuraAndChannelState(actor, posBody.Position, outbox);
+    }
+
+    private void DeactivateAllSustainedToggles(
+        LiveActorState actor,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (actor.ActiveSustainedToggles.Count == 0)
+            return;
+        foreach (var sid in actor.ActiveSustainedToggles.Keys.ToList())
+            DeactivateSustainedToggle(actor, sid, reason: "desativada", content, outbox, applyOffCooldown: false);
+    }
+
+    private void RecomputeSustainedToggleEffects(LiveActorState actor)
+    {
+        const ulong SustainedLeaseTicks = 40; // renovado continuamente a cada segundo enquanto ativa
+        var anyInf = false;
+        var anyGod = false;
+        var anyZone = false;
+        var maxSpd = 1.0;
+        var maxDmg = 1.0;
+        string? counterVfx = null;
+
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (st.GrantsInfinityBarrier) anyInf = true;
+            if (st.GrantsGodspeedWhirlwind)
+            {
+                anyGod = true;
+                counterVfx ??= st.CounterVfxAssetId;
+            }
+            if (st.GrantsZoneState) anyZone = true;
+            if (st.SpeedMultiplier > maxSpd) maxSpd = st.SpeedMultiplier;
+            if (st.OutputDamageMultiplier > maxDmg) maxDmg = st.OutputDamageMultiplier;
+        }
+
+        if (anyInf)
+            actor.InfinityBarrierUntilTick = Math.Max(actor.InfinityBarrierUntilTick, CurrentTick + SustainedLeaseTicks);
+        else
+            actor.InfinityBarrierUntilTick = 0;
+
+        if (anyGod)
+        {
+            actor.GodspeedUntilTick = Math.Max(actor.GodspeedUntilTick, CurrentTick + SustainedLeaseTicks);
+            actor.GodspeedCounterVfxAssetId = counterVfx ?? "vfx_whirlwind_counter";
+        }
+        else
+        {
+            actor.GodspeedUntilTick = 0;
+        }
+
+        if (anyZone)
+            actor.AnimeZoneUntilTick = Math.Max(actor.AnimeZoneUntilTick, CurrentTick + SustainedLeaseTicks);
+
+        if (maxSpd > 1.0)
+        {
+            actor.ActiveSpeedEffectMultiplier = maxSpd;
+            actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + SustainedLeaseTicks);
+        }
+        else if (actor.ActiveSpeedEffectMultiplier > 1.0 && actor.ActiveSpeedEffectUntilTick <= CurrentTick + SustainedLeaseTicks)
+        {
+            actor.ActiveSpeedEffectMultiplier = 1.0;
+            actor.ActiveSpeedEffectUntilTick = 0;
+        }
+
+        if (maxDmg > 1.0)
+        {
+            actor.AnimeOutputDamageMultiplier = maxDmg;
+            actor.AnimeOutputDamageMultiplierUntilTick = Math.Max(actor.AnimeOutputDamageMultiplierUntilTick, CurrentTick + SustainedLeaseTicks);
+        }
+        else if (actor.AnimeOutputDamageMultiplier > 1.0 && actor.AnimeOutputDamageMultiplierUntilTick <= CurrentTick + SustainedLeaseTicks)
+        {
+            actor.AnimeOutputDamageMultiplier = 1.0;
+            actor.AnimeOutputDamageMultiplierUntilTick = 0;
+        }
+    }
+
+    private void StepSustainedTogglesForActor(
+        LiveActorState actor,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (actor.ActiveSustainedToggles.Count == 0)
+            return;
+
+        if (actor.Hp <= 0)
+        {
+            DeactivateAllSustainedToggles(actor, content, outbox);
+            return;
+        }
+
+        var vitalsDirty = false;
+        List<(string SkillId, string Reason)>? toDeactivate = null;
+
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (CurrentTick < st.NextUpkeepTick)
+                continue;
+
+            st.NextUpkeepTick = CurrentTick + SimClock.TickRateHz;
+            var elapsedSeconds = Math.Max(0.0, (CurrentTick - st.ActivatedAtTick - SimClock.TickRateHz) / (double)SimClock.TickRateHz);
+
+            // 1. Dreno de Mana/Energia por segundo (fixo ou crescente até o teto)
+            if (st.Spec.ResourceDrainPerSecond > 0 || st.Spec.ResourceDrainRampPerSecond > 0)
+            {
+                var rawMp = st.Spec.ResourceDrainPerSecond + (st.Spec.ResourceDrainRampPerSecond * elapsedSeconds);
+                if (st.Spec.MaxResourceDrainPerSecond > 0)
+                    rawMp = Math.Min(rawMp, st.Spec.MaxResourceDrainPerSecond);
+                var mpDrain = Math.Max(1, (int)Math.Round(rawMp));
+                if (actor.PrimaryResource < mpDrain)
+                {
+                    toDeactivate ??= [];
+                    toDeactivate.Add((st.SkillId, "desativada por falta de energia"));
+                    continue;
+                }
+                actor.PrimaryResource -= mpDrain;
+                vitalsDirty = true;
+            }
+
+            // 2. Dreno de Vida por segundo (fixo ou crescente até o teto)
+            if (st.Spec.HpDrainPerSecond > 0 || st.Spec.HpDrainRampPerSecond > 0)
+            {
+                var rawHp = st.Spec.HpDrainPerSecond + (st.Spec.HpDrainRampPerSecond * elapsedSeconds);
+                if (st.Spec.MaxHpDrainPerSecond > 0)
+                    rawHp = Math.Min(rawHp, st.Spec.MaxHpDrainPerSecond);
+                var hpDrain = Math.Max(1, (int)Math.Round(rawHp));
+                var minFloor = Math.Max(1, st.Spec.MinHpFloor);
+                if (actor.Hp - hpDrain < minFloor)
+                {
+                    toDeactivate ??= [];
+                    toDeactivate.Add((st.SkillId, "desativada (vida no limite minimo)"));
+                    continue;
+                }
+                actor.Hp -= hpDrain;
+                vitalsDirty = true;
+            }
+        }
+
+        if (toDeactivate is not null)
+        {
+            foreach (var (sid, reason) in toDeactivate)
+                DeactivateSustainedToggle(actor, sid, reason, content, outbox, applyOffCooldown: true);
+        }
+
+        if (actor.ActiveSustainedToggles.Count > 0)
+            RecomputeSustainedToggleEffects(actor);
+
+        if (vitalsDirty && IsHumanPlayer(actor))
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new VitalsAndCooldownDeltaPacket(
+                    actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource,
+                    null, 0, null, 0)));
+        }
+    }
 
     /// <summary>
     /// Executa todos os passos coreográficos de anime quando a skill (instantânea ou pós-canalização) dispara.
@@ -693,8 +1065,11 @@ public sealed partial class AuthoritativeWorldLoop
                 }
             }
 
-            // Dreno suave da Barreira do Infinito + expiração de formas/auras
-            if (CurrentTick < actor.InfinityBarrierUntilTick && CurrentTick % SimClock.TickRateHz == 0)
+            // Manutenção por segundo das skills "ativas passivas" (Ligar/Desligar — 4 modelos de custo)
+            StepSustainedTogglesForActor(actor, content, outbox);
+
+            // Dreno legado (fallback caso uma skill sem SustainedToggle use InfinityBarrier temporária)
+            if (actor.ActiveSustainedToggles.Count == 0 && CurrentTick < actor.InfinityBarrierUntilTick && CurrentTick % SimClock.TickRateHz == 0)
             {
                 var drain = Math.Max(1, actor.InfinityEnergyDrainPerSec);
                 if (actor.PrimaryResource >= drain)
@@ -1067,6 +1442,26 @@ public sealed partial class AuthoritativeWorldLoop
             defBody.Position.IsSameFloor(atkBody.Position) &&
             defBody.Position.ChebyshevDistance2D(atkBody.Position) <= 2)
         {
+            // Se ativado via Toggle com TriggerExtraResourceCost, cobra o custo extra de energia pelo contra-ataque
+            var godToggle = defender.ActiveSustainedToggles.Values.FirstOrDefault(t => t.GrantsGodspeedWhirlwind);
+            if (godToggle is not null && godToggle.Spec.TriggerExtraResourceCost > 0)
+            {
+                if (defender.PrimaryResource < godToggle.Spec.TriggerExtraResourceCost)
+                {
+                    DeactivateSustainedToggle(defender, godToggle.SkillId, "desativada por falta de energia no contra-ataque", _contentStore.Current, outbox, applyOffCooldown: true);
+                    return false;
+                }
+                defender.PrimaryResource -= godToggle.Spec.TriggerExtraResourceCost;
+                if (IsHumanPlayer(defender))
+                {
+                    outbox.Add(new OutboundEnvelope(
+                        defender.EntityId,
+                        new VitalsAndCooldownDeltaPacket(
+                            defender.EntityId, defender.Hp, defender.MaxHp, defender.PrimaryResource, defender.MaxPrimaryResource,
+                            null, 0, null, 0)));
+                }
+            }
+
             defender.WhirlwindCounterIcdUntilTick = CurrentTick + 15; // 0.75s ICD
             var counterDmg = ComputeChoreoDamage(defender, 1.85);
             ApplyDamage(defender, attacker, counterDmg, DamageElement.Voltaic, outbox, allowParry: false);
@@ -1346,10 +1741,19 @@ public sealed partial class AuthoritativeWorldLoop
     private void BroadcastActorAuraAndChannelState(LiveActorState actor, TileCoord pos, List<OutboundEnvelope> outbox)
     {
         var auras = new List<string>();
-        if (CurrentTick < actor.ActivePersistentAuraUntilTick && !string.IsNullOrWhiteSpace(actor.ActivePersistentAuraAssetId))
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(st.AuraAssetId) && !auras.Contains(st.AuraAssetId))
+                auras.Add(st.AuraAssetId);
+        }
+        if (CurrentTick < actor.ActivePersistentAuraUntilTick && !string.IsNullOrWhiteSpace(actor.ActivePersistentAuraAssetId) && !auras.Contains(actor.ActivePersistentAuraAssetId))
             auras.Add(actor.ActivePersistentAuraAssetId);
         if (CurrentTick < actor.GodspeedUntilTick && !auras.Contains("vfx_godspeed_aura"))
             auras.Add("vfx_godspeed_aura");
+
+        var activeToggles = actor.ActiveSustainedToggles.Count > 0
+            ? actor.ActiveSustainedToggles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()
+            : null;
 
         var ch = actor.ActiveChannel;
         var prog = 0f;
@@ -1364,9 +1768,10 @@ public sealed partial class AuthoritativeWorldLoop
                 prog,
                 ch?.ChannelVfxAssetId,
                 auras,
-                HasAfterimageTrail: CurrentTick < actor.GodspeedUntilTick,
-                HasInfinityBarrier: CurrentTick < actor.InfinityBarrierUntilTick,
-                InZoneState: CurrentTick < actor.AnimeZoneUntilTick),
+                HasAfterimageTrail: CurrentTick < actor.GodspeedUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsAfterimageTrail),
+                HasInfinityBarrier: CurrentTick < actor.InfinityBarrierUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsInfinityBarrier),
+                InZoneState: CurrentTick < actor.AnimeZoneUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsZoneState),
+                ActiveToggleSkillIds: activeToggles),
             outbox);
     }
 

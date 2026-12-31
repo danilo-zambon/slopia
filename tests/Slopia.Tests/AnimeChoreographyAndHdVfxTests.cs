@@ -290,6 +290,139 @@ public sealed class AnimeChoreographyAndHdVfxTests
         caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
         var godEvents = loop.StepSingleTick();
-        Assert.Contains(godEvents, e => e.Packet is ActorAuraAndChannelSyncPacket aa && aa.HasAfterimageTrail);
+        Assert.Contains(godEvents, e => e.Packet is ActorAuraAndChannelSyncPacket aa && aa.HasAfterimageTrail && aa.ActiveToggleSkillIds != null && aa.ActiveToggleSkillIds.Contains("relampago_velocidade_divina"));
+    }
+
+    [Fact]
+    public void SustainedToggleSkills_SupportRampingManaDrain_HpDrain_MaxHpAndMaxManaReservation_ToggleOnOff_AndHudSync()
+    {
+        var (loop, caster, target) = CreateArenaWorld();
+        var content = ContentBundleCompiler.LoadFromDirectory(DataDir);
+        var hud = new Slopia.Client.UI.TibiaClientHudState(content);
+        hud.ApplyServerPacket(new EnterWorldPacket(caster.EntityId, 1, 20, new TileCoord(0, 0, 0), content.ContentHash), 0.0);
+
+        // 1. Infinito do Gojo: liga no 1º uso, drena mana progressivamente (6 -> 8 -> 10 ... até teto 26/s), desliga no 2º uso!
+        caster.PrimaryResource = 500;
+        caster.MaxPrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("infinito_barreira_assintotica", GridDirection.East, 0, null));
+        var onEvents = loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("infinito_barreira_assintotica"));
+        Assert.Equal(488, caster.PrimaryResource); // 500 - 12 (custo inicial)
+
+        foreach (var e in onEvents.Where(x => x.TargetEntityId == caster.EntityId))
+            hud.ApplyServerPacket(e.Packet, 0.1);
+        Assert.Contains("infinito_barreira_assintotica", hud.ActiveToggleSkillIds);
+
+        // Após 1s (20 ticks): drena 6 MP (488 -> 482)
+        for (var t = 0; t < 20; t++) loop.StepSingleTick();
+        Assert.Equal(482, caster.PrimaryResource);
+
+        // Após +1s (20 ticks): rampa +2/s -> drena 8 MP (482 -> 474)
+        for (var t = 0; t < 20; t++) loop.StepSingleTick();
+        Assert.Equal(474, caster.PrimaryResource);
+
+        // Após +1s (20 ticks): rampa +2/s -> drena 10 MP (474 -> 464)
+        for (var t = 0; t < 20; t++) loop.StepSingleTick();
+        Assert.Equal(464, caster.PrimaryResource);
+
+        // 2º uso desliga IMEDIATAMENTE e aplica recarga pós-desligamento + limpa badge ON no HUD!
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("infinito_barreira_assintotica", GridDirection.East, 0, null));
+        var offEvents = loop.StepSingleTick();
+        Assert.False(caster.ActiveSustainedToggles.ContainsKey("infinito_barreira_assintotica"));
+        Assert.True(caster.SkillCooldownUntilTick.TryGetValue("infinito_barreira_assintotica", out var offCd) && offCd > loop.CurrentTick);
+        foreach (var e in offEvents.Where(x => x.TargetEntityId == caster.EntityId))
+            hud.ApplyServerPacket(e.Packet, 3.2);
+        Assert.DoesNotContain("infinito_barreira_assintotica", hud.ActiveToggleSkillIds);
+
+        // Auto-desliga quando a mana acaba!
+        caster.SkillCooldownUntilTick.Clear();
+        caster.GlobalCooldownUntilTick = 0;
+        caster.PrimaryResource = 15; // paga 12 de ativação -> sobra 3 (< 6 do 1º segundo)
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("infinito_barreira_assintotica", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("infinito_barreira_assintotica"));
+        for (var t = 0; t < 22; t++) loop.StepSingleTick();
+        Assert.False(caster.ActiveSustainedToggles.ContainsKey("infinito_barreira_assintotica"));
+
+        // 2. Killua Velocidade Relâmpago: liga/desliga + cobra +6 MP extras quando Redemoinho contra-ataca!
+        caster.SkillCooldownUntilTick.Clear();
+        caster.GlobalCooldownUntilTick = 0;
+        caster.PrimaryResource = 200;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("relampago_velocidade_divina"));
+        Assert.True(caster.ActiveSpeedEffectMultiplier >= 1.6);
+        var mpAfterGodOn = caster.PrimaryResource;
+
+        // Inimigo ataca adjacente -> Redemoinho dispara e cobra +6 MP extras!
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(1, 0, 0));
+        target.LockedTargetEntityId = caster.EntityId;
+        target.NextAutoAttackTick = 0;
+        var targetHpBeforeCounter = target.Hp;
+        for (var t = 0; t < 12; t++) loop.StepSingleTick();
+        Assert.True(target.Hp < targetHpBeforeCounter, "Redemoinho deve contra-atacar o inimigo adjacente.");
+        Assert.True(caster.PrimaryResource <= mpAfterGodOn - 6, $"Esperado consumo de +6 MP no contra-ataque (antes={mpAfterGodOn}, depois={caster.PrimaryResource}).");
+
+        // Desliga Velocidade Relâmpago -> velocidade volta ao normal (1.0)
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.False(caster.ActiveSustainedToggles.ContainsKey("relampago_velocidade_divina"));
+        Assert.Equal(1.0, caster.ActiveSpeedEffectMultiplier);
+
+        // 3. Motor completo de 4 custos: HP/s crescente + Reserva de 25% HP Máximo + Reserva de 30% Mana Máxima (restaurados ao desligar!)
+        var basePayload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var template = basePayload.Skills.First(s => s.Id == "infinito_barreira_assintotica");
+        var bloodReserveToggle = template with
+        {
+            Id = "test_blood_and_mana_reserve_toggle",
+            ResourceCost = 0,
+            Visual = template.Visual with { Archetype = ProceduralVfxArchetype.ShadowTendrils, PrimaryColorHex = "#AA1155", Seed = 995511 },
+            Choreography = template.Choreography! with
+            {
+                SustainedToggle = new AnimeSustainedToggleSpec(
+                    HpDrainPerSecond: 10,
+                    HpDrainRampPerSecond: 5,
+                    MaxHpDrainPerSecond: 30,
+                    MinHpFloor: 100,
+                    ReservedMaxHpPercent: 0.25,
+                    ReservedMaxResourcePercent: 0.30,
+                    ToggleOffCooldownMs: 1000)
+            }
+        };
+        var testContent = ContentBundleCompiler.BuildImmutableSnapshot(
+            basePayload with { Skills = [.. basePayload.Skills, bloodReserveToggle] }, "toggle_4modes", 1);
+        var loop2 = new AuthoritativeWorldLoop(new HotReloadContentStore(testContent)) { EnforceTreeSkillUnlock = false };
+        var hero2 = new LiveActorState
+        {
+            EntityId = 500,
+            CharacterId = "h_toggle4",
+            Name = "ToggleTester",
+            Hp = 1000,
+            MaxHp = 1000,
+            PrimaryResource = 400,
+            MaxPrimaryResource = 400
+        };
+        loop2.TrySpawnActor(hero2, new TileCoord(10, 10, 0));
+
+        // Liga: reserva 25% de 1000 HP (=250 -> MaxHp=750) e 30% de 400 MP (=120 -> MaxMP=280)!
+        loop2.EnqueueIntent(hero2.EntityId, new UseSkillIntentPacket(bloodReserveToggle.Id, GridDirection.South, 0, null));
+        loop2.StepSingleTick();
+        Assert.Equal(750, hero2.MaxHp);
+        Assert.Equal(750, hero2.Hp);
+        Assert.Equal(280, hero2.MaxPrimaryResource);
+        Assert.Equal(280, hero2.PrimaryResource);
+
+        // Após 1s: drena 10 HP (750 -> 740); após +1s: drena 15 HP (740 -> 725)!
+        for (var t = 0; t < 20; t++) loop2.StepSingleTick();
+        Assert.Equal(740, hero2.Hp);
+        for (var t = 0; t < 20; t++) loop2.StepSingleTick();
+        Assert.Equal(725, hero2.Hp);
+
+        // Desliga: restaura EXATAMENTE MaxHp=1000 e MaxPrimaryResource=400!
+        loop2.EnqueueIntent(hero2.EntityId, new UseSkillIntentPacket(bloodReserveToggle.Id, GridDirection.South, 0, null));
+        loop2.StepSingleTick();
+        Assert.Equal(1000, hero2.MaxHp);
+        Assert.Equal(400, hero2.MaxPrimaryResource);
+        Assert.Equal(725, hero2.Hp);
     }
 }

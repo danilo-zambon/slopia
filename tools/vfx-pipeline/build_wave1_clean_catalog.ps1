@@ -78,9 +78,9 @@ $jjkSkills = @(
         tileMaskId = $null
         rangeSqm = 0
         requiresLineOfSight = $false
-        cooldownMs = 4000
+        cooldownMs = 2000
         castTimeMs = 0
-        resourceCost = 18
+        resourceCost = 12
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
@@ -107,7 +107,13 @@ $jjkSkills = @(
                 auraAssetId = "vfx_infinity_dome"
                 durationMs = 12000
                 grantsInfinityBarrier = $true
-                energyDrainPerSecond = 2
+                energyDrainPerSecond = 6
+            }
+            sustainedToggle = [ordered]@{
+                resourceDrainPerSecond = 6.0
+                resourceDrainRampPerSecond = 2.0
+                maxResourceDrainPerSecond = 26.0
+                toggleOffCooldownMs = 2000
             }
         }
     },
@@ -993,9 +999,9 @@ $hxhSkills = @(
         tileMaskId = $null
         rangeSqm = 0
         requiresLineOfSight = $false
-        cooldownMs = 24000
+        cooldownMs = 3000
         castTimeMs = 0
-        resourceCost = 45
+        resourceCost = 18
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
@@ -1033,6 +1039,13 @@ $hxhSkills = @(
                 speedMultiplier = 1.65
                 outputDamageMultiplier = 1.25
                 counterVfxAssetId = "vfx_whirlwind_counter"
+            }
+            sustainedToggle = [ordered]@{
+                resourceDrainPerSecond = 12.0
+                resourceDrainRampPerSecond = 1.5
+                maxResourceDrainPerSecond = 24.0
+                triggerExtraResourceCost = 6
+                toggleOffCooldownMs = 3000
             }
         }
     },
@@ -1505,7 +1518,7 @@ $coreStrings = [ordered]@{
 
     # 22 Skills Ultra-Fieis
     "skill.infinito_barreira_assintotica.name" = "Barreira do Infinito"
-    "skill.infinito_barreira_assintotica.desc" = "Ativa campo espacial que divide a distancia ao infinito: desacelera e detem projeteis e golpes antes de tocarem voce."
+    "skill.infinito_barreira_assintotica.desc" = "Ativa Passiva (Ligar/Desligar): cria a barreira assintotica que desacelera e bloqueia projeteis e golpes nao-dominio enquanto ligada. Consome 6 Fluxo/s no inicio, subindo +2/s ate 26/s (desliga ao clicar novamente ou ao acabar a energia)."
     "skill.infinito_lapso_azul.name"           = "Lapso: Singularidade Azul"
     "skill.infinito_lapso_azul.desc"           = "Cria um vacuo gravitacional azul que puxa continuamente inimigos em raio 3 para o centro esmagando-os por 2 segundos."
     "skill.infinito_reversao_vermelho.name"    = "Reversao: Repulsao Carmesim"
@@ -1545,7 +1558,7 @@ $coreStrings = [ordered]@{
     "skill.relampago_raio_celeste.name"        = "Raio Celeste"
     "skill.relampago_raio_celeste.desc"        = "Convoca um relampago vertical colossal caindo do ceu sobre a area 3x3 com flash branco-azul e paralisia."
     "skill.relampago_velocidade_divina.name"   = "Velocidade Relampago"
-    "skill.relampago_velocidade_divina.desc"   = "Aura eletrica com pos-imagens em alta velocidade e Redemoinho: contra-ataca automaticamente qualquer inimigo que atacar ou se aproximar."
+    "skill.relampago_velocidade_divina.desc"   = "Ativa Passiva (Ligar/Desligar): envolve o corpo em carga eletrica com +65% velocidade, pos-imagens e Redemoinho (contra-ataque automatico). Consome 12 Fluxo/s (subindo +1,5/s ate 24/s) e +6 Fluxo a cada contra-ataque."
 
     "skill.elastico_goma_adesiva.name"         = "Fio Elastico Adesivo"
     "skill.elastico_goma_adesiva.desc"         = "1o uso fixa fio rosa elastico visivel no inimigo; 2o uso contrai o fio puxando o alvo violentamente com impacto e atordoamento."

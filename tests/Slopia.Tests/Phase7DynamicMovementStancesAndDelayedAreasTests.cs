@@ -178,7 +178,7 @@ public sealed class Phase7DynamicMovementStancesAndDelayedAreasTests
         _ = loop.StepSingleTick();
 
         Assert.False(hero.SkillCooldownUntilTick.ContainsKey("divergente_impacto_duplo"));
-        Assert.True(hero.SkillCooldownUntilTick.ContainsKey("infinito_barreira_assintotica"));
+        Assert.True(hero.ActiveSustainedToggles.ContainsKey("infinito_barreira_assintotica"));
 
         // Avança 20 ticks e aciona grupo 'special' (infinito_reversao_vermelho)
         for (var i = 0; i < 20; i++) _ = loop.StepSingleTick();

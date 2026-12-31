@@ -662,7 +662,8 @@ public sealed record ActorAuraAndChannelSyncPacket(
     IReadOnlyList<string> ActiveAuraAssetIds,
     bool HasAfterimageTrail,
     bool HasInfinityBarrier,
-    bool InZoneState) : IWirePacket
+    bool InZoneState,
+    IReadOnlyList<string>? ActiveToggleSkillIds = null) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.ActorAuraAndChannelSync;
 }

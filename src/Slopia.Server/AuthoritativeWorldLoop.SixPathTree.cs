@@ -461,6 +461,8 @@ public sealed partial class AuthoritativeWorldLoop
                     continue;
                 if (skill.IsPassiveActivation)
                     continue;
+                if (skill.IsSustainedToggle && actor.ActiveSustainedToggles.ContainsKey(skill.Id))
+                    continue;
                 if (SkillKillSwitch.IsSkillDisabled(skill.Id))
                     continue;
                 if (actor.RestrictCastToOverrideBar && actor.ActiveOverrideSkillIds.Count > 0 && !actor.ActiveOverrideSkillIds.Contains(skill.Id))

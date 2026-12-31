@@ -279,6 +279,7 @@ public sealed class TibiaClientHudState
     public List<ActiveDomainWireEntry> ActiveDomains { get; } = [];
     public List<ActiveTetherWireEntry> ActiveTethers { get; } = [];
     public Dictionary<ulong, ClientActorAuraState> ActorAuras { get; } = [];
+    public HashSet<string> ActiveToggleSkillIds { get; } = new(StringComparer.Ordinal);
     public Dictionary<ulong, List<EntityAfterimageSample>> EntityAfterimages { get; } = [];
     public ScreenFlashMode ActiveScreenFlashMode { get; private set; } = ScreenFlashMode.None;
     public double ActiveScreenFlashUntilSec { get; private set; }
@@ -987,6 +988,15 @@ public sealed class TibiaClientHudState
                 break;
 
             case ActorAuraAndChannelSyncPacket auraSync:
+                if (auraSync.EntityId == SelfEntityId)
+                {
+                    ActiveToggleSkillIds.Clear();
+                    if (auraSync.ActiveToggleSkillIds is not null)
+                    {
+                        foreach (var tid in auraSync.ActiveToggleSkillIds)
+                            ActiveToggleSkillIds.Add(tid);
+                    }
+                }
                 if (string.IsNullOrEmpty(auraSync.ChannelSkillId) &&
                     auraSync.ActiveAuraAssetIds.Count == 0 &&
                     !auraSync.HasAfterimageTrail &&
@@ -1037,6 +1047,7 @@ public sealed class TibiaClientHudState
                 if (died.EntityId == SelfEntityId)
                 {
                     LockedTargetId = 0;
+                    ActiveToggleSkillIds.Clear();
                     PushLog(2, $"Você caiu em combate para {ResolveDisplayName(died.KillerNameOrKey)} e retornou ao Templo.", new Color(255, 110, 110));
                 }
                 break;
