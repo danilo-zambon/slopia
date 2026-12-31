@@ -50,11 +50,7 @@ public sealed partial class AuthoritativeWorldLoop
     private void ApplyAggregatedVocationAndTreeStats(LiveActorState actor, ImmutableWorldContent content)
     {
         var attrs = actor.AllocatedAttributes;
-        var attrHp = attrs.Fortitude * 25;
-        var attrDef = (attrs.Fortitude * 2) + attrs.Agility;
-        var attrEnergy = attrs.Focus * 15;
-        var attrAtk = (attrs.Might * 4) + (attrs.Precision * 2);
-        var attrAgi = attrs.Agility;
+        var bonuses = AttributeScalingEngine.Compute(attrs, content.AttributeRules);
 
         var hasUzu = CurrentTick < actor.UzumakiStatsBuffUntilTick;
         var uzuHp = hasUzu ? actor.UzumakiAbsorbedMaxHpBonus : 0;
@@ -68,12 +64,23 @@ public sealed partial class AuthoritativeWorldLoop
         var uzuCdr = hasUzu ? actor.UzumakiAbsorbedCooldownReductionMs : 0;
         var uzuRegen = hasUzu ? actor.UzumakiAbsorbedEnergyRegenBonus : 0;
 
+        // Isolamento estrito 1-para-1: cada atributo altera EXCLUSIVAMENTE o seu único status correspondente!
         actor.Might = attrs.Might + uzuMight;
-        actor.Agility = attrAgi + actor.EquippedBonusAgility + uzuAgi;
-        actor.AttributeDamageMultiplierBonus = (attrs.Might * 0.01) + (attrs.Focus * 0.02) + uzuDmgMult;
-        actor.AttributeCooldownReductionMs = (attrs.Willpower * 15) + uzuCdr;
-        actor.AttributeCritChanceBonus = Math.Min(0.65, (attrs.Precision * 0.015) + uzuCrit);
-        actor.AttributeEnergyRegenBonus = attrs.Willpower + uzuRegen;
+        actor.Agility = attrs.Agility + actor.EquippedBonusAgility + uzuAgi;
+        actor.AttributeDamageMultiplierBonus = bonuses.SkillPowerBonus + uzuDmgMult;
+        actor.AttributeCooldownReductionMs = uzuCdr;
+        actor.AttributeCooldownReductionRatio = bonuses.CooldownReductionRatio;
+        actor.AttributeCritChanceBonus = Math.Min(0.85, bonuses.CritChanceBonus + uzuCrit);
+        actor.AttributeCritDamageBonus = bonuses.CritDamageBonus;
+        actor.AttributeEnergyRegenBonus = bonuses.EnergyRegenPerSecBonus + uzuRegen;
+        actor.AttributeHpRegenBonus = bonuses.HpRegenPerSecBonus;
+        actor.AttributeAttackSpeedBonus = bonuses.AttackSpeedBonus;
+        actor.AttributeMoveSpeedBonus = bonuses.MoveSpeedBonus;
+        actor.AttributeLifestealRatio = bonuses.LifestealRatio;
+        actor.AttributeTenacityRatio = bonuses.TenacityRatio;
+        actor.AttributeDefensePenetrationRatio = bonuses.DefensePenetrationRatio;
+        actor.AttributeSummonPowerBonus = bonuses.SummonPowerBonus;
+        actor.AttributeEvasionChance = bonuses.EvasionChance;
 
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
             return;
@@ -87,12 +94,13 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AssembledTree,
             actor.AllocatedTreeNodes);
 
-        actor.MaxHp = stats.MaxHp + attrHp + actor.EquippedBonusMaxHp + uzuHp;
+        actor.MaxHp = stats.MaxHp + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
-        actor.MaxPrimaryResource = stats.MaxEnergy + attrEnergy + uzuMp;
+        actor.MaxPrimaryResource = stats.MaxEnergy + bonuses.MaxEnergyBonus + uzuMp;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
-        actor.BaseAttackPower = stats.AttackPower + attrAtk + actor.EquippedBonusAttack + uzuAtk;
-        actor.BaseDefense = stats.Defense + attrDef + actor.EquippedBonusDefense + uzuDef;
+        actor.BaseAttackPower = stats.AttackPower + bonuses.AttackBonus + actor.EquippedBonusAttack + uzuAtk;
+        actor.BaseDefense = stats.Defense + bonuses.PhysicalDefenseRawBonus + actor.EquippedBonusDefense + uzuDef;
+        actor.BaseMagicDefense = stats.Defense + bonuses.MagicResistRawBonus + actor.EquippedBonusDefense + uzuDef;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
 
@@ -131,12 +139,31 @@ public sealed partial class AuthoritativeWorldLoop
 
     public CharacterAttributesSyncPacket BuildAttributesSyncPacket(LiveActorState actor)
     {
+        var content = _contentStore.Current;
         var attrs = actor.AllocatedAttributes;
+        var attrRules = content.AttributeRules;
         var earnedLevel = Math.Max(actor.Level, actor.HighestLevelReached);
-        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(earnedLevel, _contentStore.Current.TreeRules);
-        var totalCritPermille = (int)Math.Round(Math.Clamp(0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.0, 0.90) * 1000.0);
+        var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(earnedLevel, content.TreeRules);
+        var totalCritPermille = (int)Math.Round(Math.Clamp(0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.0, 0.95) * 1000.0);
         var totalCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
         var totalRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
+        var physMitPermille = (int)Math.Round(AttributeScalingEngine.ComputeLolMitigationRatio(actor.BaseDefense, attrRules.ArmorHalfPointK) * 1000.0);
+        var effectiveMr = actor.BaseMagicDefense > 0 ? actor.BaseMagicDefense : actor.BaseDefense;
+        var magicMitPermille = (int)Math.Round(AttributeScalingEngine.ComputeLolMitigationRatio(effectiveMr, attrRules.MagicResistHalfPointK) * 1000.0);
+        var critDmgPct = (int)Math.Round((1.50 + Math.Max(0.0, actor.AttributeCritDamageBonus)) * 100.0);
+        var cdrPermille = (int)Math.Round(Math.Clamp(actor.AttributeCooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78) * 1000.0);
+        var hpRegenPerSec = 2 + Math.Max(0, actor.AttributeHpRegenBonus);
+        var asBonusPermille = (int)Math.Round(actor.AttributeAttackSpeedBonus * 1000.0);
+        var effAutoTicks = ComputeEffectiveAutoAttackIntervalTicks(actor);
+        var effAutoMs = effAutoTicks * SimClock.TickDurationMs;
+        var rawAgi = Math.Max(0, actor.Agility) * attrRules.MoveSpeedRawPerPoint;
+        var moveBonusPermille = (int)Math.Round(AttributeScalingEngine.ComputeHyperbolicRate(rawAgi, attrRules.MoveSpeedMaxBonus, attrRules.MoveSpeedHalfPointK) * 1000.0);
+        var skillPowerPermille = (int)Math.Round(actor.AttributeDamageMultiplierBonus * 1000.0);
+        var lifestealPermille = (int)Math.Round(Math.Clamp(actor.AttributeLifestealRatio + actor.TreeEffects.LifestealRatio, 0.0, 0.50) * 1000.0);
+        var tenacityPermille = (int)Math.Round(actor.AttributeTenacityRatio * 1000.0);
+        var penPermille = (int)Math.Round(actor.AttributeDefensePenetrationRatio * 1000.0);
+        var sumPowPermille = (int)Math.Round(actor.AttributeSummonPowerBonus * 1000.0);
+        var evasionPermille = (int)Math.Round(actor.AttributeEvasionChance * 1000.0);
 
         return new CharacterAttributesSyncPacket(
             actor.Level,
@@ -152,7 +179,62 @@ public sealed partial class AuthoritativeWorldLoop
             actor.BaseDefense,
             totalCritPermille,
             totalCdrMs,
-            totalRegen);
+            totalRegen,
+            DefensePoints: attrs.Defense,
+            MaxEnergyPoints: attrs.MaxEnergy,
+            CooldownHastePoints: attrs.CooldownHaste,
+            AttackSpeedPoints: attrs.AttackSpeed,
+            VitalRegenPoints: attrs.VitalRegen,
+            CritDamagePoints: attrs.CritDamage,
+            MagicResistPoints: attrs.MagicResist,
+            LifestealPoints: attrs.Lifesteal,
+            TenacityPoints: attrs.Tenacity,
+            DefensePenetrationPoints: attrs.DefensePenetration,
+            SummonPowerPoints: attrs.SummonPower,
+            EvasionPoints: attrs.Evasion,
+            PhysicalMitigationPermille: physMitPermille,
+            MagicDefense: effectiveMr,
+            MagicMitigationPermille: magicMitPermille,
+            CritDamagePercent: critDmgPct,
+            CooldownReductionPermille: cdrPermille,
+            HpRegenPerSec: hpRegenPerSec,
+            AttackSpeedBonusPermille: asBonusPermille,
+            EffectiveAutoAttackMs: effAutoMs,
+            MoveSpeedBonusPermille: moveBonusPermille,
+            SkillPowerBonusPermille: skillPowerPermille,
+            LifestealPermille: lifestealPermille,
+            TenacityPermille: tenacityPermille,
+            DefensePenetrationPermille: penPermille,
+            SummonPowerBonusPermille: sumPowPermille,
+            EvasionPermille: evasionPermille);
+    }
+
+    private static ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
+    {
+        if (actor.AttributeAttackSpeedBonus <= 0.0)
+            return Math.Max((ushort)6, actor.AutoAttackIntervalTicks);
+        var scaled = (int)Math.Round(actor.AutoAttackIntervalTicks / (1.0 + actor.AttributeAttackSpeedBonus));
+        return (ushort)Math.Clamp(scaled, 6, ushort.MaxValue);
+    }
+
+    private static ulong ApplyTenacityToCcTicks(LiveActorState target, ulong rawTicks)
+    {
+        if (rawTicks <= 2 || target.AttributeTenacityRatio <= 0.0)
+            return rawTicks;
+        var mult = Math.Clamp(1.0 - target.AttributeTenacityRatio, 0.25, 1.0);
+        return Math.Max(2UL, (ulong)Math.Round(rawTicks * mult));
+    }
+
+    private void ApplyOwnerSummonPowerBonus(LiveActorState summon)
+    {
+        if (!summon.IsSummon || summon.OwnerEntityId == 0)
+            return;
+        if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner) || owner.AttributeSummonPowerBonus <= 0.0)
+            return;
+        var mult = 1.0 + owner.AttributeSummonPowerBonus;
+        summon.MaxHp = Math.Max(1, (int)Math.Round(summon.MaxHp * mult));
+        summon.Hp = summon.MaxHp;
+        summon.BaseAttackPower = Math.Max(1, (int)Math.Round(summon.BaseAttackPower * mult));
     }
 
     private void EmitCharacterAttributesSync(LiveActorState actor, List<OutboundEnvelope> outbox)
@@ -181,7 +263,9 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         var toSpend = Math.Min(amount, available);
+        var prevBonuses = AttributeScalingEngine.Compute(actor.AllocatedAttributes, content.AttributeRules);
         actor.AllocatedAttributes = actor.AllocatedAttributes.WithAdded(attr, toSpend);
+        var nextBonuses = AttributeScalingEngine.Compute(actor.AllocatedAttributes, content.AttributeRules);
 
         if (actor.AssembledTree is not null && content.Vocations.ContainsKey(actor.VocationId))
         {
@@ -189,16 +273,14 @@ public sealed partial class AuthoritativeWorldLoop
         }
         else
         {
-            // Fallback para atores sem árvore montada
-            var prevHp = actor.MaxHp;
-            var prevRes = actor.MaxPrimaryResource;
-            if (attr == StatAttribute.Fortitude) { actor.MaxHp += 25 * toSpend; actor.BaseDefense += 2 * toSpend; }
-            else if (attr == StatAttribute.Focus) { actor.MaxPrimaryResource += 15 * toSpend; }
-            else if (attr == StatAttribute.Might) { actor.BaseAttackPower += 4 * toSpend; }
-            else if (attr == StatAttribute.Agility) { actor.Agility += toSpend; actor.BaseDefense += toSpend; }
-            else if (attr == StatAttribute.Precision) { actor.BaseAttackPower += 2 * toSpend; }
-            actor.Hp = Math.Min(actor.MaxHp, actor.Hp + Math.Max(0, actor.MaxHp - prevHp));
-            actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + Math.Max(0, actor.MaxPrimaryResource - prevRes));
+            // Fallback estritamente 1-para-1 para atores sem árvore montada
+            actor.MaxHp = Math.Max(1, actor.MaxHp + (nextBonuses.MaxHpBonus - prevBonuses.MaxHpBonus));
+            actor.Hp = Math.Clamp(actor.Hp + Math.Max(0, nextBonuses.MaxHpBonus - prevBonuses.MaxHpBonus), 1, actor.MaxHp);
+            actor.MaxPrimaryResource = Math.Max(1, actor.MaxPrimaryResource + (nextBonuses.MaxEnergyBonus - prevBonuses.MaxEnergyBonus));
+            actor.PrimaryResource = Math.Clamp(actor.PrimaryResource + Math.Max(0, nextBonuses.MaxEnergyBonus - prevBonuses.MaxEnergyBonus), 0, actor.MaxPrimaryResource);
+            actor.BaseAttackPower = Math.Max(1, actor.BaseAttackPower + (nextBonuses.AttackBonus - prevBonuses.AttackBonus));
+            actor.BaseDefense = Math.Max(0, actor.BaseDefense + (nextBonuses.PhysicalDefenseRawBonus - prevBonuses.PhysicalDefenseRawBonus));
+            actor.BaseMagicDefense = Math.Max(0, actor.BaseMagicDefense + (nextBonuses.MagicResistRawBonus - prevBonuses.MagicResistRawBonus));
             ApplyAggregatedVocationAndTreeStats(actor, content);
         }
 

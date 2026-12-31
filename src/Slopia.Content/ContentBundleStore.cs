@@ -49,6 +49,7 @@ public sealed class ImmutableWorldContent
     public GradesAndMissionsCatalogDefinition GradesAndMissions { get; }
     public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
     public WorldGenV2CatalogDefinition WorldGenV2 { get; }
+    public AttributeScalingRulesDefinition AttributeRules { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -87,7 +88,8 @@ public sealed class ImmutableWorldContent
         OriginsAndClansCatalogDefinition? originsAndClans = null,
         GradesAndMissionsCatalogDefinition? gradesAndMissions = null,
         CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null,
-        WorldGenV2CatalogDefinition? worldGenV2 = null)
+        WorldGenV2CatalogDefinition? worldGenV2 = null,
+        AttributeScalingRulesDefinition? attributeRules = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -126,6 +128,7 @@ public sealed class ImmutableWorldContent
         GradesAndMissions = gradesAndMissions ?? GradesAndMissionsCatalogDefinition.CreateDefault();
         CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
         WorldGenV2 = worldGenV2 ?? WorldGenV2CatalogDefinition.CreateDefault();
+        AttributeRules = attributeRules ?? new AttributeScalingRulesDefinition();
     }
 }
 
@@ -165,7 +168,8 @@ public sealed record PackedBundlePayload(
     OriginsAndClansCatalogDefinition? OriginsAndClans = null,
     GradesAndMissionsCatalogDefinition? GradesAndMissions = null,
     CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null,
-    WorldGenV2CatalogDefinition? WorldGenV2 = null);
+    WorldGenV2CatalogDefinition? WorldGenV2 = null,
+    AttributeScalingRulesDefinition? AttributeRules = null);
 
 public static class ContentBundleCompiler
 {
@@ -246,6 +250,10 @@ public static class ContentBundleCompiler
         var treeRules = File.Exists(treeRulesPath)
             ? ReadJsonRequired<CharacterTreeRulesDefinition>(treeRulesPath)
             : new CharacterTreeRulesDefinition();
+        var attributeRulesPath = Path.Combine(dataRootDir, "balance", "attribute_rules.json");
+        var attributeRules = File.Exists(attributeRulesPath)
+            ? ReadJsonRequired<AttributeScalingRulesDefinition>(attributeRulesPath)
+            : new AttributeScalingRulesDefinition();
         var itemSkillRulesPath = Path.Combine(dataRootDir, "balance", "item_skill_rules.json");
         var itemSkillRules = File.Exists(itemSkillRulesPath)
             ? ReadJsonRequired<ItemSkillRulesDefinition>(itemSkillRulesPath)
@@ -320,7 +328,8 @@ public static class ContentBundleCompiler
             originsAndClans,
             gradesAndMissions,
             cursesAndBestiary,
-            worldGenV2);
+            worldGenV2,
+            attributeRules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -492,7 +501,8 @@ public static class ContentBundleCompiler
             payload.OriginsAndClans,
             payload.GradesAndMissions,
             payload.CursesAndBestiary,
-            payload.WorldGenV2);
+            payload.WorldGenV2,
+            payload.AttributeRules);
     }
 
     private static T ReadJsonRequired<T>(string path)

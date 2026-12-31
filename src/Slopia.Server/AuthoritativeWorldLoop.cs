@@ -113,8 +113,19 @@ public sealed partial class LiveActorState
     public AggregatedTreeMechanicalEffects TreeEffects { get; set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     public double AttributeDamageMultiplierBonus { get; set; }
     public int AttributeCooldownReductionMs { get; set; }
+    public double AttributeCooldownReductionRatio { get; set; }
     public double AttributeCritChanceBonus { get; set; }
+    public double AttributeCritDamageBonus { get; set; }
     public int AttributeEnergyRegenBonus { get; set; }
+    public int AttributeHpRegenBonus { get; set; }
+    public double AttributeAttackSpeedBonus { get; set; }
+    public double AttributeMoveSpeedBonus { get; set; }
+    public int BaseMagicDefense { get; set; }
+    public double AttributeLifestealRatio { get; set; }
+    public double AttributeTenacityRatio { get; set; }
+    public double AttributeDefensePenetrationRatio { get; set; }
+    public double AttributeSummonPowerBonus { get; set; }
+    public double AttributeEvasionChance { get; set; }
     public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
     public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
@@ -377,10 +388,14 @@ public sealed partial class AuthoritativeWorldLoop
             _actors[actor.EntityId] = actor;
             if (actor.IsAdminAccount)
                 EnforceAdminPrivileges(actor, _contentStore.Current);
-            if (actor.IsSummon && actor.NextAutoAttackTick == 0)
-                actor.NextAutoAttackTick = CurrentTick + 6;
-            if (actor.IsSummon && actor.GlobalCooldownUntilTick == 0)
-                actor.GlobalCooldownUntilTick = CurrentTick + 6;
+            if (actor.IsSummon)
+            {
+                ApplyOwnerSummonPowerBonus(actor);
+                if (actor.NextAutoAttackTick == 0)
+                    actor.NextAutoAttackTick = CurrentTick + 6;
+                if (actor.GlobalCooldownUntilTick == 0)
+                    actor.GlobalCooldownUntilTick = CurrentTick + 6;
+            }
 
             if (IsHumanPlayer(actor) &&
                 (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled ||
@@ -977,9 +992,12 @@ public sealed partial class AuthoritativeWorldLoop
             actor.ActiveSpeedEffectMultiplier = 1.0;
 
         // Mantém SpeedMultiplier = 1.0 para personagens Nv.1 com Agility=0 sem efeito ativo (preservando invariantes base),
-        // e escala dinamicamente com Agility, Nível (quando Agility > 0) e efeitos Haste/Slow!
-        var statFactor = 1.0 + (actor.Agility * rules.AgilitySpeedBonusPerPoint)
-            + (actor.Agility > 0 ? Math.Max(0, actor.Level - 1) * rules.LevelSpeedBonusPerLevel : 0.0);
+        // e escala dinamicamente via curva hiperbólica estilo LoL para Agility + contribuição limitada de Nível e Haste/Slow!
+        var attrRules = _contentStore.Current.AttributeRules;
+        var rawAgi = Math.Max(0, actor.Agility) * attrRules.MoveSpeedRawPerPoint;
+        var agiBonus = AttributeScalingEngine.ComputeHyperbolicRate(rawAgi, attrRules.MoveSpeedMaxBonus, attrRules.MoveSpeedHalfPointK);
+        var lvBonus = actor.Agility > 0 ? Math.Min(0.45, Math.Max(0, actor.Level - 1) * rules.LevelSpeedBonusPerLevel) : 0.0;
+        var statFactor = 1.0 + agiBonus + lvBonus;
 
         body.SpeedMultiplier = Math.Clamp(statFactor * actor.ActiveSpeedEffectMultiplier, 0.25, 4.0);
     }
@@ -1580,8 +1598,9 @@ public sealed partial class AuthoritativeWorldLoop
 
             if (trap.RootTicks > 0 && CurrentTick >= stepper.CcDiminishingImmunityUntilTick)
             {
-                stepper.MovementLockedUntilTick = Math.Max(stepper.MovementLockedUntilTick, CurrentTick + trap.RootTicks);
-                stepper.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(trap.RootTicks * 2);
+                var effRoot = ApplyTenacityToCcTicks(stepper, trap.RootTicks);
+                stepper.MovementLockedUntilTick = Math.Max(stepper.MovementLockedUntilTick, CurrentTick + effRoot);
+                stepper.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(effRoot * 2);
             }
 
             var owner = _actors.GetValueOrDefault(trap.OwnerEntityId) ?? stepper;
@@ -1885,7 +1904,8 @@ public sealed partial class AuthoritativeWorldLoop
         var boundSkillUpgrades = CountAllocatedUpgradesForSkill(actor, skill.Id);
         var flatCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs + (boundSkillUpgrades * 30);
         var baseCdAfterFlat = Math.Max(100, skill.CooldownMs - flatCdrMs);
-        var effectiveCooldownMs = (int)Math.Max(100, Math.Round(baseCdAfterFlat * (1.0 - Math.Clamp(actor.ItemSynergyCooldownReductionRatio, 0.0, 0.45))));
+        var combinedCdrRatio = Math.Clamp(actor.AttributeCooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78);
+        var effectiveCooldownMs = (int)Math.Max(100, Math.Round(baseCdAfterFlat * (1.0 - combinedCdrRatio)));
         var cooldownTicks = SimClock.MsToTicks(effectiveCooldownMs);
         var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
 
@@ -2227,8 +2247,9 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         if (CurrentTick < victim.CcDiminishingImmunityUntilTick)
                             continue;
-                        victim.MovementLockedUntilTick = Math.Max(victim.MovementLockedUntilTick, CurrentTick + ccTicks);
-                        victim.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(ccTicks * 2);
+                        var effCc = ApplyTenacityToCcTicks(victim, ccTicks);
+                        victim.MovementLockedUntilTick = Math.Max(victim.MovementLockedUntilTick, CurrentTick + effCc);
+                        victim.CcDiminishingImmunityUntilTick = CurrentTick + (ulong)(effCc * 2);
                     }
                     break;
                 }
@@ -3262,7 +3283,8 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             aBody.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - aBody.Position.X, tBody.Position.Y - aBody.Position.Y, aBody.Facing);
-            attacker.NextAutoAttackTick = CurrentTick + Math.Max((ushort)6, attacker.AutoAttackIntervalTicks);
+            var effectiveAutoTicks = ComputeEffectiveAutoAttackIntervalTicks(attacker);
+            attacker.NextAutoAttackTick = CurrentTick + effectiveAutoTicks;
             NotifyTargetActionPerformed(attacker, WatchedTargetActionKind.Attack, _contentStore.Current, outbox);
 
             if (dist > 1)
@@ -3368,13 +3390,27 @@ public sealed partial class AuthoritativeWorldLoop
                 return;
         }
 
+        // Esquiva (Evasion) — chance assintótica estilo LoL; NUNCA anula Sure-Hit de Domínios nem auto-dano!
+        if (!isDomainSureHit && attacker.EntityId != target.EntityId && target.AttributeEvasionChance > 0.0 &&
+            _rng.NextDouble01() < Math.Clamp(target.AttributeEvasionChance, 0.0, 0.60))
+        {
+            var dodgePos = _grid.GetEntity(target.EntityId)?.Position ?? target.HomeSpawn;
+            BroadcastToAoiPlayers(
+                dodgePos,
+                new CombatHitEventPacket(attacker.EntityId, target.EntityId, dodgePos, 0, IsHeal: false, IsCritical: false, (byte)element, target.Hp, target.MaxHp),
+                outbox);
+            if (IsHumanPlayer(target))
+                outbox.Add(new OutboundEnvelope(target.EntityId, new SystemLogMessagePacket(0, "Esquiva!")));
+            return;
+        }
+
         var rules = content.CombatRules;
         var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules) * attacker.OffenseAllocationMultiplier;
         var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules) * target.DefenseAllocationMultiplier;
 
-        var effectiveCritChance = Math.Clamp(0.10 + attacker.AttributeCritChanceBonus + attacker.TreeEffects.CritChanceBonus, 0.05, 0.90);
+        var effectiveCritChance = Math.Clamp(0.10 + attacker.AttributeCritChanceBonus + attacker.TreeEffects.CritChanceBonus, 0.05, 0.95);
         var isCrit = _rng.NextDouble01() < effectiveCritChance;
-        var mult = isCrit ? 1.50 : 1.0;
+        var mult = isCrit ? (1.50 + Math.Max(0.0, attacker.AttributeCritDamageBonus)) : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
         if (TryConsumeWeakSpotMultiplier(target, out var weakSpotMult))
@@ -3399,9 +3435,18 @@ public sealed partial class AuthoritativeWorldLoop
         if (isDomainSureHit && !ApplyDomainCountermeasureToSureHit(target, content, ref rawDamage))
             return;
 
-        var effectiveDefense = (bypassArmorAndShield || bypassShieldsOverride) ? 0.0 : (target.BaseDefense * defenseStanceMult);
+        var isPhysical = element == DamageElement.Physical;
+        var rawDefStat = isPhysical
+            ? target.BaseDefense
+            : (target.BaseMagicDefense > 0 ? target.BaseMagicDefense : (int)Math.Round(target.BaseDefense * 0.85));
+        var penRatio = Math.Clamp(attacker.AttributeDefensePenetrationRatio, 0.0, 0.90);
+        var effectiveDefense = (bypassArmorAndShield || bypassShieldsOverride)
+            ? 0.0
+            : Math.Max(0.0, rawDefStat * defenseStanceMult * (1.0 - penRatio));
         if (target.BodyReinforcementActive && !bypassArmorAndShield && !bypassShieldsOverride)
             effectiveDefense *= 1.0 + content.EnergyCombatSystems.Energy.BodyReinforcementDefenseBonus;
+        var defHalfPointK = isPhysical ? content.AttributeRules.ArmorHalfPointK : content.AttributeRules.MagicResistHalfPointK;
+        var defenseMitigationMult = 1.0 - AttributeScalingEngine.ComputeLolMitigationRatio(effectiveDefense, defHalfPointK);
 
         // Roda Dourada de Adaptação (Mahoraga Summon + Toggle do Megumi): 0% -> 30% -> 60% -> 85% -> 100% IMUNE por elemento/skill + cura 12% HP!
         var wheelMult = ApplyMahoragaWheelAdaptation(attacker, target, element, outbox);
@@ -3438,7 +3483,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (TryApplySpecialCritAndEnergyOutput(attacker, content, ref rawDamage, outbox, isHumanPvp))
             isCrit = true;
-        var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
+        var finalDmg = Math.Max(1, (int)Math.Round(rawDamage * mult * defenseMitigationMult));
 
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
         if (!bypassArmorAndShield && !bypassShieldsOverride && target.EnergyArmorHp > 0 && CurrentTick < target.EnergyArmorUntilTick)
@@ -3461,6 +3506,20 @@ public sealed partial class AuthoritativeWorldLoop
         target.Hp = Math.Max(0, target.Hp - finalDmg);
         if (target.IsTrainingDummy && target.Hp < 250_000)
             target.Hp = target.MaxHp;
+
+        // Roubo de Vida (Vampirismo) dos atributos — cura o atacante proporcionalmente ao dano real causado!
+        if (finalDmg > 0 && attacker.EntityId != target.EntityId && attacker.AttributeLifestealRatio > 0.0 &&
+            attacker.Hp > 0 && attacker.Hp < attacker.MaxHp && !attacker.ForbidSelfHealFromVow)
+        {
+            var leechHp = Math.Max(1, (int)Math.Round(finalDmg * Math.Clamp(attacker.AttributeLifestealRatio, 0.0, 0.50)));
+            attacker.Hp = Math.Min(attacker.MaxHp, attacker.Hp + leechHp);
+            if (IsHumanPlayer(attacker))
+            {
+                outbox.Add(new OutboundEnvelope(
+                    attacker.EntityId,
+                    new VitalsAndCooldownDeltaPacket(attacker.EntityId, attacker.Hp, attacker.MaxHp, attacker.PrimaryResource, attacker.MaxPrimaryResource, null, 0, null, 0)));
+            }
+        }
 
         // Cura Guardada (P03/M026): se liberada e alvo sobreviveu ao hit atômico, regenera imediatamente do reservatório!
         if (target.Hp > 0 && finalDmg > 0 && target.BankedHealReleaseActive && target.BankedHealPool > 0 && !target.ForbidSelfHealFromVow)
@@ -3932,7 +3991,7 @@ public sealed partial class AuthoritativeWorldLoop
 
             var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
             var inPz = _grid.IsProtectionZone(pos);
-            var hpRegen = HasActiveHpDrainingToggle(actor) ? 0 : (inPz ? 8 : 2);
+            var hpRegen = HasActiveHpDrainingToggle(actor) ? 0 : ((inPz ? 8 : 2) + Math.Max(0, actor.AttributeHpRegenBonus));
             var baseResRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
             var resRegen = (CurrentTick < actor.PowerNullifiedUntilTick || HasActiveResourceDrainingToggle(actor))
                 ? 0

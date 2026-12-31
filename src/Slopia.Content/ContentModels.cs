@@ -11,7 +11,19 @@ public enum StatAttribute : byte
     Focus = 2,
     Willpower = 3,
     Agility = 4,
-    Precision = 5
+    Precision = 5,
+    Defense = 6,
+    MaxEnergy = 7,
+    CooldownHaste = 8,
+    AttackSpeed = 9,
+    VitalRegen = 10,
+    CritDamage = 11,
+    MagicResist = 12,
+    Lifesteal = 13,
+    Tenacity = 14,
+    DefensePenetration = 15,
+    SummonPower = 16,
+    Evasion = 17
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

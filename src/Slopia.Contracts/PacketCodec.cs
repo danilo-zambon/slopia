@@ -524,6 +524,33 @@ public static class PacketCodec
                 WriteInt32(w, p.CritChancePermille);
                 WriteInt32(w, p.CooldownReductionMs);
                 WriteInt32(w, p.EnergyRegenPerSec);
+                WriteInt32(w, p.DefensePoints);
+                WriteInt32(w, p.MaxEnergyPoints);
+                WriteInt32(w, p.CooldownHastePoints);
+                WriteInt32(w, p.AttackSpeedPoints);
+                WriteInt32(w, p.VitalRegenPoints);
+                WriteInt32(w, p.CritDamagePoints);
+                WriteInt32(w, p.MagicResistPoints);
+                WriteInt32(w, p.LifestealPoints);
+                WriteInt32(w, p.TenacityPoints);
+                WriteInt32(w, p.DefensePenetrationPoints);
+                WriteInt32(w, p.SummonPowerPoints);
+                WriteInt32(w, p.EvasionPoints);
+                WriteInt32(w, p.PhysicalMitigationPermille);
+                WriteInt32(w, p.MagicDefense);
+                WriteInt32(w, p.MagicMitigationPermille);
+                WriteInt32(w, p.CritDamagePercent);
+                WriteInt32(w, p.CooldownReductionPermille);
+                WriteInt32(w, p.HpRegenPerSec);
+                WriteInt32(w, p.AttackSpeedBonusPermille);
+                WriteInt32(w, p.EffectiveAutoAttackMs);
+                WriteInt32(w, p.MoveSpeedBonusPermille);
+                WriteInt32(w, p.SkillPowerBonusPermille);
+                WriteInt32(w, p.LifestealPermille);
+                WriteInt32(w, p.TenacityPermille);
+                WriteInt32(w, p.DefensePenetrationPermille);
+                WriteInt32(w, p.SummonPowerBonusPermille);
+                WriteInt32(w, p.EvasionPermille);
                 break;
 
             case SkillCinematicVfxPacket p:
@@ -1076,6 +1103,33 @@ public static class PacketCodec
 
             case PacketOpcode.CharacterAttributesSync:
                 return new CharacterAttributesSyncPacket(
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),

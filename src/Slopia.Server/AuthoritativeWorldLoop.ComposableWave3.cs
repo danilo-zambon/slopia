@@ -313,10 +313,14 @@ public sealed partial class AuthoritativeWorldLoop
         if (!_grid.TrySpawnEntity(body))
             return false;
 
-        if (entity.IsSummon && entity.NextAutoAttackTick == 0)
-            entity.NextAutoAttackTick = CurrentTick + 6;
-        if (entity.IsSummon && entity.GlobalCooldownUntilTick == 0)
-            entity.GlobalCooldownUntilTick = CurrentTick + 6;
+        if (entity.IsSummon)
+        {
+            ApplyOwnerSummonPowerBonus(entity);
+            if (entity.NextAutoAttackTick == 0)
+                entity.NextAutoAttackTick = CurrentTick + 6;
+            if (entity.GlobalCooldownUntilTick == 0)
+                entity.GlobalCooldownUntilTick = CurrentTick + 6;
+        }
 
         _actors[entity.EntityId] = entity;
         _aoi.Upsert(entity.EntityId, spawnPos);

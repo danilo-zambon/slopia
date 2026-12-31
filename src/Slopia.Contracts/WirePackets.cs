@@ -524,9 +524,59 @@ public sealed record CharacterAttributesSyncPacket(
     int Defense,
     int CritChancePermille,
     int CooldownReductionMs,
-    int EnergyRegenPerSec) : IWirePacket
+    int EnergyRegenPerSec,
+    int DefensePoints = 0,
+    int MaxEnergyPoints = 0,
+    int CooldownHastePoints = 0,
+    int AttackSpeedPoints = 0,
+    int VitalRegenPoints = 0,
+    int CritDamagePoints = 0,
+    int MagicResistPoints = 0,
+    int LifestealPoints = 0,
+    int TenacityPoints = 0,
+    int DefensePenetrationPoints = 0,
+    int SummonPowerPoints = 0,
+    int EvasionPoints = 0,
+    int PhysicalMitigationPermille = 0,
+    int MagicDefense = 0,
+    int MagicMitigationPermille = 0,
+    int CritDamagePercent = 150,
+    int CooldownReductionPermille = 0,
+    int HpRegenPerSec = 2,
+    int AttackSpeedBonusPermille = 0,
+    int EffectiveAutoAttackMs = 1600,
+    int MoveSpeedBonusPermille = 0,
+    int SkillPowerBonusPermille = 0,
+    int LifestealPermille = 0,
+    int TenacityPermille = 0,
+    int DefensePenetrationPermille = 0,
+    int SummonPowerBonusPermille = 0,
+    int EvasionPermille = 0) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CharacterAttributesSync;
+
+    public int GetAllocatedPoints(byte attrCode) => attrCode switch
+    {
+        0 => Might,
+        1 => Fortitude,
+        2 => Focus,
+        3 => Willpower,
+        4 => Agility,
+        5 => Precision,
+        6 => DefensePoints,
+        7 => MaxEnergyPoints,
+        8 => CooldownHastePoints,
+        9 => AttackSpeedPoints,
+        10 => VitalRegenPoints,
+        11 => CritDamagePoints,
+        12 => MagicResistPoints,
+        13 => LifestealPoints,
+        14 => TenacityPoints,
+        15 => DefensePenetrationPoints,
+        16 => SummonPowerPoints,
+        17 => EvasionPoints,
+        _ => 0
+    };
 }
 
 public sealed record CharacterHotbarSyncPacket(

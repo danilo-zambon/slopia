@@ -233,4 +233,51 @@ public sealed record CharacterTreeRulesDefinition(
     int MinBridgesPerVariant = 6,
     int MaxBridgesPerVariant = 10,
     int MaxBridgeChainDepth = 3,
-    int MaxLevelAttributePoints = 100);
+    int MaxLevelAttributePoints = 100,
+    int AttributeEarlyPointsCapLevel = 100,
+    int AttributePointsPerLevelUpToCap = 2,
+    int AttributePointsPerLevelAfterCap = 1);
+
+/// <summary>
+/// Regras data-driven de escalonamento dos 18 atributos puros 1-para-1 (curvas estilo LoL valor bruto -> % assintótica
+/// + curvas sublineares contínuas para nível infinito sem overflow nem explosão de poder).
+/// </summary>
+public sealed record AttributeScalingRulesDefinition(
+    double SublinearKnee = 60.0,
+    double SublinearExponent = 0.65,
+    double AttackBasePerPoint = 2.5,
+    double MaxHpBasePerPoint = 18.0,
+    double SkillPowerBasePerPoint = 0.01,
+    double EnergyRegenBasePerPoint = 1.0,
+    double MaxEnergyBasePerPoint = 12.0,
+    double VitalRegenBasePerPoint = 1.5,
+    double CritDamageBasePerPoint = 0.015,
+    double SummonPowerBasePerPoint = 0.012,
+    double ArmorRawPerPoint = 3.0,
+    double ArmorHalfPointK = 100.0,
+    double MagicResistRawPerPoint = 3.0,
+    double MagicResistHalfPointK = 100.0,
+    double CooldownHasteRawPerPoint = 4.0,
+    double CooldownHasteMaxRatio = 0.75,
+    double CooldownHasteHalfPointK = 120.0,
+    double AttackSpeedRawPerPoint = 5.0,
+    double AttackSpeedMaxBonus = 3.0,
+    double AttackSpeedHalfPointK = 350.0,
+    double MoveSpeedRawPerPoint = 4.0,
+    double MoveSpeedMaxBonus = 1.80,
+    double MoveSpeedHalfPointK = 320.0,
+    double CritChanceRawPerPoint = 4.0,
+    double CritChanceMaxBonus = 0.80,
+    double CritChanceHalfPointK = 300.0,
+    double LifestealRawPerPoint = 3.0,
+    double LifestealMaxRatio = 0.35,
+    double LifestealHalfPointK = 260.0,
+    double TenacityRawPerPoint = 4.0,
+    double TenacityMaxRatio = 0.65,
+    double TenacityHalfPointK = 260.0,
+    double DefensePenetrationRawPerPoint = 4.0,
+    double DefensePenetrationMaxRatio = 0.65,
+    double DefensePenetrationHalfPointK = 320.0,
+    double EvasionRawPerPoint = 3.0,
+    double EvasionMaxChance = 0.45,
+    double EvasionHalfPointK = 340.0);

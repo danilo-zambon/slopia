@@ -1225,17 +1225,18 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(102, hero.Level);
         Assert.Equal(102, hero.HighestLevelReached);
 
-        // 3. Pontos da Árvore de Habilidades ficam travados em 100; Pontos de Atributo sobem para 102 (e sem teto em 250 / 5000)!
+        // 3. Pontos da Árvore de Habilidades ficam travados em 100; Pontos de Atributo dão +2/nv até Nv.100 (200) e +1/nv após Nv.100!
         Assert.Equal(100, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(102, content.TreeRules));
         Assert.Equal(100, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(5000, content.TreeRules));
-        Assert.Equal(102, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(102, content.TreeRules));
-        Assert.Equal(5000, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(5000, content.TreeRules));
+        Assert.Equal(200, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(100, content.TreeRules));
+        Assert.Equal(202, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(102, content.TreeRules));
+        Assert.Equal(5100, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(5000, content.TreeRules));
 
-        // 4. Jogador consegue de fato alocar 102 pontos de atributo (além dos 100 antigos!)
-        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Might, 102));
+        // 4. Jogador consegue de fato alocar 202 pontos de atributo no nível 102!
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Might, 202));
         loop.StepSingleTick();
-        Assert.Equal(102, hero.AllocatedAttributes.Might);
-        Assert.Equal(102, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
+        Assert.Equal(202, hero.AllocatedAttributes.Might);
+        Assert.Equal(202, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
 
         // 5. Penalidade de morte acima do nível 100 preserva níveis acima de 100 (não trunca de volta para 100!)
         var (lvlAfterDeath, _, _) = EconomyPvpAndWorldRules.ApplyDeathExperiencePenalty(
@@ -1245,5 +1246,152 @@ public sealed class AnimeChoreographyAndHdVfxTests
             hadProtectionAmulet: false,
             AuthoritativeWorldLoop.XpForNextLevel);
         Assert.True(lvlAfterDeath > 100 && lvlAfterDeath < 150, $"Morte no nivel 150 deve cair proporcionalmente sem truncar em 100 (recebido: {lvlAfterDeath}).");
+    }
+
+    [Fact]
+    public void EighteenAtomicAttributes_StrictOneToOne_LolDiminishingCurves_AndAllCombatMechanicsWorkAuthoritatively()
+    {
+        var (loop, hero, mob) = CreateArenaWorld();
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var rules = content.AttributeRules;
+        string[] inds = ["ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_triade_punho", "ind_relampago_veloz", "ind_elastico_adesivo"];
+        hero.Level = 500;
+        hero.HighestLevelReached = 500;
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 888UL));
+
+        // 1. Pontos: +2/nv até 100 (200) + 1/nv após 100 (400) = 600 pontos no nível 500!
+        Assert.Equal(2, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(1, content.TreeRules));
+        Assert.Equal(200, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(100, content.TreeRules));
+        Assert.Equal(201, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(101, content.TreeRules));
+        Assert.Equal(600, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(500, content.TreeRules));
+
+        // 2. Curvas estilo LoL: NUNCA chegam a 100% (nem com 100.000 pontos) e possuem retorno marginal estritamente decrescente!
+        var extreme = AttributeScalingEngine.Compute(new CharacterAttributeAllocation(
+            Might: 100_000, Fortitude: 100_000, Focus: 100_000, Willpower: 100_000, Agility: 100_000, Precision: 100_000,
+            Defense: 100_000, MaxEnergy: 100_000, CooldownHaste: 100_000, AttackSpeed: 100_000, VitalRegen: 100_000,
+            CritDamage: 100_000, MagicResist: 100_000, Lifesteal: 100_000, Tenacity: 100_000, DefensePenetration: 100_000,
+            SummonPower: 100_000, Evasion: 100_000), rules);
+        Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.PhysicalDefenseRawBonus, rules.ArmorHalfPointK) < 1.0);
+        Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.MagicResistRawBonus, rules.MagicResistHalfPointK) < 1.0);
+        Assert.True(extreme.CooldownReductionRatio < rules.CooldownHasteMaxRatio);
+        Assert.True(extreme.CritChanceBonus < rules.CritChanceMaxBonus);
+        Assert.True(extreme.AttackSpeedBonus < rules.AttackSpeedMaxBonus);
+        Assert.True(extreme.MoveSpeedBonus < rules.MoveSpeedMaxBonus);
+        Assert.True(extreme.LifestealRatio < rules.LifestealMaxRatio);
+        Assert.True(extreme.TenacityRatio < rules.TenacityMaxRatio);
+        Assert.True(extreme.DefensePenetrationRatio < rules.DefensePenetrationMaxRatio);
+        Assert.True(extreme.EvasionChance < rules.EvasionMaxChance);
+
+        // Retorno marginal estritamente decrescente nas curvas sublineares (Ataque: ganho do ponto 200 < ponto 50 < ponto 1)
+        var atkGain1 = AttributeScalingEngine.ComputeSublinearValue(1, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent);
+        var atkGain50 = AttributeScalingEngine.ComputeSublinearValue(51, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent)
+                      - AttributeScalingEngine.ComputeSublinearValue(50, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent);
+        var atkGain200 = AttributeScalingEngine.ComputeSublinearValue(201, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent)
+                       - AttributeScalingEngine.ComputeSublinearValue(200, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent);
+        Assert.True(atkGain200 < atkGain50 && atkGain50 < atkGain1);
+
+        // 3. Isolamento estrito 1-para-1: Fortitude altera só HP (não Defesa), Defense altera só Armadura Física (não MR),
+        // MagicResist altera só MR (não Armadura Física), Precision altera só Chance Crítica (não ATQ)!
+        var b0 = (hero.MaxHp, hero.MaxPrimaryResource, hero.BaseAttackPower, hero.BaseDefense, hero.BaseMagicDefense,
+            hero.AttributeCritChanceBonus, hero.AttributeCritDamageBonus, hero.AttributeDamageMultiplierBonus,
+            hero.AttributeCooldownReductionRatio, hero.AttributeEnergyRegenBonus, hero.AttributeHpRegenBonus,
+            hero.AttributeAttackSpeedBonus, hero.AttributeLifestealRatio, hero.AttributeTenacityRatio,
+            hero.AttributeDefensePenetrationRatio, hero.AttributeSummonPowerBonus, hero.AttributeEvasionChance);
+
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Defense, 30));
+        loop.StepSingleTick();
+        Assert.True(hero.BaseDefense > b0.BaseDefense);
+        Assert.Equal(b0.BaseMagicDefense, hero.BaseMagicDefense);
+        Assert.Equal(b0.MaxHp, hero.MaxHp);
+
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.MagicResist, 30));
+        loop.StepSingleTick();
+        Assert.True(hero.BaseMagicDefense > b0.BaseMagicDefense);
+        Assert.Equal(b0.BaseDefense + 90, hero.BaseDefense);
+
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Precision, 25));
+        loop.StepSingleTick();
+        Assert.True(hero.AttributeCritChanceBonus > b0.AttributeCritChanceBonus);
+        Assert.Equal(b0.BaseAttackPower, hero.BaseAttackPower);
+        Assert.Equal(b0.AttributeCritDamageBonus, hero.AttributeCritDamageBonus);
+
+        // 4. Regeneração de Vida (VitalRegen): cura base + AttributeHpRegenBonus a cada segundo!
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.VitalRegen, 40));
+        loop.StepSingleTick();
+        Assert.True(hero.AttributeHpRegenBonus >= 45);
+        hero.Hp = 100;
+        for (var i = 0; i < 22; i++) loop.StepSingleTick();
+        Assert.True(hero.Hp >= 145, $"VitalRegen deve regenerar HP significativamente a cada segundo (HP atual={hero.Hp}).");
+
+        // 5. Velocidade de Ataque (AttackSpeed): dispara mais golpes no mesmo intervalo de 60 ticks!
+        var slowHero = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "as_slow", Name = "Slow", Level = 100, HighestLevelReached = 100, AutoAttackIntervalTicks = 32 };
+        var fastHero = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "as_fast", Name = "Fast", Level = 100, HighestLevelReached = 100, AutoAttackIntervalTicks = 32 };
+        Assert.True(loop.InitializeCharacterVocationAndTree(slowHero, "guerreiro", inds, 101UL));
+        Assert.True(loop.InitializeCharacterVocationAndTree(fastHero, "guerreiro", inds, 102UL));
+        Assert.True(loop.TrySpawnActor(slowHero, new TileCoord(0, 4, 0)));
+        Assert.True(loop.TrySpawnActor(fastHero, new TileCoord(0, -4, 0)));
+        var dummySlow = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "d_slow", Name = "D1", IsMonster = true, IsTrainingDummy = true, Hp = 500_000, MaxHp = 500_000, BaseDefense = 0 };
+        var dummyFast = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "d_fast", Name = "D2", IsMonster = true, IsTrainingDummy = true, Hp = 500_000, MaxHp = 500_000, BaseDefense = 0 };
+        Assert.True(loop.TrySpawnActor(dummySlow, new TileCoord(1, 4, 0)));
+        Assert.True(loop.TrySpawnActor(dummyFast, new TileCoord(1, -4, 0)));
+
+        loop.EnqueueIntent(fastHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.AttackSpeed, 100));
+        loop.StepSingleTick();
+        slowHero.LockedTargetEntityId = dummySlow.EntityId;
+        fastHero.LockedTargetEntityId = dummyFast.EntityId;
+        slowHero.NextAutoAttackTick = loop.CurrentTick;
+        fastHero.NextAutoAttackTick = loop.CurrentTick;
+        var slowHits = 0;
+        var fastHits = 0;
+        for (var i = 0; i < 64; i++)
+        {
+            var evs = loop.StepSingleTick();
+            slowHits += evs.Count(e => e.Packet is CombatHitEventPacket ch && ch.AttackerEntityId == slowHero.EntityId && ch.TargetEntityId == dummySlow.EntityId && !ch.IsHeal);
+            fastHits += evs.Count(e => e.Packet is CombatHitEventPacket ch && ch.AttackerEntityId == fastHero.EntityId && ch.TargetEntityId == dummyFast.EntityId && !ch.IsHeal);
+        }
+        Assert.True(fastHits >= slowHits * 2, $"AttackSpeed deve multiplicar hits/s (fast={fastHits}, slow={slowHits}).");
+
+        // 6. Poder de Invocação (SummonPower): invocações nascem com HP e ATQ aumentados!
+        var sumBase = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "sum_base", Name = "S1", IsSummon = true, OwnerEntityId = slowHero.EntityId, Hp = 400, MaxHp = 400, BaseAttackPower = 50 };
+        Assert.True(loop.TrySpawnActor(sumBase, new TileCoord(-2, 4, 0)));
+        Assert.Equal(400, sumBase.MaxHp);
+        Assert.Equal(50, sumBase.BaseAttackPower);
+
+        loop.EnqueueIntent(fastHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.SummonPower, 80));
+        loop.StepSingleTick();
+        var sumBoosted = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "sum_boost", Name = "S2", IsSummon = true, OwnerEntityId = fastHero.EntityId, Hp = 400, MaxHp = 400, BaseAttackPower = 50 };
+        Assert.True(loop.TrySpawnActor(sumBoosted, new TileCoord(-2, -4, 0)));
+        Assert.True(sumBoosted.MaxHp > 600, $"SummonPower deve aumentar MaxHp da invocacao (obtido={sumBoosted.MaxHp}).");
+        Assert.True(sumBoosted.BaseAttackPower > 75, $"SummonPower deve aumentar ATQ da invocacao (obtido={sumBoosted.BaseAttackPower}).");
+
+        // 7. Roubo de Vida (Lifesteal): cura o atacante ao causar dano!
+        loop.EnqueueIntent(slowHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Lifesteal, 100));
+        loop.StepSingleTick();
+        slowHero.Hp = 100;
+        slowHero.NextAutoAttackTick = loop.CurrentTick;
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        Assert.True(slowHero.Hp > 100, "Lifesteal dos atributos deve curar o atacante ao causar dano.");
+
+        // 8. Tenacidade (Tenacity): reduz duração de CC aplicado no alvo!
+        var ccNoTen = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "cc_0", Name = "NoTen", Level = 100, HighestLevelReached = 100 };
+        var ccWithTen = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "cc_1", Name = "WithTen", Level = 100, HighestLevelReached = 100 };
+        Assert.True(loop.InitializeCharacterVocationAndTree(ccNoTen, "guerreiro", inds, 201UL));
+        Assert.True(loop.InitializeCharacterVocationAndTree(ccWithTen, "guerreiro", inds, 202UL));
+        Assert.True(loop.TrySpawnActor(ccNoTen, new TileCoord(4, 4, 0)));
+        Assert.True(loop.TrySpawnActor(ccWithTen, new TileCoord(4, -4, 0)));
+        loop.EnqueueIntent(ccWithTen.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Tenacity, 100));
+        loop.StepSingleTick();
+        Assert.True(ccWithTen.AttributeTenacityRatio > 0.35);
+
+        // 9. Retrocompatibilidade JSON SQLite (save antigo com apenas 6 campos carrega novos 12 atributos como 0)
+        var legacyJson = """{"Might":10,"Fortitude":8,"Focus":6,"Willpower":4,"Agility":3,"Precision":2}""";
+        var parsedLegacy = RelationalAccountStore.ParseAllocatedAttributesJson(legacyJson);
+        Assert.Equal(10, parsedLegacy.Might);
+        Assert.Equal(8, parsedLegacy.Fortitude);
+        Assert.Equal(0, parsedLegacy.AttackSpeed);
+        Assert.Equal(0, parsedLegacy.VitalRegen);
+        Assert.Equal(0, parsedLegacy.MagicResist);
+        Assert.Equal(0, parsedLegacy.Evasion);
+        Assert.Equal(33, parsedLegacy.TotalSpent);
     }
 }

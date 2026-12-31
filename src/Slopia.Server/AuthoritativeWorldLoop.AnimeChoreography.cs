@@ -1543,9 +1543,10 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         var durMs = Math.Max(2000, step.DurationMs);
                         var durTicks = SimClock.MsToTicks(durMs);
-                        // Prende o alvo (root), impõe Zetsu Forçado (bloqueia todas as skills!) e derruba escudos/toggles!
+                        // Prende o alvo (root), impõe Zetsu Forçado (reduzido por Tenacidade) e derruba escudos/toggles!
                         ApplyAnimeStun(target, durMs);
-                        target.ZetsuSilencedUntilTick = Math.Max(target.ZetsuSilencedUntilTick, CurrentTick + durTicks);
+                        var effZetsu = ApplyTenacityToCcTicks(target, durTicks);
+                        target.ZetsuSilencedUntilTick = Math.Max(target.ZetsuSilencedUntilTick, CurrentTick + effZetsu);
                         target.ShieldHp = 0;
                         target.EnergyArmorHp = 0;
                         DeactivateAllSustainedToggles(target, content, outbox);
@@ -2406,7 +2407,7 @@ public sealed partial class AuthoritativeWorldLoop
     {
         if (target.IsTrainingDummy || target.IsNpc)
             return;
-        var ticks = SimClock.MsToTicks(Math.Max(150, durationMs));
+        var ticks = ApplyTenacityToCcTicks(target, SimClock.MsToTicks(Math.Max(150, durationMs)));
         target.MovementLockedUntilTick = Math.Max(target.MovementLockedUntilTick, CurrentTick + ticks);
     }
 

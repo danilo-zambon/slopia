@@ -41,10 +41,29 @@ public sealed record CharacterAttributeAllocation(
     int Focus = 0,
     int Willpower = 0,
     int Agility = 0,
-    int Precision = 0)
+    int Precision = 0,
+    int Defense = 0,
+    int MaxEnergy = 0,
+    int CooldownHaste = 0,
+    int AttackSpeed = 0,
+    int VitalRegen = 0,
+    int CritDamage = 0,
+    int MagicResist = 0,
+    int Lifesteal = 0,
+    int Tenacity = 0,
+    int DefensePenetration = 0,
+    int SummonPower = 0,
+    int Evasion = 0)
 {
-    public int TotalSpent => Math.Max(0, Might) + Math.Max(0, Fortitude) + Math.Max(0, Focus)
-        + Math.Max(0, Willpower) + Math.Max(0, Agility) + Math.Max(0, Precision);
+    public const int AttributeCount = 18;
+
+    public int TotalSpent =>
+        Math.Max(0, Might) + Math.Max(0, Fortitude) + Math.Max(0, Focus)
+        + Math.Max(0, Willpower) + Math.Max(0, Agility) + Math.Max(0, Precision)
+        + Math.Max(0, Defense) + Math.Max(0, MaxEnergy) + Math.Max(0, CooldownHaste)
+        + Math.Max(0, AttackSpeed) + Math.Max(0, VitalRegen) + Math.Max(0, CritDamage)
+        + Math.Max(0, MagicResist) + Math.Max(0, Lifesteal) + Math.Max(0, Tenacity)
+        + Math.Max(0, DefensePenetration) + Math.Max(0, SummonPower) + Math.Max(0, Evasion);
 
     public int Get(StatAttribute attr) => attr switch
     {
@@ -54,6 +73,18 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.Willpower => Willpower,
         StatAttribute.Agility => Agility,
         StatAttribute.Precision => Precision,
+        StatAttribute.Defense => Defense,
+        StatAttribute.MaxEnergy => MaxEnergy,
+        StatAttribute.CooldownHaste => CooldownHaste,
+        StatAttribute.AttackSpeed => AttackSpeed,
+        StatAttribute.VitalRegen => VitalRegen,
+        StatAttribute.CritDamage => CritDamage,
+        StatAttribute.MagicResist => MagicResist,
+        StatAttribute.Lifesteal => Lifesteal,
+        StatAttribute.Tenacity => Tenacity,
+        StatAttribute.DefensePenetration => DefensePenetration,
+        StatAttribute.SummonPower => SummonPower,
+        StatAttribute.Evasion => Evasion,
         _ => 0
     };
 
@@ -65,8 +96,293 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.Willpower => this with { Willpower = Math.Max(0, Willpower + delta) },
         StatAttribute.Agility => this with { Agility = Math.Max(0, Agility + delta) },
         StatAttribute.Precision => this with { Precision = Math.Max(0, Precision + delta) },
+        StatAttribute.Defense => this with { Defense = Math.Max(0, Defense + delta) },
+        StatAttribute.MaxEnergy => this with { MaxEnergy = Math.Max(0, MaxEnergy + delta) },
+        StatAttribute.CooldownHaste => this with { CooldownHaste = Math.Max(0, CooldownHaste + delta) },
+        StatAttribute.AttackSpeed => this with { AttackSpeed = Math.Max(0, AttackSpeed + delta) },
+        StatAttribute.VitalRegen => this with { VitalRegen = Math.Max(0, VitalRegen + delta) },
+        StatAttribute.CritDamage => this with { CritDamage = Math.Max(0, CritDamage + delta) },
+        StatAttribute.MagicResist => this with { MagicResist = Math.Max(0, MagicResist + delta) },
+        StatAttribute.Lifesteal => this with { Lifesteal = Math.Max(0, Lifesteal + delta) },
+        StatAttribute.Tenacity => this with { Tenacity = Math.Max(0, Tenacity + delta) },
+        StatAttribute.DefensePenetration => this with { DefensePenetration = Math.Max(0, DefensePenetration + delta) },
+        StatAttribute.SummonPower => this with { SummonPower = Math.Max(0, SummonPower + delta) },
+        StatAttribute.Evasion => this with { Evasion = Math.Max(0, Evasion + delta) },
         _ => this
     };
+}
+
+/// <summary>
+/// Resultado consolidado 1-para-1 dos 18 atributos alocados, combinando curvas sublineares suaves
+/// (status escaláveis) e curvas assintóticas estilo League of Legends (valor bruto -> % impossível de chegar a 100%).
+/// </summary>
+public readonly record struct ComputedAttributeBonuses(
+    int AttackBonus,
+    int MaxHpBonus,
+    double SkillPowerBonus,
+    int EnergyRegenPerSecBonus,
+    double MoveSpeedRaw,
+    double MoveSpeedBonus,
+    double CritChanceRaw,
+    double CritChanceBonus,
+    int PhysicalDefenseRawBonus,
+    int MaxEnergyBonus,
+    double CooldownHasteRaw,
+    double CooldownReductionRatio,
+    double AttackSpeedRaw,
+    double AttackSpeedBonus,
+    int HpRegenPerSecBonus,
+    double CritDamageBonus,
+    int MagicResistRawBonus,
+    double LifestealRaw,
+    double LifestealRatio,
+    double TenacityRaw,
+    double TenacityRatio,
+    double DefensePenetrationRaw,
+    double DefensePenetrationRatio,
+    double SummonPowerBonus,
+    double EvasionRaw,
+    double EvasionChance);
+
+/// <summary>
+/// Motor determinístico e data-driven de escalonamento dos 18 atributos puros 1-para-1.
+/// Compartilhado entre Servidor (combate 20 Hz) e Cliente (preview exato de bônus e próximo ponto).
+/// </summary>
+public static class AttributeScalingEngine
+{
+    /// <summary>
+    /// Curva sublinear contínua: derivada exata em p=0 igual a basePerPoint e estritamente decrescente a cada ponto extra.
+    /// Impede ataque/vida infinitos sem nunca desperdiçar um ponto em níveis altíssimos.
+    /// </summary>
+    public static double ComputeSublinearValue(int points, double basePerPoint, double knee, double exponent)
+    {
+        if (points <= 0 || basePerPoint <= 0.0)
+            return 0.0;
+        var k = Math.Max(1.0, knee);
+        var exp = Math.Clamp(exponent, 0.10, 0.99);
+        return basePerPoint * k * (Math.Pow(1.0 + (points / k), exp) - 1.0) / exp;
+    }
+
+    /// <summary>
+    /// Curva hiperbólica assintótica estilo League of Legends: MaxCap * raw / (raw + K).
+    /// Nunca atinge MaxCap (nem 100%) e oferece retorno decrescente natural conforme o valor bruto cresce.
+    /// </summary>
+    public static double ComputeHyperbolicRate(double rawValue, double maxCap, double halfPointK)
+    {
+        if (rawValue <= 0.0 || maxCap <= 0.0)
+            return 0.0;
+        var k = Math.Max(1.0, halfPointK);
+        return maxCap * (rawValue / (rawValue + k));
+    }
+
+    /// <summary>
+    /// Fórmula clássica de mitigação de Armadura / Resistência Mágica estilo LoL: raw / (raw + K).
+    /// Ex.: 100 Armadura = 50% redução; 300 = 75%; 1000 = 90.9%; nunca atinge 100%.
+    /// </summary>
+    public static double ComputeLolMitigationRatio(double rawDefense, double halfPointK = 100.0)
+    {
+        if (rawDefense <= 0.0)
+            return 0.0;
+        var k = Math.Max(1.0, halfPointK);
+        return rawDefense / (rawDefense + k);
+    }
+
+    public static ComputedAttributeBonuses Compute(CharacterAttributeAllocation alloc, AttributeScalingRulesDefinition? rules = null)
+    {
+        var r = rules ?? new AttributeScalingRulesDefinition();
+        var knee = r.SublinearKnee;
+        var exp = r.SublinearExponent;
+
+        var atk = (int)Math.Round(ComputeSublinearValue(alloc.Might, r.AttackBasePerPoint, knee, exp));
+        var hp = (int)Math.Round(ComputeSublinearValue(alloc.Fortitude, r.MaxHpBasePerPoint, knee, exp));
+        var skillPow = ComputeSublinearValue(alloc.Focus, r.SkillPowerBasePerPoint, knee, exp);
+        var mpRegen = (int)Math.Round(ComputeSublinearValue(alloc.Willpower, r.EnergyRegenBasePerPoint, knee, exp));
+        var msRaw = Math.Max(0, alloc.Agility) * r.MoveSpeedRawPerPoint;
+        var msBonus = ComputeHyperbolicRate(msRaw, r.MoveSpeedMaxBonus, r.MoveSpeedHalfPointK);
+        var critRaw = Math.Max(0, alloc.Precision) * r.CritChanceRawPerPoint;
+        var critBonus = ComputeHyperbolicRate(critRaw, r.CritChanceMaxBonus, r.CritChanceHalfPointK);
+        var armRaw = (int)Math.Round(Math.Max(0, alloc.Defense) * r.ArmorRawPerPoint);
+        var maxMp = (int)Math.Round(ComputeSublinearValue(alloc.MaxEnergy, r.MaxEnergyBasePerPoint, knee, exp));
+        var hasteRaw = Math.Max(0, alloc.CooldownHaste) * r.CooldownHasteRawPerPoint;
+        var cdrRatio = ComputeHyperbolicRate(hasteRaw, r.CooldownHasteMaxRatio, r.CooldownHasteHalfPointK);
+        var asRaw = Math.Max(0, alloc.AttackSpeed) * r.AttackSpeedRawPerPoint;
+        var asBonus = ComputeHyperbolicRate(asRaw, r.AttackSpeedMaxBonus, r.AttackSpeedHalfPointK);
+        var hpRegen = (int)Math.Round(ComputeSublinearValue(alloc.VitalRegen, r.VitalRegenBasePerPoint, knee, exp));
+        var critDmg = ComputeSublinearValue(alloc.CritDamage, r.CritDamageBasePerPoint, knee, exp);
+        var mrRaw = (int)Math.Round(Math.Max(0, alloc.MagicResist) * r.MagicResistRawPerPoint);
+        var lsRaw = Math.Max(0, alloc.Lifesteal) * r.LifestealRawPerPoint;
+        var lsRatio = ComputeHyperbolicRate(lsRaw, r.LifestealMaxRatio, r.LifestealHalfPointK);
+        var tenRaw = Math.Max(0, alloc.Tenacity) * r.TenacityRawPerPoint;
+        var tenRatio = ComputeHyperbolicRate(tenRaw, r.TenacityMaxRatio, r.TenacityHalfPointK);
+        var penRaw = Math.Max(0, alloc.DefensePenetration) * r.DefensePenetrationRawPerPoint;
+        var penRatio = ComputeHyperbolicRate(penRaw, r.DefensePenetrationMaxRatio, r.DefensePenetrationHalfPointK);
+        var sumPow = ComputeSublinearValue(alloc.SummonPower, r.SummonPowerBasePerPoint, knee, exp);
+        var evaRaw = Math.Max(0, alloc.Evasion) * r.EvasionRawPerPoint;
+        var evaChance = ComputeHyperbolicRate(evaRaw, r.EvasionMaxChance, r.EvasionHalfPointK);
+
+        return new ComputedAttributeBonuses(
+            AttackBonus: atk,
+            MaxHpBonus: hp,
+            SkillPowerBonus: skillPow,
+            EnergyRegenPerSecBonus: mpRegen,
+            MoveSpeedRaw: msRaw,
+            MoveSpeedBonus: msBonus,
+            CritChanceRaw: critRaw,
+            CritChanceBonus: critBonus,
+            PhysicalDefenseRawBonus: armRaw,
+            MaxEnergyBonus: maxMp,
+            CooldownHasteRaw: hasteRaw,
+            CooldownReductionRatio: cdrRatio,
+            AttackSpeedRaw: asRaw,
+            AttackSpeedBonus: asBonus,
+            HpRegenPerSecBonus: hpRegen,
+            CritDamageBonus: critDmg,
+            MagicResistRawBonus: mrRaw,
+            LifestealRaw: lsRaw,
+            LifestealRatio: lsRatio,
+            TenacityRaw: tenRaw,
+            TenacityRatio: tenRatio,
+            DefensePenetrationRaw: penRaw,
+            DefensePenetrationRatio: penRatio,
+            SummonPowerBonus: sumPow,
+            EvasionRaw: evaRaw,
+            EvasionChance: evaChance);
+    }
+
+    public static (string CurrentBonusText, string NextGainText) FormatCardSummary(
+        StatAttribute attr,
+        int points,
+        AttributeScalingRulesDefinition? rules = null)
+    {
+        var r = rules ?? new AttributeScalingRulesDefinition();
+        var p = Math.Max(0, points);
+        var knee = r.SublinearKnee;
+        var exp = r.SublinearExponent;
+
+        switch (attr)
+        {
+            case StatAttribute.Might:
+            {
+                var cur = ComputeSublinearValue(p, r.AttackBasePerPoint, knee, exp);
+                var nxt = ComputeSublinearValue(p + 1, r.AttackBasePerPoint, knee, exp) - cur;
+                return ($"+{(int)Math.Round(cur)} ATQ", $"+{nxt:F2} ATQ");
+            }
+            case StatAttribute.Fortitude:
+            {
+                var cur = ComputeSublinearValue(p, r.MaxHpBasePerPoint, knee, exp);
+                var nxt = ComputeSublinearValue(p + 1, r.MaxHpBasePerPoint, knee, exp) - cur;
+                return ($"+{(int)Math.Round(cur)} HP", $"+{nxt:F1} HP");
+            }
+            case StatAttribute.Focus:
+            {
+                var cur = ComputeSublinearValue(p, r.SkillPowerBasePerPoint, knee, exp) * 100.0;
+                var nxt = (ComputeSublinearValue(p + 1, r.SkillPowerBasePerPoint, knee, exp) * 100.0) - cur;
+                return ($"+{cur:F1}% Skill", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Willpower:
+            {
+                var cur = ComputeSublinearValue(p, r.EnergyRegenBasePerPoint, knee, exp);
+                var nxt = ComputeSublinearValue(p + 1, r.EnergyRegenBasePerPoint, knee, exp) - cur;
+                return ($"+{(int)Math.Round(cur)} MP/s", $"+{nxt:F2}/s");
+            }
+            case StatAttribute.Agility:
+            {
+                var raw = p * r.MoveSpeedRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.MoveSpeedMaxBonus, r.MoveSpeedHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.MoveSpeedRawPerPoint, r.MoveSpeedMaxBonus, r.MoveSpeedHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Precision:
+            {
+                var raw = p * r.CritChanceRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.CritChanceMaxBonus, r.CritChanceHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.CritChanceRawPerPoint, r.CritChanceMaxBonus, r.CritChanceHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Defense:
+            {
+                var raw = p * r.ArmorRawPerPoint;
+                var cur = ComputeLolMitigationRatio(raw, r.ArmorHalfPointK) * 100.0;
+                var nxt = (ComputeLolMitigationRatio((p + 1) * r.ArmorRawPerPoint, r.ArmorHalfPointK) * 100.0) - cur;
+                return ($"+{raw:F0} Arm ({cur:F1}%)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.MaxEnergy:
+            {
+                var cur = ComputeSublinearValue(p, r.MaxEnergyBasePerPoint, knee, exp);
+                var nxt = ComputeSublinearValue(p + 1, r.MaxEnergyBasePerPoint, knee, exp) - cur;
+                return ($"+{(int)Math.Round(cur)} MP", $"+{nxt:F1} MP");
+            }
+            case StatAttribute.CooldownHaste:
+            {
+                var raw = p * r.CooldownHasteRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.CooldownHasteMaxRatio, r.CooldownHasteHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.CooldownHasteRawPerPoint, r.CooldownHasteMaxRatio, r.CooldownHasteHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> -{cur:F1}% CD", $"+{nxt:F2}%");
+            }
+            case StatAttribute.AttackSpeed:
+            {
+                var raw = p * r.AttackSpeedRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.AttackSpeedMaxBonus, r.AttackSpeedHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.AttackSpeedRawPerPoint, r.AttackSpeedMaxBonus, r.AttackSpeedHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> +{cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.VitalRegen:
+            {
+                var cur = ComputeSublinearValue(p, r.VitalRegenBasePerPoint, knee, exp);
+                var nxt = ComputeSublinearValue(p + 1, r.VitalRegenBasePerPoint, knee, exp) - cur;
+                return ($"+{(int)Math.Round(cur)} HP/s", $"+{nxt:F2}/s");
+            }
+            case StatAttribute.CritDamage:
+            {
+                var cur = ComputeSublinearValue(p, r.CritDamageBasePerPoint, knee, exp) * 100.0;
+                var nxt = (ComputeSublinearValue(p + 1, r.CritDamageBasePerPoint, knee, exp) * 100.0) - cur;
+                return ($"+{cur:F1}% Dano", $"+{nxt:F2}%");
+            }
+            case StatAttribute.MagicResist:
+            {
+                var raw = p * r.MagicResistRawPerPoint;
+                var cur = ComputeLolMitigationRatio(raw, r.MagicResistHalfPointK) * 100.0;
+                var nxt = (ComputeLolMitigationRatio((p + 1) * r.MagicResistRawPerPoint, r.MagicResistHalfPointK) * 100.0) - cur;
+                return ($"+{raw:F0} RM ({cur:F1}%)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Lifesteal:
+            {
+                var raw = p * r.LifestealRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.LifestealMaxRatio, r.LifestealHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.LifestealRawPerPoint, r.LifestealMaxRatio, r.LifestealHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Tenacity:
+            {
+                var raw = p * r.TenacityRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.TenacityRawPerPoint, r.TenacityMaxRatio, r.TenacityHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.DefensePenetration:
+            {
+                var raw = p * r.DefensePenetrationRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.DefensePenetrationMaxRatio, r.DefensePenetrationHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.DefensePenetrationRawPerPoint, r.DefensePenetrationMaxRatio, r.DefensePenetrationHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+            }
+            case StatAttribute.SummonPower:
+            {
+                var cur = ComputeSublinearValue(p, r.SummonPowerBasePerPoint, knee, exp) * 100.0;
+                var nxt = (ComputeSublinearValue(p + 1, r.SummonPowerBasePerPoint, knee, exp) * 100.0) - cur;
+                return ($"+{cur:F1}% Invoc.", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Evasion:
+            {
+                var raw = p * r.EvasionRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.EvasionRawPerPoint, r.EvasionMaxChance, r.EvasionHalfPointK) * 100.0) - cur;
+                return ($"{raw:F0} br -> {cur:F1}%", $"+{nxt:F2}%");
+            }
+            default:
+                return ("0", "+0");
+        }
+    }
 }
 
 public sealed record AggregatedTreeMechanicalEffects(
@@ -163,11 +479,20 @@ public static class SixPathTreeEngine
     public static int ComputeMaxAttributePointsForLevel(int level, CharacterTreeRulesDefinition? rules = null)
     {
         var clamped = Math.Clamp(level, 1, MaxPlayerLevel);
-        var ptsPerLevel = rules is not null && rules.MaxLevelAttributePoints > 0
-            ? rules.MaxLevelAttributePoints / 100.0
-            : 1.0;
-        // Ganho contínuo em qualquer nível (+1 ponto por nível sem teto de nível 100)
-        return Math.Max(1, (int)Math.Floor(clamped * ptsPerLevel));
+        var earlyCap = rules is not null && rules.AttributeEarlyPointsCapLevel > 0
+            ? rules.AttributeEarlyPointsCapLevel
+            : SkillTreePointCapLevel;
+        var earlyPerLevel = rules is not null && rules.AttributePointsPerLevelUpToCap > 0
+            ? rules.AttributePointsPerLevelUpToCap
+            : 2;
+        var postPerLevel = rules is not null && rules.AttributePointsPerLevelAfterCap > 0
+            ? rules.AttributePointsPerLevelAfterCap
+            : 1;
+
+        if (clamped <= earlyCap)
+            return clamped * earlyPerLevel;
+
+        return (earlyCap * earlyPerLevel) + ((clamped - earlyCap) * postPerLevel);
     }
 
     /// <summary>

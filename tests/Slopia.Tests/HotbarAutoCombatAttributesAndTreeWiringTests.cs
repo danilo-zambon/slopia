@@ -31,7 +31,16 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             ]),
             new UpdateAutoCombatConfigIntentPacket(new AutoCombatConfigWireData(true, ["ratio_mark_incision", "ratio_seven_three_rupture"], true, 70, false, 45)),
             new AutoCombatConfigSyncPacket(new AutoCombatConfigWireData(false, ["ratio_mark_incision"], false, 60, true, 55)),
-            new CharacterAttributesSyncPacket(12, 8, 12, 2, 2, 1, 1, 1, 1, 42, 18, 135, 120, 9)
+            new CharacterAttributesSyncPacket(
+                12, 18, 24, 2, 2, 1, 1, 1, 1, 42, 18, 135, 120, 9,
+                DefensePoints: 2, MaxEnergyPoints: 1, CooldownHastePoints: 1, AttackSpeedPoints: 2,
+                VitalRegenPoints: 1, CritDamagePoints: 1, MagicResistPoints: 1, LifestealPoints: 1,
+                TenacityPoints: 1, DefensePenetrationPoints: 1, SummonPowerPoints: 1, EvasionPoints: 1,
+                PhysicalMitigationPermille: 152, MagicDefense: 21, MagicMitigationPermille: 174,
+                CritDamagePercent: 152, CooldownReductionPermille: 24, HpRegenPerSec: 4,
+                AttackSpeedBonusPermille: 83, EffectiveAutoAttackMs: 1450, MoveSpeedBonusPermille: 22,
+                SkillPowerBonusPermille: 10, LifestealPermille: 4, TenacityPermille: 10,
+                DefensePenetrationPermille: 8, SummonPowerBonusPermille: 12, EvasionPermille: 4)
         ];
 
         foreach (var pkt in packets)
@@ -63,25 +72,33 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         var baseAtk = hero.BaseAttackPower;
         var baseMaxRes = hero.MaxPrimaryResource;
 
-        // Nível 5 = exatamente 5 pontos de atributo e 5 pontos de skill!
-        Assert.Equal(5, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(hero.Level, content.TreeRules));
+        // Nível 5 = 10 pontos de atributo (2/nível até o nível 100!) e 5 pontos de árvore de habilidades!
+        Assert.Equal(10, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(hero.Level, content.TreeRules));
         Assert.Equal(5, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(hero.Level, content.TreeRules));
 
-        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Fortitude, 2));
-        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Might, 2));
-        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Focus, 1));
+        var baseDef = hero.BaseDefense;
+        var baseMr = hero.BaseMagicDefense;
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Fortitude, 4));
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Might, 4));
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.MaxEnergy, 2));
         var outbox = loop.StepSingleTick();
 
-        Assert.Equal(baseMaxHp + 50, hero.MaxHp);
-        Assert.Equal(baseAtk + 8, hero.BaseAttackPower);
-        Assert.Equal(baseMaxRes + 15, hero.MaxPrimaryResource);
-        Assert.Equal(5, hero.AllocatedAttributes.TotalSpent);
-        Assert.Contains(outbox, e => e.Packet is CharacterAttributesSyncPacket s && s.SpentPoints == 5 && s.MaxAttributePoints == 5);
+        var expectedBonuses = AttributeScalingEngine.Compute(
+            new CharacterAttributeAllocation(Might: 4, Fortitude: 4, MaxEnergy: 2),
+            content.AttributeRules);
+        Assert.Equal(baseMaxHp + expectedBonuses.MaxHpBonus, hero.MaxHp);
+        Assert.Equal(baseAtk + expectedBonuses.AttackBonus, hero.BaseAttackPower);
+        Assert.Equal(baseMaxRes + expectedBonuses.MaxEnergyBonus, hero.MaxPrimaryResource);
+        // Isolamento estrito 1-para-1: Fortitude/Might/MaxEnergy NÃO alteram Defesa nem Resistência Mágica!
+        Assert.Equal(baseDef, hero.BaseDefense);
+        Assert.Equal(baseMr, hero.BaseMagicDefense);
+        Assert.Equal(10, hero.AllocatedAttributes.TotalSpent);
+        Assert.Contains(outbox, e => e.Packet is CharacterAttributesSyncPacket s && s.SpentPoints == 10 && s.MaxAttributePoints == 10);
 
-        // Tentar gastar 6º ponto no nível 5 deve ser bloqueado pelo servidor
+        // Tentar gastar 11º ponto no nível 5 deve ser bloqueado pelo servidor
         loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Agility, 1));
         _ = loop.StepSingleTick();
-        Assert.Equal(5, hero.AllocatedAttributes.TotalSpent);
+        Assert.Equal(10, hero.AllocatedAttributes.TotalSpent);
 
         // Respec de atributos devolve todos os pontos e cobra 100g
         loop.EnqueueIntent(hero.EntityId, new RespecAttributesIntentPacket());
@@ -418,7 +435,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         Assert.Equal(5, hero.AllocatedTreeNodes.Count);
         Assert.Equal(5, hero.AllocatedAttributes.TotalSpent);
         var attrSyncAfterDeath = loop.BuildAttributesSyncPacket(hero);
-        Assert.Equal(6, attrSyncAfterDeath.MaxAttributePoints);
+        Assert.Equal(12, attrSyncAfterDeath.MaxAttributePoints);
 
         // Mata monstro fraco para upar de volta 5 -> 6 (nível já alcançado antes!)
         var xpToReach6 = AuthoritativeWorldLoop.XpForNextLevel(5);
@@ -441,11 +458,11 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
 
         Assert.Equal(6, hero.Level);
         Assert.Equal(6, hero.HighestLevelReached);
-        // Ao voltar ao nível 6, NÃO ganha pontos extras (orçamento continua exatamente 6)!
-        Assert.Equal(6, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
+        // Ao voltar ao nível 6, NÃO ganha pontos extras (orçamento continua exatamente 12)!
+        Assert.Equal(12, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
         Assert.Equal(6, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(Math.Max(hero.Level, hero.HighestLevelReached), content.TreeRules));
 
-        // Agora upa 6 -> 7 (nível inédito!) -> DEVE ganhar +1 ponto de skill e +1 ponto de atributo (total 7)!
+        // Agora upa 6 -> 7 (nível inédito até Nv.100!) -> DEVE ganhar +1 ponto de árvore e +2 pontos de atributo (total 14)!
         hero.Xp = AuthoritativeWorldLoop.XpForNextLevel(6) - 1;
         var weakMon2 = new LiveActorState
         {
@@ -464,7 +481,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
 
         Assert.Equal(7, hero.Level);
         Assert.Equal(7, hero.HighestLevelReached);
-        Assert.Equal(7, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
+        Assert.Equal(14, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
 
         // Valida persistência SQLite v8 de highest_level_reached!
         var tempDb = Path.Combine(Path.GetTempPath(), $"slopia_v8_watermark_{Guid.NewGuid():N}.db");

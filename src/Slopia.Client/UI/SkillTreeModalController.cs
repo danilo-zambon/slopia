@@ -52,8 +52,34 @@ public sealed class SkillTreeModalController
     private Rectangle _tabTreeRect;
     private Rectangle _tabAttrRect;
     private Rectangle _attrRespecBtnRect;
-    private readonly Rectangle[] _attrPlusBtnRects = new Rectangle[6];
+    private readonly Rectangle[] _attrPlusBtnRects = new Rectangle[CharacterAttributeAllocation.AttributeCount];
+    private readonly Rectangle[] _attrPlus5BtnRects = new Rectangle[CharacterAttributeAllocation.AttributeCount];
     private readonly Rectangle[] _equipHotbarBtnRects = new Rectangle[8];
+
+    private static readonly (StatAttribute Attr, string Name, Color Col)[] AttributeUiLayout =
+    [
+        // Coluna 1 — Ofensivos (0..5)
+        (StatAttribute.Might, "Ataque", new Color(255, 155, 115)),
+        (StatAttribute.Focus, "Poder Skill", new Color(125, 205, 255)),
+        (StatAttribute.AttackSpeed, "Vel. Ataque", new Color(255, 205, 110)),
+        (StatAttribute.Precision, "Chance Crit.", new Color(255, 130, 170)),
+        (StatAttribute.CritDamage, "Dano Critico", new Color(255, 95, 125)),
+        (StatAttribute.DefensePenetration, "Penetracao", new Color(255, 175, 95)),
+        // Coluna 2 — Defensivos (6..11)
+        (StatAttribute.Fortitude, "Vida Maxima", new Color(130, 240, 155)),
+        (StatAttribute.VitalRegen, "Regen. Vida", new Color(115, 245, 195)),
+        (StatAttribute.Defense, "Armadura", new Color(175, 210, 255)),
+        (StatAttribute.MagicResist, "Resist. Magica", new Color(180, 160, 255)),
+        (StatAttribute.Tenacity, "Tenacidade", new Color(210, 185, 255)),
+        (StatAttribute.Evasion, "Esquiva", new Color(245, 235, 145)),
+        // Coluna 3 — Energia & Táticos (12..17)
+        (StatAttribute.MaxEnergy, "Energia Max", new Color(110, 195, 255)),
+        (StatAttribute.Willpower, "Regen. Energia", new Color(155, 240, 225)),
+        (StatAttribute.CooldownHaste, "Aceleracao CD", new Color(145, 225, 255)),
+        (StatAttribute.Agility, "Vel. Movim.", new Color(255, 235, 125)),
+        (StatAttribute.Lifesteal, "Roubo de Vida", new Color(245, 115, 140)),
+        (StatAttribute.SummonPower, "Poder Invoc.", new Color(135, 235, 245))
+    ];
     private string? _equipHotbarSkillId;
 
     // Painel exclusivo da conta admin (Darkaivos) para trocar os 6 caminhos em tempo real
@@ -236,15 +262,19 @@ public sealed class SkillTreeModalController
             return null;
         }
 
-        // Cliques na aba de Atributos
+        // Cliques na aba de Atributos (18 atributos 1-para-1 com botões +1 / +5 e Shift = +10 / +25)
         if (ActiveTab == 1)
         {
             if (leftClick)
             {
-                for (var a = 0; a < 6; a++)
+                var shiftDown = kb.IsKeyDown(Keys.LeftShift) || kb.IsKeyDown(Keys.RightShift);
+                for (var i = 0; i < AttributeUiLayout.Length; i++)
                 {
-                    if (_attrPlusBtnRects[a].Contains(mouse.X, mouse.Y))
-                        return new AllocateAttributePointIntentPacket((byte)a, 1);
+                    var code = (byte)AttributeUiLayout[i].Attr;
+                    if (_attrPlusBtnRects[i].Contains(mouse.X, mouse.Y))
+                        return new AllocateAttributePointIntentPacket(code, (ushort)(shiftDown ? 10 : 1));
+                    if (_attrPlus5BtnRects[i].Contains(mouse.X, mouse.Y))
+                        return new AllocateAttributePointIntentPacket(code, (ushort)(shiftDown ? 25 : 5));
                 }
                 if (_attrRespecBtnRect.Contains(mouse.X, mouse.Y) && (hud.AttributesState?.SpentPoints ?? 0) > 0)
                     return new RespecAttributesIntentPacket();
@@ -1498,15 +1528,16 @@ public sealed class SkillTreeModalController
         var attrs = hud.AttributesState;
         var level = attrs?.Level ?? hud.SelfLevel;
         var spent = attrs?.SpentPoints ?? 0;
-        var maxPts = attrs?.MaxAttributePoints ?? Math.Clamp(level, 1, SixPathTreeEngine.MaxPlayerLevel);
+        var maxPts = attrs?.MaxAttributePoints ?? SixPathTreeEngine.ComputeMaxAttributePointsForLevel(level, hud.Content.TreeRules);
         var avail = Math.Max(0, maxPts - spent);
+        var attrRules = hud.Content.AttributeRules;
 
-        var subLine = $"Nivel {level}  |  Pontos de Atributo: {spent}/{maxPts} (Livres: {avail})  |  +1 Ponto em qualquer Nivel";
+        var subLine = $"Nivel {level}  |  Pontos de Atributo: {spent}/{maxPts} (Livres: {avail})  |  +2/nv ate Nv.100, +1/nv apos Nv.100";
         font.DrawOutlined(sb, subLine, mx + 16, my + 48, avail > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
 
-        var contentTop = my + 70;
-        var contentH = mh - (contentTop - my) - 34;
-        var rightW = Math.Clamp((int)(mw * 0.36f), 320, 420);
+        var contentTop = my + 68;
+        var contentH = mh - (contentTop - my) - 30;
+        var rightW = Math.Clamp((int)(mw * 0.28f), 285, 360);
         var leftW = mw - rightW - 42;
         var leftRect = new Rectangle(mx + 16, contentTop, leftW, contentH);
         var rightRect = new Rectangle(leftRect.Right + 10, contentTop, rightW, contentH);
@@ -1514,60 +1545,105 @@ public sealed class SkillTreeModalController
         DrawPanel(sb, sprites, leftRect.X, leftRect.Y, leftRect.Width, leftRect.Height, new Color(16, 19, 27), new Color(100, 145, 195));
         DrawPanel(sb, sprites, rightRect.X, rightRect.Y, rightRect.Width, rightRect.Height, new Color(22, 25, 34), new Color(165, 136, 78));
 
-        font.DrawOutlined(sb, "ATRIBUTOS DO PERSONAGEM", leftRect.X + 16, leftRect.Y + 14, new Color(255, 224, 140), scale: 2);
+        const int cols = 3;
+        const int rowsPerCol = 6;
+        const int pad = 10;
+        const int gapX = 8;
+        const int gapY = 6;
+        var colW = (leftRect.Width - (pad * 2) - (gapX * (cols - 1))) / cols;
+        var headerH = 26;
+        var gridTop = leftRect.Y + headerH + 6;
+        var cardH = Math.Clamp((leftRect.Height - headerH - 18 - (gapY * (rowsPerCol - 1))) / rowsPerCol, 56, 86);
 
-        (StatAttribute Attr, string Name, int Val, string Bonus, Color Col)[] rows =
-        [
-            (StatAttribute.Might, "FORCA (Might)", attrs?.Might ?? 0, "+4 Ataque Base, +1% Dano", new Color(255, 155, 115)),
-            (StatAttribute.Fortitude, "VIGOR (Fortitude)", attrs?.Fortitude ?? 0, "+25 Vida Max, +2 Defesa", new Color(130, 240, 155)),
-            (StatAttribute.Focus, "FOCO (Focus)", attrs?.Focus ?? 0, "+15 Energia Max, +2% Potencia Skill", new Color(120, 210, 255)),
-            (StatAttribute.Willpower, "VONTADE (Willpower)", attrs?.Willpower ?? 0, "+1 Regen Energia/s, -15ms Recarga", new Color(195, 155, 255)),
-            (StatAttribute.Agility, "AGILIDADE (Agility)", attrs?.Agility ?? 0, "+Velocidade de Passo, +1 Defesa", new Color(255, 235, 125)),
-            (StatAttribute.Precision, "PRECISAO (Precision)", attrs?.Precision ?? 0, "+1.5% Critico, +2 Ataque Base", new Color(255, 120, 165))
-        ];
-
-        var rowH = Math.Clamp((leftRect.Height - 72) / 6, 54, 78);
-        for (var i = 0; i < rows.Length; i++)
+        string[] colHeaders = ["OFENSIVOS (1-PARA-1)", "DEFENSIVOS (1-PARA-1)", "ENERGIA & TATICOS"];
+        Color[] colHeaderCols = [new Color(255, 175, 130), new Color(145, 240, 170), new Color(140, 215, 255)];
+        for (var c = 0; c < cols; c++)
         {
-            var r = rows[i];
-            var ry = leftRect.Y + 48 + (i * rowH);
-            var card = new Rectangle(leftRect.X + 14, ry, leftRect.Width - 28, rowH - 8);
-            DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(26, 30, 42), new Color(75, 86, 110));
-
-            font.DrawOutlined(sb, $"{r.Name}: {r.Val}", card.X + 14, card.Y + 8, r.Col, scale: 2);
-            font.DrawOutlined(sb, r.Bonus, card.X + 14, card.Y + 30, new Color(195, 208, 228), scale: 1);
-
-            var plusBtn = new Rectangle(card.Right - 96, card.Y + ((card.Height - 34) / 2), 84, 34);
-            _attrPlusBtnRects[i] = plusBtn;
-            var canAdd = avail > 0;
-            var hover = plusBtn.Contains(mouse.X, mouse.Y);
-            DrawPanel(sb, sprites, plusBtn.X, plusBtn.Y, plusBtn.Width, plusBtn.Height,
-                canAdd ? (hover ? new Color(50, 138, 84) : new Color(34, 96, 58)) : new Color(34, 36, 44),
-                canAdd ? new Color(135, 250, 170) : new Color(80, 85, 98));
-            font.DrawOutlined(sb, "+1 PT", plusBtn.X + 16, plusBtn.Y + 10, canAdd ? Color.White : new Color(120, 125, 138), scale: 2);
+            var cx = leftRect.X + pad + (c * (colW + gapX));
+            font.DrawOutlined(sb, colHeaders[c], cx + 4, leftRect.Y + 9, colHeaderCols[c], scale: 1);
         }
 
-        // Resumo de status derivados no painel direito
-        var rx = rightRect.X + 16;
-        var ry2 = rightRect.Y + 14;
+        for (var i = 0; i < AttributeUiLayout.Length; i++)
+        {
+            var col = i / rowsPerCol;
+            var row = i % rowsPerCol;
+            var item = AttributeUiLayout[i];
+            var pts = attrs?.GetAllocatedPoints((byte)item.Attr) ?? 0;
+            var (curTxt, nxtTxt) = AttributeScalingEngine.FormatCardSummary(item.Attr, pts, attrRules);
+
+            var cx = leftRect.X + pad + (col * (colW + gapX));
+            var cy = gridTop + (row * (cardH + gapY));
+            var card = new Rectangle(cx, cy, colW, cardH);
+            DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(24, 28, 40), new Color(72, 82, 108));
+
+            font.DrawOutlined(sb, $"{item.Name}: {pts}", card.X + 8, card.Y + 6, item.Col, scale: 1);
+            font.DrawOutlined(sb, curTxt, card.X + 8, card.Y + 23, Color.White, scale: 1);
+            font.DrawOutlined(sb, $"Prox: {nxtTxt}", card.X + 8, card.Y + 39, new Color(155, 215, 195), scale: 1);
+
+            var btnY = card.Bottom - 26;
+            var btn5 = new Rectangle(card.Right - 42, btnY, 36, 20);
+            var btn1 = new Rectangle(btn5.X - 38, btnY, 34, 20);
+            _attrPlusBtnRects[i] = btn1;
+            _attrPlus5BtnRects[i] = btn5;
+
+            var canAdd = avail > 0;
+            var hover1 = btn1.Contains(mouse.X, mouse.Y);
+            DrawPanel(sb, sprites, btn1.X, btn1.Y, btn1.Width, btn1.Height,
+                canAdd ? (hover1 ? new Color(52, 142, 88) : new Color(34, 96, 58)) : new Color(34, 36, 44),
+                canAdd ? new Color(135, 250, 170) : new Color(80, 85, 98));
+            font.DrawOutlined(sb, "+1", btn1.X + 8, btn1.Y + 4, canAdd ? Color.White : new Color(120, 125, 138), scale: 1);
+
+            var hover5 = btn5.Contains(mouse.X, mouse.Y);
+            DrawPanel(sb, sprites, btn5.X, btn5.Y, btn5.Width, btn5.Height,
+                canAdd ? (hover5 ? new Color(58, 126, 170) : new Color(36, 82, 118)) : new Color(34, 36, 44),
+                canAdd ? new Color(140, 215, 255) : new Color(80, 85, 98));
+            font.DrawOutlined(sb, "+5", btn5.X + 9, btn5.Y + 4, canAdd ? Color.White : new Color(120, 125, 138), scale: 1);
+        }
+
+        // Resumo completo de todos os 18 status derivados no painel direito
+        var rx = rightRect.X + 12;
+        var ry2 = rightRect.Y + 10;
         font.DrawOutlined(sb, "STATUS DE COMBATE", rx, ry2, new Color(255, 224, 140), scale: 2);
-        ry2 += 34;
+        ry2 += 28;
 
         var self = hud.Entities.GetValueOrDefault(hud.SelfEntityId);
-        font.DrawOutlined(sb, $"Vida Max: {self?.MaxHp ?? 0}", rx, ry2, new Color(130, 240, 155), scale: 2); ry2 += 26;
-        font.DrawOutlined(sb, $"Energia Max: {hud.SelfMaxResource}", rx, ry2, new Color(120, 210, 255), scale: 2); ry2 += 26;
-        font.DrawOutlined(sb, $"Ataque Base: {attrs?.AttackPower ?? 0}", rx, ry2, new Color(255, 175, 130), scale: 2); ry2 += 26;
-        font.DrawOutlined(sb, $"Defesa: {attrs?.Defense ?? 0}", rx, ry2, new Color(185, 215, 255), scale: 2); ry2 += 26;
+        var physMitPct = (attrs?.PhysicalMitigationPermille ?? 0) / 10.0;
+        var magMitPct = (attrs?.MagicMitigationPermille ?? 0) / 10.0;
         var critPct = (attrs?.CritChancePermille ?? 100) / 10.0;
-        font.DrawOutlined(sb, $"Critico: {critPct:F1}%", rx, ry2, new Color(255, 215, 110), scale: 2); ry2 += 26;
-        font.DrawOutlined(sb, $"Reducao CD: -{attrs?.CooldownReductionMs ?? 0}ms", rx, ry2, new Color(165, 235, 255), scale: 2); ry2 += 26;
-        font.DrawOutlined(sb, $"Regen Energia: +{attrs?.EnergyRegenPerSec ?? 5}/s", rx, ry2, new Color(160, 245, 210), scale: 2); ry2 += 36;
+        var critDmgPct = attrs?.CritDamagePercent ?? 150;
+        var cdrPct = (attrs?.CooldownReductionPermille ?? 0) / 10.0;
+        var asPct = (attrs?.AttackSpeedBonusPermille ?? 0) / 10.0;
+        var autoMs = Math.Max(300, attrs?.EffectiveAutoAttackMs ?? 1600);
+        var hitsPerSec = 1000.0 / autoMs;
+        var movePct = (attrs?.MoveSpeedBonusPermille ?? 0) / 10.0;
+        var skillPct = (attrs?.SkillPowerBonusPermille ?? 0) / 10.0;
+        var lsPct = (attrs?.LifestealPermille ?? 0) / 10.0;
+        var tenPct = (attrs?.TenacityPermille ?? 0) / 10.0;
+        var penPct = (attrs?.DefensePenetrationPermille ?? 0) / 10.0;
+        var sumPct = (attrs?.SummonPowerBonusPermille ?? 0) / 10.0;
+        var evaPct = (attrs?.EvasionPermille ?? 0) / 10.0;
 
-        var note = "Atributos sobem em qualquer nivel (+1 ponto/nivel sem teto); pontos da Arvore de Habilidades sao ganhos ate o nivel 100.";
-        DrawWrappedText(sb, font, note, rx, ref ry2, rightRect.Width - 32, new Color(180, 195, 218), scale: 1, maxY: rightRect.Bottom - 62);
+        const int lineStep = 19;
+        font.DrawOutlined(sb, $"Vida Max: {self?.MaxHp ?? 0}  |  Regen: +{attrs?.HpRegenPerSec ?? 2}/s", rx, ry2, new Color(130, 240, 155), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Energia: {hud.SelfMaxResource}  |  Regen: +{attrs?.EnergyRegenPerSec ?? 5}/s", rx, ry2, new Color(120, 210, 255), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Ataque Base: {attrs?.AttackPower ?? 0}  |  Skill: +{skillPct:F1}%", rx, ry2, new Color(255, 175, 130), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Armadura: {attrs?.Defense ?? 0} (-{physMitPct:F1}% Fis.)", rx, ry2, new Color(185, 215, 255), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Resist. Mag.: {attrs?.MagicDefense ?? 0} (-{magMitPct:F1}% Mag.)", rx, ry2, new Color(190, 170, 255), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Vel. Ataque: {hitsPerSec:F2}/s (+{asPct:F1}%)", rx, ry2, new Color(255, 215, 125), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Critico: {critPct:F1}%  |  Dano: {critDmgPct}%", rx, ry2, new Color(255, 145, 175), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Reducao CD: -{cdrPct:F1}% (-{attrs?.CooldownReductionMs ?? 0}ms)", rx, ry2, new Color(155, 230, 255), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Vel. Movimento: +{movePct:F1}%", rx, ry2, new Color(255, 235, 130), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Roubo de Vida: {lsPct:F1}%", rx, ry2, new Color(245, 125, 145), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Tenacidade (CC): -{tenPct:F1}% duracao", rx, ry2, new Color(210, 185, 255), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Penetracao Def/RM: {penPct:F1}%", rx, ry2, new Color(255, 185, 110), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Poder Invocacoes: +{sumPct:F1}%", rx, ry2, new Color(135, 235, 245), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Esquiva: {evaPct:F1}% (nao anula Dominio)", rx, ry2, new Color(245, 235, 150), scale: 1); ry2 += lineStep + 6;
+
+        var note = "Cada ponto upa 1 unico status com retorno decrescente estilo LoL (nunca chega a 100%). Shift+Clique: +10 / +25.";
+        DrawWrappedText(sb, font, note, rx, ref ry2, rightRect.Width - 24, new Color(180, 195, 218), scale: 1, maxY: rightRect.Bottom - 56);
 
         // Botão de Reset de Atributos
-        _attrRespecBtnRect = new Rectangle(rx, rightRect.Bottom - 50, rightRect.Width - 32, 38);
+        _attrRespecBtnRect = new Rectangle(rx, rightRect.Bottom - 46, rightRect.Width - 24, 36);
         var canResetAttr = spent > 0 && hud.Gold >= 100;
         var resetHover = _attrRespecBtnRect.Contains(mouse.X, mouse.Y);
         DrawPanel(sb, sprites, _attrRespecBtnRect.X, _attrRespecBtnRect.Y, _attrRespecBtnRect.Width, _attrRespecBtnRect.Height,
@@ -1575,10 +1651,10 @@ public sealed class SkillTreeModalController
             canResetAttr ? new Color(245, 205, 95) : new Color(85, 90, 105));
         var resetTxt = "RESETAR ATRIBUTOS (100g)";
         var resetW = font.MeasureWidth(resetTxt, 1);
-        font.DrawOutlined(sb, resetTxt, _attrRespecBtnRect.X + ((_attrRespecBtnRect.Width - resetW) / 2), _attrRespecBtnRect.Y + 14,
+        font.DrawOutlined(sb, resetTxt, _attrRespecBtnRect.X + ((_attrRespecBtnRect.Width - resetW) / 2), _attrRespecBtnRect.Y + 13,
             canResetAttr ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
 
-        font.DrawOutlined(sb, "Clique em [+1 PT] para evoluir seus status | [K] Fecha | [P] Alterna aba", mx + 16, my + mh - 22, new Color(165, 178, 200), scale: 1);
+        font.DrawOutlined(sb, "Clique em [+1] ou [+5] (Shift: +10/+25) | [K] Fecha | [P] Alterna aba", mx + 16, my + mh - 20, new Color(165, 178, 200), scale: 1);
     }
 
     private static string DescribeMechanicalEffectTag(string? tag)
