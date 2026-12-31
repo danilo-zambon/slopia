@@ -125,6 +125,8 @@ public sealed class ActiveAnimeDomainState
     public required string SkillId { get; init; }
     public required AnimeDomainBehaviorSpec Spec { get; init; }
     public required TileCoord Center { get; init; }
+    public required int EffectiveRadiusSqm { get; init; }
+    public bool IsOpenBarrier { get; init; }
     public required ulong StartedTick { get; init; }
     public required ulong NextBehaviorTick { get; set; }
     public required ulong ExpiresAtTick { get; init; }
@@ -177,14 +179,26 @@ public sealed partial class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        if (skill.CastTimeMs <= 0 || skill.Choreography is null)
+        if (skill.Choreography is null)
+            return false;
+
+        var effectiveCastMs = skill.CastTimeMs;
+        // Geto (Desfile Noturno): 3,0s de canalização para LIBERAR invocações da reserva; INSTANTÂNEO (0s) para RECOLHER!
+        if (string.Equals(skill.Id, "acervo_exercito_maldicoes", StringComparison.Ordinal))
+        {
+            var deployedIds = GetDeployedCapturedSpiritIds(actor.EntityId);
+            var hasReserveToDeploy = actor.CapturedSpirits.Any(s => !deployedIds.Contains(s.SpiritId));
+            effectiveCastMs = hasReserveToDeploy ? 3000 : 0;
+        }
+
+        if (effectiveCastMs <= 0)
             return false;
 
         if (actor.ActiveChannel is not null)
             return true;
 
         var ch = skill.Choreography;
-        var castTicks = Math.Max((ushort)1, SimClock.MsToTicks(skill.CastTimeMs));
+        var castTicks = Math.Max((ushort)1, SimClock.MsToTicks(effectiveCastMs));
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
 
         actor.ActiveChannel = new ActiveAnimeCastChannel
@@ -378,6 +392,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             var skillName = content.Glossary.Resolve(skill.NameKey);
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"{skillName}: ATIVADA.")));
+            EmitCharacterAttributesSync(actor, outbox);
             outbox.Add(new OutboundEnvelope(
                 actor.EntityId,
                 new VitalsAndCooldownDeltaPacket(
@@ -421,13 +436,14 @@ public sealed partial class AuthoritativeWorldLoop
         if (st.Spec.PostDeactivateExhaustMs > 0)
         {
             actor.ActiveSpeedEffectMultiplier = 0.60;
-            actor.ActiveSpeedEffectUntilTick = CurrentTick + SimClock.MsToTicks(st.Spec.PostDeactivateExhaustMs);
+            actor.ActiveSpeedEffectUntilTick = CurrentTick + ComputeDebuffTicks(null, actor, SimClock.MsToTicks(st.Spec.PostDeactivateExhaustMs));
         }
 
         if (IsHumanPlayer(actor))
         {
             var skillName = content.Skills.TryGetValue(skillId, out var sk) ? content.Glossary.Resolve(sk.NameKey) : skillId;
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"{skillName}: {reason}.")));
+            EmitCharacterAttributesSync(actor, outbox);
             outbox.Add(new OutboundEnvelope(
                 actor.EntityId,
                 new VitalsAndCooldownDeltaPacket(
@@ -541,7 +557,8 @@ public sealed partial class AuthoritativeWorldLoop
                 st.NextPeriodicAuraTick = CurrentTick + 10; // a cada 0.5s (10 ticks)
                 if (_grid.GetEntity(actor.EntityId) is { } auraBody && !_grid.IsProtectionZone(auraBody.Position))
                 {
-                    var auraTiles = ActiveSpatialDomain.GetCircularAreaTiles(auraBody.Position, Math.Clamp(st.Spec.PeriodicDrainAuraRadiusSqm, 1, 6));
+                    var auraRadius = ScaleAreaRadius(actor, Math.Clamp(st.Spec.PeriodicDrainAuraRadiusSqm, 1, 6), maxRadius: 10);
+                    var auraTiles = ActiveSpatialDomain.GetCircularAreaTiles(auraBody.Position, auraRadius);
                     var auraVictims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, auraTiles, isOffensive: true, auraVictims);
                     var auraDmg = ComputeChoreoDamage(actor, Math.Max(0.25, st.Spec.PeriodicDrainAuraPotency));
@@ -932,8 +949,12 @@ public sealed partial class AuthoritativeWorldLoop
                     }
 
                     var blastCenter = activeSynergyDom?.Center ?? targetTile;
-                    var blastRadius = activeSynergyDom is not null ? activeSynergyDom.Spec.RadiusSqm : Math.Clamp(step.RadiusSqm, 1, 6);
-                    var blastScale = activeSynergyDom is not null ? Math.Max(7.5f, blastRadius * 1.4f) : step.WorldScaleTiles;
+                    var blastRadius = activeSynergyDom is not null
+                        ? activeSynergyDom.EffectiveRadiusSqm
+                        : ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 6), maxRadius: 11);
+                    var blastScale = activeSynergyDom is not null
+                        ? Math.Max(7.5f, blastRadius * 1.4f)
+                        : ScaleAreaVfxTiles(actor, step.WorldScaleTiles);
                     var bonusMult = activeSynergyDom is not null ? 1.85 : 1.0;
 
                     BroadcastToAoiPlayers(
@@ -971,8 +992,14 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.ExpandAnimeDomain when ch.DomainBehavior is { } domSpec:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(2000, domSpec.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(2000, domSpec.DurationMs)));
                     var intTicks = Math.Max((ushort)3, SimClock.MsToTicks(Math.Max(150, domSpec.TickIntervalMs)));
+                    // Santuário Malevolente do Sukuna: Domínio de Barreira Aberta (raio maior +25% escala de Área até 14 SQMs, e NÃO impede ninguém de entrar ou sair!)
+                    var isOpenBarrier = string.Equals(domSpec.DomainThemeId, "malevolent_shrine", StringComparison.OrdinalIgnoreCase)
+                                     || string.Equals(skill.Id, "santuario_dominio_altar", StringComparison.Ordinal);
+                    var effRadius = isOpenBarrier
+                        ? ScaleAreaRadius(actor, Math.Clamp(domSpec.RadiusSqm, 2, 10), maxRadius: 14, areaBonusScale: 1.25)
+                        : ScaleAreaRadius(actor, Math.Clamp(domSpec.RadiusSqm, 2, 10), maxRadius: 12);
                     _animeDomains.RemoveAll(d => d.OwnerEntityId == actor.EntityId);
                     _animeDomains.Add(new ActiveAnimeDomainState
                     {
@@ -980,10 +1007,12 @@ public sealed partial class AuthoritativeWorldLoop
                         SkillId = skill.Id,
                         Spec = domSpec,
                         Center = casterBody.Position,
+                        EffectiveRadiusSqm = effRadius,
+                        IsOpenBarrier = isOpenBarrier,
                         StartedTick = CurrentTick,
                         NextBehaviorTick = CurrentTick + 1,
                         ExpiresAtTick = CurrentTick + durTicks,
-                        TotalDurationTicks = durTicks,
+                        TotalDurationTicks = (ushort)Math.Min(ushort.MaxValue, durTicks),
                         PotencyAmplifier = potencyAmplifier
                     });
                     if (string.Equals(domSpec.DomainThemeId, "ChimeraShadowGarden", StringComparison.Ordinal))
@@ -1017,7 +1046,11 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         TryDashAdjacentToTarget(actor, casterBody, tBody.Position, outbox);
                         EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
-                        ApplyWallSlamKnockbackToVictim(actor, casterBody, target, step, potencyAmplifier, outbox);
+                        // Black Flash (Kokusen): Crítico garantido usando Dano Crítico do jogador + 50% bônus extra!
+                        var bfDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                        ApplyDamage(actor, target, bfDmg, step.Element, outbox, allowParry: false, forceCritical: true, bonusCritDamage: 0.50);
+                        if (target.Hp > 0)
+                            ApplyWallSlamKnockbackToVictim(actor, casterBody, target, step, potencyAmplifier, outbox);
                     }
                     else
                     {
@@ -1030,8 +1063,8 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     TryLeapNearTile(actor, casterBody, targetTile, outbox);
                     var landPos = _grid.GetEntity(actor.EntityId)?.Position ?? targetTile;
-                    EmitCinematicVfx(skill.Id, step, landPos, landPos, 0, SimClock.MsToTicks(Math.Max(350, step.DurationMs)), 0f, outbox);
-                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(landPos, Math.Max(1, step.RadiusSqm));
+                    EmitCinematicVfx(skill.Id, step, landPos, landPos, 0, SimClock.MsToTicks(Math.Max(350, step.DurationMs)), 0f, outbox, ScaleAreaVfxTiles(actor, step.WorldScaleTiles));
+                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(landPos, ScaleAreaRadius(actor, Math.Max(1, step.RadiusSqm), maxRadius: 8));
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, ring, isOffensive, victims);
                     var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
@@ -1051,8 +1084,8 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.SacrificeVowTransformation:
                 {
-                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, SimClock.MsToTicks(1600), 0f, outbox);
-                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, Math.Max(1, step.RadiusSqm));
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, SimClock.MsToTicks(1600), 0f, outbox, ScaleAreaVfxTiles(actor, step.WorldScaleTiles));
+                    var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, ScaleAreaRadius(actor, Math.Max(1, step.RadiusSqm), maxRadius: 8));
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, ring, isOffensive: true, victims);
                     var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
@@ -1072,15 +1105,15 @@ public sealed partial class AuthoritativeWorldLoop
                         TryDashAdjacentToTarget(actor, casterBody, tBody.Position, outbox);
                         EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, SimClock.MsToTicks(Math.Max(250, step.DurationMs)), rotRad, outbox);
                         if (step.StunDurationMs > 0)
-                            ApplyAnimeStun(target, step.StunDurationMs);
+                            ApplyAnimeStun(target, step.StunDurationMs, actor);
                     }
                     break;
                 }
 
                 case ChoreographyStepKind.SkyDropStrike:
                 {
-                    EmitCinematicVfx(skill.Id, step, targetTile, targetTile, 0, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), 0f, outbox);
-                    var strikeTiles = ActiveSpatialDomain.GetCircularAreaTiles(targetTile, Math.Max(1, step.RadiusSqm));
+                    EmitCinematicVfx(skill.Id, step, targetTile, targetTile, 0, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), 0f, outbox, ScaleAreaVfxTiles(actor, step.WorldScaleTiles));
+                    var strikeTiles = ActiveSpatialDomain.GetCircularAreaTiles(targetTile, ScaleAreaRadius(actor, Math.Max(1, step.RadiusSqm), maxRadius: 8));
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, strikeTiles, isOffensive, victims);
                     var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
@@ -1088,7 +1121,7 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         ApplyDamage(actor, v, dmg, step.Element, outbox);
                         if (step.StunDurationMs > 0 && v.Hp > 0)
-                            ApplyAnimeStun(v, step.StunDurationMs);
+                            ApplyAnimeStun(v, step.StunDurationMs, actor);
                     }
                     break;
                 }
@@ -1118,17 +1151,18 @@ public sealed partial class AuthoritativeWorldLoop
                         var dmg = ComputeChoreoDamage(actor, tb.YankPotencyMultiplier * potencyAmplifier * (slammed ? 1.35 : 1.0));
                         ApplyDamage(actor, tethered, dmg, step.Element, outbox);
                         if (tb.YankWallSlamStunMs > 0 && tethered.Hp > 0)
-                            ApplyAnimeStun(tethered, tb.YankWallSlamStunMs);
+                            ApplyAnimeStun(tethered, tb.YankWallSlamStunMs, actor);
                         var newPos = _grid.GetEntity(tethered.EntityId)?.Position ?? tbBody.Position;
                         EmitCinematicVfx(skill.Id, step, newPos, newPos, tethered.EntityId, 10, 0f, outbox);
                         BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
                     }
                     else
                     {
-                        // 1º USO: FIXA O FIO ELÁSTICO ROSA NO ALVO!
+                        // 1º USO: FIXA O FIO ELÁSTICO ROSA NO ALVO (duração escala com Tempo Buff/Debuff × Tenacidade)!
                         var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
                         if (target is not null && _grid.GetEntity(target.EntityId) is { } tBody)
                         {
+                            var tetherTicks = ComputeDebuffTicks(actor, target, SimClock.MsToTicks(Math.Max(2000, tb.DurationMs)));
                             _animeTethers.RemoveAll(t => t.SourceEntityId == actor.EntityId);
                             _animeTethers.Add(new ActiveAnimeTetherState
                             {
@@ -1136,7 +1170,7 @@ public sealed partial class AuthoritativeWorldLoop
                                 TargetEntityId = target.EntityId,
                                 FallbackTile = tBody.Position,
                                 Spec = tb,
-                                ExpiresAtTick = CurrentTick + SimClock.MsToTicks(Math.Max(2000, tb.DurationMs))
+                                ExpiresAtTick = CurrentTick + tetherTicks
                             });
                             EmitCinematicVfx(skill.Id, step, tBody.Position, tBody.Position, target.EntityId, 10, 0f, outbox);
                             BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
@@ -1148,6 +1182,14 @@ public sealed partial class AuthoritativeWorldLoop
                 case ChoreographyStepKind.RapidCardVolley:
                 {
                     var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    var cardCount = Math.Clamp(step.HitCount, 1, 6);
+                    var luck = GetEffectiveLuckBonus(actor);
+                    if (luck > 0.0 && _rng.NextDouble01() < Math.Min(0.50, luck))
+                    {
+                        cardCount++;
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, "As na manga! Sorte concedeu +1 carta extra na Rajada!")));
+                    }
                     _animeRapidSequences.Add(new ActiveAnimeRapidSequence
                     {
                         CasterEntityId = actor.EntityId,
@@ -1156,7 +1198,7 @@ public sealed partial class AuthoritativeWorldLoop
                         Facing = casterBody.Facing,
                         SkillId = skill.Id,
                         Step = step,
-                        RemainingHits = Math.Clamp(step.HitCount, 1, 6),
+                        RemainingHits = cardCount,
                         NextHitTick = CurrentTick,
                         IntervalTicks = intTicks,
                         IsOffensive = isOffensive,
@@ -1167,7 +1209,7 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.DecoyStealthSwap:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(1000, step.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(1000, step.DurationMs)));
                     actor.TrueStealthUntilTick = Math.Max(actor.TrueStealthUntilTick, CurrentTick + durTicks);
                     _animeDecoys.Add(new ActiveAnimeDecoyState
                     {
@@ -1177,7 +1219,7 @@ public sealed partial class AuthoritativeWorldLoop
                         ExpiresAtTick = CurrentTick + durTicks,
                         PotencyAmplifier = potencyAmplifier
                     });
-                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, 0, durTicks, 0f, outbox);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, 0, (ushort)Math.Min(ushort.MaxValue, durTicks), 0f, outbox);
                     break;
                 }
 
@@ -1324,6 +1366,9 @@ public sealed partial class AuthoritativeWorldLoop
                     var summedStatusDuration = 0.0;
                     var summedStatusPotency = 0.0;
                     var summedSummonDuration = 0.0;
+                    var summedAreaSize = 0.0;
+                    var summedSkillReset = 0.0;
+                    var summedLuck = 0.0;
                     foreach (var sum in ownedSummons)
                     {
                         var lv = Math.Max(1, sum.Level);
@@ -1351,6 +1396,9 @@ public sealed partial class AuthoritativeWorldLoop
                         summedStatusDuration += sum.AttributeStatusDurationBonus > 0 ? sum.AttributeStatusDurationBonus : Math.Min(0.10, 0.02 + (lv * 0.0015));
                         summedStatusPotency += sum.AttributeStatusPotencyBonus > 0 ? sum.AttributeStatusPotencyBonus : Math.Min(0.10, 0.02 + (lv * 0.0015));
                         summedSummonDuration += sum.AttributeSummonDurationBonus > 0 ? sum.AttributeSummonDurationBonus : Math.Min(0.12, 0.03 + (lv * 0.002));
+                        summedAreaSize += sum.AttributeAreaSizeBonus > 0 ? sum.AttributeAreaSizeBonus : Math.Min(0.08, 0.02 + (lv * 0.001));
+                        summedSkillReset += sum.AttributeSkillResetChance > 0 ? sum.AttributeSkillResetChance : Math.Min(0.03, 0.008 + (lv * 0.0005));
+                        summedLuck += sum.AttributeLuckBonus > 0 ? sum.AttributeLuckBonus : Math.Min(0.05, 0.012 + (lv * 0.0008));
                         if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
                             actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
@@ -1381,6 +1429,9 @@ public sealed partial class AuthoritativeWorldLoop
                         actor.UzumakiAbsorbedStatusDurationBonus = Math.Min(1.00, summedStatusDuration);
                         actor.UzumakiAbsorbedStatusPotencyBonus = Math.Min(1.00, summedStatusPotency);
                         actor.UzumakiAbsorbedSummonDurationBonus = Math.Min(1.20, summedSummonDuration);
+                        actor.UzumakiAbsorbedAreaSizeBonus = Math.Min(0.60, summedAreaSize);
+                        actor.UzumakiAbsorbedSkillResetChance = Math.Min(0.18, summedSkillReset);
+                        actor.UzumakiAbsorbedLuckBonus = Math.Min(0.30, summedLuck);
                         actor.UzumakiStatsBuffUntilTick = CurrentTick + ComputeBuffTicks(actor, SimClock.MsToTicks(20_000));
                         ApplyAggregatedVocationAndTreeStats(actor, content);
                         actor.Hp = Math.Min(actor.MaxHp, actor.Hp + summedMaxHp);
@@ -1405,17 +1456,18 @@ public sealed partial class AuthoritativeWorldLoop
                     if (dirX == 0 && dirY == 0) (dirX, dirY) = (0, 1);
 
                     var beamTiles = new List<TileCoord>();
+                    var spiralBeamRadius = ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 2), maxRadius: 4);
                     for (var s = 1; s <= dist; s++)
                     {
                         var center = new TileCoord(casterBody.Position.X + (dirX * s), casterBody.Position.Y + (dirY * s), casterBody.Position.Z);
-                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, Math.Clamp(step.RadiusSqm, 1, 2)))
+                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, spiralBeamRadius))
                         {
                             if (!beamTiles.Contains(bt))
                                 beamTiles.Add(bt);
                         }
                     }
                     var beamEnd = new TileCoord(casterBody.Position.X + (dirX * dist), casterBody.Position.Y + (dirY * dist), casterBody.Position.Z);
-                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(600, step.DurationMs)), rotRad, outbox);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(600, step.DurationMs)), rotRad, outbox, ScaleAreaVfxTiles(actor, step.WorldScaleTiles));
 
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, beamTiles, isOffensive: true, victims);
@@ -1466,7 +1518,7 @@ public sealed partial class AuthoritativeWorldLoop
                     EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, SimClock.MsToTicks(Math.Max(500, Math.Min(1400, step.DurationMs))), 0f, outbox);
                     if (step.PotencyMultiplier > 0 && step.RadiusSqm > 0)
                     {
-                        var burstTiles = ActiveSpatialDomain.GetCircularAreaTiles(spawnOrigin, Math.Clamp(step.RadiusSqm, 1, 4));
+                        var burstTiles = ActiveSpatialDomain.GetCircularAreaTiles(spawnOrigin, ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 4), maxRadius: 8));
                         var victims = new List<LiveActorState>();
                         CollectTargetsInTiles(actor, burstTiles, isOffensive: true, victims);
                         var burstDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * 0.70);
@@ -1484,7 +1536,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var coneTiles = affectedTiles.Count > 0
                         ? affectedTiles
-                        : ActiveSpatialDomain.GetCircularAreaTiles(targetTile, Math.Clamp(step.RadiusSqm, 1, 4));
+                        : ActiveSpatialDomain.GetCircularAreaTiles(targetTile, ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 4), maxRadius: 8));
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, coneTiles, isOffensive: true, victims);
                     var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
@@ -1492,7 +1544,7 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         ApplyDamage(actor, v, dmg, step.Element, outbox, allowParry: false);
                         if (v.Hp > 0)
-                            ApplyAnimeStun(v, Math.Max(800, step.StunDurationMs));
+                            ApplyAnimeStun(v, Math.Max(800, step.StunDurationMs), actor);
                     }
                     var endTile = coneTiles.Count > 0 ? coneTiles[^1] : targetTile;
                     EmitCinematicVfx(skill.Id, step, casterBody.Position, endTile, actor.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
@@ -1501,14 +1553,14 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.ReflectiveWordBarrier:
                 {
-                    var durTicks = SimClock.MsToTicks(Math.Max(1500, step.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(1500, step.DurationMs)));
                     actor.ReflectiveWordBarrierUntilTick = Math.Max(actor.ReflectiveWordBarrierUntilTick, CurrentTick + durTicks);
                     actor.ActivePersistentAuraAssetId = step.VfxAssetId ?? "vfx_zagred_word_reflect";
                     actor.ActivePersistentAuraUntilTick = Math.Max(actor.ActivePersistentAuraUntilTick, CurrentTick + durTicks);
-                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, Math.Min(durTicks, (ushort)20), 0f, outbox);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, (ushort)Math.Min(durTicks, 20UL), 0f, outbox);
                     if (step.RadiusSqm > 0)
                     {
-                        var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, Math.Clamp(step.RadiusSqm, 1, 4));
+                        var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 4), maxRadius: 8));
                         var victims = new List<LiveActorState>();
                         CollectTargetsInTiles(actor, ring, isOffensive: true, victims);
                         var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
@@ -1537,17 +1589,18 @@ public sealed partial class AuthoritativeWorldLoop
                     if (dirX == 0 && dirY == 0) (dirX, dirY) = (0, 1);
 
                     var beamTiles = new List<TileCoord>();
+                    var solarRadius = ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 1, 2), maxRadius: 4);
                     for (var s = 1; s <= dist; s++)
                     {
                         var center = new TileCoord(casterBody.Position.X + (dirX * s), casterBody.Position.Y + (dirY * s), casterBody.Position.Z);
-                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, Math.Clamp(step.RadiusSqm, 1, 2)))
+                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, solarRadius))
                         {
                             if (!beamTiles.Contains(bt))
                                 beamTiles.Add(bt);
                         }
                     }
                     var beamEnd = new TileCoord(casterBody.Position.X + (dirX * dist), casterBody.Position.Y + (dirY * dist), casterBody.Position.Z);
-                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(700, step.DurationMs)), rotRad, outbox);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(700, step.DurationMs)), rotRad, outbox, ScaleAreaVfxTiles(actor, step.WorldScaleTiles));
 
                     var victims = new List<LiveActorState>();
                     CollectTargetsInTiles(actor, beamTiles, isOffensive: true, victims);
@@ -1602,13 +1655,13 @@ public sealed partial class AuthoritativeWorldLoop
                                 TargetEntityId = target.EntityId,
                                 FallbackTile = tb.Position,
                                 Spec = tbSpec,
-                                ExpiresAtTick = CurrentTick + durTicks
+                                ExpiresAtTick = CurrentTick + effZetsu
                             });
                             BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
                         }
                         EmitCinematicVfx(skill.Id, step, tb.Position, tb.Position, target.EntityId, 14, 0f, outbox);
                         if (IsHumanPlayer(actor))
-                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Corrente Prisao: {target.Name} acorrentado sob Zetsu Forcado ({durMs / 1000.0:0.0}s)!")));
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Corrente Prisao: {target.Name} acorrentado sob Zetsu Forcado ({effZetsu * 0.05:0.0}s)!")));
                     }
                     break;
                 }
@@ -1619,7 +1672,7 @@ public sealed partial class AuthoritativeWorldLoop
                     if (target is not null && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tb)
                     {
                         var durMs = Math.Max(3000, step.DurationMs);
-                        var durTicks = SimClock.MsToTicks(durMs);
+                        var durTicks = ComputeDebuffTicks(actor, target, SimClock.MsToTicks(durMs));
                         var initialDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * 0.45);
                         ApplyDamage(actor, target, initialDmg, step.Element, outbox);
                         if (target.Hp > 0)
@@ -1634,9 +1687,9 @@ public sealed partial class AuthoritativeWorldLoop
                             };
                             EmitCinematicVfx(skill.Id, step, tb.Position, tb.Position, target.EntityId, 14, 0f, outbox);
                             if (IsHumanPlayer(actor))
-                                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Sentenca cravada em {target.Name} ({durMs / 1000.0:0.0}s): se usar skill ou andar >2 SQMs, sera executado!")));
+                                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Sentenca cravada em {target.Name} ({durTicks * 0.05:0.0}s): se usar skill ou andar >2 SQMs, sera executado!")));
                             if (IsHumanPlayer(target))
-                                outbox.Add(new OutboundEnvelope(target.EntityId, new SystemLogMessagePacket(1, $"SENTENCA DO JULGAMENTO ({durMs / 1000.0:0.0}s): NAO use skills e NAO saia do lugar (>2 SQMs) ou seu coracao sera esmagado!")));
+                                outbox.Add(new OutboundEnvelope(target.EntityId, new SystemLogMessagePacket(1, $"SENTENCA DO JULGAMENTO ({durTicks * 0.05:0.0}s): NAO use skills e NAO saia do lugar (>2 SQMs) ou seu coracao sera esmagado!")));
                         }
                     }
                     break;
@@ -1670,7 +1723,7 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.TenShadowsBorrowAbility:
                 {
-                    var pickedIdx = _rng.NextInt(0, CanonicalTenShadows.Length);
+                    var pickedIdx = PickTenShadowIndexWithLuck(actor);
                     var pickedKind = (TenShadowKind)pickedIdx;
                     var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
                     ExecuteTenShadowAbility(actor, actor, casterBody, pickedKind, target, targetTile, potencyAmplifier, outbox);
@@ -1683,14 +1736,14 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var stormCenter = primaryTarget is not null && _grid.GetEntity(primaryTarget.EntityId) is { } pb && pb.Position.IsSameFloor(casterBody.Position)
                         ? pb.Position : targetTile;
-                    var durTicks = SimClock.MsToTicks(Math.Max(5000, step.DurationMs));
+                    var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(5000, step.DurationMs)));
                     var intTicks = Math.Max((ushort)4, SimClock.MsToTicks(Math.Max(250, step.IntervalMs)));
                     _stationaryBladeStorms.Add(new ActiveStationaryBladeStorm
                     {
                         CasterEntityId = actor.EntityId,
                         SkillId = skill.Id,
                         CenterTile = stormCenter,
-                        RadiusSqm = Math.Clamp(step.RadiusSqm, 2, 4),
+                        RadiusSqm = ScaleAreaRadius(actor, Math.Clamp(step.RadiusSqm, 2, 4), maxRadius: 8),
                         PotencyMultiplier = step.PotencyMultiplier,
                         PotencyAmplifier = potencyAmplifier,
                         Element = step.Element,
@@ -1707,7 +1760,10 @@ public sealed partial class AuthoritativeWorldLoop
                     var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
                     if (target is null) break;
                     var tPos = _grid.GetEntity(target.EntityId)?.Position ?? targetTile;
-                    var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    // 99ª Mão acelera conforme a Velocidade de Ataque do jogador (até 2× mais rápida)!
+                    var asScale = Math.Min(2.0, 1.0 + GetEffectiveAttackSpeedBonus(actor));
+                    var scaledIntervalMs = Math.Max(50, (int)Math.Round(Math.Max(50, step.IntervalMs) / asScale));
+                    var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(scaledIntervalMs));
                     _animeRapidSequences.Add(new ActiveAnimeRapidSequence
                     {
                         CasterEntityId = actor.EntityId,
@@ -1812,9 +1868,10 @@ public sealed partial class AuthoritativeWorldLoop
             }
 
             // Verifica se colidiu com parede fixa permanente (mas pulveriza paredes temporárias MagicWall!)
+            var orbRadius = ScaleAreaRadius(caster, orb.Step.RadiusSqm, maxRadius: 5);
             if (orb.Step.DestroysTemporaryWalls)
             {
-                foreach (var t in ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orb.Step.RadiusSqm))
+                foreach (var t in ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orbRadius))
                     DestroyTemporaryWallAtTile(t, outbox);
             }
 
@@ -1825,8 +1882,8 @@ public sealed partial class AuthoritativeWorldLoop
             }
 
             // Checa Barreira do Infinito de algum inimigo na frente do orbe!
-            var hitTiles = orb.Step.RadiusSqm > 0
-                ? ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orb.Step.RadiusSqm)
+            var hitTiles = orbRadius > 0
+                ? ActiveSpatialDomain.GetCircularAreaTiles(orb.CurrentTile, orbRadius)
                 : [orb.CurrentTile];
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(caster, hitTiles, orb.IsOffensive, victims);
@@ -1862,7 +1919,7 @@ public sealed partial class AuthoritativeWorldLoop
                     orb.CurrentTile,
                     nextTile,
                     0,
-                    orb.Step.WorldScaleTiles,
+                    ScaleAreaVfxTiles(caster, orb.Step.WorldScaleTiles),
                     (ushort)(orb.StepIntervalTicks + 2),
                     rot),
                 outbox);
@@ -1893,7 +1950,8 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
             }
 
-            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(vx.CenterTile, Math.Max(1, vx.Step.RadiusSqm));
+            var vxRadius = ScaleAreaRadius(caster, Math.Max(1, vx.Step.RadiusSqm), maxRadius: 8);
+            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(vx.CenterTile, vxRadius);
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(caster, tiles, vx.IsOffensive, victims);
             var dmg = ComputeChoreoDamage(caster, vx.Step.PotencyMultiplier * vx.PotencyAmplifier * 0.45);
@@ -1926,7 +1984,7 @@ public sealed partial class AuthoritativeWorldLoop
             var dmg = ComputeChoreoDamage(caster, db.Step.PotencyMultiplier * db.PotencyAmplifier);
             ApplyDamage(caster, target, dmg, db.Step.Element, outbox);
             if (db.Step.StunDurationMs > 0 && target.Hp > 0)
-                ApplyAnimeStun(target, db.Step.StunDurationMs);
+                ApplyAnimeStun(target, db.Step.StunDurationMs, caster);
             if (db.Step.KnockbackSqm > 0 && target.Hp > 0 && _grid.GetEntity(caster.EntityId) is { } cBody)
             {
                 var kx = Math.Sign(tBody.Position.X - cBody.Position.X);
@@ -1959,10 +2017,10 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 if (_actors.TryGetValue(seq.TargetEntityId, out var target) && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tBody && tBody.Position.IsSameFloor(cBody.Position))
                 {
-                    // Clivar adapta o dano à resistência e vida máxima do alvo!
+                    // Clivar (Hachi) adapta o corte à resistência do alvo: +45% Penetração de Defesa nativa!
                     var adaptiveBonus = Math.Min(120, target.MaxHp / 30 + target.BaseDefense * 2);
                     var dmg = ComputeChoreoDamage(caster, seq.Step.PotencyMultiplier * seq.PotencyAmplifier) + adaptiveBonus;
-                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox);
+                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox, bonusDefensePenetration: 0.45);
                     EmitCinematicVfx(seq.SkillId, seq.Step, tBody.Position, tBody.Position, target.EntityId, 6, 0f, outbox);
                 }
             }
@@ -1972,7 +2030,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var isFinalBlow = seq.RemainingHits == 1;
                     var dmg = ComputeChoreoDamage(caster, seq.Step.PotencyMultiplier * seq.PotencyAmplifier * (isFinalBlow ? 1.45 : 1.0));
-                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox);
+                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox, bonusDefensePenetration: isFinalBlow ? 0.25 : 0.0);
                     EmitCinematicVfx(seq.SkillId, seq.Step, tBody.Position, tBody.Position, target.EntityId, 6, 0f, outbox);
                     if (isFinalBlow && target.Hp > 0)
                         ApplyWallSlamKnockbackToVictim(caster, cBody, target, seq.Step, seq.PotencyAmplifier, outbox);
@@ -2021,7 +2079,7 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             dom.NextBehaviorTick = CurrentTick + Math.Max((ushort)3, SimClock.MsToTicks(Math.Max(150, dom.Spec.TickIntervalMs)));
-            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(dom.Center, dom.Spec.RadiusSqm);
+            var tiles = ActiveSpatialDomain.GetCircularAreaTiles(dom.Center, dom.EffectiveRadiusSqm);
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(owner, tiles, isOffensive: true, victims);
 
@@ -2123,10 +2181,14 @@ public sealed partial class AuthoritativeWorldLoop
             CollectTargetsInTiles(owner, triggerTiles, isOffensive: true, nearby);
             if (nearby.Any(v => v.EntityId != owner.EntityId && v.Hp > 0))
             {
+                var blastRadius = ScaleAreaRadius(owner, 2, maxRadius: 5);
+                var blastTiles = ActiveSpatialDomain.GetCircularAreaTiles(dec.Position, blastRadius);
+                var blastVictims = new List<LiveActorState>();
+                CollectTargetsInTiles(owner, blastTiles, isOffensive: true, blastVictims);
                 var dmg = ComputeChoreoDamage(owner, dec.Step.PotencyMultiplier * dec.PotencyAmplifier);
-                foreach (var v in nearby.Where(t => t.EntityId != owner.EntityId && t.Hp > 0))
+                foreach (var v in blastVictims.Where(t => t.EntityId != owner.EntityId && t.Hp > 0))
                     ApplyDamage(owner, v, dmg, dec.Step.Element, outbox);
-                EmitCinematicVfx("elastico_textura_enganosa", dec.Step, dec.Position, dec.Position, 0, 12, 0f, outbox);
+                EmitCinematicVfx("elastico_textura_enganosa", dec.Step, dec.Position, dec.Position, 0, 12, 0f, outbox, ScaleAreaVfxTiles(owner, dec.Step.WorldScaleTiles));
                 _animeDecoys.RemoveAt(i);
             }
         }
@@ -2252,7 +2314,7 @@ public sealed partial class AuthoritativeWorldLoop
         AnimePersistentAuraSpec aura,
         List<OutboundEnvelope> outbox)
     {
-        var durTicks = SimClock.MsToTicks(Math.Max(1000, aura.DurationMs));
+        var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(1000, aura.DurationMs)));
         actor.ActivePersistentAuraAssetId = aura.AuraAssetId;
         actor.ActivePersistentAuraUntilTick = Math.Max(actor.ActivePersistentAuraUntilTick, CurrentTick + durTicks);
         if (aura.GrantsZoneState)
@@ -2264,7 +2326,7 @@ public sealed partial class AuthoritativeWorldLoop
         }
         if (aura.SpeedMultiplier > 1.0)
         {
-            actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, aura.SpeedMultiplier);
+            actor.ActiveSpeedEffectMultiplier = Math.Max(actor.ActiveSpeedEffectMultiplier, ApplyBuffPotencyToHaste(actor, aura.SpeedMultiplier));
             actor.ActiveSpeedEffectUntilTick = Math.Max(actor.ActiveSpeedEffectUntilTick, CurrentTick + durTicks);
         }
         if (aura.OutputDamageMultiplier > 1.0)
@@ -2275,8 +2337,11 @@ public sealed partial class AuthoritativeWorldLoop
         if (aura.PostExpiryExhaustMs > 0)
         {
             actor.AnimePostFormExhaustPendingAtTick = CurrentTick + durTicks;
-            actor.AnimePostFormExhaustDurationTicks = SimClock.MsToTicks(aura.PostExpiryExhaustMs);
+            var rawExhaustTicks = SimClock.MsToTicks(aura.PostExpiryExhaustMs);
+            actor.AnimePostFormExhaustDurationTicks = (ushort)Math.Min(ushort.MaxValue, ComputeDebuffTicks(null, actor, rawExhaustTicks));
         }
+        if (IsHumanPlayer(actor))
+            EmitCharacterAttributesSync(actor, outbox);
         BroadcastActorAuraAndChannelState(actor, body.Position, outbox);
     }
 
@@ -2301,11 +2366,11 @@ public sealed partial class AuthoritativeWorldLoop
             var bonusDmg = ComputeChoreoDamage(caster, step.PotencyMultiplier * potencyAmplifier * Math.Max(0.4, step.WallSlamBonusMultiplier - 1.0));
             ApplyDamage(caster, victim, bonusDmg, step.Element, outbox, allowParry: false);
             if (step.WallSlamStunMs > 0 && victim.Hp > 0)
-                ApplyAnimeStun(victim, step.WallSlamStunMs);
+                ApplyAnimeStun(victim, step.WallSlamStunMs, caster);
         }
         else if (step.StunDurationMs > 0 && victim.Hp > 0)
         {
-            ApplyAnimeStun(victim, step.StunDurationMs);
+            ApplyAnimeStun(victim, step.StunDurationMs, caster);
         }
     }
 
@@ -2479,7 +2544,8 @@ public sealed partial class AuthoritativeWorldLoop
         ulong anchorEntityId,
         ushort durationTicks,
         float rotRad,
-        List<OutboundEnvelope> outbox)
+        List<OutboundEnvelope> outbox,
+        float? worldScaleOverride = null)
     {
         if (string.IsNullOrWhiteSpace(step.VfxAssetId))
             return;
@@ -2494,7 +2560,7 @@ public sealed partial class AuthoritativeWorldLoop
                 origin,
                 target,
                 anchorEntityId,
-                step.WorldScaleTiles,
+                worldScaleOverride ?? step.WorldScaleTiles,
                 Math.Max((ushort)4, durationTicks),
                 rotRad),
             outbox);
@@ -2550,7 +2616,7 @@ public sealed partial class AuthoritativeWorldLoop
                 d.Spec.CenterpieceAssetId,
                 d.Spec.BackdropAssetId,
                 d.Center,
-                (byte)Math.Clamp(d.Spec.RadiusSqm, 1, 12),
+                (byte)Math.Clamp(d.EffectiveRadiusSqm, 1, 14),
                 (ushort)Math.Min(ushort.MaxValue, d.ExpiresAtTick - CurrentTick),
                 d.TotalDurationTicks,
                 d.Spec.PrimaryColorHex));
@@ -2559,6 +2625,61 @@ public sealed partial class AuthoritativeWorldLoop
         var pkt = new ActiveDomainSyncPacket(entries);
         foreach (var player in _actors.Values.Where(IsHumanPlayer))
             outbox.Add(new OutboundEnvelope(player.EntityId, pkt));
+    }
+
+    /// <summary>
+    /// Domínios de barreira fechada (Vazio Ilimitado, Jardim das Sombras, Amor Verdadeiro) impedem entrar/sair
+    /// cruzando o perímetro a pé; SOMENTE o Santuário Malevolente do Sukuna (IsOpenBarrier=true) permite livre entrada e saída!
+    /// </summary>
+    private bool BlocksStepByAnimeDomainBarrier(TileCoord from, TileCoord to)
+    {
+        for (var i = 0; i < _animeDomains.Count; i++)
+        {
+            var dom = _animeDomains[i];
+            if (CurrentTick >= dom.ExpiresAtTick || dom.IsOpenBarrier)
+                continue;
+            if (!dom.Center.IsSameFloor(from) || !dom.Center.IsSameFloor(to))
+                continue;
+
+            var maxR = dom.EffectiveRadiusSqm + 0.24;
+            var maxRSq = maxR * maxR;
+            var fdx = from.X - dom.Center.X;
+            var fdy = from.Y - dom.Center.Y;
+            var tdx = to.X - dom.Center.X;
+            var tdy = to.Y - dom.Center.Y;
+            var fromInside = (fdx * fdx) + (fdy * fdy) <= maxRSq;
+            var toInside = (tdx * tdx) + (tdy * tdy) <= maxRSq;
+            if (fromInside != toInside)
+                return true;
+        }
+        return false;
+    }
+
+    private int PickTenShadowIndexWithLuck(LiveActorState actor)
+    {
+        var luck = GetEffectiveLuckBonus(actor);
+        if (luck <= 0.001)
+            return _rng.NextInt(0, CanonicalTenShadows.Length);
+
+        var weights = new int[CanonicalTenShadows.Length];
+        var total = 0;
+        for (var i = 0; i < CanonicalTenShadows.Length; i++)
+        {
+            var kind = (TenShadowKind)i;
+            var isElite = kind is TenShadowKind.MaxElephant or TenShadowKind.RoundDeer or TenShadowKind.PiercingOx or TenShadowKind.TigerFuneral or TenShadowKind.Mahoraga;
+            var w = isElite ? (int)Math.Round(10.0 * (1.0 + (luck * 1.60))) : 10;
+            weights[i] = Math.Max(1, w);
+            total += weights[i];
+        }
+        var roll = _rng.NextInt(0, total);
+        var acc = 0;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            acc += weights[i];
+            if (roll < acc)
+                return i;
+        }
+        return CanonicalTenShadows.Length - 1;
     }
 
     private void BroadcastActiveTethersSnapshot(TileCoord refPos, List<OutboundEnvelope> outbox)

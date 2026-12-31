@@ -175,25 +175,33 @@ public static class EconomyPvpAndWorldRules
         DeterministicRng rng,
         Func<string> allocateInstanceId,
         IReadOnlyDictionary<string, ItemTemplateDefinition>? itemCatalog = null,
-        ItemSkillRulesDefinition? itemSkillRules = null)
+        ItemSkillRulesDefinition? itemSkillRules = null,
+        double luckBonus = 0.0)
     {
+        var clampedLuck = Math.Clamp(luckBonus, 0.0, 0.65);
         var gold = monster.MaxGoldDrop > 0
             ? rng.NextInt(Math.Max(0, monster.MinGoldDrop), monster.MaxGoldDrop + 1)
             : 0;
+        if (gold > 0 && clampedLuck > 0.0)
+            gold = Math.Max(gold, (int)Math.Round(gold * (1.0 + (clampedLuck * 0.50))));
 
         var items = new List<OwnedItemStack>();
         if (monster.LootTable is not null)
         {
             foreach (var entry in monster.LootTable)
             {
-                if (rng.NextDouble01() <= entry.DropChance)
+                // Sorte amplia a chance de drop multiplicativamente (até +75% relativo no teto assintótico), sem banalizar em 100%!
+                var effectiveDropChance = clampedLuck > 0.0
+                    ? Math.Min(0.95, entry.DropChance * (1.0 + (clampedLuck * 1.50)))
+                    : entry.DropChance;
+                if (rng.NextDouble01() <= effectiveDropChance)
                 {
                     var qty = entry.MaxQuantity > entry.MinQuantity
                         ? rng.NextInt(entry.MinQuantity, entry.MaxQuantity + 1)
                         : Math.Max(1, entry.MinQuantity);
                     IReadOnlyList<string>? rolled = null;
                     if (itemCatalog is not null && itemCatalog.TryGetValue(entry.ItemTemplateId, out var tmpl))
-                        rolled = RollItemInstanceSkills(tmpl, itemSkillRules, rng);
+                        rolled = RollItemInstanceSkills(tmpl, itemSkillRules, rng, clampedLuck);
                     items.Add(new OwnedItemStack(allocateInstanceId(), entry.ItemTemplateId, qty, null, rolled));
                 }
             }
@@ -205,11 +213,13 @@ public static class EconomyPvpAndWorldRules
     /// <summary>
     /// Sorteia deterministicamente a quantidade e quais skills exclusivas de item uma instância recebe conforme sua raridade:
     /// Comum/Incomum: 0 | Raro: 0..1 | Épico: 1..2 | Lendário: 1..3.
+    /// Quando o jogador possui Sorte, pode realizar um reroll de vantagem para obter mais skills no item!
     /// </summary>
     public static IReadOnlyList<string> RollItemInstanceSkills(
         ItemTemplateDefinition template,
         ItemSkillRulesDefinition? rules,
-        DeterministicRng rng)
+        DeterministicRng rng,
+        double luckBonus = 0.0)
     {
         if (template.Slot == EquipmentSlotKind.Consumable)
             return [];
@@ -227,6 +237,12 @@ public static class EconomyPvpAndWorldRules
         var rollCount = clampedMax > clampedMin
             ? rng.NextInt(clampedMin, clampedMax + 1)
             : clampedMin;
+        if (clampedMax > clampedMin && luckBonus > 0.0 && rng.NextDouble01() < Math.Clamp(luckBonus, 0.0, 0.50))
+        {
+            var advantageRoll = rng.NextInt(clampedMin, clampedMax + 1);
+            if (advantageRoll > rollCount)
+                rollCount = advantageRoll;
+        }
 
         if (rollCount <= 0)
             return [];

@@ -1389,10 +1389,11 @@ public sealed partial class AuthoritativeWorldLoop
                     if (sk.TileMaskId is not null && content.TileMasks.TryGetValue(sk.TileMaskId, out var mask))
                     {
                         tiles.AddRange(TileMaskGeometry.ProjectMask(mask, originTile, body.Facing, _grid, sk.RequiresLineOfSight));
+                        ExpandAoETilesByAreaBonus(actor, body.Position, tiles, sk.RequiresLineOfSight);
                     }
                     else
                     {
-                        var r = Math.Clamp(sk.RangeSqm, 1, 4);
+                        var r = ScaleAreaRadius(actor, Math.Clamp(sk.RangeSqm, 1, 4), maxRadius: 8);
                         tiles.AddRange(ActiveSpatialDomain.GetCircularAreaTiles(originTile, r));
                     }
 

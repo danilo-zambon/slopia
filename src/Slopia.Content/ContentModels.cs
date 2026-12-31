@@ -26,7 +26,10 @@ public enum StatAttribute : byte
     Evasion = 17,
     StatusDuration = 18,
     StatusPotency = 19,
-    SummonDuration = 20
+    SummonDuration = 20,
+    AreaSize = 21,
+    SkillResetChance = 22,
+    Luck = 23
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

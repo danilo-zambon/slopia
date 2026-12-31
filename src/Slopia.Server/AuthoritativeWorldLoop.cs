@@ -129,6 +129,10 @@ public sealed partial class LiveActorState
     public double AttributeStatusDurationBonus { get; set; }
     public double AttributeStatusPotencyBonus { get; set; }
     public double AttributeSummonDurationBonus { get; set; }
+    public double AttributeAreaSizeBonus { get; set; }
+    public double AttributeSkillResetChance { get; set; }
+    public double AttributeLuckBonus { get; set; }
+    public int ConsecutiveSkillResetCount { get; set; }
     public Dictionary<ulong, PvpRevealStage> PvpRevealByObserver { get; } = [];
     public Dictionary<PhenomenonKind, (ulong PlanterEntityId, ulong ExpiresAtTick)> ActivePhenomenonSeeds { get; } = [];
     public List<PeriodicDotInstance> ActiveDots { get; } = [];
@@ -889,8 +893,9 @@ public sealed partial class AuthoritativeWorldLoop
             return false;
         }
 
-        // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé
-        if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains))
+        // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé (exceto Santuário de Barreira Aberta do Sukuna!)
+        if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains) ||
+            BlocksStepByAnimeDomainBarrier(bodyBefore.Position, intended))
             return false;
 
         if (!_grid.TryStepEntity(actor.EntityId, dir, CurrentTick, out var from, out var to, out var stepTicks))
@@ -1277,7 +1282,8 @@ public sealed partial class AuthoritativeWorldLoop
         if (BlocksStepByElasticTether(actor, to))
             return false;
 
-        if (SpatialDomainRules.BlocksStepAcrossPerimeter(from, to, _activeDomains))
+        if (SpatialDomainRules.BlocksStepAcrossPerimeter(from, to, _activeDomains) ||
+            BlocksStepByAnimeDomainBarrier(from, to))
             return false;
 
         return true;
@@ -2103,6 +2109,7 @@ public sealed partial class AuthoritativeWorldLoop
                 if (skill.TileMaskId is null || !content.TileMasks.TryGetValue(skill.TileMaskId, out var mask))
                     return;
                 affectedTiles.AddRange(TileMaskGeometry.ProjectMask(mask, body.Position, body.Facing, _grid, skill.RequiresLineOfSight));
+                ExpandAoETilesByAreaBonus(actor, body.Position, affectedTiles, skill.RequiresLineOfSight);
                 CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
                 break;
             }
@@ -2117,9 +2124,14 @@ public sealed partial class AuthoritativeWorldLoop
                     return;
 
                 if (skill.TileMaskId is not null && content.TileMasks.TryGetValue(skill.TileMaskId, out var mask))
+                {
                     affectedTiles.AddRange(TileMaskGeometry.ProjectMask(mask, aim, body.Facing, _grid, skill.RequiresLineOfSight));
+                    ExpandAoETilesByAreaBonus(actor, body.Position, affectedTiles, skill.RequiresLineOfSight);
+                }
                 else
+                {
                     affectedTiles.Add(aim);
+                }
 
                 CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
                 break;
@@ -2130,7 +2142,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 var domainOpRadius = skill.Effects
                     .FirstOrDefault(e => e.Op == RealtimeEffectOpKind.ExpandSpatialDomain && e.RadiusSqm > 0)?.RadiusSqm ?? skill.RangeSqm;
-                var r = Math.Clamp(domainOpRadius, 1, 7);
+                var r = ScaleAreaRadius(actor, Math.Clamp(domainOpRadius, 1, 7), maxRadius: 12);
                 affectedTiles.AddRange(ActiveSpatialDomain.GetCircularAreaTiles(body.Position, r));
                 CollectTargetsInTiles(actor, affectedTiles, isOffensive, hitTargets);
                 break;
@@ -2156,15 +2168,16 @@ public sealed partial class AuthoritativeWorldLoop
         actor.PrimaryResource -= skill.ResourceCost;
         actor.Hp -= hpSacrifice;
 
+        var isNoCooldownArmyToggle = string.Equals(skill.Id, "acervo_exercito_maldicoes", StringComparison.Ordinal);
         var exhaustDef = content.ExhaustGroups[skill.ExhaustGroupId];
-        var exhaustTicks = SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
+        var exhaustTicks = isNoCooldownArmyToggle ? (ushort)0 : SimClock.MsToTicks(exhaustDef.DefaultCooldownMs);
         var boundSkillUpgrades = CountAllocatedUpgradesForSkill(actor, skill.Id);
         var flatCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs + (boundSkillUpgrades * 30);
         var baseCdAfterFlat = Math.Max(100, skill.CooldownMs - flatCdrMs);
         var combinedCdrRatio = Math.Clamp(actor.AttributeCooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78);
         var effectiveCooldownMs = (int)Math.Max(100, Math.Round(baseCdAfterFlat * (1.0 - combinedCdrRatio)));
-        var cooldownTicks = SimClock.MsToTicks(effectiveCooldownMs);
-        var gcdTicks = SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
+        var cooldownTicks = isNoCooldownArmyToggle ? (ushort)0 : SimClock.MsToTicks(effectiveCooldownMs);
+        var gcdTicks = isNoCooldownArmyToggle ? (ushort)0 : SimClock.MsToTicks(content.CombatRules.GlobalCooldownMs);
 
         if (boundSkillUpgrades > 0)
             actor.NextCastPotencyAmplifier = Math.Max(1.0, actor.NextCastPotencyAmplifier) * (1.0 + (boundSkillUpgrades * 0.04));
@@ -2174,7 +2187,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (actor.TreeEffects.ShieldOnCastAmount > 0)
             {
-                var boostedTreeShield = Math.Max(1, (int)Math.Round(actor.TreeEffects.ShieldOnCastAmount * (1.0 + actor.AttributeStatusPotencyBonus)));
+                var boostedTreeShield = Math.Max(1, (int)Math.Round(actor.TreeEffects.ShieldOnCastAmount * (1.0 + GetEffectiveStatusPotencyBonus(actor))));
                 actor.ShieldHp = Math.Max(actor.ShieldHp, boostedTreeShield);
                 actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + ComputeBuffTicks(actor, 80));
             }
@@ -2185,9 +2198,41 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
-        actor.ExhaustUntilTick[skill.ExhaustGroupId] = CurrentTick + exhaustTicks;
-        actor.SkillCooldownUntilTick[skill.Id] = CurrentTick + cooldownTicks;
+        var didSkillReset = false;
+        if (!isNoCooldownArmyToggle)
+        {
+            actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
+            actor.ExhaustUntilTick[skill.ExhaustGroupId] = CurrentTick + exhaustTicks;
+
+            // Chance de Reset de Skill (amplificada pela Sorte) com balanceamento por CD da skill + trava anti-loop (máx. 2 consecutivos!)
+            if (cooldownTicks > 0 && !skill.IsSustainedToggle && !skill.IsPassiveActivation)
+            {
+                var baseResetChance = GetEffectiveSkillResetChance(actor);
+                var cdBalanceFactor = skill.CooldownMs > 30_000 ? 0.40 : (skill.CooldownMs >= 15_000 ? 0.65 : 1.0);
+                var dampedResetChance = (actor.ConsecutiveSkillResetCount switch
+                {
+                    0 => baseResetChance,
+                    1 => baseResetChance * 0.50,
+                    _ => 0.0
+                }) * cdBalanceFactor;
+                if (dampedResetChance > 0.0 && _rng.NextDouble01() < dampedResetChance)
+                {
+                    didSkillReset = true;
+                    cooldownTicks = 0;
+                    actor.SkillCooldownUntilTick.Remove(skill.Id);
+                    actor.ConsecutiveSkillResetCount++;
+                }
+                else
+                {
+                    actor.ConsecutiveSkillResetCount = 0;
+                    actor.SkillCooldownUntilTick[skill.Id] = CurrentTick + cooldownTicks;
+                }
+            }
+            else
+            {
+                actor.SkillCooldownUntilTick[skill.Id] = CurrentTick + cooldownTicks;
+            }
+        }
 
         if (IsHumanPlayer(actor))
         {
@@ -2204,6 +2249,11 @@ public sealed partial class AuthoritativeWorldLoop
                     skill.Id,
                     cooldownTicks,
                     gcdTicks)));
+            if (didSkillReset)
+            {
+                var skillName = content.Glossary.Resolve(skill.NameKey);
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"[RESET] {skillName} recarregada instantaneamente!")));
+            }
         }
 
         if (isOffensive)
@@ -2426,7 +2476,7 @@ public sealed partial class AuthoritativeWorldLoop
                         if (!procBurnApplied && victim.Hp > 0 && actor.TreeEffects.BurnDotDamagePerTick > 0)
                         {
                             var burnDur = ComputeDebuffTicks(actor, victim, 60);
-                            var burnDmg = Math.Max(1, (int)Math.Round(actor.TreeEffects.BurnDotDamagePerTick * (1.0 + actor.AttributeStatusPotencyBonus)));
+                            var burnDmg = Math.Max(1, (int)Math.Round(actor.TreeEffects.BurnDotDamagePerTick * (1.0 + GetEffectiveStatusPotencyBonus(actor))));
                             victim.ActiveDots.Add(new PeriodicDotInstance(actor.EntityId, burnDmg, DamageElement.Thermal, 20, CurrentTick + 20, CurrentTick + burnDur));
                             procBurnApplied = true;
                         }
@@ -2445,7 +2495,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var rawDurTicks = SimClock.MsToTicks(Math.Max(500, op.DurationMs));
                     var intTicks = SimClock.MsToTicks(Math.Max(250, op.TickIntervalMs > 0 ? op.TickIntervalMs : 500));
-                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * 0.45 * (1.0 + actor.AttributeStatusPotencyBonus)));
+                    var tickDmg = Math.Max(2, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * ampMult * 0.45 * (1.0 + GetEffectiveStatusPotencyBonus(actor))));
                     foreach (var victim in hitTargets.Where(v => v.EntityId != actor.EntityId && v.Hp > 0))
                     {
                         var effDur = ComputeDebuffTicks(actor, victim, rawDurTicks);
@@ -2488,7 +2538,7 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case RealtimeEffectOpKind.ShieldBarrier:
                 {
-                    var shield = Math.Max(12, (int)Math.Round((25 + (actor.Level * 5)) * op.PotencyMultiplier * (1.0 + actor.AttributeStatusPotencyBonus)));
+                    var shield = Math.Max(12, (int)Math.Round((25 + (actor.Level * 5)) * op.PotencyMultiplier * (1.0 + GetEffectiveStatusPotencyBonus(actor))));
                     var durTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(1000, op.DurationMs)));
                     actor.ShieldHp = Math.Max(actor.ShieldHp, shield);
                     actor.ShieldUntilTick = Math.Max(actor.ShieldUntilTick, CurrentTick + durTicks);
@@ -2546,7 +2596,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var parryTicks = ComputeBuffTicks(actor, SimClock.MsToTicks(Math.Max(250, op.DurationMs)));
                     actor.ParryUntilTick = CurrentTick + parryTicks;
-                    actor.ParryCounterMultiplier = Math.Max(0.5, op.PotencyMultiplier * (1.0 + actor.AttributeStatusPotencyBonus));
+                    actor.ParryCounterMultiplier = Math.Max(0.5, op.PotencyMultiplier * (1.0 + GetEffectiveStatusPotencyBonus(actor)));
                     break;
                 }
 
@@ -2570,7 +2620,7 @@ public sealed partial class AuthoritativeWorldLoop
                         if (hadMark && string.IsNullOrEmpty(tag))
                             victim.ActiveMarksUntilTick.Clear();
 
-                        var markDetonateBonus = 1.0 + (0.75 * (1.0 + actor.AttributeStatusPotencyBonus));
+                        var markDetonateBonus = 1.0 + (0.75 * (1.0 + GetEffectiveStatusPotencyBonus(actor)));
                         var mult = hadMark ? op.PotencyMultiplier * markDetonateBonus : op.PotencyMultiplier;
                         var rawDmg = (int)Math.Round(actor.BaseAttackPower * mult);
                         if (hadMark)
@@ -2667,6 +2717,8 @@ public sealed partial class AuthoritativeWorldLoop
                     var pulseTicks = SimClock.MsToTicks(Math.Max(500, op.TickIntervalMs > 0 ? op.TickIntervalMs : 1000));
                     var pulseDmg = Math.Max(10, (int)Math.Round(actor.BaseAttackPower * op.PotencyMultiplier * 0.55));
 
+                    var isOpenBarrier = string.Equals(skill.Id, "santuario_dominio_altar", StringComparison.Ordinal);
+                    var baseDomRadius = Math.Clamp(op.RadiusSqm > 0 ? op.RadiusSqm : skill.RangeSqm, 2, 7);
                     var domain = new ActiveSpatialDomain
                     {
                         DomainId = AllocateEntityId(),
@@ -2674,13 +2726,16 @@ public sealed partial class AuthoritativeWorldLoop
                         OwnerIsMonster = actor.IsMonster,
                         SkillId = skill.Id,
                         Center = casterBody.Position,
-                        RadiusSqm = Math.Clamp(op.RadiusSqm > 0 ? op.RadiusSqm : skill.RangeSqm, 2, 7),
+                        RadiusSqm = isOpenBarrier
+                            ? ScaleAreaRadius(actor, baseDomRadius, maxRadius: 14, areaBonusScale: 1.25)
+                            : ScaleAreaRadius(actor, baseDomRadius, maxRadius: 12),
                         RefinementScore = refinement,
                         PulseDamage = pulseDmg,
                         Element = op.Element,
                         SureHit = op.SureHitInsideDomain,
                         PulseIntervalTicks = pulseTicks,
                         Visual = skill.Visual,
+                        IsOpenBarrier = isOpenBarrier,
                         NextPulseTick = CurrentTick + pulseTicks,
                         ExpiresAtTick = CurrentTick + durTicks
                     };
@@ -3561,8 +3616,10 @@ public sealed partial class AuthoritativeWorldLoop
             var raw = (int)Math.Round((attacker.BaseAttackPower + attacker.EnergyArmorCoAttackBonus) * (0.85 + (_rng.NextDouble01() * 0.30)));
             if (attacker.IsRikaToggleGuardian)
             {
-                // Rika (Guardiã Espectral) atinge até 5 inimigos simultaneamente em cada golpe!
-                var rikaTargets = FindRikaMultiTargets(attacker, aBody, target, tBody, maxTargets: 5, rangeSqm: 3);
+                // Rika (Guardiã Espectral) atinge até 5 inimigos simultaneamente em cada golpe (alcance escala com Área de Efeito do dono)!
+                var rikaOwner = attacker.OwnerEntityId != 0 ? _actors.GetValueOrDefault(attacker.OwnerEntityId) : null;
+                var rikaRange = ScaleAreaRadius(rikaOwner, 3, maxRadius: 5);
+                var rikaTargets = FindRikaMultiTargets(attacker, aBody, target, tBody, maxTargets: 5, rangeSqm: rikaRange);
                 foreach (var (rt, rtBody) in rikaTargets)
                 {
                     ApplyDamage(attacker, rt, raw, DamageElement.Astral, outbox);
@@ -3596,7 +3653,10 @@ public sealed partial class AuthoritativeWorldLoop
         IReadOnlyList<string>? perceptionCuttableTags = null,
         bool requireSameFloor = true,
         bool bypassShieldsOverride = false,
-        bool allowAnimeReflect = true)
+        bool allowAnimeReflect = true,
+        double bonusDefensePenetration = 0.0,
+        bool forceCritical = false,
+        double bonusCritDamage = 0.0)
     {
         if (target.Hp <= 0 || target.IsNpc)
             return;
@@ -3655,9 +3715,10 @@ public sealed partial class AuthoritativeWorldLoop
                 return;
         }
 
-        // Esquiva (Evasion) — chance assintótica estilo LoL; NUNCA anula Sure-Hit de Domínios nem auto-dano!
-        if (!isDomainSureHit && attacker.EntityId != target.EntityId && target.AttributeEvasionChance > 0.0 &&
-            _rng.NextDouble01() < Math.Clamp(target.AttributeEvasionChance, 0.0, 0.60))
+        // Esquiva (Evasion + Kanmuru/Furtividade) — chance assintótica estilo LoL; NUNCA anula Sure-Hit de Domínios nem auto-dano!
+        var effEvasion = GetEffectiveEvasionChance(target);
+        if (!isDomainSureHit && attacker.EntityId != target.EntityId && effEvasion > 0.0 &&
+            _rng.NextDouble01() < effEvasion)
         {
             var dodgePos = _grid.GetEntity(target.EntityId)?.Position ?? target.HomeSpawn;
             BroadcastToAoiPlayers(
@@ -3673,9 +3734,9 @@ public sealed partial class AuthoritativeWorldLoop
         var attackStanceMult = GetStanceAttackMultiplier(attacker.Stance, rules) * attacker.OffenseAllocationMultiplier;
         var defenseStanceMult = GetStanceDefenseMultiplier(target.Stance, rules) * target.DefenseAllocationMultiplier;
 
-        var effectiveCritChance = Math.Clamp(0.10 + attacker.AttributeCritChanceBonus + attacker.TreeEffects.CritChanceBonus, 0.05, 0.95);
-        var isCrit = _rng.NextDouble01() < effectiveCritChance;
-        var mult = isCrit ? (1.50 + Math.Max(0.0, attacker.AttributeCritDamageBonus)) : 1.0;
+        var effectiveCritChance = GetEffectiveCritChance(attacker);
+        var isCrit = forceCritical || (_rng.NextDouble01() < effectiveCritChance);
+        var mult = isCrit ? (1.50 + GetEffectiveCritDamageBonus(attacker) + Math.Max(0.0, bonusCritDamage)) : 1.0;
         if (target.ActiveMarksUntilTick.Values.Any(until => CurrentTick < until))
             mult *= 1.18;
         if (TryConsumeWeakSpotMultiplier(target, out var weakSpotMult))
@@ -3704,10 +3765,10 @@ public sealed partial class AuthoritativeWorldLoop
         var rawDefStat = isPhysical
             ? target.BaseDefense
             : (target.BaseMagicDefense > 0 ? target.BaseMagicDefense : (int)Math.Round(target.BaseDefense * 0.85));
-        var penRatio = Math.Clamp(attacker.AttributeDefensePenetrationRatio, 0.0, 0.90);
+        var penRatio = GetEffectiveDefensePenetration(attacker, bonusDefensePenetration);
         var effectiveDefense = (bypassArmorAndShield || bypassShieldsOverride)
             ? 0.0
-            : Math.Max(0.0, rawDefStat * defenseStanceMult * (1.0 - penRatio));
+            : Math.Max(0.0, rawDefStat * GetEffectiveDefenseMultiplier(target) * defenseStanceMult * (1.0 - penRatio));
         if (target.BodyReinforcementActive && !bypassArmorAndShield && !bypassShieldsOverride)
             effectiveDefense *= 1.0 + content.EnergyCombatSystems.Energy.BodyReinforcementDefenseBonus;
         var defHalfPointK = isPhysical ? content.AttributeRules.ArmorHalfPointK : content.AttributeRules.MagicResistHalfPointK;
@@ -3932,12 +3993,14 @@ public sealed partial class AuthoritativeWorldLoop
             if (victim.MonsterTemplateId is not null &&
                 _contentStore.Current.Monsters.TryGetValue(victim.MonsterTemplateId, out var mTmpl))
             {
+                var killerLuck = xpOwner is not null ? GetEffectiveLuckBonus(xpOwner) : 0.0;
                 var (goldDrop, itemsDrop) = EconomyPvpAndWorldRules.RollMonsterLoot(
                     mTmpl,
                     _rng,
                     () => $"loot_{AllocateObjectSequence()}",
                     _contentStore.Current.Items,
-                    _contentStore.Current.ItemSkillRules);
+                    _contentStore.Current.ItemSkillRules,
+                    luckBonus: killerLuck);
 
                 // Proteção contra azar (Pity System) para bosses: se não veio item raro, chance sobe a cada kill sem raro!
                 if (mTmpl.IsBoss && xpOwner is not null && IsHumanPlayer(xpOwner))
@@ -4258,6 +4321,8 @@ public sealed partial class AuthoritativeWorldLoop
             var inPz = _grid.IsProtectionZone(pos);
             var hpRegen = HasActiveHpDrainingToggle(actor) ? 0 : ((inPz ? 8 : 2) + Math.Max(0, actor.AttributeHpRegenBonus));
             var baseResRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
+            if (CurrentTick < actor.AnimeZoneUntilTick)
+                baseResRegen = (int)Math.Round(baseResRegen * 1.20);
             var resRegen = (CurrentTick < actor.PowerNullifiedUntilTick || HasActiveResourceDrainingToggle(actor))
                 ? 0
                 : (inPz ? baseResRegen + 5 : baseResRegen);
@@ -4680,12 +4745,13 @@ public sealed partial class AuthoritativeWorldLoop
                 summon.NextTenShadowAbilityTick = CurrentTick + 50; // a cada 2.5s
             }
             // Se for a Guardiã Espectral (Rika), desfere esmagamento espectral devastador em até 5 inimigos simultaneamente!
-            else if (summon.IsRikaToggleGuardian && CurrentTick >= summon.NextTenShadowAbilityTick && dist <= 3 && !_grid.IsProtectionZone(sBody.Position))
+            else if (summon.IsRikaToggleGuardian && CurrentTick >= summon.NextTenShadowAbilityTick && dist <= ScaleAreaRadius(owner, 3, maxRadius: 5) && !_grid.IsProtectionZone(sBody.Position))
             {
+                var rikaRange = ScaleAreaRadius(owner, 3, maxRadius: 5);
                 var rikaDmg = Math.Max(
                     (int)Math.Round(summon.BaseAttackPower * 1.45),
                     ComputeChoreoDamage(owner, 2.35));
-                var rikaTargets = FindRikaMultiTargets(summon, sBody, target, tBody, maxTargets: 5, rangeSqm: 3);
+                var rikaTargets = FindRikaMultiTargets(summon, sBody, target, tBody, maxTargets: 5, rangeSqm: rikaRange);
                 foreach (var (rt, rtBody) in rikaTargets)
                 {
                     ApplyDamage(summon, rt, rikaDmg, DamageElement.Astral, outbox);

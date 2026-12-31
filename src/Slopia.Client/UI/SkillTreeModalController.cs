@@ -82,7 +82,10 @@ public sealed class SkillTreeModalController
         (StatAttribute.SummonDuration, "TEMPO DE INVOCACAO", new Color(120, 220, 255)),
         (StatAttribute.Evasion, "ESQUIVA", new Color(245, 235, 145)),
         (StatAttribute.StatusDuration, "TEMPO DE BUFF/DEBUFF", new Color(175, 245, 210)),
-        (StatAttribute.StatusPotency, "EFEITO DE BUFF/DEBUFF", new Color(255, 195, 155))
+        (StatAttribute.StatusPotency, "EFEITO DE BUFF/DEBUFF", new Color(255, 195, 155)),
+        (StatAttribute.AreaSize, "AREA DE EFEITO (AOE/DOMINIO)", new Color(255, 190, 110)),
+        (StatAttribute.SkillResetChance, "CHANCE DE RESET DE SKILL", new Color(130, 245, 255)),
+        (StatAttribute.Luck, "SORTE (DROPS & RNG)", new Color(255, 235, 110))
     ];
     private string? _equipHotbarSkillId;
 
@@ -1670,8 +1673,11 @@ public sealed class SkillTreeModalController
         var evaPct = (attrs?.EvasionPermille ?? 0) / 10.0;
         var statusDurPct = (attrs?.StatusDurationBonusPermille ?? 0) / 10.0;
         var statusPotPct = (attrs?.StatusPotencyBonusPermille ?? 0) / 10.0;
+        var areaPct = (attrs?.AreaSizeBonusPermille ?? 0) / 10.0;
+        var resetPct = (attrs?.SkillResetChancePermille ?? 0) / 10.0;
+        var luckPct = (attrs?.LuckBonusPermille ?? 0) / 10.0;
 
-        const int lineStep = 17;
+        const int lineStep = 16;
         font.DrawOutlined(sb, $"Vida Max: {self?.MaxHp ?? 0}  |  Regen: +{attrs?.HpRegenPerSec ?? 2}/s", rx, ry2, new Color(130, 240, 155), scale: 1); ry2 += lineStep;
         font.DrawOutlined(sb, $"Energia: {hud.SelfMaxResource}  |  Regen: +{attrs?.EnergyRegenPerSec ?? 5}/s", rx, ry2, new Color(120, 210, 255), scale: 1); ry2 += lineStep;
         font.DrawOutlined(sb, $"Ataque Base: {attrs?.AttackPower ?? 0}  |  Skill: +{skillPct:F1}%", rx, ry2, new Color(255, 175, 130), scale: 1); ry2 += lineStep;
@@ -1684,7 +1690,9 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, $"Roubo Vida: {lsPct:F1}%  |  Penet.: {penPct:F1}%", rx, ry2, new Color(245, 125, 145), scale: 1); ry2 += lineStep;
         font.DrawOutlined(sb, $"Tenacidade (CC/Debuff): -{tenPct:F1}%", rx, ry2, new Color(210, 185, 255), scale: 1); ry2 += lineStep;
         font.DrawOutlined(sb, $"Buff/Debuff: +{statusDurPct:F1}% Tempo | +{statusPotPct:F1}% Efeito", rx, ry2, new Color(175, 245, 210), scale: 1); ry2 += lineStep;
-        font.DrawOutlined(sb, $"Invocacoes: +{sumPct:F1}% Poder | +{sumDurPct:F1}% Tempo", rx, ry2, new Color(135, 235, 245), scale: 1); ry2 += lineStep + 6;
+        font.DrawOutlined(sb, $"Invocacoes: +{sumPct:F1}% Poder | +{sumDurPct:F1}% Tempo", rx, ry2, new Color(135, 235, 245), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Area AoE/Dom: +{areaPct:F1}%  |  Reset: {resetPct:F1}%", rx, ry2, new Color(255, 195, 120), scale: 1); ry2 += lineStep;
+        font.DrawOutlined(sb, $"Sorte (Drops/Crit/Esq/Reset): +{luckPct:F1}%", rx, ry2, new Color(255, 238, 125), scale: 1); ry2 += lineStep + 4;
 
         var note = "Cada ponto upa 1 unico status com retorno decrescente estilo LoL (nunca chega a 100%). Shift+Clique: +10 / +25.";
         DrawWrappedText(sb, font, note, rx, ref ry2, rightRect.Width - 24, new Color(180, 195, 218), scale: 1, maxY: rightRect.Bottom - 56);

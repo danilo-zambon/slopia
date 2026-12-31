@@ -289,4 +289,13 @@ public sealed record AttributeScalingRulesDefinition(
     double StatusPotencyHalfPointK = 300.0,
     double SummonDurationRawPerPoint = 4.0,
     double SummonDurationMaxBonus = 2.00,
-    double SummonDurationHalfPointK = 300.0);
+    double SummonDurationHalfPointK = 300.0,
+    double AreaSizeRawPerPoint = 4.0,
+    double AreaSizeMaxBonus = 1.00,
+    double AreaSizeHalfPointK = 350.0,
+    double SkillResetRawPerPoint = 3.0,
+    double SkillResetMaxChance = 0.35,
+    double SkillResetHalfPointK = 360.0,
+    double LuckRawPerPoint = 3.0,
+    double LuckMaxBonus = 0.50,
+    double LuckHalfPointK = 320.0);

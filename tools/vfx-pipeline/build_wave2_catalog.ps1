@@ -141,14 +141,14 @@ $wave2Skills = @(
         tileMaskId = "radius_disc_5x5"
         rangeSqm = 6
         requiresLineOfSight = $false
-        cooldownMs = 6000
-        castTimeMs = 350
-        resourceCost = 32
+        cooldownMs = 100
+        castTimeMs = 3000
+        resourceCost = 0
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.2; element = "Umbral"; durationMs = 4000 }
+            [ordered]@{ op = "SpeedModifier"; scalingStat = "Focus"; potencyMultiplier = 1.05; element = "Umbral"; durationMs = 1000 }
         )
         visual = (New-Visual -Arch "DomainBarrier" -C1 "#6D28D9" -C2 "#0F172A" -C3 "#F0ABFC" -Seed 90025 -AssetId "vfx_geto_curse_portal" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 4.0 -ShakePx 7 -ShakeMs 260 -Sfx "DomainHum")
         scope = "Tree"
@@ -1521,7 +1521,7 @@ $w2PublicStrings = [ordered]@{
     "skill.acervo_enxame_centopeias.name"      = "Liberar Espirito Capturado"
     "skill.acervo_enxame_centopeias.desc"      = "Invoca uma criatura capturada do seu Acervo no ponto alvo com todas as habilidades originais dela. Sem limite de quantidade e sem tempo: permanece com voce ate morrer! (Use /acervo para listar)"
     "skill.acervo_exercito_maldicoes.name"     = "Exercito do Acervo (Liberar/Recolher)"
-    "skill.acervo_exercito_maldicoes.desc"     = "Abre fenda dimensional invocando TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes de volta ao Acervo."
+    "skill.acervo_exercito_maldicoes.desc"     = "Sem tempo de recarga (0s CD, 0 Mana): canaliza por 3s para invocar TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes INSTANTANEAMENTE (0s) de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Tecnica Maxima: Espiral"
     "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo em um feixe espiral colossal (+30% por criatura + bonus por nivel) e absorve a soma de TODOS os atributos e status delas (HP, Mana, Ataque, Defesa, Forca, Agilidade, Critico, Recarga e Regeneracao) por 20s!"
 
@@ -1548,7 +1548,7 @@ $w2PublicStrings = [ordered]@{
     "skill.espelho_dominio_amor_verdadeiro.desc" = "Expande campo de katanas (raio 6, 9s): a cada 1s sorteia e conjura uma skill aleatoria dentre TODAS as skills que voce ja copiou em toda a vida do personagem!"
 
     "skill.escarlate_tempo_imperador.name"     = "Tempo do Imperador"
-    "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (para em 25 HP) em troca de +45% em TODAS as Correntes, +25% dano e +20% velocidade."
+    "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (para em 25 HP) concedendo 100% eficiencia: +45% em TODAS as Correntes, +25% dano, +20% vel., +35% Duracao/Potencia de Buffs e Debuffs, +25% Armadura/Res. Magica e +25% Tenacidade."
     "skill.escarlate_corrente_prisao.name"     = "Corrente Prisao"
     "skill.escarlate_corrente_prisao.desc"     = "Acorrenta o alvo por 4s com elo dourado, prendendo-o e aplicando Silencio Total (bloqueia qualquer skill e derruba escudos/toggles do alvo)!"
     "skill.escarlate_corrente_cura.name"       = "Corrente Sagrada"
@@ -1561,7 +1561,7 @@ $w2PublicStrings = [ordered]@{
     "skill.palmas_terceira_mao.name"           = "Terceira Mao"
     "skill.palmas_terceira_mao.desc"           = "Duas palmas douradas colidem em onda de choque frontal arremessando inimigos 5 SQMs com bonus em paredes."
     "skill.palmas_nonagesima_nona.name"        = "Nonagesima Nona Mao"
-    "skill.palmas_nonagesima_nona.desc"        = "Rajada relampago de 6 impactos dourados em 0,6s, culminando em empurrao brutal de 4 SQMs com wall-slam no 6o golpe."
+    "skill.palmas_nonagesima_nona.desc"        = "Rajada relampago de 6 impactos dourados (acelera ate 2x com sua Velocidade de Ataque!), culminando em empurrao brutal de 4 SQMs com wall-slam e +25% Penetracao de Defesa no 6o golpe."
     "skill.palmas_mao_zero.name"               = "Mao Zero"
     "skill.palmas_mao_zero.desc"               = "Drena TODA a energia restante para disparar feixe solar colossal de 9 SQMs que ignora escudos e causa exaustao apos o disparo."
 
@@ -1656,7 +1656,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.acervo_enxame_centopeias.name"      = "Invocar Maldicao Capturada"
     "skill.acervo_enxame_centopeias.desc"      = "Invoca 1 maldicao capturada do seu Acervo com a mesma aparencia, atributos e skills originais. Sem limite de quantidade e sem tempo: luta com voce ate morrer! (Digite /acervo no chat)"
     "skill.acervo_exercito_maldicoes.name"     = "Desfile Noturno: Liberar/Recolher"
-    "skill.acervo_exercito_maldicoes.desc"     = "Invoca TODAS as maldicoes capturadas da sua reserva ao mesmo tempo (sem limite!). Se todas ja estiverem fora, recolhe as sobreviventes de volta ao Acervo."
+    "skill.acervo_exercito_maldicoes.desc"     = "Sem cooldown (0s CD, 0 Mana): canaliza por 3s para invocar TODAS as maldicoes capturadas da sua reserva ao mesmo tempo (sem limite!). Se todas ja estiverem fora, recolhe as sobreviventes INSTANTANEAMENTE (0s) de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Gokuban: Uzumaki"
     "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel) e absorve a soma de TODOS os atributos e status delas (HP, Mana, Ataque, Defesa, Forca, Agilidade, Critico, Recarga e Regeneracao) por 20s!"
 
@@ -1683,7 +1683,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.espelho_dominio_amor_verdadeiro.desc" = "Expansao de Dominio de Yuta: campo de katanas (raio 6, 9s) que sorteia e conjura a cada 1s skills aleatorias dentre TODAS que Yuta ja copiou na vida inteira!"
 
     "skill.escarlate_tempo_imperador.name"     = "Emperor Time (Olhos Escarlate)"
-    "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (min 25 HP) concedendo 100% eficiencia (+45% em todas as Correntes, +25% dano, +20% vel.)."
+    "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (min 25 HP) concedendo 100% eficiencia (+45% Correntes, +25% dano, +20% vel., +35% Duracao/Potencia de Buffs/Debuffs, +25% Armadura/Res. Magica e +25% Tenacidade)."
     "skill.escarlate_corrente_prisao.name"     = "Chain Jail (Zetsu Forcado)"
     "skill.escarlate_corrente_prisao.desc"     = "Corrente do dedo medio de Kurapika: aprisiona o alvo por 4s forcando Zetsu (bloqueia TODAS as skills e derruba escudos/toggles do alvo)!"
     "skill.escarlate_corrente_cura.name"       = "Holy Chain (Corrente Sagrada)"
@@ -1696,7 +1696,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.palmas_terceira_mao.name"           = "Hyakushiki Kannon: 3a Mao"
     "skill.palmas_terceira_mao.desc"           = "Terceira Mao de Netero: palmas gemeas colidem arremessando inimigos 5 SQMs com bonus em paredes."
     "skill.palmas_nonagesima_nona.name"        = "Hyakushiki Kannon: 99a Mao"
-    "skill.palmas_nonagesima_nona.desc"        = "Nonagesima Nona Mao de Netero: rajada de 6 golpes dourados em 0,6s arremessando o alvo 4 SQMs no 6o golpe!"
+    "skill.palmas_nonagesima_nona.desc"        = "Nonagesima Nona Mao de Netero: rajada de 6 golpes dourados (acelera ate 2x com sua Velocidade de Ataque!), arremessando o alvo 4 SQMs com +25% Penetracao de Defesa no 6o golpe!"
     "skill.palmas_mao_zero.name"               = "Hyakushiki Kannon: Mao Zero"
     "skill.palmas_mao_zero.desc"               = "Mao Zero de Netero: converte TODA a aura restante em feixe solar perfurante de 9 SQMs, seguido de exaustao."
 

@@ -41,6 +41,7 @@ public sealed class ActiveSpatialDomain
     public required bool SureHit { get; init; }
     public required ushort PulseIntervalTicks { get; init; }
     public required SkillVisualSpec Visual { get; init; }
+    public bool IsOpenBarrier { get; init; }
     public ulong NextPulseTick { get; set; }
     public ulong ExpiresAtTick { get; set; }
     public bool IsClashing { get; set; }
@@ -183,7 +184,7 @@ public static class SpatialDomainRules
 
         foreach (var domain in activeDomains)
         {
-            if (from.Z != domain.Center.Z)
+            if (domain.IsOpenBarrier || from.Z != domain.Center.Z)
                 continue;
 
             var wasInside = domain.Contains(from);

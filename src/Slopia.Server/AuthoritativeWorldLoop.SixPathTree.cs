@@ -77,6 +77,9 @@ public sealed partial class AuthoritativeWorldLoop
         var uzuStatusDur = hasUzu ? actor.UzumakiAbsorbedStatusDurationBonus : 0.0;
         var uzuStatusPot = hasUzu ? actor.UzumakiAbsorbedStatusPotencyBonus : 0.0;
         var uzuSummonDur = hasUzu ? actor.UzumakiAbsorbedSummonDurationBonus : 0.0;
+        var uzuAreaSize = hasUzu ? actor.UzumakiAbsorbedAreaSizeBonus : 0.0;
+        var uzuSkillReset = hasUzu ? actor.UzumakiAbsorbedSkillResetChance : 0.0;
+        var uzuLuck = hasUzu ? actor.UzumakiAbsorbedLuckBonus : 0.0;
 
         // Isolamento estrito 1-para-1: cada atributo altera EXCLUSIVAMENTE o seu único status correspondente!
         actor.Might = attrs.Might + uzuMight;
@@ -98,6 +101,9 @@ public sealed partial class AuthoritativeWorldLoop
         actor.AttributeStatusDurationBonus = Math.Min(1.50, bonuses.StatusDurationBonus + uzuStatusDur);
         actor.AttributeStatusPotencyBonus = Math.Min(1.50, bonuses.StatusPotencyBonus + uzuStatusPot);
         actor.AttributeSummonDurationBonus = Math.Min(2.00, bonuses.SummonDurationBonus + uzuSummonDur);
+        actor.AttributeAreaSizeBonus = Math.Min(1.25, bonuses.AreaSizeBonus + uzuAreaSize);
+        actor.AttributeSkillResetChance = Math.Min(0.38, bonuses.SkillResetChance + uzuSkillReset);
+        actor.AttributeLuckBonus = Math.Min(0.65, bonuses.LuckBonus + uzuLuck);
         if (actor.AttributeTenacityRatio > prevTenacity)
             TrimActiveDebuffsOnTenacityIncrease(actor, prevTenacity, actor.AttributeTenacityRatio);
 
@@ -163,29 +169,38 @@ public sealed partial class AuthoritativeWorldLoop
         var attrRules = content.AttributeRules;
         var earnedLevel = Math.Max(actor.Level, actor.HighestLevelReached);
         var maxPts = SixPathTreeEngine.ComputeMaxAttributePointsForLevel(earnedLevel, content.TreeRules);
-        var totalCritPermille = (int)Math.Round(Math.Clamp(0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.0, 0.95) * 1000.0);
+        var totalCritPermille = (int)Math.Round(GetEffectiveCritChance(actor) * 1000.0);
         var totalCdrMs = actor.TreeCooldownReductionMs + actor.AttributeCooldownReductionMs;
         var totalRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + actor.AttributeEnergyRegenBonus;
-        var physMitPermille = (int)Math.Round(AttributeScalingEngine.ComputeLolMitigationRatio(actor.BaseDefense, attrRules.ArmorHalfPointK) * 1000.0);
-        var effectiveMr = actor.BaseMagicDefense > 0 ? actor.BaseMagicDefense : actor.BaseDefense;
+        if (CurrentTick < actor.AnimeZoneUntilTick)
+            totalRegen = (int)Math.Round(totalRegen * 1.20);
+        var defMult = GetEffectiveDefenseMultiplier(actor);
+        var effArmor = (int)Math.Round(actor.BaseDefense * defMult);
+        var physMitPermille = (int)Math.Round(AttributeScalingEngine.ComputeLolMitigationRatio(effArmor, attrRules.ArmorHalfPointK) * 1000.0);
+        var baseMr = actor.BaseMagicDefense > 0 ? actor.BaseMagicDefense : actor.BaseDefense;
+        var effectiveMr = (int)Math.Round(baseMr * defMult);
         var magicMitPermille = (int)Math.Round(AttributeScalingEngine.ComputeLolMitigationRatio(effectiveMr, attrRules.MagicResistHalfPointK) * 1000.0);
-        var critDmgPct = (int)Math.Round((1.50 + Math.Max(0.0, actor.AttributeCritDamageBonus)) * 100.0);
+        var critDmgPct = (int)Math.Round((1.50 + GetEffectiveCritDamageBonus(actor)) * 100.0);
         var cdrPermille = (int)Math.Round(Math.Clamp(actor.AttributeCooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78) * 1000.0);
         var hpRegenPerSec = 2 + Math.Max(0, actor.AttributeHpRegenBonus);
-        var asBonusPermille = (int)Math.Round(actor.AttributeAttackSpeedBonus * 1000.0);
+        var effAsBonus = GetEffectiveAttackSpeedBonus(actor);
+        var asBonusPermille = (int)Math.Round(effAsBonus * 1000.0);
         var effAutoTicks = ComputeEffectiveAutoAttackIntervalTicks(actor);
         var effAutoMs = effAutoTicks * SimClock.TickDurationMs;
         var rawAgi = Math.Max(0, actor.Agility) * attrRules.MoveSpeedRawPerPoint;
         var moveBonusPermille = (int)Math.Round(AttributeScalingEngine.ComputeHyperbolicRate(rawAgi, attrRules.MoveSpeedMaxBonus, attrRules.MoveSpeedHalfPointK) * 1000.0);
         var skillPowerPermille = (int)Math.Round(actor.AttributeDamageMultiplierBonus * 1000.0);
         var lifestealPermille = (int)Math.Round(Math.Clamp(actor.AttributeLifestealRatio + actor.TreeEffects.LifestealRatio, 0.0, 0.50) * 1000.0);
-        var tenacityPermille = (int)Math.Round(actor.AttributeTenacityRatio * 1000.0);
-        var penPermille = (int)Math.Round(actor.AttributeDefensePenetrationRatio * 1000.0);
+        var tenacityPermille = (int)Math.Round(GetEffectiveTenacityRatio(actor) * 1000.0);
+        var penPermille = (int)Math.Round(GetEffectiveDefensePenetration(actor) * 1000.0);
         var sumPowPermille = (int)Math.Round(actor.AttributeSummonPowerBonus * 1000.0);
-        var evasionPermille = (int)Math.Round(actor.AttributeEvasionChance * 1000.0);
-        var statusDurPermille = (int)Math.Round(actor.AttributeStatusDurationBonus * 1000.0);
-        var statusPotPermille = (int)Math.Round(actor.AttributeStatusPotencyBonus * 1000.0);
+        var evasionPermille = (int)Math.Round(GetEffectiveEvasionChance(actor) * 1000.0);
+        var statusDurPermille = (int)Math.Round(GetEffectiveStatusDurationBonus(actor) * 1000.0);
+        var statusPotPermille = (int)Math.Round(GetEffectiveStatusPotencyBonus(actor) * 1000.0);
         var sumDurPermille = (int)Math.Round(actor.AttributeSummonDurationBonus * 1000.0);
+        var areaSizePermille = (int)Math.Round(GetEffectiveAreaSizeBonus(actor) * 1000.0);
+        var skillResetPermille = (int)Math.Round(GetEffectiveSkillResetChance(actor) * 1000.0);
+        var luckPermille = (int)Math.Round(GetEffectiveLuckBonus(actor) * 1000.0);
 
         return new CharacterAttributesSyncPacket(
             actor.Level,
@@ -198,7 +213,7 @@ public sealed partial class AuthoritativeWorldLoop
             attrs.Agility,
             attrs.Precision,
             actor.BaseAttackPower,
-            actor.BaseDefense,
+            effArmor,
             totalCritPermille,
             totalCdrMs,
             totalRegen,
@@ -234,40 +249,201 @@ public sealed partial class AuthoritativeWorldLoop
             StatusPotencyPoints: attrs.StatusPotency,
             StatusPotencyBonusPermille: statusPotPermille,
             SummonDurationPoints: attrs.SummonDuration,
-            SummonDurationBonusPermille: sumDurPermille);
+            SummonDurationBonusPermille: sumDurPermille,
+            AreaSizePoints: attrs.AreaSize,
+            AreaSizeBonusPermille: areaSizePermille,
+            SkillResetPoints: attrs.SkillResetChance,
+            SkillResetChancePermille: skillResetPermille,
+            LuckPoints: attrs.Luck,
+            LuckBonusPermille: luckPermille);
     }
 
-    private static ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
+    private bool HasKanmuruActive(LiveActorState actor) =>
+        CurrentTick < actor.GodspeedUntilTick || actor.ActiveSustainedToggles.ContainsKey("relampago_velocidade_divina");
+
+    private bool HasEmperorTimeActive(LiveActorState actor) =>
+        actor.ActiveSustainedToggles.ContainsKey("escarlate_tempo_imperador");
+
+    private bool HasGonAdultFormActive(LiveActorState actor) =>
+        CurrentTick < actor.AnimeOutputDamageMultiplierUntilTick && actor.AnimeOutputDamageMultiplier >= 1.5;
+
+    private double GetEffectiveAttackSpeedBonus(LiveActorState actor)
     {
-        if (actor.AttributeAttackSpeedBonus <= 0.0)
+        var bonus = Math.Max(0.0, actor.AttributeAttackSpeedBonus);
+        if (HasKanmuruActive(actor)) bonus += 0.85;
+        if (HasGonAdultFormActive(actor)) bonus += 0.70;
+        if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.25;
+        return Math.Min(3.50, bonus);
+    }
+
+    private double GetEffectiveLuckBonus(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeLuckBonus);
+        if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.15;
+        return Math.Clamp(bonus, 0.0, 0.65);
+    }
+
+    private double GetEffectiveAreaSizeBonus(LiveActorState actor) =>
+        Math.Clamp(actor.AttributeAreaSizeBonus, 0.0, 1.25);
+
+    private double GetEffectiveSkillResetChance(LiveActorState actor)
+    {
+        var baseReset = Math.Max(0.0, actor.AttributeSkillResetChance);
+        if (CurrentTick < actor.AnimeZoneUntilTick) baseReset += 0.15;
+        var luck = GetEffectiveLuckBonus(actor);
+        // Sorte amplifica o Reset de Skill (+60% relativo) e concede até +3% de sorte pura; teto rigoroso em 42%!
+        var combined = (baseReset * (1.0 + (luck * 0.60))) + (luck * 0.06);
+        return Math.Clamp(combined, 0.0, 0.42);
+    }
+
+    private int ScaleAreaRadius(LiveActorState? actor, int baseRadius, int maxRadius = 12, double areaBonusScale = 1.0)
+    {
+        if (baseRadius <= 0)
+            return 0;
+        var bonus = actor is not null ? GetEffectiveAreaSizeBonus(actor) * Math.Max(0.1, areaBonusScale) : 0.0;
+        if (bonus <= 0.001)
+            return baseRadius;
+        var scaled = (int)Math.Round(baseRadius * (1.0 + bonus), MidpointRounding.AwayFromZero);
+        var maxDelta = areaBonusScale > 1.0 ? 7 : 5;
+        return Math.Clamp(scaled, baseRadius, Math.Min(maxRadius, baseRadius + maxDelta));
+    }
+
+    private float ScaleAreaVfxTiles(LiveActorState? actor, float baseWorldScale)
+    {
+        var bonus = actor is not null ? GetEffectiveAreaSizeBonus(actor) : 0.0;
+        if (bonus <= 0.001)
+            return baseWorldScale;
+        return baseWorldScale * (1.0f + MathF.Min(0.85f, (float)bonus));
+    }
+
+    private void ExpandAoETilesByAreaBonus(LiveActorState actor, TileCoord casterPos, List<TileCoord> affectedTiles, bool requiresLineOfSight)
+    {
+        if (affectedTiles.Count < 2)
+            return;
+        var bonus = GetEffectiveAreaSizeBonus(actor);
+        var extraRings = bonus >= 0.72 ? 2 : (bonus >= 0.28 ? 1 : 0);
+        if (extraRings <= 0)
+            return;
+
+        var existing = new HashSet<TileCoord>(affectedTiles);
+        var frontier = new List<TileCoord>(affectedTiles);
+        for (var ring = 0; ring < extraRings; ring++)
+        {
+            var nextRing = new List<TileCoord>();
+            for (var i = 0; i < frontier.Count; i++)
+            {
+                var c = frontier[i];
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        var n = new TileCoord(c.X + dx, c.Y + dy, c.Z);
+                        if (existing.Contains(n)) continue;
+                        if (_grid.BlocksProjectiles(n)) continue;
+                        if (requiresLineOfSight && !HasEffectiveLineOfSight(actor.EntityId, casterPos, n)) continue;
+                        existing.Add(n);
+                        nextRing.Add(n);
+                        affectedTiles.Add(n);
+                    }
+                }
+            }
+            frontier = nextRing;
+            if (frontier.Count == 0) break;
+        }
+    }
+
+    private double GetEffectiveEvasionChance(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeEvasionChance);
+        if (HasKanmuruActive(actor)) bonus += 0.20;
+        if (CurrentTick < actor.TrueStealthUntilTick) bonus += 0.20;
+        var luck = GetEffectiveLuckBonus(actor);
+        if (luck > 0.0)
+            bonus = (bonus * (1.0 + (luck * 0.20))) + (luck * 0.10);
+        return Math.Clamp(bonus, 0.0, 0.65);
+    }
+
+    private double GetEffectiveCritChance(LiveActorState actor)
+    {
+        var bonus = 0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus;
+        if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.20;
+        var luck = GetEffectiveLuckBonus(actor);
+        if (luck > 0.0)
+            bonus = (bonus * (1.0 + (luck * 0.25))) + (luck * 0.12);
+        return Math.Clamp(bonus, 0.05, 0.90);
+    }
+
+    private double GetEffectiveCritDamageBonus(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeCritDamageBonus);
+        if (HasGonAdultFormActive(actor)) bonus += 0.40;
+        return bonus;
+    }
+
+    private double GetEffectiveDefensePenetration(LiveActorState actor, double skillBonusPen = 0.0)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeDefensePenetrationRatio) + Math.Max(0.0, skillBonusPen);
+        if (HasGonAdultFormActive(actor)) bonus += 0.35;
+        return Math.Clamp(bonus, 0.0, 0.85);
+    }
+
+    private double GetEffectiveStatusDurationBonus(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeStatusDurationBonus);
+        if (HasEmperorTimeActive(actor)) bonus += 0.35;
+        return Math.Min(1.85, bonus);
+    }
+
+    private double GetEffectiveStatusPotencyBonus(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeStatusPotencyBonus);
+        if (HasEmperorTimeActive(actor)) bonus += 0.35;
+        return Math.Min(1.85, bonus);
+    }
+
+    private double GetEffectiveTenacityRatio(LiveActorState actor)
+    {
+        var bonus = Math.Max(0.0, actor.AttributeTenacityRatio);
+        if (HasEmperorTimeActive(actor)) bonus += 0.25;
+        return Math.Clamp(bonus, 0.0, 0.75);
+    }
+
+    private double GetEffectiveDefenseMultiplier(LiveActorState actor) =>
+        HasEmperorTimeActive(actor) ? 1.25 : 1.0;
+
+    private ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
+    {
+        var asBonus = GetEffectiveAttackSpeedBonus(actor);
+        if (asBonus <= 0.0)
             return Math.Max((ushort)6, actor.AutoAttackIntervalTicks);
-        var scaled = (int)Math.Round(actor.AutoAttackIntervalTicks / (1.0 + actor.AttributeAttackSpeedBonus));
+        var scaled = (int)Math.Round(actor.AutoAttackIntervalTicks / (1.0 + asBonus));
         return (ushort)Math.Clamp(scaled, 6, ushort.MaxValue);
     }
 
-    private static ulong ComputeBuffTicks(LiveActorState? caster, ulong rawTicks)
+    private ulong ComputeBuffTicks(LiveActorState? caster, ulong rawTicks)
     {
         if (rawTicks == 0 || rawTicks == ulong.MaxValue)
             return rawTicks;
-        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusDurationBonus) : 0.0;
+        var bonus = caster is not null ? GetEffectiveStatusDurationBonus(caster) : 0.0;
         if (bonus <= 0.0)
             return rawTicks;
         return Math.Max(1UL, (ulong)Math.Round(rawTicks * (1.0 + bonus)));
     }
 
-    private static ulong ComputeDebuffTicks(LiveActorState? caster, LiveActorState target, ulong rawTicks)
+    private ulong ComputeDebuffTicks(LiveActorState? caster, LiveActorState target, ulong rawTicks)
     {
         if (rawTicks == 0)
             return 0;
-        var casterMult = caster is not null ? (1.0 + Math.Max(0.0, caster.AttributeStatusDurationBonus)) : 1.0;
-        var targetTenacityMult = Math.Clamp(1.0 - Math.Max(0.0, target.AttributeTenacityRatio), 0.25, 1.0);
+        var casterMult = caster is not null ? (1.0 + GetEffectiveStatusDurationBonus(caster)) : 1.0;
+        var targetTenacityMult = Math.Clamp(1.0 - GetEffectiveTenacityRatio(target), 0.25, 1.0);
         var combined = casterMult * targetTenacityMult;
         if (Math.Abs(combined - 1.0) < 0.0001)
             return rawTicks;
         return Math.Max(2UL, (ulong)Math.Round(rawTicks * combined));
     }
 
-    private static ulong ApplyTenacityToCcTicks(LiveActorState target, ulong rawTicks) =>
+    private ulong ApplyTenacityToCcTicks(LiveActorState target, ulong rawTicks) =>
         ComputeDebuffTicks(null, target, rawTicks);
 
     private void TrimActiveDebuffsOnTenacityIncrease(LiveActorState actor, double prevTenacity, double nextTenacity)
@@ -320,19 +496,19 @@ public sealed partial class AuthoritativeWorldLoop
         return Math.Max(1UL, (ulong)Math.Round(rawTicks * (1.0 + bonus)));
     }
 
-    private static double ApplyBuffPotencyToHaste(LiveActorState? caster, double baseSpeedMult)
+    private double ApplyBuffPotencyToHaste(LiveActorState? caster, double baseSpeedMult)
     {
         var clamped = Math.Clamp(baseSpeedMult, 1.0, 2.5);
-        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusPotencyBonus) : 0.0;
+        var bonus = caster is not null ? GetEffectiveStatusPotencyBonus(caster) : 0.0;
         if (bonus <= 0.0)
             return clamped;
         return Math.Clamp(1.0 + ((clamped - 1.0) * (1.0 + bonus)), 1.0, 2.8);
     }
 
-    private static double ApplyDebuffPotencyToSlow(LiveActorState? caster, double baseSlowMult)
+    private double ApplyDebuffPotencyToSlow(LiveActorState? caster, double baseSlowMult)
     {
         var clamped = Math.Clamp(baseSlowMult, 0.30, 0.99);
-        var bonus = caster is not null ? Math.Max(0.0, caster.AttributeStatusPotencyBonus) : 0.0;
+        var bonus = caster is not null ? GetEffectiveStatusPotencyBonus(caster) : 0.0;
         if (bonus <= 0.0)
             return clamped;
         var reduction = (1.0 - clamped) * (1.0 + bonus);

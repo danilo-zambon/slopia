@@ -193,7 +193,9 @@ public sealed partial class AuthoritativeWorldLoop
         var dryKills = killer.BossKillsWithoutRareDrop.GetValueOrDefault(bossTemplateId);
         if (dryKills >= rules.MaxDryKillsBeforeGuaranteedBossRare)
             return 1.0;
-        return Math.Clamp(baseChance + (dryKills * rules.BossRarePityBonusPerDryKill), 0.0, 1.0);
+        var luck = GetEffectiveLuckBonus(killer);
+        var boostedBase = baseChance * (1.0 + (luck * 1.50));
+        return Math.Clamp(boostedBase + (dryKills * rules.BossRarePityBonusPerDryKill), 0.0, 1.0);
     }
 
     public void RecordBossRareDropOutcome(LiveActorState killer, string bossTemplateId, bool droppedRare)
@@ -201,7 +203,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (droppedRare)
             killer.BossKillsWithoutRareDrop[bossTemplateId] = 0;
         else
-            killer.BossKillsWithoutRareDrop[bossTemplateId] = killer.BossKillsWithoutRareDrop.GetValueOrDefault(bossTemplateId) + 1;
+        {
+            var extraPity = GetEffectiveLuckBonus(killer) > 0.0 && _rng.NextDouble01() < GetEffectiveLuckBonus(killer) ? 1 : 0;
+            killer.BossKillsWithoutRareDrop[bossTemplateId] = killer.BossKillsWithoutRareDrop.GetValueOrDefault(bossTemplateId) + 1 + extraPity;
+        }
     }
 
     private bool IsAnyHumanPlayerNearTile(TileCoord tile, int radiusSqm)

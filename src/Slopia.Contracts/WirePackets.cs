@@ -557,7 +557,13 @@ public sealed record CharacterAttributesSyncPacket(
     int StatusPotencyPoints = 0,
     int StatusPotencyBonusPermille = 0,
     int SummonDurationPoints = 0,
-    int SummonDurationBonusPermille = 0) : IWirePacket
+    int SummonDurationBonusPermille = 0,
+    int AreaSizePoints = 0,
+    int AreaSizeBonusPermille = 0,
+    int SkillResetPoints = 0,
+    int SkillResetChancePermille = 0,
+    int LuckPoints = 0,
+    int LuckBonusPermille = 0) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CharacterAttributesSync;
 
@@ -584,6 +590,9 @@ public sealed record CharacterAttributesSyncPacket(
         18 => StatusDurationPoints,
         19 => StatusPotencyPoints,
         20 => SummonDurationPoints,
+        21 => AreaSizePoints,
+        22 => SkillResetPoints,
+        23 => LuckPoints,
         _ => 0
     };
 }

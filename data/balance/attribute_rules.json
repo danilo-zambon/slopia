@@ -45,5 +45,14 @@
   "statusPotencyHalfPointK": 300.0,
   "summonDurationRawPerPoint": 4.0,
   "summonDurationMaxBonus": 2.00,
-  "summonDurationHalfPointK": 300.0
+  "summonDurationHalfPointK": 300.0,
+  "areaSizeRawPerPoint": 4.0,
+  "areaSizeMaxBonus": 1.00,
+  "areaSizeHalfPointK": 350.0,
+  "skillResetRawPerPoint": 3.0,
+  "skillResetMaxChance": 0.35,
+  "skillResetHalfPointK": 360.0,
+  "luckRawPerPoint": 3.0,
+  "luckMaxBonus": 0.50,
+  "luckHalfPointK": 320.0
 }

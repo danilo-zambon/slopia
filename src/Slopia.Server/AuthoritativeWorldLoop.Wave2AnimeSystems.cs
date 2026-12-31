@@ -91,6 +91,9 @@ public sealed partial class LiveActorState
     public double UzumakiAbsorbedStatusDurationBonus { get; set; }
     public double UzumakiAbsorbedStatusPotencyBonus { get; set; }
     public double UzumakiAbsorbedSummonDurationBonus { get; set; }
+    public double UzumakiAbsorbedAreaSizeBonus { get; set; }
+    public double UzumakiAbsorbedSkillResetChance { get; set; }
+    public double UzumakiAbsorbedLuckBonus { get; set; }
     public ulong UzumakiStatsBuffUntilTick { get; set; }
 }
 
@@ -239,6 +242,9 @@ public sealed partial class AuthoritativeWorldLoop
                 act.UzumakiAbsorbedStatusDurationBonus = 0;
                 act.UzumakiAbsorbedStatusPotencyBonus = 0;
                 act.UzumakiAbsorbedSummonDurationBonus = 0;
+                act.UzumakiAbsorbedAreaSizeBonus = 0;
+                act.UzumakiAbsorbedSkillResetChance = 0;
+                act.UzumakiAbsorbedLuckBonus = 0;
                 ApplyAggregatedVocationAndTreeStats(act, content);
                 if (IsHumanPlayer(act))
                 {
@@ -1041,7 +1047,43 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (validVault.Count > 0)
         {
-            var pickedId = validVault[_rng.NextInt(0, validVault.Count)];
+            // Com Sorte, as katanas do Domínio do Yuta favorecem skills copiadas de maior Grau (SpecialGrade/SemiSpecial)!
+            var ownerLuck = GetEffectiveLuckBonus(owner);
+            string pickedId;
+            if (ownerLuck <= 0.001 || validVault.Count == 1)
+            {
+                pickedId = validVault[_rng.NextInt(0, validVault.Count)];
+            }
+            else
+            {
+                var weights = new int[validVault.Count];
+                var totalWeight = 0;
+                for (var i = 0; i < validVault.Count; i++)
+                {
+                    var sk = content.Skills[validVault[i]];
+                    var mult = sk.Grade switch
+                    {
+                        PowerGrade.SpecialGrade => 1.0 + (ownerLuck * 2.50),
+                        PowerGrade.SemiSpecial => 1.0 + (ownerLuck * 1.60),
+                        PowerGrade.Grade1 => 1.0 + (ownerLuck * 1.10),
+                        _ => 1.0
+                    };
+                    weights[i] = Math.Max(1, (int)Math.Round(10.0 * mult));
+                    totalWeight += weights[i];
+                }
+                var roll = _rng.NextInt(0, totalWeight);
+                var acc = 0;
+                pickedId = validVault[^1];
+                for (var i = 0; i < weights.Length; i++)
+                {
+                    acc += weights[i];
+                    if (roll < acc)
+                    {
+                        pickedId = validVault[i];
+                        break;
+                    }
+                }
+            }
             var pickedSkill = content.Skills[pickedId];
             ExecuteCopiedSkillDirectlyForYuta(owner, ownerBody, pickedSkill, facing, target, tBody.Position, content, outbox);
             BroadcastToAoiPlayers(
@@ -1128,8 +1170,11 @@ public sealed partial class AuthoritativeWorldLoop
         int durationMs,
         List<OutboundEnvelope> outbox)
     {
-        // Sorteia aleatoriamente 1 a 3 das 10 Sombras canônicas para fundir na Quimera!
+        // Sorteia aleatoriamente 1 a 3 das 10 Sombras canônicas para fundir na Quimera! (Sorte favorece mais sombras!)
         var count = 1 + _rng.NextInt(0, 3); // 1, 2 ou 3 sombras
+        var ownerLuck = GetEffectiveLuckBonus(owner);
+        if (count < 3 && ownerLuck > 0.0 && _rng.NextDouble01() < ownerLuck)
+            count = Math.Max(count, 1 + _rng.NextInt(0, 3));
         var pool = Enumerable.Range(0, CanonicalTenShadows.Length).ToList();
         var merged = new List<TenShadowTemplate>(count);
         for (var i = 0; i < count && pool.Count > 0; i++)
@@ -1221,17 +1266,18 @@ public sealed partial class AuthoritativeWorldLoop
             }
             case TenShadowKind.Nue:
             {
-                // Relâmpago Alado 3x3 + paralisia 1.0s
-                var tiles = ActiveSpatialDomain.GetCircularAreaTiles(tPos, 2);
+                // Relâmpago Alado + paralisia 1.0s (escala com Área de Efeito e Tempo de Buff/Debuff do Megumi!)
+                var nueRadius = ScaleAreaRadius(owner, 2, maxRadius: 5);
+                var tiles = ActiveSpatialDomain.GetCircularAreaTiles(tPos, nueRadius);
                 var victims = new List<LiveActorState>();
                 CollectTargetsInTiles(executor, tiles, isOffensive: true, victims);
                 var dmg = ComputeChoreoDamage(owner, 1.75 * potencyAmplifier);
                 foreach (var v in victims.Where(x => x.EntityId != owner.EntityId && x.Hp > 0))
                 {
                     ApplyDamage(executor, v, dmg, DamageElement.Voltaic, outbox);
-                    if (v.Hp > 0) ApplyAnimeStun(v, 1000);
+                    if (v.Hp > 0) ApplyAnimeStun(v, 1000, owner);
                 }
-                BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_megumi_nue_lightning", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, tPos, tPos, 0, 3.5f, 12), outbox);
+                BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_megumi_nue_lightning", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, tPos, tPos, 0, ScaleAreaVfxTiles(owner, 3.5f), 12), outbox);
                 break;
             }
             case TenShadowKind.GreatSerpent:
@@ -1241,7 +1287,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var dmg = ComputeChoreoDamage(owner, 1.85 * potencyAmplifier);
                     ApplyDamage(executor, target, dmg, DamageElement.Umbral, outbox);
-                    if (target.Hp > 0) ApplyAnimeStun(target, 1400);
+                    if (target.Hp > 0) ApplyAnimeStun(target, 1400, owner);
                     BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_great_serpent_bite", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.1f, 12), outbox);
                 }
                 break;
@@ -1257,20 +1303,33 @@ public sealed partial class AuthoritativeWorldLoop
                     DisplaceEntityWithWallSlamCheck(target, (dx, dy), pullDist, outbox);
                     var dmg = ComputeChoreoDamage(owner, 1.35 * potencyAmplifier);
                     ApplyDamage(executor, target, dmg, DamageElement.Physical, outbox);
-                    if (target.Hp > 0) ApplyAnimeStun(target, 650);
+                    if (target.Hp > 0) ApplyAnimeStun(target, 650, owner);
                     BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_toad_tongue_whip", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, tb.Position, 0, 2.4f, 9, rot), outbox);
                 }
                 break;
             }
             case TenShadowKind.MaxElephant:
             {
-                // Jato de Água Pressurizado de 6 SQMs com forte empurrão!
+                // Jato de Água Pressurizado (comprimento e largura escalam com Área de Efeito do Megumi!)
                 var dx = Math.Sign(tPos.X - execBody.Position.X);
                 var dy = Math.Sign(tPos.Y - execBody.Position.Y);
                 if (dx == 0 && dy == 0) (dx, dy) = execBody.Facing.ToDelta();
+                var beamLen = Math.Clamp(6 + (int)Math.Round(GetEffectiveAreaSizeBonus(owner) * 4.0), 6, 10);
+                var splashWidth = GetEffectiveAreaSizeBonus(owner) >= 0.45 ? 1 : 0;
                 var beam = new List<TileCoord>();
-                for (var s = 1; s <= 6; s++)
-                    beam.Add(new TileCoord(execBody.Position.X + dx * s, execBody.Position.Y + dy * s, execBody.Position.Z));
+                for (var s = 1; s <= beamLen; s++)
+                {
+                    var c = new TileCoord(execBody.Position.X + dx * s, execBody.Position.Y + dy * s, execBody.Position.Z);
+                    if (splashWidth > 0)
+                    {
+                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(c, splashWidth))
+                            if (!beam.Contains(bt)) beam.Add(bt);
+                    }
+                    else
+                    {
+                        beam.Add(c);
+                    }
+                }
                 var victims = new List<LiveActorState>();
                 CollectTargetsInTiles(executor, beam, isOffensive: true, victims);
                 var dmg = ComputeChoreoDamage(owner, 2.05 * potencyAmplifier);
@@ -1279,13 +1338,15 @@ public sealed partial class AuthoritativeWorldLoop
                     ApplyDamage(executor, v, dmg, DamageElement.Cryo, outbox);
                     if (v.Hp > 0) DisplaceEntityWithWallSlamCheck(v, (dx, dy), 4, outbox);
                 }
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_max_elephant_flood", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, beam[^1], 0, 3.4f, 12, rot), outbox);
+                var beamEnd = new TileCoord(execBody.Position.X + dx * beamLen, execBody.Position.Y + dy * beamLen, execBody.Position.Z);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_max_elephant_flood", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, beamEnd, 0, ScaleAreaVfxTiles(owner, 3.4f), 12, rot), outbox);
                 break;
             }
             case TenShadowKind.RabbitEscape:
             {
-                // Enxame de Coelhos: desacelera inimigos próximos e dá velocidade + furtividade breve ao Megumi!
-                var ring = ActiveSpatialDomain.GetCircularAreaTiles(execBody.Position, 3);
+                // Enxame de Coelhos: desacelera inimigos próximos (escala com Área de Efeito!) e dá velocidade + furtividade breve ao Megumi!
+                var rabbitRadius = ScaleAreaRadius(owner, 3, maxRadius: 6);
+                var ring = ActiveSpatialDomain.GetCircularAreaTiles(execBody.Position, rabbitRadius);
                 var victims = new List<LiveActorState>();
                 CollectTargetsInTiles(executor, ring, isOffensive: true, victims);
                 foreach (var v in victims.Where(x => x.EntityId != owner.EntityId && x.Hp > 0 && !x.IsTrainingDummy && !x.IsNpc))
@@ -1296,12 +1357,12 @@ public sealed partial class AuthoritativeWorldLoop
                 owner.ActiveSpeedEffectMultiplier = Math.Max(owner.ActiveSpeedEffectMultiplier, ApplyBuffPotencyToHaste(owner, 1.35));
                 owner.ActiveSpeedEffectUntilTick = Math.Max(owner.ActiveSpeedEffectUntilTick, CurrentTick + ComputeBuffTicks(owner, 40));
                 owner.TrueStealthUntilTick = Math.Max(owner.TrueStealthUntilTick, CurrentTick + ComputeBuffTicks(owner, 30));
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_rabbit_swarm_burst", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, execBody.Position, execBody.Position, 0, 3.2f, 11), outbox);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_rabbit_swarm_burst", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, execBody.Position, execBody.Position, 0, ScaleAreaVfxTiles(owner, 3.2f), 11), outbox);
                 break;
             }
             case TenShadowKind.RoundDeer:
             {
-                // Energia Reversa Positiva (RCT): cura Megumi + dissipa escudos inimigos em raio 4!
+                // Energia Reversa Positiva (RCT): cura Megumi + dissipa escudos inimigos (raio escala com Área de Efeito)!
                 if (owner.Hp > 0 && owner.Hp < owner.MaxHp)
                 {
                     var heal = Math.Max(30, (int)Math.Round(owner.MaxHp * 0.18 * potencyAmplifier));
@@ -1310,7 +1371,8 @@ public sealed partial class AuthoritativeWorldLoop
                     if (_grid.GetEntity(owner.EntityId) is { } ob)
                         BroadcastToAoiPlayers(ob.Position, new CombatHitEventPacket(executor.EntityId, owner.EntityId, ob.Position, actual, IsHeal: true, IsCritical: false, (byte)DamageElement.Astral, owner.Hp, owner.MaxHp), outbox);
                 }
-                var area = ActiveSpatialDomain.GetCircularAreaTiles(execBody.Position, 4);
+                var deerRadius = ScaleAreaRadius(owner, 4, maxRadius: 7);
+                var area = ActiveSpatialDomain.GetCircularAreaTiles(execBody.Position, deerRadius);
                 var foes = new List<LiveActorState>();
                 CollectTargetsInTiles(executor, area, isOffensive: true, foes);
                 foreach (var f in foes.Where(x => x.EntityId != owner.EntityId && x.Hp > 0))
@@ -1318,7 +1380,7 @@ public sealed partial class AuthoritativeWorldLoop
                     f.ShieldHp = 0;
                     f.EnergyArmorHp = 0;
                 }
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_round_deer_rct_aura", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, execBody.Position, owner.EntityId, 3.2f, 12), outbox);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_round_deer_rct_aura", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, execBody.Position, owner.EntityId, ScaleAreaVfxTiles(owner, 3.2f), 12), outbox);
                 break;
             }
             case TenShadowKind.PiercingOx:

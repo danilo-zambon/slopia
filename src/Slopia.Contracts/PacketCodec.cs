@@ -557,6 +557,12 @@ public static class PacketCodec
                 WriteInt32(w, p.StatusPotencyBonusPermille);
                 WriteInt32(w, p.SummonDurationPoints);
                 WriteInt32(w, p.SummonDurationBonusPermille);
+                WriteInt32(w, p.AreaSizePoints);
+                WriteInt32(w, p.AreaSizeBonusPermille);
+                WriteInt32(w, p.SkillResetPoints);
+                WriteInt32(w, p.SkillResetChancePermille);
+                WriteInt32(w, p.LuckPoints);
+                WriteInt32(w, p.LuckBonusPermille);
                 break;
 
             case SkillCinematicVfxPacket p:
@@ -1109,6 +1115,12 @@ public static class PacketCodec
 
             case PacketOpcode.CharacterAttributesSync:
                 return new CharacterAttributesSyncPacket(
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
+                    r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),
                     r.ReadInt32(),

@@ -56,9 +56,12 @@ public sealed record CharacterAttributeAllocation(
     int Evasion = 0,
     int StatusDuration = 0,
     int StatusPotency = 0,
-    int SummonDuration = 0)
+    int SummonDuration = 0,
+    int AreaSize = 0,
+    int SkillResetChance = 0,
+    int Luck = 0)
 {
-    public const int AttributeCount = 21;
+    public const int AttributeCount = 24;
 
     public int TotalSpent =>
         Math.Max(0, Might) + Math.Max(0, Fortitude) + Math.Max(0, Focus)
@@ -67,7 +70,8 @@ public sealed record CharacterAttributeAllocation(
         + Math.Max(0, AttackSpeed) + Math.Max(0, VitalRegen) + Math.Max(0, CritDamage)
         + Math.Max(0, MagicResist) + Math.Max(0, Lifesteal) + Math.Max(0, Tenacity)
         + Math.Max(0, DefensePenetration) + Math.Max(0, SummonPower) + Math.Max(0, Evasion)
-        + Math.Max(0, StatusDuration) + Math.Max(0, StatusPotency) + Math.Max(0, SummonDuration);
+        + Math.Max(0, StatusDuration) + Math.Max(0, StatusPotency) + Math.Max(0, SummonDuration)
+        + Math.Max(0, AreaSize) + Math.Max(0, SkillResetChance) + Math.Max(0, Luck);
 
     public int Get(StatAttribute attr) => attr switch
     {
@@ -92,6 +96,9 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.StatusDuration => StatusDuration,
         StatAttribute.StatusPotency => StatusPotency,
         StatAttribute.SummonDuration => SummonDuration,
+        StatAttribute.AreaSize => AreaSize,
+        StatAttribute.SkillResetChance => SkillResetChance,
+        StatAttribute.Luck => Luck,
         _ => 0
     };
 
@@ -118,6 +125,9 @@ public sealed record CharacterAttributeAllocation(
         StatAttribute.StatusDuration => this with { StatusDuration = Math.Max(0, StatusDuration + delta) },
         StatAttribute.StatusPotency => this with { StatusPotency = Math.Max(0, StatusPotency + delta) },
         StatAttribute.SummonDuration => this with { SummonDuration = Math.Max(0, SummonDuration + delta) },
+        StatAttribute.AreaSize => this with { AreaSize = Math.Max(0, AreaSize + delta) },
+        StatAttribute.SkillResetChance => this with { SkillResetChance = Math.Max(0, SkillResetChance + delta) },
+        StatAttribute.Luck => this with { Luck = Math.Max(0, Luck + delta) },
         _ => this
     };
 }
@@ -158,7 +168,13 @@ public readonly record struct ComputedAttributeBonuses(
     double StatusPotencyRaw,
     double StatusPotencyBonus,
     double SummonDurationRaw,
-    double SummonDurationBonus);
+    double SummonDurationBonus,
+    double AreaSizeRaw,
+    double AreaSizeBonus,
+    double SkillResetRaw,
+    double SkillResetChance,
+    double LuckRaw,
+    double LuckBonus);
 
 /// <summary>
 /// Motor determinístico e data-driven de escalonamento dos 18 atributos puros 1-para-1.
@@ -241,6 +257,12 @@ public static class AttributeScalingEngine
         var statusPotBonus = ComputeHyperbolicRate(statusPotRaw, r.StatusPotencyMaxBonus, r.StatusPotencyHalfPointK);
         var sumDurRaw = Math.Max(0, alloc.SummonDuration) * r.SummonDurationRawPerPoint;
         var sumDurBonus = ComputeHyperbolicRate(sumDurRaw, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK);
+        var areaRaw = Math.Max(0, alloc.AreaSize) * r.AreaSizeRawPerPoint;
+        var areaBonus = ComputeHyperbolicRate(areaRaw, r.AreaSizeMaxBonus, r.AreaSizeHalfPointK);
+        var resetRaw = Math.Max(0, alloc.SkillResetChance) * r.SkillResetRawPerPoint;
+        var resetChance = ComputeHyperbolicRate(resetRaw, r.SkillResetMaxChance, r.SkillResetHalfPointK);
+        var luckRaw = Math.Max(0, alloc.Luck) * r.LuckRawPerPoint;
+        var luckBonus = ComputeHyperbolicRate(luckRaw, r.LuckMaxBonus, r.LuckHalfPointK);
 
         return new ComputedAttributeBonuses(
             AttackBonus: atk,
@@ -274,7 +296,13 @@ public static class AttributeScalingEngine
             StatusPotencyRaw: statusPotRaw,
             StatusPotencyBonus: statusPotBonus,
             SummonDurationRaw: sumDurRaw,
-            SummonDurationBonus: sumDurBonus);
+            SummonDurationBonus: sumDurBonus,
+            AreaSizeRaw: areaRaw,
+            AreaSizeBonus: areaBonus,
+            SkillResetRaw: resetRaw,
+            SkillResetChance: resetChance,
+            LuckRaw: luckRaw,
+            LuckBonus: luckBonus);
     }
 
     public static (string CurrentBonusText, string NextGainText) FormatCardSummary(
@@ -427,6 +455,27 @@ public static class AttributeScalingEngine
                 var cur = ComputeHyperbolicRate(raw, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK) * 100.0;
                 var nxt = (ComputeHyperbolicRate((p + 1) * r.SummonDurationRawPerPoint, r.SummonDurationMaxBonus, r.SummonDurationHalfPointK) * 100.0) - cur;
                 return ($"Tempo Invocacao: {raw:F0} (+{cur:F1}% Tempo)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.AreaSize:
+            {
+                var raw = p * r.AreaSizeRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.AreaSizeMaxBonus, r.AreaSizeHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.AreaSizeRawPerPoint, r.AreaSizeMaxBonus, r.AreaSizeHalfPointK) * 100.0) - cur;
+                return ($"Area de Efeito: {raw:F0} (+{cur:F1}% Raio/AoE)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.SkillResetChance:
+            {
+                var raw = p * r.SkillResetRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.SkillResetMaxChance, r.SkillResetHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.SkillResetRawPerPoint, r.SkillResetMaxChance, r.SkillResetHalfPointK) * 100.0) - cur;
+                return ($"Reset de Skill: {raw:F0} ({cur:F1}% Chance)", $"+{nxt:F2}%");
+            }
+            case StatAttribute.Luck:
+            {
+                var raw = p * r.LuckRawPerPoint;
+                var cur = ComputeHyperbolicRate(raw, r.LuckMaxBonus, r.LuckHalfPointK) * 100.0;
+                var nxt = (ComputeHyperbolicRate((p + 1) * r.LuckRawPerPoint, r.LuckMaxBonus, r.LuckHalfPointK) * 100.0) - cur;
+                return ($"Sorte: {raw:F0} (+{cur:F1}% Drops/RNG)", $"+{nxt:F2}%");
             }
             default:
                 return ("0", "+0");

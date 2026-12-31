@@ -509,7 +509,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
-        for (var i = 0; i < 10; i++) loop.StepSingleTick();
+        for (var i = 0; i < 62; i++) loop.StepSingleTick();
         var deployedCurses = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.OwnerEntityId == caster.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId)).ToList();
         Assert.Equal(4, deployedCurses.Count);
         Assert.All(deployedCurses, c =>
@@ -519,26 +519,39 @@ public sealed class AnimeChoreographyAndHdVfxTests
         });
 
         // 3. As maldicoes capturadas conjuram suas PROPRIAS skills originais contra o alvo sem dar friendly-fire no Geto!
-        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 0, 0));
+        target.Hp = target.MaxHp;
+        var targetFightPos = StarterRegionMapBuilder.FindFreeSpawnNear(loop.Grid, new TileCoord(3, 0, 0), 1, 1);
+        loop.Grid.TryTeleportEntity(target.EntityId, targetFightPos);
         caster.LockedTargetEntityId = target.EntityId;
-        var getoHpBeforeFight = caster.Hp;
+        foreach (var dc in deployedCurses)
+        {
+            dc.SkillCooldownUntilTick.Clear();
+            dc.ExhaustUntilTick.Clear();
+            dc.GlobalCooldownUntilTick = 0;
+        }
         var targetHpBeforeFight = target.Hp;
+        var curseIds = deployedCurses.Select(c => c.EntityId).ToHashSet();
         var sawCapturedMonsterSkillCast = false;
+        var sawFriendlyFireOnGeto = false;
         for (var i = 0; i < 30; i++)
         {
             var evs = loop.StepSingleTick();
             if (evs.Any(e => e.Packet is TileEffectVfxPacket v && sampleTemplate.SkillIds.Contains(v.SkillId)) ||
                 evs.Any(e => e.Packet is ProjectileSpawnPacket))
                 sawCapturedMonsterSkillCast = true;
+            if (evs.Any(e => e.Packet is CombatHitEventPacket ch && !ch.IsHeal && curseIds.Contains(ch.AttackerEntityId) && ch.TargetEntityId == caster.EntityId))
+                sawFriendlyFireOnGeto = true;
         }
         Assert.True(sawCapturedMonsterSkillCast, "Maldicoes capturadas devem usar suas habilidades originais em combate.");
         Assert.True(target.Hp < targetHpBeforeFight);
-        Assert.True(caster.Hp >= getoHpBeforeFight); // Zero fogo amigo no Geto!
+        Assert.False(sawFriendlyFireOnGeto, "Zero fogo amigo das invocacoes no Geto!");
 
         // 4. Quando 1 maldicao capturada morre em combate, ela e removida permanentemente do Acervo!
         var doomedCurse = deployedCurses[0];
         doomedCurse.Hp = 1;
-        loop.Grid.TryTeleportEntity(doomedCurse.EntityId, new TileCoord(2, 0, 0));
+        var tCurPos = loop.Grid.GetEntity(target.EntityId)!.Position;
+        var adjPos = StarterRegionMapBuilder.FindFreeSpawnNear(loop.Grid, new TileCoord(tCurPos.X - 1, tCurPos.Y, tCurPos.Z), 1, 1);
+        loop.Grid.TryTeleportEntity(doomedCurse.EntityId, adjPos);
         target.LockedTargetEntityId = doomedCurse.EntityId;
         target.NextAutoAttackTick = 0;
         for (var i = 0; i < 25 && doomedCurse.Hp > 0; i++) loop.StepSingleTick();
@@ -1296,7 +1309,8 @@ public sealed class AnimeChoreographyAndHdVfxTests
             Might: 100_000, Fortitude: 100_000, Focus: 100_000, Willpower: 100_000, Agility: 100_000, Precision: 100_000,
             Defense: 100_000, MaxEnergy: 100_000, CooldownHaste: 100_000, AttackSpeed: 100_000, VitalRegen: 100_000,
             CritDamage: 100_000, MagicResist: 100_000, Lifesteal: 100_000, Tenacity: 100_000, DefensePenetration: 100_000,
-            SummonPower: 100_000, Evasion: 100_000, StatusDuration: 100_000, StatusPotency: 100_000, SummonDuration: 100_000), rules);
+            SummonPower: 100_000, Evasion: 100_000, StatusDuration: 100_000, StatusPotency: 100_000, SummonDuration: 100_000,
+            AreaSize: 100_000, SkillResetChance: 100_000, Luck: 100_000), rules);
         Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.PhysicalDefenseRawBonus, rules.ArmorHalfPointK) < 1.0);
         Assert.True(AttributeScalingEngine.ComputeLolMitigationRatio(extreme.MagicResistRawBonus, rules.MagicResistHalfPointK) < 1.0);
         Assert.True(extreme.CooldownReductionRatio < rules.CooldownHasteMaxRatio);
@@ -1310,6 +1324,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(extreme.StatusDurationBonus < rules.StatusDurationMaxBonus);
         Assert.True(extreme.StatusPotencyBonus < rules.StatusPotencyMaxBonus);
         Assert.True(extreme.SummonDurationBonus < rules.SummonDurationMaxBonus);
+        Assert.True(extreme.AreaSizeBonus < rules.AreaSizeMaxBonus);
+        Assert.True(extreme.SkillResetChance < rules.SkillResetMaxChance);
+        Assert.True(extreme.LuckBonus < rules.LuckMaxBonus);
 
         // Retorno marginal estritamente decrescente nas curvas sublineares (Ataque: ganho do ponto 200 < ponto 50 < ponto 1)
         var atkGain1 = AttributeScalingEngine.ComputeSublinearValue(1, rules.AttackBasePerPoint, rules.SublinearKnee, rules.SublinearExponent);
@@ -1486,6 +1503,409 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(0, parsedLegacy.StatusDuration);
         Assert.Equal(0, parsedLegacy.StatusPotency);
         Assert.Equal(0, parsedLegacy.SummonDuration);
+        Assert.Equal(0, parsedLegacy.AreaSize);
+        Assert.Equal(0, parsedLegacy.SkillResetChance);
+        Assert.Equal(0, parsedLegacy.Luck);
         Assert.Equal(33, parsedLegacy.TotalSpent);
+    }
+
+    [Fact]
+    public void AreaSizeSkillResetLuckAndOpenBarrierShrine_WorkDeterministicallyAndStayBalanced()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
+        var inds = content.Individualities.Keys.Take(6).ToArray();
+
+        // 1. Área de Efeito (AreaSize) + Barreira Aberta do Sukuna (raio maior até 14 SQMs e NÃO bloqueia entrada/saída!)
+        // vs Barreira Fechada do Gojo (bloqueia cruzar o perímetro!)
+        var baseCaster = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "aoe_base",
+            Name = "AoeBase",
+            Level = 100,
+            HighestLevelReached = 100
+        };
+        var bigSukuna = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "aoe_big_sukuna",
+            Name = "AoeBigSukuna",
+            Level = 100,
+            HighestLevelReached = 100
+        };
+        var gojoClosed = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "aoe_gojo_closed",
+            Name = "GojoClosed",
+            Level = 100,
+            HighestLevelReached = 100
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(baseCaster, "guerreiro", inds, 601UL));
+        Assert.True(loop.InitializeCharacterVocationAndTree(bigSukuna, "guerreiro", inds, 602UL));
+        Assert.True(loop.InitializeCharacterVocationAndTree(gojoClosed, "guerreiro", inds, 605UL));
+        baseCaster.UnlockedTreeSkillIds.Add("santuario_dominio_altar");
+        bigSukuna.UnlockedTreeSkillIds.Add("santuario_dominio_altar");
+        gojoClosed.UnlockedTreeSkillIds.Add("infinito_dominio_vazio");
+        Assert.True(loop.TrySpawnActor(baseCaster, new TileCoord(-25, 0, 0)));
+        Assert.True(loop.TrySpawnActor(bigSukuna, new TileCoord(25, 0, 0)));
+        Assert.True(loop.TrySpawnActor(gojoClosed, new TileCoord(0, -25, 0)));
+
+        loop.EnqueueIntent(bigSukuna.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.AreaSize, 150));
+        loop.StepSingleTick();
+        Assert.True(loop.BuildAttributesSyncPacket(bigSukuna).AreaSizeBonusPermille >= 550);
+
+        loop.EnqueueIntent(baseCaster.EntityId, new UseSkillIntentPacket("santuario_dominio_altar", GridDirection.East, 0, null));
+        loop.EnqueueIntent(bigSukuna.EntityId, new UseSkillIntentPacket("santuario_dominio_altar", GridDirection.East, 0, null));
+        loop.EnqueueIntent(gojoClosed.EntityId, new UseSkillIntentPacket("infinito_dominio_vazio", GridDirection.East, 0, null));
+        for (var i = 0; i < 18; i++) loop.StepSingleTick();
+
+        var domBase = loop.ActiveAnimeDomains.FirstOrDefault(d => d.OwnerEntityId == baseCaster.EntityId);
+        var domBig = loop.ActiveAnimeDomains.FirstOrDefault(d => d.OwnerEntityId == bigSukuna.EntityId);
+        var domGojo = loop.ActiveAnimeDomains.FirstOrDefault(d => d.OwnerEntityId == gojoClosed.EntityId);
+        Assert.NotNull(domBase);
+        Assert.NotNull(domBig);
+        Assert.NotNull(domGojo);
+        Assert.True(domBig.IsOpenBarrier, "Santuario Malevolente do Sukuna deve ser Domínio de Barreira Aberta.");
+        Assert.False(domGojo.IsOpenBarrier, "Vazio Ilimitado do Gojo deve ser Domínio de Barreira Fechada.");
+        Assert.True(domBig.EffectiveRadiusSqm > domBase.EffectiveRadiusSqm,
+            $"AreaSize deve expandir o raio do Santuario (base={domBase.EffectiveRadiusSqm}, big={domBig.EffectiveRadiusSqm}).");
+        Assert.True(domBig.EffectiveRadiusSqm <= 14, "Raio do Santuario deve respeitar o teto de 14 SQMs.");
+
+        // Barreira Aberta do Sukuna: um caminhante na borda PODE entrar e sair livremente!
+        var walkerSukuna = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "walk_suk", Name = "WalkSuk", Level = 10, Hp = 5000, MaxHp = 5000 };
+        var sukEdgeIn = new TileCoord(domBase.Center.X + domBase.EffectiveRadiusSqm, domBase.Center.Y, 0);
+        Assert.True(loop.TrySpawnActor(walkerSukuna, sukEdgeIn));
+        loop.EnqueueIntent(walkerSukuna.EntityId, new MoveStepIntentPacket(GridDirection.East, 1));
+        loop.StepSingleTick();
+        Assert.Equal(new TileCoord(sukEdgeIn.X + 1, sukEdgeIn.Y, 0), loop.Grid.GetEntity(walkerSukuna.EntityId)!.Position);
+        // E pode voltar para dentro livremente!
+        for (var t = 0; t < 12; t++) loop.StepSingleTick();
+        loop.EnqueueIntent(walkerSukuna.EntityId, new MoveStepIntentPacket(GridDirection.West, 2));
+        loop.StepSingleTick();
+        Assert.Equal(sukEdgeIn, loop.Grid.GetEntity(walkerSukuna.EntityId)!.Position);
+
+        // Barreira Fechada do Gojo: um caminhante do lado de fora NÃO consegue cruzar a barreira para entrar!
+        var walkerGojo = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "walk_gojo", Name = "WalkGojo", Level = 10, Hp = 5000, MaxHp = 5000 };
+        var gojoEdgeOut = new TileCoord(domGojo.Center.X + domGojo.EffectiveRadiusSqm + 1, domGojo.Center.Y, 0);
+        Assert.True(loop.TrySpawnActor(walkerGojo, gojoEdgeOut));
+        loop.EnqueueIntent(walkerGojo.EntityId, new MoveStepIntentPacket(GridDirection.West, 1));
+        loop.StepSingleTick();
+        Assert.Equal(gojoEdgeOut, loop.Grid.GetEntity(walkerGojo.EntityId)!.Position);
+
+        // 2. Chance de Reset de Skill + trava anti-loop (máx. 2 consecutivos!)
+        var resetHero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "reset_hero",
+            Name = "ResetHero",
+            Level = 200,
+            HighestLevelReached = 200,
+            PrimaryResource = 50_000,
+            MaxPrimaryResource = 50_000
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(resetHero, "guerreiro", inds, 603UL));
+        resetHero.UnlockedTreeSkillIds.Add("relampago_palma_eletrica");
+        Assert.True(loop.TrySpawnActor(resetHero, new TileCoord(0, 15, 0)));
+        var dummy = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "reset_dummy", Name = "Dummy", IsMonster = true, IsTrainingDummy = true, Hp = 1_000_000, MaxHp = 1_000_000 };
+        Assert.True(loop.TrySpawnActor(dummy, new TileCoord(1, 15, 0)));
+
+        loop.EnqueueIntent(resetHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.SkillResetChance, 180));
+        loop.EnqueueIntent(resetHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Luck, 100));
+        loop.StepSingleTick();
+
+        var rSync = loop.BuildAttributesSyncPacket(resetHero);
+        Assert.True(rSync.SkillResetChancePermille >= 200 && rSync.SkillResetChancePermille <= 420,
+            $"Reset de Skill + Sorte deve ser relevante e limitado a <=42% (obtido={rSync.SkillResetChancePermille}/1000).");
+
+        var resetsObserved = 0;
+        var maxConsecutive = 0;
+        var curConsecutive = 0;
+        for (var cast = 0; cast < 50; cast++)
+        {
+            resetHero.PrimaryResource = resetHero.MaxPrimaryResource;
+            resetHero.SkillCooldownUntilTick.Clear();
+            resetHero.ExhaustUntilTick.Clear();
+            resetHero.GlobalCooldownUntilTick = 0;
+            loop.EnqueueIntent(resetHero.EntityId, new UseSkillIntentPacket("relampago_palma_eletrica", GridDirection.East, dummy.EntityId, null));
+            loop.StepSingleTick();
+            if (!resetHero.SkillCooldownUntilTick.ContainsKey("relampago_palma_eletrica"))
+            {
+                resetsObserved++;
+                curConsecutive++;
+                if (curConsecutive > maxConsecutive) maxConsecutive = curConsecutive;
+            }
+            else
+            {
+                curConsecutive = 0;
+            }
+        }
+        Assert.True(resetsObserved >= 3, $"Reset de Skill deve ocorrer durante 50 conjuracoes (ocorreu={resetsObserved}).");
+        Assert.True(maxConsecutive <= 2, $"Trava anti-loop deve limitar a no maximo 2 resets consecutivos (max={maxConsecutive}).");
+
+        // 3. Sorte (Luck): aumenta Crit, Esquiva, Reset de Skill, SpecialCrit e Drops de Loot sem quebrar o balanceamento!
+        var luckHero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "luck_hero",
+            Name = "LuckHero",
+            Level = 150,
+            HighestLevelReached = 150
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(luckHero, "guerreiro", inds, 604UL));
+        Assert.True(loop.TrySpawnActor(luckHero, new TileCoord(-10, 15, 0)));
+        var beforeLuck = loop.BuildAttributesSyncPacket(luckHero);
+        var beforeSpCrit = loop.ComputeSpecialCritChance(luckHero, content);
+
+        loop.EnqueueIntent(luckHero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Luck, 150));
+        loop.StepSingleTick();
+        var afterLuck = loop.BuildAttributesSyncPacket(luckHero);
+        var afterSpCrit = loop.ComputeSpecialCritChance(luckHero, content);
+
+        Assert.True(afterLuck.LuckBonusPermille > 250 && afterLuck.LuckBonusPermille < 500);
+        Assert.True(afterLuck.CritChancePermille > beforeLuck.CritChancePermille, "Sorte deve aumentar Chance Critica.");
+        Assert.True(afterLuck.EvasionPermille > beforeLuck.EvasionPermille, "Sorte deve aumentar Chance de Esquiva.");
+        Assert.True(afterLuck.SkillResetChancePermille > beforeLuck.SkillResetChancePermille, "Sorte deve aumentar Chance de Reset de Skill.");
+        Assert.True(afterSpCrit > beforeSpCrit, "Sorte deve aumentar chance de Faisca Negra (SpecialCrit).");
+
+        // Drops melhores em 400 abates simulados (Luck aumenta itens dropados e ouro)
+        var lootMonster = new MonsterTemplateDefinition(
+            "test_luck_mob", "mob.luck", 30, 500, 350, 1600, 1, 6, 12, 1, 1, [],
+            MinGoldDrop: 40, MaxGoldDrop: 60,
+            LootTable: [new MonsterLootEntryDefinition(content.Items.Keys.First(), DropChance: 0.25, MinQuantity: 1, MaxQuantity: 1)]);
+        var rngNoLuck = new DeterministicRng(9001UL);
+        var rngWithLuck = new DeterministicRng(9001UL);
+        int dropsNoLuck = 0, dropsWithLuck = 0, goldNoLuck = 0, goldWithLuck = 0;
+        for (var i = 0; i < 400; i++)
+        {
+            var r0 = EconomyPvpAndWorldRules.RollMonsterLoot(lootMonster, rngNoLuck, () => $"a_{i}", content.Items, content.ItemSkillRules, luckBonus: 0.0);
+            var r1 = EconomyPvpAndWorldRules.RollMonsterLoot(lootMonster, rngWithLuck, () => $"b_{i}", content.Items, content.ItemSkillRules, luckBonus: 0.40);
+            dropsNoLuck += r0.ItemsDropped.Count;
+            dropsWithLuck += r1.ItemsDropped.Count;
+            goldNoLuck += r0.GoldDropped;
+            goldWithLuck += r1.GoldDropped;
+        }
+        Assert.True(dropsWithLuck > dropsNoLuck + 25, $"Sorte deve aumentar drops significativamente (sem={dropsNoLuck}, com={dropsWithLuck}).");
+        Assert.True(goldWithLuck > goldNoLuck, $"Sorte deve aumentar ouro dropado (sem={goldNoLuck}, com={goldWithLuck}).");
+    }
+
+    [Fact]
+    public void GetoArmyThreeSecondDeployInstantRecallNoCd_AndEightAnimeAttributeSynergies()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
+
+        // 1. Geto: acervo_exercito_maldicoes -> 0s CD, 3.0s (60 ticks) canalização ao liberar e 0s instantâneo ao recolher!
+        var geto = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "geto_army_cd_test",
+            Name = "GetoTest",
+            Level = 60,
+            HighestLevelReached = 60,
+            Hp = 2000,
+            MaxHp = 2000,
+            PrimaryResource = 500,
+            MaxPrimaryResource = 500
+        };
+        geto.UnlockedTreeSkillIds.Add("acervo_exercito_maldicoes");
+        Assert.True(loop.TrySpawnActor(geto, new TileCoord(0, 0, 0)));
+        geto.CapturedSpirits.Add(new CapturedSpiritEntry(
+            Guid.NewGuid().ToString("N"),
+            "mob_test_1",
+            "Espectro A",
+            25,
+            400,
+            400,
+            45,
+            12,
+            18,
+            1,
+            []));
+        geto.CapturedSpirits.Add(new CapturedSpiritEntry(
+            Guid.NewGuid().ToString("N"),
+            "mob_test_2",
+            "Espectro B",
+            30,
+            500,
+            500,
+            55,
+            14,
+            22,
+            1,
+            []));
+
+        int CountDeployed() => loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == geto.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId));
+
+        // Cast 1: Liberar da reserva -> inicia canalização de exatamente 60 ticks (3.0s)!
+        loop.EnqueueIntent(geto.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        loop.StepSingleTick();
+        Assert.NotNull(geto.ActiveChannel);
+        Assert.Equal("acervo_exercito_maldicoes", geto.ActiveChannel!.Skill.Id);
+        Assert.Equal(60UL, geto.ActiveChannel.CompletesAtTick - loop.CurrentTick);
+        Assert.Equal(0, CountDeployed());
+
+        // Durante os 3s (59 ticks), ainda não liberou
+        for (var i = 0; i < 59; i++) loop.StepSingleTick();
+        Assert.Equal(0, CountDeployed());
+
+        // Tick 60: canalização completa, ambos liberados e 0 cooldown na skill!
+        loop.StepSingleTick();
+        Assert.Equal(2, CountDeployed());
+        Assert.False(geto.SkillCooldownUntilTick.ContainsKey("acervo_exercito_maldicoes"), "Liberar/Recolher nao deve ter cooldown.");
+        Assert.True(geto.GlobalCooldownUntilTick <= loop.CurrentTick);
+
+        // Cast 2 (tick imediatamente seguinte!): Recolher -> INSTANTÂNEO (sem canalização e sem cooldown)!
+        loop.EnqueueIntent(geto.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        loop.StepSingleTick();
+        Assert.Null(geto.ActiveChannel);
+        Assert.Equal(0, CountDeployed());
+        Assert.False(geto.SkillCooldownUntilTick.ContainsKey("acervo_exercito_maldicoes"));
+
+        // 2. Killua (Velocidade Relâmpago) -> +85% Attack Speed e +20% Evasion enquanto ligada!
+        var inds = content.Individualities.Keys.Take(6).ToArray();
+        var killua = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_killua",
+            Name = "KilluaSyn",
+            Level = 60,
+            HighestLevelReached = 60,
+            PrimaryResource = 800,
+            MaxPrimaryResource = 800
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(killua, "guerreiro", inds, 501UL));
+        killua.UnlockedTreeSkillIds.Add("relampago_velocidade_divina");
+        Assert.True(loop.TrySpawnActor(killua, new TileCoord(5, 0, 0)));
+        var baseAsKillua = loop.BuildAttributesSyncPacket(killua).AttackSpeedBonusPermille;
+        var baseEvaKillua = loop.BuildAttributesSyncPacket(killua).EvasionPermille;
+        loop.EnqueueIntent(killua.EntityId, new UseSkillIntentPacket("relampago_velocidade_divina", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.Contains("relampago_velocidade_divina", killua.ActiveSustainedToggles.Keys);
+        var kanmuruSync = loop.BuildAttributesSyncPacket(killua);
+        Assert.True(kanmuruSync.AttackSpeedBonusPermille >= baseAsKillua + 850, $"Kanmuru deve dar +85% Attack Speed (obtido={kanmuruSync.AttackSpeedBonusPermille}).");
+        Assert.True(kanmuruSync.EvasionPermille >= baseEvaKillua + 200, $"Kanmuru deve dar +20% Evasao (obtido={kanmuruSync.EvasionPermille}).");
+
+        // 3. Kurapika (Tempo do Imperador) -> +35% StatusDuration/Potency, +25% Tenacity, 1.25x Armor/MR!
+        var kurapika = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_kurapika",
+            Name = "KurapikaSyn",
+            Level = 60,
+            HighestLevelReached = 60
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(kurapika, "guerreiro", inds, 502UL));
+        kurapika.UnlockedTreeSkillIds.Add("escarlate_tempo_imperador");
+        Assert.True(loop.TrySpawnActor(kurapika, new TileCoord(8, 0, 0)));
+        var kBaseSync = loop.BuildAttributesSyncPacket(kurapika);
+        loop.EnqueueIntent(kurapika.EntityId, new UseSkillIntentPacket("escarlate_tempo_imperador", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.Contains("escarlate_tempo_imperador", kurapika.ActiveSustainedToggles.Keys);
+        var kEmpSync = loop.BuildAttributesSyncPacket(kurapika);
+        Assert.True(kEmpSync.StatusDurationBonusPermille >= kBaseSync.StatusDurationBonusPermille + 350);
+        Assert.True(kEmpSync.StatusPotencyBonusPermille >= kBaseSync.StatusPotencyBonusPermille + 350);
+        Assert.True(kEmpSync.TenacityPermille >= kBaseSync.TenacityPermille + 250);
+        Assert.True(kEmpSync.Defense > kBaseSync.Defense);
+
+        // 4. Gon (Voto Absoluto / Forma Adulta) -> +70% Attack Speed, +35% Penetração, +40% Dano Crítico!
+        var gon = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_gon",
+            Name = "GonSyn",
+            Level = 60,
+            HighestLevelReached = 60
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(gon, "guerreiro", inds, 503UL));
+        gon.Hp = gon.MaxHp;
+        gon.PrimaryResource = gon.MaxPrimaryResource;
+        gon.UnlockedTreeSkillIds.Add("triade_voto_absoluto");
+        Assert.True(loop.TrySpawnActor(gon, new TileCoord(11, 0, 0)));
+        var gBaseSync = loop.BuildAttributesSyncPacket(gon);
+        loop.EnqueueIntent(gon.EntityId, new UseSkillIntentPacket("triade_voto_absoluto", GridDirection.East, 0, null));
+        for (var i = 0; i < 20; i++) loop.StepSingleTick();
+        var gFormSync = loop.BuildAttributesSyncPacket(gon);
+        Assert.True(gFormSync.AttackSpeedBonusPermille >= gBaseSync.AttackSpeedBonusPermille + 700);
+        Assert.True(gFormSync.DefensePenetrationPermille >= gBaseSync.DefensePenetrationPermille + 350);
+        Assert.True(gFormSync.CritDamagePercent >= gBaseSync.CritDamagePercent + 40);
+
+        // 5. Yuji (Faísca Negra / Black Flash) -> Crítico garantido + Zona (+20% Crit, +25% AS, +15% Sorte, +15% Reset)!
+        var yuji = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_yuji",
+            Name = "YujiSyn",
+            Level = 60,
+            HighestLevelReached = 60
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(yuji, "guerreiro", inds, 504UL));
+        yuji.Hp = yuji.MaxHp;
+        yuji.PrimaryResource = yuji.MaxPrimaryResource;
+        yuji.UnlockedTreeSkillIds.Add("divergente_faisca_negra");
+        Assert.True(loop.TrySpawnActor(yuji, new TileCoord(14, 0, 0)));
+        var targetDummy = new LiveActorState { EntityId = loop.AllocateEntityId(), CharacterId = "syn_dummy", Name = "Dummy", IsMonster = true, IsTrainingDummy = true, Hp = 100_000, MaxHp = 100_000, BaseDefense = 20 };
+        Assert.True(loop.TrySpawnActor(targetDummy, new TileCoord(15, 0, 0)));
+        var yBaseSync = loop.BuildAttributesSyncPacket(yuji);
+        loop.EnqueueIntent(yuji.EntityId, new UseSkillIntentPacket("divergente_faisca_negra", GridDirection.East, targetDummy.EntityId, null));
+        var sawCrit = false;
+        for (var i = 0; i < 12; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (evs.Any(e => e.Packet is CombatHitEventPacket ch && ch.AttackerEntityId == yuji.EntityId && ch.TargetEntityId == targetDummy.EntityId && ch.IsCritical))
+                sawCrit = true;
+        }
+        Assert.True(sawCrit, "Faisca Negra deve sempre acertar um golpe critico garantido.");
+        var yZoneSync = loop.BuildAttributesSyncPacket(yuji);
+        Assert.True(yZoneSync.CritChancePermille >= yBaseSync.CritChancePermille + 200);
+        Assert.True(yZoneSync.AttackSpeedBonusPermille >= yBaseSync.AttackSpeedBonusPermille + 250);
+        Assert.True(yZoneSync.LuckBonusPermille >= yBaseSync.LuckBonusPermille + 150, "Zona de Yuji deve dar +15% Sorte.");
+        Assert.True(yZoneSync.SkillResetChancePermille >= yBaseSync.SkillResetChancePermille + 150, "Zona de Yuji deve dar +15% Reset de Skill.");
+
+        // 6. Hisoka (Textura Enganosa) -> +20% Evasão em furtividade e duração escalada por StatusDuration!
+        var hisoka = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_hisoka",
+            Name = "HisokaSyn",
+            Level = 100,
+            HighestLevelReached = 100
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(hisoka, "guerreiro", inds, 505UL));
+        hisoka.Hp = hisoka.MaxHp;
+        hisoka.PrimaryResource = hisoka.MaxPrimaryResource;
+        hisoka.UnlockedTreeSkillIds.Add("elastico_textura_enganosa");
+        Assert.True(loop.TrySpawnActor(hisoka, new TileCoord(18, 0, 0)));
+        loop.EnqueueIntent(hisoka.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.StatusDuration, 100));
+        loop.StepSingleTick();
+        var hBaseEva = loop.BuildAttributesSyncPacket(hisoka).EvasionPermille;
+        loop.EnqueueIntent(hisoka.EntityId, new UseSkillIntentPacket("elastico_textura_enganosa", GridDirection.East, 0, new TileCoord(20, 0, 0)));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        Assert.True(loop.CurrentTick < hisoka.TrueStealthUntilTick);
+        Assert.True(hisoka.TrueStealthUntilTick > loop.CurrentTick + 75UL, "StatusDuration deve estender a furtividade da Textura Enganosa.");
+        Assert.True(loop.BuildAttributesSyncPacket(hisoka).EvasionPermille >= hBaseEva + 200);
+
+        // 7. Domínio Espacial (Santuário do Sukuna) escalado por StatusDuration!
+        var sukuna = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "syn_sukuna",
+            Name = "SukunaSyn",
+            Level = 100,
+            HighestLevelReached = 100
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(sukuna, "guerreiro", inds, 506UL));
+        sukuna.Hp = sukuna.MaxHp;
+        sukuna.PrimaryResource = sukuna.MaxPrimaryResource;
+        sukuna.UnlockedTreeSkillIds.Add("santuario_dominio_altar");
+        Assert.True(loop.TrySpawnActor(sukuna, new TileCoord(-12, 0, 0)));
+        loop.EnqueueIntent(sukuna.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.StatusDuration, 100));
+        loop.StepSingleTick();
+        loop.EnqueueIntent(sukuna.EntityId, new UseSkillIntentPacket("santuario_dominio_altar", GridDirection.East, 0, null));
+        for (var i = 0; i < 16; i++) loop.StepSingleTick();
+        var domain = loop.ActiveAnimeDomains.FirstOrDefault(d => d.OwnerEntityId == sukuna.EntityId);
+        Assert.NotNull(domain);
+        Assert.True(domain.ExpiresAtTick > loop.CurrentTick + 250UL, "StatusDuration deve estender a duracao do Dominio Espacial.");
     }
 }

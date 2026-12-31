@@ -506,11 +506,14 @@ public sealed partial class AuthoritativeWorldLoop
         var totalWeight = 0;
         var effectiveWeights = new int[candidates.Count];
 
+        var luck = GetEffectiveLuckBonus(actor);
         for (var i = 0; i < candidates.Count; i++)
         {
             var w = Math.Max(1, candidates[i].Weight);
             if (modifier == RollModifierMode.BiasEmergencyWeight && isLowHpEmergency && candidates[i].IsJackpotOrEmergency)
                 w *= 15;
+            if (luck > 0.0 && (candidates[i].IsJackpotOrEmergency || candidates[i].PotencyMultiplier >= 1.25))
+                w = Math.Max(1, (int)Math.Round(w * (1.0 + (luck * 1.50))));
             effectiveWeights[i] = w;
             totalWeight += w;
         }
@@ -1020,6 +1023,9 @@ public sealed partial class AuthoritativeWorldLoop
         StatAttribute.StatusDuration => (1.0 + actor.AttributeStatusDurationBonus) * 100.0,
         StatAttribute.StatusPotency => (1.0 + actor.AttributeStatusPotencyBonus) * 100.0,
         StatAttribute.SummonDuration => (1.0 + actor.AttributeSummonDurationBonus) * 100.0,
+        StatAttribute.AreaSize => (1.0 + actor.AttributeAreaSizeBonus) * 100.0,
+        StatAttribute.SkillResetChance => actor.AttributeSkillResetChance * 300.0,
+        StatAttribute.Luck => (1.0 + actor.AttributeLuckBonus) * 100.0,
         _ => actor.BaseAttackPower + (actor.Level * 5.0)
     };
 

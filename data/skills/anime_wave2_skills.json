@@ -151,9 +151,9 @@
         "tileMaskId":  "radius_disc_5x5",
         "rangeSqm":  6,
         "requiresLineOfSight":  false,
-        "cooldownMs":  6000,
-        "castTimeMs":  350,
-        "resourceCost":  32,
+        "cooldownMs":  100,
+        "castTimeMs":  3000,
+        "resourceCost":  0,
         "hpPercentCost":  0,
         "conditions":  [
 
@@ -161,11 +161,11 @@
         "bindingVow":  null,
         "effects":  [
                         {
-                            "op":  "ShieldBarrier",
+                            "op":  "SpeedModifier",
                             "scalingStat":  "Focus",
-                            "potencyMultiplier":  1.2,
+                            "potencyMultiplier":  1.05,
                             "element":  "Umbral",
-                            "durationMs":  4000
+                            "durationMs":  1000
                         }
                     ],
         "visual":  {

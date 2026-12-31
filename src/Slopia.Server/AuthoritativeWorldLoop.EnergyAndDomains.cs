@@ -164,7 +164,8 @@ public sealed partial class AuthoritativeWorldLoop
         var controlRatio = Math.Clamp(GetEffectiveEnergyControl(attacker, content) / 100.0, 0.0, 1.0);
         var baseChance = sc.BaseChanceMin + ((sc.BaseChanceMax - sc.BaseChanceMin) * controlRatio);
         var activeStreak = CurrentTick <= attacker.SpecialCritChainUntilTick ? attacker.SpecialCritStreak : 0;
-        var total = baseChance + (activeStreak * sc.ConsecutiveChainBonus);
+        var luck = GetEffectiveLuckBonus(attacker);
+        var total = (baseChance + (activeStreak * sc.ConsecutiveChainBonus)) * (1.0 + (luck * 0.80));
         return Math.Clamp(total, sc.BaseChanceMin, sc.MaxChanceCap);
     }
 
