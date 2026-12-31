@@ -134,6 +134,11 @@ public sealed partial class LiveActorState
     public Dictionary<string, ulong> ActiveMarksUntilTick { get; } = new(StringComparer.Ordinal);
     public HashSet<ulong> KnownAoiEntities { get; } = [];
     public TileCoord LastViewportCenter { get; set; } = new(int.MinValue, int.MinValue, 0);
+    public List<TileCoord> CachedChasePath { get; } = [];
+    public int CachedChasePathIndex { get; set; }
+    public TileCoord CachedChaseTargetPos { get; set; }
+    public ulong CachedChasePathComputedTick { get; set; }
+    public ulong NextAStarRetryTick { get; set; }
 }
 
 public sealed record ScheduledRespawn(
@@ -195,6 +200,14 @@ public sealed partial class AuthoritativeWorldLoop
     private bool _groundCleanWarningSentForCycle;
     private readonly HashSet<ulong> _pendingCombatLogoutEntities = [];
     private readonly List<LiveActorState> _tickActorBuffer = new(512);
+    private readonly PriorityQueue<TileCoord, (int F, int Tie)> _astarOpen = new(384);
+    private readonly Dictionary<TileCoord, int> _astarGScore = new(384);
+    private readonly Dictionary<TileCoord, TileCoord> _astarCameFrom = new(384);
+    private static readonly GridDirection[] DeterministicAStarDirs =
+    [
+        GridDirection.North, GridDirection.East, GridDirection.South, GridDirection.West,
+        GridDirection.NorthEast, GridDirection.SouthEast, GridDirection.SouthWest, GridDirection.NorthWest
+    ];
     private readonly object _worldGate = new();
     private bool _isExecutingTick;
     private ulong _nextEntityId = 1000;
@@ -1085,59 +1098,297 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var dist = pBody.Position.ChebyshevDistance2D(tBody.Position);
-            if (dist > Math.Max(1, player.AutoAttackRangeSqm))
-                TryStepToward(player, tBody.Position, outbox);
+            var desiredRange = Math.Max(1, player.AutoAttackRangeSqm + player.DynamicReachBonusSqm);
+            var needsLos = desiredRange > 1 && !HasEffectiveLineOfSight(player.EntityId, pBody.Position, tBody.Position);
+            if (dist > desiredRange || needsLos)
+                TryStepToward(player, tBody.Position, outbox, stopRangeSqm: desiredRange, requireLosAtStop: desiredRange > 1);
         }
     }
 
-    private bool TryStepToward(LiveActorState actor, TileCoord targetPos, List<OutboundEnvelope> outbox)
+    private bool TryStepToward(
+        LiveActorState actor,
+        TileCoord targetPos,
+        List<OutboundEnvelope> outbox,
+        int stopRangeSqm = 1,
+        bool requireLosAtStop = false)
     {
         var body = _grid.GetEntity(actor.EntityId);
-        if (body is null)
+        if (body is null || !body.Position.IsSameFloor(targetPos))
             return false;
 
-        var dx = targetPos.X - body.Position.X;
-        var dy = targetPos.Y - body.Position.Y;
-        if (dx == 0 && dy == 0)
+        var start = body.Position;
+        var initialDist = FootprintChebyshevDistance(start, body.FootprintW, body.FootprintH, targetPos);
+        if (initialDist == 0 || (stopRangeSqm > 0 && initialDist <= stopRangeSqm && (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, start, targetPos))))
             return false;
 
-        var candidates = new List<GridDirection>(3);
-        var sx = Math.Sign(dx);
-        var sy = Math.Sign(dy);
+        // 0. Fast-path O(1) em campo aberto (sem parede na Linha de Visão): tenta o passo direto ótimo primeiro!
+        // Se houver qualquer obstáculo, parede, quina, sala em U ou criatura bloqueando o passo, cai automaticamente no A* completo.
+        var hasDirectLos = HasEffectiveLineOfSight(actor.EntityId, start, targetPos);
+        if (hasDirectLos)
+        {
+            var dx = targetPos.X - start.X;
+            var dy = targetPos.Y - start.Y;
+            var sx = Math.Sign(dx);
+            var sy = Math.Sign(dy);
+            GridDirection primaryDir;
+            if (Math.Abs(dx) > Math.Abs(dy))
+                primaryDir = sx > 0 ? GridDirection.East : GridDirection.West;
+            else if (Math.Abs(dy) > Math.Abs(dx))
+                primaryDir = sy > 0 ? GridDirection.South : GridDirection.North;
+            else
+                primaryDir = ChooseStepDirectionToward(start, targetPos);
 
-        // Quando um eixo domina, o passo ortogonal reduz a distância Chebyshev na metade do tempo de um diagonal!
-        if (Math.Abs(dx) > Math.Abs(dy))
-        {
-            candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
-            if (sy != 0)
+            if (_grid.CanStepBetween(body, start, primaryDir, out var directNext) &&
+                FootprintChebyshevDistance(directNext, body.FootprintW, body.FootprintH, targetPos) < initialDist &&
+                IsStepAllowedForAutoPath(actor, body, start, directNext, targetPos, stopRangeSqm) &&
+                HandleMoveIntent(actor, primaryDir, outbox))
             {
-                candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
-                candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
-            }
-        }
-        else if (Math.Abs(dy) > Math.Abs(dx))
-        {
-            candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
-            if (sx != 0)
-            {
-                candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
-                candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
-            }
-        }
-        else
-        {
-            candidates.Add(ChooseStepDirectionToward(body.Position, targetPos));
-            candidates.Add(sx > 0 ? GridDirection.East : GridDirection.West);
-            candidates.Add(sy > 0 ? GridDirection.South : GridDirection.North);
-        }
-
-        foreach (var dir in candidates)
-        {
-            if (HandleMoveIntent(actor, dir, outbox))
+                actor.CachedChasePath.Clear();
+                actor.CachedChasePathIndex = 0;
+                actor.NextAStarRetryTick = 0;
                 return true;
+            }
         }
 
-        return false;
+        // 1. Tenta reutilizar o próximo passo do caminho A* em cache (O(1) sem alocar!)
+        if (actor.CachedChasePathIndex < actor.CachedChasePath.Count &&
+            CurrentTick - actor.CachedChasePathComputedTick <= 20UL &&
+            actor.CachedChaseTargetPos.IsSameFloor(targetPos) &&
+            actor.CachedChaseTargetPos.ChebyshevDistance2D(targetPos) <= 1)
+        {
+            var cachedNext = actor.CachedChasePath[actor.CachedChasePathIndex];
+            if (cachedNext.IsSameFloor(start) && start.ChebyshevDistance2D(cachedNext) == 1)
+            {
+                var cachedDir = ChooseStepDirectionToward(start, cachedNext);
+                if (IsStepAllowedForAutoPath(actor, body, start, cachedNext, targetPos, stopRangeSqm) &&
+                    HandleMoveIntent(actor, cachedDir, outbox))
+                {
+                    actor.CachedChasePathIndex++;
+                    return true;
+                }
+            }
+        }
+
+        actor.CachedChasePath.Clear();
+        actor.CachedChasePathIndex = 0;
+
+        // Backoff curto (500ms) caso o destino estivesse completamente bloqueado/cercado, evitando recalcular A* 20x/s sob carga!
+        if (CurrentTick < actor.NextAStarRetryTick &&
+            actor.CachedChaseTargetPos.IsSameFloor(targetPos) &&
+            actor.CachedChaseTargetPos.ChebyshevDistance2D(targetPos) <= 1)
+        {
+            return false;
+        }
+
+        // 2. A* Determinístico limitado com custo real do Tibia (ortogonal = 10*terreno, diagonal = 20*terreno)
+        var maxExpansions = IsHumanPlayer(actor) ? 260 : 64;
+        var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : 16);
+        if (TryComputeBoundedAStarPath(actor, body, start, targetPos, stopRangeSqm, requireLosAtStop, maxExpansions, maxSearchRadius, actor.CachedChasePath))
+        {
+            actor.CachedChaseTargetPos = targetPos;
+            actor.CachedChasePathComputedTick = CurrentTick;
+            actor.CachedChasePathIndex = 0;
+            actor.NextAStarRetryTick = 0;
+
+            var firstTile = actor.CachedChasePath[0];
+            var firstDir = ChooseStepDirectionToward(start, firstTile);
+            if (HandleMoveIntent(actor, firstDir, outbox))
+            {
+                actor.CachedChasePathIndex = 1;
+                return true;
+            }
+            actor.CachedChasePath.Clear();
+            actor.CachedChasePathIndex = 0;
+        }
+
+        actor.CachedChaseTargetPos = targetPos;
+        actor.NextAStarRetryTick = CurrentTick + 10UL;
+
+        // 3. Fallback tático imediato: tenta qualquer passo válido que reduza a distância
+        GridDirection? bestFallback = null;
+        var bestFallbackScore = int.MaxValue;
+        for (var i = 0; i < DeterministicAStarDirs.Length; i++)
+        {
+            var dir = DeterministicAStarDirs[i];
+            if (!_grid.CanStepBetween(body, start, dir, out var next))
+                continue;
+            if (!IsStepAllowedForAutoPath(actor, body, start, next, targetPos, stopRangeSqm))
+                continue;
+            var nextDist = FootprintChebyshevDistance(next, body.FootprintW, body.FootprintH, targetPos);
+            if (nextDist >= initialDist)
+                continue;
+            var score = (nextDist * 20) + (Math.Abs(next.X - targetPos.X) + Math.Abs(next.Y - targetPos.Y)) * 4 + (dir.IsDiagonal() ? 5 : 0);
+            if (score < bestFallbackScore)
+            {
+                bestFallbackScore = score;
+                bestFallback = dir;
+            }
+        }
+
+        return bestFallback.HasValue && HandleMoveIntent(actor, bestFallback.Value, outbox);
+    }
+
+    private static int FootprintChebyshevDistance(TileCoord topLeft, byte w, byte h, TileCoord target)
+    {
+        if (w <= 1 && h <= 1)
+            return topLeft.ChebyshevDistance2D(target);
+        var nearestX = Math.Clamp(target.X, topLeft.X, topLeft.X + w - 1);
+        var nearestY = Math.Clamp(target.Y, topLeft.Y, topLeft.Y + h - 1);
+        return Math.Max(Math.Abs(target.X - nearestX), Math.Abs(target.Y - nearestY));
+    }
+
+    private bool IsStepAllowedForAutoPath(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        TileCoord from,
+        TileCoord to,
+        TileCoord targetPos,
+        int stopRangeSqm)
+    {
+        // Evita pisar acidentalmente em escadas ou portais de teleporte durante perseguição automática
+        var allowExactPortalTarget = stopRangeSqm == 0 && to == targetPos && IsHumanPlayer(actor);
+        if (!allowExactPortalTarget)
+        {
+            for (var fy = 0; fy < body.FootprintH; fy++)
+            {
+                for (var fx = 0; fx < body.FootprintW; fx++)
+                {
+                    var footTile = _grid.GetTerrain(new TileCoord(to.X + fx, to.Y + fy, to.Z));
+                    if (footTile is TerrainTileKind.StairsDown or TerrainTileKind.StairsUp or TerrainTileKind.TeleportPortal)
+                        return false;
+                }
+            }
+        }
+
+        // Monstros e invocações (em modo ofensivo) não entram em Protection Zone; agressores marcados também respeitam PZ Lock
+        if (!_grid.IsProtectionZone(from) && _grid.IsProtectionZone(to))
+        {
+            if (actor.IsMonster && !actor.IsSummon)
+                return false;
+            if (IsHumanPlayer(actor) &&
+                actor.AggressorMark != PvpAggressorMark.None &&
+                _contentStore.Current.PvpRules.BlockProtectionZoneWhileMarked)
+                return false;
+        }
+
+        if (BlocksStepByElasticTether(actor, to))
+            return false;
+
+        if (SpatialDomainRules.BlocksStepAcrossPerimeter(from, to, _activeDomains))
+            return false;
+
+        return true;
+    }
+
+    private bool TryComputeBoundedAStarPath(
+        LiveActorState actor,
+        SpatialEntityBody body,
+        TileCoord start,
+        TileCoord targetPos,
+        int stopRangeSqm,
+        bool requireLosAtStop,
+        int maxExpansions,
+        int maxSearchRadius,
+        List<TileCoord> outputSteps)
+    {
+        _astarOpen.Clear();
+        _astarGScore.Clear();
+        _astarCameFrom.Clear();
+
+        var safeStop = Math.Max(0, stopRangeSqm);
+        _astarGScore[start] = 0;
+        var tieSeq = 0;
+        _astarOpen.Enqueue(start, (EstimateAStarHeuristic(start, targetPos), tieSeq++));
+
+        TileCoord? reachedGoal = null;
+        var bestFallbackNode = start;
+        var bestFallbackCheb = FootprintChebyshevDistance(start, body.FootprintW, body.FootprintH, targetPos);
+        var bestFallbackManh = Math.Abs(start.X - targetPos.X) + Math.Abs(start.Y - targetPos.Y);
+        var bestFallbackG = 0;
+
+        var expansions = 0;
+        while (_astarOpen.Count > 0 && expansions < maxExpansions)
+        {
+            var current = _astarOpen.Dequeue();
+            if (!_astarGScore.TryGetValue(current, out var curG))
+                continue;
+
+            var curCheb = FootprintChebyshevDistance(current, body.FootprintW, body.FootprintH, targetPos);
+            if (current != start && curCheb <= safeStop &&
+                (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, current, targetPos)))
+            {
+                reachedGoal = current;
+                break;
+            }
+
+            if (current != start)
+            {
+                var curManh = Math.Abs(current.X - targetPos.X) + Math.Abs(current.Y - targetPos.Y);
+                if (curCheb < bestFallbackCheb ||
+                    (curCheb == bestFallbackCheb && (curManh < bestFallbackManh || (curManh == bestFallbackManh && curG < bestFallbackG))))
+                {
+                    bestFallbackNode = current;
+                    bestFallbackCheb = curCheb;
+                    bestFallbackManh = curManh;
+                    bestFallbackG = curG;
+                }
+            }
+
+            expansions++;
+
+            for (var i = 0; i < DeterministicAStarDirs.Length; i++)
+            {
+                var dir = DeterministicAStarDirs[i];
+                if (!_grid.CanStepBetween(body, current, dir, out var next))
+                    continue;
+                if (next.ChebyshevDistance2D(start) > maxSearchRadius)
+                    continue;
+                if (!IsStepAllowedForAutoPath(actor, body, current, next, targetPos, safeStop))
+                    continue;
+
+                var terrainMult = body.IgnoreTerrainStepPenalty || body.AllowSolidPermeation
+                    ? 1.0
+                    : _grid.GetTerrainStepCostMultiplier(_grid.GetTerrain(next));
+                var stepCost = Math.Max(4, (int)Math.Round((dir.IsDiagonal() ? 20.0 : 10.0) * terrainMult));
+                var tentativeG = curG + stepCost;
+
+                if (_astarGScore.TryGetValue(next, out var prevG) && tentativeG >= prevG)
+                    continue;
+
+                _astarGScore[next] = tentativeG;
+                _astarCameFrom[next] = current;
+                var fScore = tentativeG + EstimateAStarHeuristic(next, targetPos);
+                _astarOpen.Enqueue(next, (fScore, tieSeq++));
+            }
+        }
+
+        var endNode = reachedGoal ?? (bestFallbackNode != start ? bestFallbackNode : (TileCoord?)null);
+        if (!endNode.HasValue)
+            return false;
+
+        outputSteps.Clear();
+        var cursor = endNode.Value;
+        while (cursor != start)
+        {
+            outputSteps.Add(cursor);
+            if (!_astarCameFrom.TryGetValue(cursor, out var prev))
+            {
+                outputSteps.Clear();
+                return false;
+            }
+            cursor = prev;
+        }
+        outputSteps.Reverse();
+        return outputSteps.Count > 0;
+    }
+
+    private static int EstimateAStarHeuristic(TileCoord a, TileCoord b)
+    {
+        // Como passo diagonal custa 2× o ortogonal no Tibia (igual a 2 passos ortogonais),
+        // Manhattan × 8 (respeitando estradas com fator 0.8) é 100% admissível e favorece caminhos limpos!
+        var dx = Math.Abs(a.X - b.X);
+        var dy = Math.Abs(a.Y - b.Y);
+        return ((dx + dy) * 8) + Math.Max(dx, dy);
     }
 
     private bool TryStepAwayFrom(LiveActorState actor, TileCoord threatPos, List<OutboundEnvelope> outbox)
@@ -1151,7 +1402,7 @@ public sealed partial class AuthoritativeWorldLoop
         if (awayX == body.Position.X && awayY == body.Position.Y)
             awayX += 1;
 
-        if (TryStepToward(actor, new TileCoord(awayX, awayY, body.Position.Z), outbox))
+        if (TryStepToward(actor, new TileCoord(awayX, awayY, body.Position.Z), outbox, stopRangeSqm: 0))
             return true;
 
         // Se encurralado contra parede, tenta passo perpendicular para escapar da quina
@@ -4070,7 +4321,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 aiActor.LockedTargetEntityId = 0;
                 if (CurrentTick >= mBody.NextStepAllowedTick)
-                    TryStepToward(aiActor, aiActor.HomeSpawn, outbox);
+                    TryStepToward(aiActor, aiActor.HomeSpawn, outbox, stopRangeSqm: 0);
                 continue;
             }
 
@@ -4146,9 +4397,15 @@ public sealed partial class AuthoritativeWorldLoop
                     if (distFromHome < Math.Max(4, aiActor.LeashRadiusSqm - 1))
                         TryStepAwayFrom(aiActor, targetBody.Position, outbox);
                 }
-                else if (dist > aiActor.PreferredAiRangeSqm)
+                else if (dist > aiActor.PreferredAiRangeSqm ||
+                         (aiActor.PreferredAiRangeSqm > 1 && !HasEffectiveLineOfSight(aiActor.EntityId, mBody.Position, targetBody.Position)))
                 {
-                    var stepped = TryStepToward(aiActor, targetBody.Position, outbox);
+                    var stepped = TryStepToward(
+                        aiActor,
+                        targetBody.Position,
+                        outbox,
+                        stopRangeSqm: Math.Max(1, aiActor.PreferredAiRangeSqm),
+                        requireLosAtStop: aiActor.PreferredAiRangeSqm > 1);
                     // Se bloqueado por body-block e possui TargetSwitchChance, troca para adversário adjacente acessível no mesmo andar!
                     if (!stepped && tmpl is { TargetSwitchChance: > 0 })
                     {
@@ -4272,7 +4529,7 @@ public sealed partial class AuthoritativeWorldLoop
             summon.LockedTargetEntityId = 0;
             var anchor = summon.SummonHoldAnchorTile.Value;
             if (sBody.Position.IsSameFloor(anchor) && sBody.Position != anchor && CurrentTick >= sBody.NextStepAllowedTick)
-                TryStepToward(summon, anchor, outbox);
+                TryStepToward(summon, anchor, outbox, stopRangeSqm: 0);
             return;
         }
 
@@ -4333,7 +4590,7 @@ public sealed partial class AuthoritativeWorldLoop
                 TryCastCapturedSpiritSkills(summon, sBody, threat, thBody, content, outbox);
                 var reqRange = Math.Max(1, summon.PreferredAiRangeSqm);
                 if (sBody.Position.ChebyshevDistance2D(thBody.Position) > reqRange && CurrentTick >= sBody.NextStepAllowedTick)
-                    TryStepToward(summon, thBody.Position, outbox);
+                    TryStepToward(summon, thBody.Position, outbox, stopRangeSqm: reqRange, requireLosAtStop: reqRange > 1);
                 return;
             }
         }
@@ -4392,8 +4649,8 @@ public sealed partial class AuthoritativeWorldLoop
             var desiredRange = Math.Max(1, summon.PreferredAiRangeSqm);
             if (CurrentTick >= sBody.NextStepAllowedTick)
             {
-                if (dist > desiredRange)
-                    TryStepToward(summon, tBody.Position, outbox);
+                if (dist > desiredRange || (desiredRange > 1 && !HasEffectiveLineOfSight(summon.EntityId, sBody.Position, tBody.Position)))
+                    TryStepToward(summon, tBody.Position, outbox, stopRangeSqm: desiredRange, requireLosAtStop: desiredRange > 1);
                 else if (desiredRange >= 2 && dist < desiredRange)
                     TryStepAwayFrom(summon, tBody.Position, outbox);
             }

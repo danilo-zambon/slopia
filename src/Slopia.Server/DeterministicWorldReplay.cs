@@ -41,7 +41,8 @@ public sealed record RecordedActorSpawnEntry(
     int LeashRadiusSqm,
     ushort TelegraphLeadTicks,
     string? TelegraphSkillId,
-    IReadOnlyList<OwnedItemStack> InitialItems);
+    IReadOnlyList<OwnedItemStack> InitialItems,
+    int BaseMagicDefense = 0);
 
 public sealed record RecordedExternalDespawnEntry(
     ulong AfterTick,
@@ -122,7 +123,8 @@ public sealed class WorldReplayRecorder
             actor.LeashRadiusSqm,
             actor.TelegraphLeadTicks,
             actor.TelegraphSkillId,
-            actor.CarriedItems.ToList()));
+            actor.CarriedItems.ToList(),
+            actor.BaseMagicDefense));
     }
 
     public void RecordExternalDespawn(ulong afterTick, ulong entityId, bool emitOutbox)
@@ -269,6 +271,7 @@ public static class DeterministicReplayRunner
                 MaxPrimaryResource = s.MaxPrimaryResource,
                 BaseAttackPower = s.BaseAttackPower,
                 BaseDefense = s.BaseDefense,
+                BaseMagicDefense = s.BaseMagicDefense,
                 Might = s.Might,
                 Agility = s.Agility,
                 AutoAttackRangeSqm = s.AutoAttackRangeSqm,

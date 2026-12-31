@@ -431,6 +431,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
 
         Assert.Equal(5, hero.Level);
         Assert.Equal(6, hero.HighestLevelReached);
+        // Remove o monstro matador (9999 ATQ) antes da etapa de re-up controlado para não interferir na morte/posicionamento
+        loop.DespawnActor(killer.EntityId, []);
         // Pontos de skill e atributo NÃO foram perdidos na morte!
         Assert.Equal(5, hero.AllocatedTreeNodes.Count);
         Assert.Equal(5, hero.AllocatedAttributes.TotalSpent);

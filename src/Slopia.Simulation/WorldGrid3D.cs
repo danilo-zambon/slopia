@@ -629,6 +629,26 @@ public sealed class WorldGrid3D
     }
 
     /// <summary>
+    /// Valida de forma pura (sem mutar estado) se um corpo pode executar um passo de <paramref name="from"/>
+    /// na direção <paramref name="direction"/>, respeitando quinas sólidas diagonais, limites, terreno e passagem livre dono↔invocação.
+    /// </summary>
+    public bool CanStepBetween(SpatialEntityBody body, TileCoord from, GridDirection direction, out TileCoord to)
+    {
+        var (dx, dy) = direction.ToDelta();
+        to = new TileCoord(from.X + dx, from.Y + dy, from.Z);
+
+        if (direction.IsDiagonal() && !body.AllowSolidPermeation)
+        {
+            var sideA = new TileCoord(from.X + dx, from.Y, from.Z);
+            var sideB = new TileCoord(from.X, from.Y + dy, from.Z);
+            if (IsSolidWall(sideA) && IsSolidWall(sideB))
+                return false;
+        }
+
+        return CanOccupyFootprintForBody(body, to);
+    }
+
+    /// <summary>
     /// Raycast Bresenham 2D determinístico verificando linha de visão no mesmo andar Z.
     /// O tile inicial e o tile alvo final não bloqueiam a si mesmos (permite acertar parede/alvo visível),
     /// mas qualquer tile intermediário com BlocksSight corta a linha de visão.

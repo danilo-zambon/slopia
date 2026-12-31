@@ -267,4 +267,96 @@ public sealed class Phase7DynamicMovementStancesAndDelayedAreasTests
         Assert.Equal(300, dodger.Hp); // Escapou 100% ao sair do tile antes do impacto!
         Assert.True(stationaryVictim.Hp < 300); // Quem permaneceu no tile sofreu o impacto!
     }
+
+    [Fact]
+    public void ChasePathfinding_NavigatesAroundWalls_UShapedTraps_AvoidsStairs_AndFindsLineOfSightForRanged()
+    {
+        var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 909);
+
+        // 1. Armadilha em formato de "U" (exige recuar para Oeste primeiro e contornar as paredes para alcançar o inimigo a Leste!)
+        for (var y = -3; y <= 3; y++)
+            loop.Grid.SetTerrain(new TileCoord(3, y, 0), TerrainTileKind.StoneWall);
+        for (var x = -1; x <= 3; x++)
+        {
+            loop.Grid.SetTerrain(new TileCoord(x, -3, 0), TerrainTileKind.StoneWall);
+            loop.Grid.SetTerrain(new TileCoord(x, 3, 0), TerrainTileKind.StoneWall);
+        }
+        // Coloca escada no caminho alternativo Norte para validar que a perseguição NUNCA pisa acidentalmente em escadas!
+        loop.Grid.SetTerrain(new TileCoord(3, -4, 0), TerrainTileKind.StairsDown);
+
+        var chaser = new LiveActorState
+        {
+            EntityId = 50,
+            CharacterId = "astar_hero",
+            Name = "AStarHero",
+            BaseAttackPower = 30,
+            AutoAttackRangeSqm = 1,
+            AutoAttackIntervalTicks = 6,
+            Chase = ChaseMode.Chase
+        };
+        var enemy = new LiveActorState
+        {
+            EntityId = 51,
+            CharacterId = "astar_mob",
+            Name = "WallMob",
+            IsMonster = true,
+            IsTrainingDummy = true,
+            Hp = 500_000,
+            MaxHp = 500_000,
+            BaseDefense = 0
+        };
+
+        Assert.True(loop.TrySpawnActor(chaser, new TileCoord(1, 0, 0), baseStepTicks: 2));
+        Assert.True(loop.TrySpawnActor(enemy, new TileCoord(5, 0, 0), baseStepTicks: 4));
+        loop.EnqueueIntent(chaser.EntityId, new SetTargetIntentPacket(enemy.EntityId));
+
+        for (var i = 0; i < 80; i++)
+            _ = loop.StepSingleTick();
+
+        var finalPos = loop.Grid.GetEntity(chaser.EntityId)!.Position;
+        Assert.Equal(0, finalPos.Z); // Nunca pisou na escada!
+        Assert.True(finalPos.ChebyshevDistance2D(new TileCoord(5, 0, 0)) <= 1,
+            $"A* deveria sair da armadilha em U, contornar as paredes e chegar ao inimigo (pos final={finalPos}).");
+        Assert.True(enemy.Hp < 500_000, "Apos contornar a parede em U, o jogador deve atacar o inimigo.");
+
+        // 2. Atacante à distância (alcance 4) atrás de parede bloqueando LoS: mesmo dentro do alcance 4,
+        // deve contornar a parede até obter Linha de Visão limpa!
+        var ranger = new LiveActorState
+        {
+            EntityId = 52,
+            CharacterId = "astar_ranger",
+            Name = "Ranger",
+            BaseAttackPower = 25,
+            AutoAttackRangeSqm = 4,
+            AutoAttackIntervalTicks = 6,
+            Chase = ChaseMode.Chase
+        };
+        var dummyRanged = new LiveActorState
+        {
+            EntityId = 53,
+            CharacterId = "astar_ranged_mob",
+            Name = "RangedMob",
+            IsMonster = true,
+            IsTrainingDummy = true,
+            Hp = 500_000,
+            MaxHp = 500_000,
+            BaseDefense = 0
+        };
+        loop.Grid.SetTerrain(new TileCoord(12, 0, 0), TerrainTileKind.StoneWall);
+        loop.Grid.SetTerrain(new TileCoord(12, 1, 0), TerrainTileKind.StoneWall);
+        loop.Grid.SetTerrain(new TileCoord(12, -1, 0), TerrainTileKind.StoneWall);
+
+        Assert.True(loop.TrySpawnActor(ranger, new TileCoord(10, 0, 0), baseStepTicks: 2));
+        Assert.True(loop.TrySpawnActor(dummyRanged, new TileCoord(14, 0, 0), baseStepTicks: 4));
+        loop.EnqueueIntent(ranger.EntityId, new SetTargetIntentPacket(dummyRanged.EntityId));
+
+        for (var i = 0; i < 40; i++)
+            _ = loop.StepSingleTick();
+
+        var rangerPos = loop.Grid.GetEntity(ranger.EntityId)!.Position;
+        Assert.True(loop.Grid.HasLineOfSight(rangerPos, new TileCoord(14, 0, 0)),
+            $"Atacante a distancia deve contornar parede para obter LoS (pos={rangerPos}).");
+        Assert.True(dummyRanged.Hp < 500_000);
+    }
 }
