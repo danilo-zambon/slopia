@@ -1,0 +1,1724 @@
+﻿[
+    {
+        "variantId":  "var_acervo_espirito_v1",
+        "individualityId":  "ind_acervo_espirito",
+        "nameKey":  "var.var_acervo_espirito_v1.name",
+        "playstyleArchetype":  "SpiritCommander",
+        "playstyleSummaryKey":  "var.var_acervo_espirito_v1.summary",
+        "evolutionArcKey":  "var.var_acervo_espirito_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_swarm",
+                                 "mk_spiral"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sk_1",
+                          "nameKey":  "skill.acervo_esfera_absorcao.name",
+                          "descriptionKey":  "skill.acervo_esfera_absorcao.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "acervo_esfera_absorcao",
+                          "targetModifierTag":  "skill:acervo_esfera_absorcao|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_swarm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_upg_1",
+                          "nameKey":  "node.var_acervo_espirito_v1_upg_1.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_esfera_absorcao|effect_energy_leech",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_spiral"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sub_1",
+                          "nameKey":  "node.var_acervo_espirito_v1_sub_1.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_esfera_absorcao|subupgrade:var_acervo_espirito_v1_upg_1|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sk_2",
+                          "nameKey":  "skill.acervo_enxame_centopeias.name",
+                          "descriptionKey":  "skill.acervo_enxame_centopeias.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_acervo_espirito_v1_sk_1"],
+                          "grantedSkillId":  "acervo_enxame_centopeias",
+                          "targetModifierTag":  "skill:acervo_enxame_centopeias|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_swarm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_upg_2",
+                          "nameKey":  "node.var_acervo_espirito_v1_upg_2.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_enxame_centopeias|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_spiral"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sub_2",
+                          "nameKey":  "node.var_acervo_espirito_v1_sub_2.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_enxame_centopeias|subupgrade:var_acervo_espirito_v1_upg_2|effect_slow_chill",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sk_3",
+                          "nameKey":  "skill.acervo_exercito_maldicoes.name",
+                          "descriptionKey":  "skill.acervo_exercito_maldicoes.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_acervo_espirito_v1_sk_2"],
+                          "grantedSkillId":  "acervo_exercito_maldicoes",
+                          "targetModifierTag":  "skill:acervo_exercito_maldicoes|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_swarm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_upg_3",
+                          "nameKey":  "node.var_acervo_espirito_v1_upg_3.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_exercito_maldicoes|effect_shield_on_cast",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_spiral"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sub_3",
+                          "nameKey":  "node.var_acervo_espirito_v1_sub_3.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_exercito_maldicoes|subupgrade:var_acervo_espirito_v1_upg_3|effect_lifesteal",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sk_4",
+                          "nameKey":  "skill.acervo_espiral_maxima.name",
+                          "descriptionKey":  "skill.acervo_espiral_maxima.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_acervo_espirito_v1_sk_3"],
+                          "grantedSkillId":  "acervo_espiral_maxima",
+                          "targetModifierTag":  "skill:acervo_espiral_maxima|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_swarm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_upg_4",
+                          "nameKey":  "node.var_acervo_espirito_v1_upg_4.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_espiral_maxima|effect_mark_detonator",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_spiral"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_acervo_espirito_v1_sub_4",
+                          "nameKey":  "node.var_acervo_espirito_v1_sub_4.name",
+                          "descriptionKey":  "node.var_acervo_espirito_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_acervo_espirito_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:acervo_espiral_maxima|subupgrade:var_acervo_espirito_v1_upg_4|effect_crit_surge",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_acervo_sombras",
+                            "nameKey":  "br.br_acervo_sombras.name",
+                            "descriptionKey":  "br.br_acervo_sombras.desc",
+                            "anchorNodeId":  "var_acervo_espirito_v1_sk_3",
+                            "requiredLeftMarkers":  [
+                                                        "mk_swarm"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_shadow"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_legion_combo"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.24,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_espiral_spatial",
+                            "nameKey":  "br.br_espiral_spatial.name",
+                            "descriptionKey":  "br.br_espiral_spatial.desc",
+                            "anchorNodeId":  "var_acervo_espirito_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_spiral"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_spatial"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_vortex_combo"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.24,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    },
+    {
+        "variantId":  "var_dez_sombras_v1",
+        "individualityId":  "ind_dez_sombras",
+        "nameKey":  "var.var_dez_sombras_v1.name",
+        "playstyleArchetype":  "ShadowSummoner",
+        "playstyleSummaryKey":  "var.var_dez_sombras_v1.summary",
+        "evolutionArcKey":  "var.var_dez_sombras_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_shadow",
+                                 "mk_adapt"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sk_1",
+                          "nameKey":  "skill.sombras_caes_divinos.name",
+                          "descriptionKey":  "skill.sombras_caes_divinos.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "sombras_caes_divinos",
+                          "targetModifierTag":  "skill:sombras_caes_divinos|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_shadow"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_upg_1",
+                          "nameKey":  "node.var_dez_sombras_v1_upg_1.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_caes_divinos|effect_crit_surge",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_adapt"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sub_1",
+                          "nameKey":  "node.var_dez_sombras_v1_sub_1.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_caes_divinos|subupgrade:var_dez_sombras_v1_upg_1|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sk_2",
+                          "nameKey":  "skill.sombras_ave_relampago.name",
+                          "descriptionKey":  "skill.sombras_ave_relampago.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_dez_sombras_v1_sk_1"],
+                          "grantedSkillId":  "sombras_ave_relampago",
+                          "targetModifierTag":  "skill:sombras_ave_relampago|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_shadow"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_upg_2",
+                          "nameKey":  "node.var_dez_sombras_v1_upg_2.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_ave_relampago|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_adapt"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sub_2",
+                          "nameKey":  "node.var_dez_sombras_v1_sub_2.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_ave_relampago|subupgrade:var_dez_sombras_v1_upg_2|effect_slow_chill",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sk_3",
+                          "nameKey":  "skill.sombras_jardim_quimera.name",
+                          "descriptionKey":  "skill.sombras_jardim_quimera.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_dez_sombras_v1_sk_2"],
+                          "grantedSkillId":  "sombras_jardim_quimera",
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_shadow"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_upg_3",
+                          "nameKey":  "node.var_dez_sombras_v1_upg_3.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|effect_energy_leech",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_adapt"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sub_3",
+                          "nameKey":  "node.var_dez_sombras_v1_sub_3.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|subupgrade:var_dez_sombras_v1_upg_3|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sk_4",
+                          "nameKey":  "skill.sombras_general_roda.name",
+                          "descriptionKey":  "skill.sombras_general_roda.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_dez_sombras_v1_sk_3"],
+                          "grantedSkillId":  "sombras_general_roda",
+                          "targetModifierTag":  "skill:sombras_general_roda|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_shadow"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_upg_4",
+                          "nameKey":  "node.var_dez_sombras_v1_upg_4.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_general_roda|effect_shield_on_cast",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_adapt"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sub_4",
+                          "nameKey":  "node.var_dez_sombras_v1_sub_4.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_general_roda|subupgrade:var_dez_sombras_v1_upg_4|effect_thorns_reflect",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_sombras_volt",
+                            "nameKey":  "br.br_sombras_volt.name",
+                            "descriptionKey":  "br.br_sombras_volt.desc",
+                            "anchorNodeId":  "var_dez_sombras_v1_sk_2",
+                            "requiredLeftMarkers":  [
+                                                        "mk_shadow"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_volt"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_storm_hound"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.22,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_adapt_voto",
+                            "nameKey":  "br.br_adapt_voto.name",
+                            "descriptionKey":  "br.br_adapt_voto.desc",
+                            "anchorNodeId":  "var_dez_sombras_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_adapt"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_vow"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_unbroken"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.25,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    },
+    {
+        "variantId":  "var_rainha_espelho_v1",
+        "individualityId":  "ind_rainha_espelho",
+        "nameKey":  "var.var_rainha_espelho_v1.name",
+        "playstyleArchetype":  "MimicryDuelist",
+        "playstyleSummaryKey":  "var.var_rainha_espelho_v1.summary",
+        "evolutionArcKey":  "var.var_rainha_espelho_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_mimic",
+                                 "mk_beam"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sk_1",
+                          "nameKey":  "skill.espelho_lamina_copiada.name",
+                          "descriptionKey":  "skill.espelho_lamina_copiada.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "espelho_lamina_copiada",
+                          "targetModifierTag":  "skill:espelho_lamina_copiada|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_mimic"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_upg_1",
+                          "nameKey":  "node.var_rainha_espelho_v1_upg_1.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_lamina_copiada|effect_lifesteal",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_beam"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sub_1",
+                          "nameKey":  "node.var_rainha_espelho_v1_sub_1.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_lamina_copiada|subupgrade:var_rainha_espelho_v1_upg_1|effect_crit_surge",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sk_2",
+                          "nameKey":  "skill.espelho_decreto_vocal.name",
+                          "descriptionKey":  "skill.espelho_decreto_vocal.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_rainha_espelho_v1_sk_1"],
+                          "grantedSkillId":  "espelho_decreto_vocal",
+                          "targetModifierTag":  "skill:espelho_decreto_vocal|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_mimic"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_upg_2",
+                          "nameKey":  "node.var_rainha_espelho_v1_upg_2.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_decreto_vocal|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_beam"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sub_2",
+                          "nameKey":  "node.var_rainha_espelho_v1_sub_2.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_decreto_vocal|subupgrade:var_rainha_espelho_v1_upg_2|effect_mark_detonator",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sk_3",
+                          "nameKey":  "skill.espelho_manifestacao_guardia.name",
+                          "descriptionKey":  "skill.espelho_manifestacao_guardia.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_rainha_espelho_v1_sk_2"],
+                          "grantedSkillId":  "espelho_manifestacao_guardia",
+                          "targetModifierTag":  "skill:espelho_manifestacao_guardia|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_mimic"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_upg_3",
+                          "nameKey":  "node.var_rainha_espelho_v1_upg_3.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_manifestacao_guardia|effect_shield_on_cast",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_beam"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sub_3",
+                          "nameKey":  "node.var_rainha_espelho_v1_sub_3.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_manifestacao_guardia|subupgrade:var_rainha_espelho_v1_upg_3|effect_energy_leech",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sk_4",
+                          "nameKey":  "skill.espelho_raio_puro.name",
+                          "descriptionKey":  "skill.espelho_raio_puro.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_rainha_espelho_v1_sk_3"],
+                          "grantedSkillId":  "espelho_raio_puro",
+                          "targetModifierTag":  "skill:espelho_raio_puro|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_mimic"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_upg_4",
+                          "nameKey":  "node.var_rainha_espelho_v1_upg_4.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_raio_puro|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_beam"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sub_4",
+                          "nameKey":  "node.var_rainha_espelho_v1_sub_4.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_raio_puro|subupgrade:var_rainha_espelho_v1_upg_4|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_espelho_cortes",
+                            "nameKey":  "br.br_espelho_cortes.name",
+                            "descriptionKey":  "br.br_espelho_cortes.desc",
+                            "anchorNodeId":  "var_rainha_espelho_v1_sk_2",
+                            "requiredLeftMarkers":  [
+                                                        "mk_mimic"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_slash"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_copy_slash"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.22,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_raio_verbo",
+                            "nameKey":  "br.br_raio_verbo.name",
+                            "descriptionKey":  "br.br_raio_verbo.desc",
+                            "anchorNodeId":  "var_rainha_espelho_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_beam"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_decree"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_echo_beam"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.24,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    },
+    {
+        "variantId":  "var_correntes_escarlate_v1",
+        "individualityId":  "ind_correntes_escarlate",
+        "nameKey":  "var.var_correntes_escarlate_v1.name",
+        "playstyleArchetype":  "ChainVowMaster",
+        "playstyleSummaryKey":  "var.var_correntes_escarlate_v1.summary",
+        "evolutionArcKey":  "var.var_correntes_escarlate_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_chain",
+                                 "mk_scarlet"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sk_1",
+                          "nameKey":  "skill.escarlate_corrente_prisao.name",
+                          "descriptionKey":  "skill.escarlate_corrente_prisao.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "escarlate_corrente_prisao",
+                          "targetModifierTag":  "skill:escarlate_corrente_prisao|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_chain"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_upg_1",
+                          "nameKey":  "node.var_correntes_escarlate_v1_upg_1.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_prisao|effect_mark_detonator",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_scarlet"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sub_1",
+                          "nameKey":  "node.var_correntes_escarlate_v1_sub_1.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_prisao|subupgrade:var_correntes_escarlate_v1_upg_1|effect_slow_chill",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sk_2",
+                          "nameKey":  "skill.escarlate_corrente_cura.name",
+                          "descriptionKey":  "skill.escarlate_corrente_cura.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_correntes_escarlate_v1_sk_1"],
+                          "grantedSkillId":  "escarlate_corrente_cura",
+                          "targetModifierTag":  "skill:escarlate_corrente_cura|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_chain"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_upg_2",
+                          "nameKey":  "node.var_correntes_escarlate_v1_upg_2.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_cura|effect_shield_on_cast",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_scarlet"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sub_2",
+                          "nameKey":  "node.var_correntes_escarlate_v1_sub_2.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_cura|subupgrade:var_correntes_escarlate_v1_upg_2|effect_energy_leech",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sk_3",
+                          "nameKey":  "skill.escarlate_tempo_imperador.name",
+                          "descriptionKey":  "skill.escarlate_tempo_imperador.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_correntes_escarlate_v1_sk_2"],
+                          "grantedSkillId":  "escarlate_tempo_imperador",
+                          "targetModifierTag":  "skill:escarlate_tempo_imperador|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_chain"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_upg_3",
+                          "nameKey":  "node.var_correntes_escarlate_v1_upg_3.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_tempo_imperador|effect_lifesteal",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_scarlet"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sub_3",
+                          "nameKey":  "node.var_correntes_escarlate_v1_sub_3.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_tempo_imperador|subupgrade:var_correntes_escarlate_v1_upg_3|effect_crit_surge",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sk_4",
+                          "nameKey":  "skill.escarlate_corrente_julgamento.name",
+                          "descriptionKey":  "skill.escarlate_corrente_julgamento.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_correntes_escarlate_v1_sk_3"],
+                          "grantedSkillId":  "escarlate_corrente_julgamento",
+                          "targetModifierTag":  "skill:escarlate_corrente_julgamento|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_chain"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_upg_4",
+                          "nameKey":  "node.var_correntes_escarlate_v1_upg_4.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_julgamento|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_scarlet"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_correntes_escarlate_v1_sub_4",
+                          "nameKey":  "node.var_correntes_escarlate_v1_sub_4.name",
+                          "descriptionKey":  "node.var_correntes_escarlate_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_correntes_escarlate_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:escarlate_corrente_julgamento|subupgrade:var_correntes_escarlate_v1_upg_4|effect_dot_burn",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_corrente_elastico",
+                            "nameKey":  "br.br_corrente_elastico.name",
+                            "descriptionKey":  "br.br_corrente_elastico.desc",
+                            "anchorNodeId":  "var_correntes_escarlate_v1_sk_1",
+                            "requiredLeftMarkers":  [
+                                                        "mk_chain"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_tether"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_dual_bind"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.22,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_escarlate_palmas",
+                            "nameKey":  "br.br_escarlate_palmas.name",
+                            "descriptionKey":  "br.br_escarlate_palmas.desc",
+                            "anchorNodeId":  "var_correntes_escarlate_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_scarlet"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_palm"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_crimson_zen"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.24,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    },
+    {
+        "variantId":  "var_cem_palmas_v1",
+        "individualityId":  "ind_cem_palmas",
+        "nameKey":  "var.var_cem_palmas_v1.name",
+        "playstyleArchetype":  "GoldenColossus",
+        "playstyleSummaryKey":  "var.var_cem_palmas_v1.summary",
+        "evolutionArcKey":  "var.var_cem_palmas_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_palm",
+                                 "mk_zen"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sk_1",
+                          "nameKey":  "skill.palmas_primeira_mao.name",
+                          "descriptionKey":  "skill.palmas_primeira_mao.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "palmas_primeira_mao",
+                          "targetModifierTag":  "skill:palmas_primeira_mao|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_palm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_upg_1",
+                          "nameKey":  "node.var_cem_palmas_v1_upg_1.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_primeira_mao|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_zen"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sub_1",
+                          "nameKey":  "node.var_cem_palmas_v1_sub_1.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_primeira_mao|subupgrade:var_cem_palmas_v1_upg_1|effect_crit_surge",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sk_2",
+                          "nameKey":  "skill.palmas_terceira_mao.name",
+                          "descriptionKey":  "skill.palmas_terceira_mao.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_cem_palmas_v1_sk_1"],
+                          "grantedSkillId":  "palmas_terceira_mao",
+                          "targetModifierTag":  "skill:palmas_terceira_mao|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_palm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_upg_2",
+                          "nameKey":  "node.var_cem_palmas_v1_upg_2.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_terceira_mao|effect_dash_momentum",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_zen"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sub_2",
+                          "nameKey":  "node.var_cem_palmas_v1_sub_2.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_terceira_mao|subupgrade:var_cem_palmas_v1_upg_2|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sk_3",
+                          "nameKey":  "skill.palmas_nonagesima_nona.name",
+                          "descriptionKey":  "skill.palmas_nonagesima_nona.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_cem_palmas_v1_sk_2"],
+                          "grantedSkillId":  "palmas_nonagesima_nona",
+                          "targetModifierTag":  "skill:palmas_nonagesima_nona|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_palm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_upg_3",
+                          "nameKey":  "node.var_cem_palmas_v1_upg_3.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_nonagesima_nona|effect_crit_surge",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_zen"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sub_3",
+                          "nameKey":  "node.var_cem_palmas_v1_sub_3.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_nonagesima_nona|subupgrade:var_cem_palmas_v1_upg_3|effect_energy_leech",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sk_4",
+                          "nameKey":  "skill.palmas_mao_zero.name",
+                          "descriptionKey":  "skill.palmas_mao_zero.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_cem_palmas_v1_sk_3"],
+                          "grantedSkillId":  "palmas_mao_zero",
+                          "targetModifierTag":  "skill:palmas_mao_zero|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_palm"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_upg_4",
+                          "nameKey":  "node.var_cem_palmas_v1_upg_4.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_mao_zero|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_zen"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_cem_palmas_v1_sub_4",
+                          "nameKey":  "node.var_cem_palmas_v1_sub_4.name",
+                          "descriptionKey":  "node.var_cem_palmas_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_cem_palmas_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:palmas_mao_zero|subupgrade:var_cem_palmas_v1_upg_4|effect_shield_on_cast",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_palmas_impacto",
+                            "nameKey":  "br.br_palmas_impacto.name",
+                            "descriptionKey":  "br.br_palmas_impacto.desc",
+                            "anchorNodeId":  "var_cem_palmas_v1_sk_2",
+                            "requiredLeftMarkers":  [
+                                                        "mk_palm"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_impact"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_titan_blow"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.22,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_zen_chama",
+                            "nameKey":  "br.br_zen_chama.name",
+                            "descriptionKey":  "br.br_zen_chama.desc",
+                            "anchorNodeId":  "var_cem_palmas_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_zen"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_flame"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_solar_pyre"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.25,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    },
+    {
+        "variantId":  "var_verbo_abissal_v1",
+        "individualityId":  "ind_verbo_abissal",
+        "nameKey":  "var.var_verbo_abissal_v1.name",
+        "playstyleArchetype":  "AbyssalWordcaster",
+        "playstyleSummaryKey":  "var.var_verbo_abissal_v1.summary",
+        "evolutionArcKey":  "var.var_verbo_abissal_v1.arc",
+        "isApproved":  true,
+        "signatureMarkers":  [
+                                 "mk_decree",
+                                 "mk_abyss"
+                             ],
+        "nodes":  [
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sk_1",
+                          "nameKey":  "skill.abissal_chuva_espadas.name",
+                          "descriptionKey":  "skill.abissal_chuva_espadas.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": [],
+                          "grantedSkillId":  "abissal_chuva_espadas",
+                          "targetModifierTag":  "skill:abissal_chuva_espadas|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_decree"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_upg_1",
+                          "nameKey":  "node.var_verbo_abissal_v1_upg_1.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_upg_1.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  1,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_sk_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_chuva_espadas|effect_crit_surge",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_abyss"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sub_1",
+                          "nameKey":  "node.var_verbo_abissal_v1_sub_1.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_sub_1.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_upg_1"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_chuva_espadas|subupgrade:var_verbo_abissal_v1_upg_1|effect_dot_burn",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sk_2",
+                          "nameKey":  "skill.abissal_decreto_retorne.name",
+                          "descriptionKey":  "skill.abissal_decreto_retorne.desc",
+                          "kind":  "Active",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_verbo_abissal_v1_sk_1"],
+                          "grantedSkillId":  "abissal_decreto_retorne",
+                          "targetModifierTag":  "skill:abissal_decreto_retorne|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_decree"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_upg_2",
+                          "nameKey":  "node.var_verbo_abissal_v1_upg_2.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_upg_2.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Early",
+                          "tier":  2,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_sk_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_decreto_retorne|effect_thorns_reflect",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_abyss"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sub_2",
+                          "nameKey":  "node.var_verbo_abissal_v1_sub_2.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_sub_2.desc",
+                          "kind":  "Passive",
+                          "stage":  "Early",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_upg_2"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_decreto_retorne|subupgrade:var_verbo_abissal_v1_upg_2|effect_energy_leech",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sk_3",
+                          "nameKey":  "skill.abissal_massa_devoradora.name",
+                          "descriptionKey":  "skill.abissal_massa_devoradora.desc",
+                          "kind":  "Keystone",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_verbo_abissal_v1_sk_2"],
+                          "grantedSkillId":  "abissal_massa_devoradora",
+                          "targetModifierTag":  "skill:abissal_massa_devoradora|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_decree"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_upg_3",
+                          "nameKey":  "node.var_verbo_abissal_v1_upg_3.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_upg_3.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Mid",
+                          "tier":  3,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_sk_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_massa_devoradora|effect_lifesteal",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_abyss"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sub_3",
+                          "nameKey":  "node.var_verbo_abissal_v1_sub_3.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_sub_3.desc",
+                          "kind":  "Passive",
+                          "stage":  "Mid",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_upg_3"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_massa_devoradora|subupgrade:var_verbo_abissal_v1_upg_3|effect_slow_chill",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sk_4",
+                          "nameKey":  "skill.abissal_tridente_submundo.name",
+                          "descriptionKey":  "skill.abissal_tridente_submundo.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_verbo_abissal_v1_sk_3"],
+                          "grantedSkillId":  "abissal_tridente_submundo",
+                          "targetModifierTag":  "skill:abissal_tridente_submundo|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_decree"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_upg_4",
+                          "nameKey":  "node.var_verbo_abissal_v1_upg_4.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_upg_4.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  4,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_sk_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_tridente_submundo|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_abyss"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_verbo_abissal_v1_sub_4",
+                          "nameKey":  "node.var_verbo_abissal_v1_sub_4.name",
+                          "descriptionKey":  "node.var_verbo_abissal_v1_sub_4.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_verbo_abissal_v1_upg_4"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:abissal_tridente_submundo|subupgrade:var_verbo_abissal_v1_upg_4|effect_aoe_amplification",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      }
+                  ],
+        "bridges":  [
+                        {
+                            "bridgeId":  "br_verbo_mimic",
+                            "nameKey":  "br.br_verbo_mimic.name",
+                            "descriptionKey":  "br.br_verbo_mimic.desc",
+                            "anchorNodeId":  "var_verbo_abissal_v1_sk_2",
+                            "requiredLeftMarkers":  [
+                                                        "mk_decree"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_mimic"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_command_duo"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.22,
+                            "triggeredSkillId":  null
+                        },
+                        {
+                            "bridgeId":  "br_abissal_swarm",
+                            "nameKey":  "br.br_abissal_swarm.name",
+                            "descriptionKey":  "br.br_abissal_swarm.desc",
+                            "anchorNodeId":  "var_verbo_abissal_v1_sk_4",
+                            "requiredLeftMarkers":  [
+                                                        "mk_abyss"
+                                                    ],
+                            "requiredRightMarkers":  [
+                                                         "mk_swarm"
+                                                     ],
+                            "emittedMarkers":  [
+                                                   "mk_void_tide"
+                                               ],
+                            "internalCooldownMs":  1500,
+                            "maxChainDepth":  2,
+                            "comboBonusMultiplier":  1.24,
+                            "triggeredSkillId":  null
+                        }
+                    ]
+    }
+]

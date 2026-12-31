@@ -56,6 +56,17 @@ public sealed class SkillTreeModalController
     private readonly Rectangle[] _equipHotbarBtnRects = new Rectangle[8];
     private string? _equipHotbarSkillId;
 
+    // Painel exclusivo da conta admin (Darkaivos) para trocar os 6 caminhos em tempo real
+    private bool _adminPathsOpen;
+    private Rectangle _adminPathsBtnRect;
+    private Rectangle _adminOverlayRect;
+    private Rectangle _adminWave1BtnRect;
+    private Rectangle _adminWave2BtnRect;
+    private Rectangle _adminApplyBtnRect;
+    private Rectangle _adminCloseBtnRect;
+    private readonly List<string> _adminSelectedIndIds = [];
+    private readonly List<(string IndividualityId, Rectangle Rect)> _adminIndItemRects = [];
+
     public void Toggle(int? targetTab = null)
     {
         if (targetTab.HasValue && IsOpen && ActiveTab != targetTab.Value)
@@ -77,6 +88,7 @@ public sealed class SkillTreeModalController
     {
         IsOpen = false;
         _isMiddleDragging = false;
+        _adminPathsOpen = false;
     }
 
     public void ResetCamera()
@@ -253,6 +265,61 @@ public sealed class SkillTreeModalController
         if (leftClick && _respecBtnRect.Contains(mouse.X, mouse.Y) && tree.AllocatedNodeOrBridgeIds.Count > 0)
             return new RespecTreeIntentPacket();
 
+        // Controle exclusivo do seletor de 6 caminhos da conta admin (Darkaivos)
+        if (tree.IsAdminAccount)
+        {
+            if (leftClick && _adminPathsBtnRect.Contains(mouse.X, mouse.Y))
+            {
+                _adminPathsOpen = !_adminPathsOpen;
+                if (_adminPathsOpen)
+                    SyncAdminSelectionFromTree(tree, hud.Content);
+                return null;
+            }
+
+            if (_adminPathsOpen && leftClick)
+            {
+                if (_adminCloseBtnRect.Contains(mouse.X, mouse.Y) || !_adminOverlayRect.Contains(mouse.X, mouse.Y))
+                {
+                    _adminPathsOpen = false;
+                    return null;
+                }
+                if (_adminWave1BtnRect.Contains(mouse.X, mouse.Y))
+                {
+                    _adminSelectedIndIds.Clear();
+                    foreach (var id in new[] { "ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_triade_punho", "ind_relampago_veloz", "ind_elastico_adesivo" })
+                        if (hud.Content.Individualities.ContainsKey(id)) _adminSelectedIndIds.Add(id);
+                    return null;
+                }
+                if (_adminWave2BtnRect.Contains(mouse.X, mouse.Y))
+                {
+                    _adminSelectedIndIds.Clear();
+                    foreach (var id in new[] { "ind_acervo_espirito", "ind_dez_sombras", "ind_rainha_espelho", "ind_correntes_escarlate", "ind_cem_palmas", "ind_verbo_abissal" })
+                        if (hud.Content.Individualities.ContainsKey(id)) _adminSelectedIndIds.Add(id);
+                    return null;
+                }
+                if (_adminApplyBtnRect.Contains(mouse.X, mouse.Y) && _adminSelectedIndIds.Count >= hud.Content.TreeRules.MinIndividualities)
+                {
+                    _adminPathsOpen = false;
+                    _selectedId = null;
+                    return new AdminSetIndividualitiesIntentPacket(_adminSelectedIndIds.ToList());
+                }
+                foreach (var (indId, rect) in _adminIndItemRects)
+                {
+                    if (!rect.Contains(mouse.X, mouse.Y)) continue;
+                    if (_adminSelectedIndIds.Contains(indId))
+                        _adminSelectedIndIds.Remove(indId);
+                    else if (_adminSelectedIndIds.Count < hud.Content.TreeRules.MaxIndividualities)
+                        _adminSelectedIndIds.Add(indId);
+                    return null;
+                }
+                return null;
+            }
+        }
+        else
+        {
+            _adminPathsOpen = false;
+        }
+
         // Botões rápidos de equipar skill ativa já alocada na Hotbar [1..8]
         if (leftClick && !string.IsNullOrEmpty(_equipHotbarSkillId))
         {
@@ -321,6 +388,13 @@ public sealed class SkillTreeModalController
         _renderedNodes.Clear();
         _allocateBtnRect = Rectangle.Empty;
         _attrRespecBtnRect = Rectangle.Empty;
+        _adminPathsBtnRect = Rectangle.Empty;
+        _adminOverlayRect = Rectangle.Empty;
+        _adminWave1BtnRect = Rectangle.Empty;
+        _adminWave2BtnRect = Rectangle.Empty;
+        _adminApplyBtnRect = Rectangle.Empty;
+        _adminCloseBtnRect = Rectangle.Empty;
+        _adminIndItemRects.Clear();
         _equipHotbarSkillId = null;
         Array.Clear(_attrPlusBtnRects);
         Array.Clear(_equipHotbarBtnRects);
@@ -408,6 +482,17 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, $"RESPEC ({tree.NextRespecGoldCost}g)", _respecBtnRect.X + 12, _respecBtnRect.Y + 11,
             canRespec ? new Color(255, 232, 150) : new Color(130, 136, 150), scale: 1);
 
+        // Botão exclusivo da conta admin (Darkaivos) para trocar os 6 caminhos em tempo real
+        if (tree.IsAdminAccount)
+        {
+            _adminPathsBtnRect = new Rectangle(_respecBtnRect.X - 186, my + 10, 178, 34);
+            var adminHover = _adminPathsBtnRect.Contains(mouse.X, mouse.Y);
+            DrawPanel(sb, sprites, _adminPathsBtnRect.X, _adminPathsBtnRect.Y, _adminPathsBtnRect.Width, _adminPathsBtnRect.Height,
+                _adminPathsOpen ? new Color(95, 36, 128) : (adminHover ? new Color(76, 36, 104) : new Color(52, 26, 74)),
+                new Color(220, 150, 255));
+            font.DrawOutlined(sb, "ADMIN: 6 CAMINHOS", _adminPathsBtnRect.X + 12, _adminPathsBtnRect.Y + 11, new Color(245, 210, 255), scale: 1);
+        }
+
         // Área principal da Árvore Radial
         var contentTop = my + 68;
         var contentH = mh - (contentTop - my) - 34;
@@ -429,6 +514,93 @@ public sealed class SkillTreeModalController
         // Rodapé com controles
         var footer = "Ctrl+Scroll: Zoom | Clique do Scroll + Arrastar: Mover tela | Clique: Ver skill | Duplo clique/Dir.: Alocar | [R]: Centro";
         font.DrawOutlined(sb, footer, mx + 16, my + mh - 22, new Color(165, 178, 200), scale: 1);
+
+        if (tree.IsAdminAccount && _adminPathsOpen)
+            DrawAdminPathsOverlay(sb, font, sprites, hud, mx, my, mw, mh, mouse);
+    }
+
+    private void SyncAdminSelectionFromTree(CharacterTreeSyncPacket tree, ImmutableWorldContent content)
+    {
+        _adminSelectedIndIds.Clear();
+        foreach (var vid in tree.AssignedVariantIds)
+        {
+            if (content.TreeVariants.TryGetValue(vid, out var tv) && !_adminSelectedIndIds.Contains(tv.IndividualityId))
+                _adminSelectedIndIds.Add(tv.IndividualityId);
+        }
+    }
+
+    private void DrawAdminPathsOverlay(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        TibiaClientHudState hud,
+        int mx, int my, int mw, int mh,
+        MouseState mouse)
+    {
+        var ow = Math.Min(760, mw - 60);
+        var oh = Math.Min(480, mh - 80);
+        var ox = mx + ((mw - ow) / 2);
+        var oy = my + ((mh - oh) / 2);
+        _adminOverlayRect = new Rectangle(ox, oy, ow, oh);
+
+        sb.Draw(sprites.WhitePixel, new Rectangle(mx, my, mw, mh), new Color(0, 0, 0, 155));
+        DrawPanel(sb, sprites, ox, oy, ow, oh, new Color(22, 18, 34), new Color(215, 145, 255));
+
+        var maxInds = hud.Content.TreeRules.MaxIndividualities;
+        font.DrawOutlined(sb, $"ADMIN [Darkaivos] — ESCOLHER 6 CAMINHOS ({_adminSelectedIndIds.Count}/{maxInds})", ox + 16, oy + 14, new Color(245, 205, 255), scale: 1);
+
+        _adminCloseBtnRect = new Rectangle(ox + ow - 96, oy + 10, 82, 28);
+        DrawPanel(sb, sprites, _adminCloseBtnRect.X, _adminCloseBtnRect.Y, _adminCloseBtnRect.Width, _adminCloseBtnRect.Height,
+            _adminCloseBtnRect.Contains(mouse.X, mouse.Y) ? new Color(115, 38, 44) : new Color(72, 28, 36), new Color(225, 110, 110));
+        font.DrawOutlined(sb, "FECHAR", _adminCloseBtnRect.X + 12, _adminCloseBtnRect.Y + 8, Color.White, scale: 1);
+
+        _adminWave1BtnRect = new Rectangle(ox + 16, oy + 44, 155, 28);
+        DrawPanel(sb, sprites, _adminWave1BtnRect.X, _adminWave1BtnRect.Y, _adminWave1BtnRect.Width, _adminWave1BtnRect.Height,
+            _adminWave1BtnRect.Contains(mouse.X, mouse.Y) ? new Color(56, 78, 120) : new Color(36, 48, 76), new Color(125, 185, 255));
+        font.DrawOutlined(sb, "PRESET ONDA 1", _adminWave1BtnRect.X + 14, _adminWave1BtnRect.Y + 8, new Color(210, 235, 255), scale: 1);
+
+        _adminWave2BtnRect = new Rectangle(_adminWave1BtnRect.Right + 10, oy + 44, 155, 28);
+        DrawPanel(sb, sprites, _adminWave2BtnRect.X, _adminWave2BtnRect.Y, _adminWave2BtnRect.Width, _adminWave2BtnRect.Height,
+            _adminWave2BtnRect.Contains(mouse.X, mouse.Y) ? new Color(96, 52, 130) : new Color(64, 34, 88), new Color(215, 150, 255));
+        font.DrawOutlined(sb, "PRESET ONDA 2", _adminWave2BtnRect.X + 14, _adminWave2BtnRect.Y + 8, new Color(245, 215, 255), scale: 1);
+
+        var canApply = _adminSelectedIndIds.Count >= hud.Content.TreeRules.MinIndividualities;
+        _adminApplyBtnRect = new Rectangle(ox + ow - 220, oy + 44, 204, 28);
+        DrawPanel(sb, sprites, _adminApplyBtnRect.X, _adminApplyBtnRect.Y, _adminApplyBtnRect.Width, _adminApplyBtnRect.Height,
+            canApply ? (_adminApplyBtnRect.Contains(mouse.X, mouse.Y) ? new Color(46, 125, 72) : new Color(32, 92, 54)) : new Color(40, 42, 48),
+            canApply ? new Color(130, 245, 165) : new Color(95, 100, 112));
+        font.DrawOutlined(sb, $"APLICAR ({_adminSelectedIndIds.Count}/{maxInds})", _adminApplyBtnRect.X + 26, _adminApplyBtnRect.Y + 8,
+            canApply ? new Color(210, 255, 220) : new Color(145, 150, 160), scale: 1);
+
+        var allInds = hud.Content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+        var colW = (ow - 44) / 2;
+        var rowH = 44;
+        var startY = oy + 84;
+        for (var i = 0; i < allInds.Count; i++)
+        {
+            var ind = allInds[i];
+            var col = i % 2;
+            var row = i / 2;
+            var rx = ox + 16 + (col * (colW + 12));
+            var ry = startY + (row * (rowH + 8));
+            if (ry + rowH > oy + oh - 16)
+                break;
+
+            var rect = new Rectangle(rx, ry, colW, rowH);
+            _adminIndItemRects.Add((ind.Id, rect));
+            var selected = _adminSelectedIndIds.Contains(ind.Id);
+            var hover = rect.Contains(mouse.X, mouse.Y);
+
+            DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height,
+                selected ? new Color(56, 92, 68) : (hover ? new Color(46, 42, 68) : new Color(30, 28, 44)),
+                selected ? new Color(135, 245, 165) : new Color(115, 105, 145));
+
+            var dispName = hud.Content.Glossary.Resolve(ind.NameKey);
+            if (dispName.Length > 34) dispName = dispName[..34] + "...";
+            var prefix = selected ? "[ON] " : "[  ] ";
+            font.DrawOutlined(sb, prefix + dispName, rect.X + 10, rect.Y + 8, selected ? new Color(190, 255, 205) : Color.White, scale: 1);
+            font.DrawOutlined(sb, ind.Id, rect.X + 10, rect.Y + 24, new Color(160, 165, 190), scale: 1);
+        }
     }
 
     private sealed class LayoutTreeItem

@@ -175,12 +175,20 @@ public static class PowerIndexCalculator
                     ChoreographyStepKind.DecoyStealthSwap => 180.0 + (st.PotencyMultiplier * 36.0),
                     ChoreographyStepKind.SkyDropStrike => 65.0 + (st.PotencyMultiplier * 24.0),
                     ChoreographyStepKind.WallSlamKnockback => 145.0 + (st.PotencyMultiplier * 45.0),
+                    ChoreographyStepKind.AbsorbCurseOrb => 105.0 + (st.PotencyMultiplier * 32.0),
+                    ChoreographyStepKind.ConsumeStockpileSpiralBeam => 380.0 + (st.PotencyMultiplier * 58.0),
+                    ChoreographyStepKind.AdaptiveGuardianSummon => (st.AdaptiveGuardian ? 420.0 : 120.0) + (st.PotencyMultiplier * 32.0) + (Math.Min(4, st.SummonCount) * 28.0),
+                    ChoreographyStepKind.SonicCommandFreeze => 115.0 + (st.PotencyMultiplier * 30.0) + (st.StunDurationMs * 0.03),
+                    ChoreographyStepKind.ReflectiveWordBarrier => 165.0 + (st.PotencyMultiplier * 28.0),
+                    ChoreographyStepKind.DrainAllEnergySolarBeam => 460.0 + (st.PotencyMultiplier * 65.0),
                     _ => 38.0 + (st.PotencyMultiplier * 16.0 * pulses)
                 };
                 score += baseStep;
+                if (st.HealSelfPotency > 0) score += 65.0 + (st.HealSelfPotency * 30.0);
+                if (st.BypassesShields) score += 60.0;
                 if (st.StunDurationMs > maxCc) maxCc = st.StunDurationMs;
                 if (st.WallSlamStunMs > maxCc) maxCc = st.WallSlamStunMs;
-                if (st.Kind is ChoreographyStepKind.ElasticTetherAttachOrYank or ChoreographyStepKind.DecoyStealthSwap or ChoreographyStepKind.DelayedBodyExplosion or ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley or ChoreographyStepKind.DirectionalSlashFan or ChoreographyStepKind.DebrisLeapSmash or ChoreographyStepKind.LightningDashPalm)
+                if (st.Kind is ChoreographyStepKind.ElasticTetherAttachOrYank or ChoreographyStepKind.DecoyStealthSwap or ChoreographyStepKind.DelayedBodyExplosion or ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley or ChoreographyStepKind.DirectionalSlashFan or ChoreographyStepKind.DebrisLeapSmash or ChoreographyStepKind.LightningDashPalm or ChoreographyStepKind.AbsorbCurseOrb or ChoreographyStepKind.ConsumeStockpileSpiralBeam or ChoreographyStepKind.AdaptiveGuardianSummon or ChoreographyStepKind.SonicCommandFreeze or ChoreographyStepKind.ReflectiveWordBarrier or ChoreographyStepKind.DrainAllEnergySolarBeam)
                     cCount++;
             }
         }
@@ -210,6 +218,11 @@ public static class PowerIndexCalculator
 
         if (ch.SustainedToggle is { } tog)
         {
+            if (tog.PeriodicDrainAuraRadiusSqm > 0)
+                score += 180.0 + (tog.PeriodicDrainAuraRadiusSqm * 24.0) + (tog.PeriodicDrainAuraPotency * 45.0);
+            if (tog.EmpowerSkillTagBonus > 0)
+                score += 140.0 + (tog.EmpowerSkillTagBonus * 160.0);
+
             var upkeepBonus =
                 Math.Min(0.45, (tog.ResourceDrainPerSecond + (tog.ResourceDrainRampPerSecond * 2.0)) * 0.015) +
                 Math.Min(0.55, (tog.HpDrainPerSecond + (tog.HpDrainRampPerSecond * 2.0)) * 0.025) +

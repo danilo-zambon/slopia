@@ -58,5 +58,65 @@
         "variantIds":  [
                            "var_elastico_adesivo_v1"
                        ]
+    },
+    {
+        "id":  "ind_acervo_espirito",
+        "nameKey":  "ind.acervo_espirito.name",
+        "fantasySummaryKey":  "ind.acervo_espirito.desc",
+        "powerSourceId":  "umbral_vessel",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_acervo_espirito_v1"
+                       ]
+    },
+    {
+        "id":  "ind_dez_sombras",
+        "nameKey":  "ind.dez_sombras.name",
+        "fantasySummaryKey":  "ind.dez_sombras.desc",
+        "powerSourceId":  "umbral_vessel",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_dez_sombras_v1"
+                       ]
+    },
+    {
+        "id":  "ind_rainha_espelho",
+        "nameKey":  "ind.rainha_espelho.name",
+        "fantasySummaryKey":  "ind.rainha_espelho.desc",
+        "powerSourceId":  "astral_lexicon",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_rainha_espelho_v1"
+                       ]
+    },
+    {
+        "id":  "ind_correntes_escarlate",
+        "nameKey":  "ind.correntes_escarlate.name",
+        "fantasySummaryKey":  "ind.correntes_escarlate.desc",
+        "powerSourceId":  "vow_weaver",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_correntes_escarlate_v1"
+                       ]
+    },
+    {
+        "id":  "ind_cem_palmas",
+        "nameKey":  "ind.cem_palmas.name",
+        "fantasySummaryKey":  "ind.cem_palmas.desc",
+        "powerSourceId":  "iron_physique",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_cem_palmas_v1"
+                       ]
+    },
+    {
+        "id":  "ind_verbo_abissal",
+        "nameKey":  "ind.verbo_abissal.name",
+        "fantasySummaryKey":  "ind.verbo_abissal.desc",
+        "powerSourceId":  "crimson_covenant",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_verbo_abissal_v1"
+                       ]
     }
 ]

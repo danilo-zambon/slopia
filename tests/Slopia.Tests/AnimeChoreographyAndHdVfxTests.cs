@@ -67,7 +67,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
     }
 
     [Fact]
-    public void Wave1_CleanCatalog_Has22AnimeSkills_ZeroLegacyPlayerSkills_ZeroIpLeaks_AndAllHdVfxPngsPresent()
+    public void Wave1AndWave2_CleanCatalog_Has46AnimeSkills_12Individualities_ZeroIpLeaks_And50HdVfxPngsPresent()
     {
         var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
         var report = ApprovalPipeline.AuditPayload(payload);
@@ -79,17 +79,17 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var playerSkills = payload.Skills.Where(s => s.Scope == SkillScope.Tree).ToList();
         var monsterSkills = payload.Skills.Where(s => s.Scope == SkillScope.Monster).ToList();
 
-        Assert.Equal(22, playerSkills.Count);
+        Assert.Equal(46, playerSkills.Count);
         Assert.Equal(6, monsterSkills.Count);
-        Assert.Equal(6, payload.Individualities!.Count);
-        Assert.Equal(6, payload.TreeVariants!.Count);
+        Assert.Equal(12, payload.Individualities!.Count);
+        Assert.Equal(12, payload.TreeVariants!.Count);
 
         var manifestPath = Path.Combine(DataDir, "sprites", "vfx", "vfx_manifest.json");
         Assert.True(File.Exists(manifestPath));
         var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
             File.ReadAllText(manifestPath),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        Assert.Equal(26, manifest.Assets.Count);
+        Assert.Equal(50, manifest.Assets.Count);
 
         var assetSet = manifest.Assets.Select(a => a.AssetId).ToHashSet(StringComparer.Ordinal);
         foreach (var sk in playerSkills)
@@ -449,5 +449,242 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal("Massa Imaginaria: Roxo", glossary.Entries["skill.infinito_roxo_imaginario.name"]);
         // Chaves não sobrescritas continuam resolvendo normalmente do glossário público
         Assert.Equal("Desmantelar", glossary.Resolve("skill.santuario_desmantelar.name"));
+    }
+
+    [Fact]
+    public void Wave2_GetoStockpileAndUzumaki_MegumiMahoragaAdaptationAndShadowGarden_WorkAuthoritatively()
+    {
+        var (loop, caster, target) = CreateArenaWorld();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 0, 0));
+
+        // 1. Geto: Esfera de Absorção acumula cargas + Enxame invoca 2 centopeias -> Uzumaki consome TUDO escalando dano!
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_esfera_absorcao", GridDirection.East, target.EntityId, null));
+        loop.StepSingleTick();
+        Assert.True(caster.CurseStockpileStacks >= 1);
+
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_enxame_centopeias", GridDirection.East, target.EntityId, new TileCoord(2, 0, 0)));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        var summonsBeforeUzumaki = loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == caster.EntityId);
+        Assert.True(summonsBeforeUzumaki >= 2, $"Esperado >=2 centopeias invocadas, encontrado {summonsBeforeUzumaki}.");
+
+        // Uzumaki consome cargas + todas as invocações e dispara feixe espiral!
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        var hpBeforeUzumaki = target.Hp;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_espiral_maxima", GridDirection.East, target.EntityId, new TileCoord(3, 0, 0)));
+        var sawUzumakiVfx = false;
+        for (var i = 0; i < 22; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (evs.Any(e => e.Packet is SkillCinematicVfxPacket cv && cv.VfxAssetId == "vfx_geto_uzumaki_spiral"))
+                sawUzumakiVfx = true;
+        }
+        Assert.True(sawUzumakiVfx);
+        Assert.Equal(0, caster.CurseStockpileStacks);
+        Assert.Equal(0, loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == caster.EntityId));
+        Assert.True(target.Hp < hpBeforeUzumaki);
+
+        // 2. Megumi: General da Roda Dourada invoca guardião adaptativo que reduz dano a cada golpe recebido + Jardim de Sombras!
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_general_roda", GridDirection.East, 0, null));
+        for (var i = 0; i < 22; i++) loop.StepSingleTick();
+        var guardian = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.IsAdaptiveGuardianSummon && a.OwnerEntityId == caster.EntityId);
+        Assert.NotNull(guardian);
+        Assert.Equal(0, guardian!.GuardianAdaptationStacks);
+
+        // Inimigo ataca o guardião -> roda gira e acumula adaptação!
+        var gPos = loop.Grid.GetEntity(guardian.EntityId)!.Position;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(gPos.X + 1, gPos.Y, 0));
+        target.LockedTargetEntityId = guardian.EntityId;
+        target.NextAutoAttackTick = 0;
+        for (var i = 0; i < 30; i++) loop.StepSingleTick();
+        Assert.True(guardian.GuardianAdaptationStacks >= 1, "Roda Dourada deve acumular adaptacao ao receber golpes.");
+
+        // Jardim de Sombras expande domínio ChimeraShadowGarden
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_jardim_quimera", GridDirection.East, 0, null));
+        for (var i = 0; i < 18; i++) loop.StepSingleTick();
+        Assert.Contains(loop.ActiveAnimeDomains, d => d.Spec.DomainThemeId == "ChimeraShadowGarden");
+    }
+
+    [Fact]
+    public void Wave2_YutaRikaToggleAndCursedSpeech_KurapikaEmperorTimeReserveHpDrainAndChainJail_WorkAuthoritatively()
+    {
+        var (loop, caster, target) = CreateArenaWorld();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
+
+        // 1. Yuta: Manifestação da Guardiã (Toggle) + Decreto Vocal (freeze cone) + Raio Puro!
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
+        Assert.True(caster.AnimeOutputDamageMultiplier >= 1.30);
+
+        caster.GlobalCooldownUntilTick = 0;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_decreto_vocal", GridDirection.East, target.EntityId, new TileCoord(2, 0, 0)));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        Assert.True(target.MovementLockedUntilTick > loop.CurrentTick, "Decreto Vocal deve paralisar inimigos no cone.");
+
+        // Desliga Manifestação
+        caster.GlobalCooldownUntilTick = 0;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.False(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
+
+        // 2. Kurapika: Tempo do Imperador (Toggle com 15% MaxHP Reserve + dreno crescente de HP/s + restauração ao desligar!)
+        caster.MaxHp = 2000;
+        caster.Hp = 2000;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_tempo_imperador", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("escarlate_tempo_imperador"));
+        Assert.Equal(1700, caster.MaxHp); // 2000 - 15% (300)
+        Assert.Equal(1700, caster.Hp);
+
+        // Após 1s (20 ticks): drena 12 HP (1700 -> 1688)
+        for (var i = 0; i < 20; i++) loop.StepSingleTick();
+        Assert.Equal(1688, caster.Hp);
+
+        // Corrente Sagrada cura HP e purifica stun/debuffs
+        caster.Hp = 1000;
+        caster.MovementLockedUntilTick = loop.CurrentTick + 20;
+        caster.GlobalCooldownUntilTick = 0;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_corrente_cura", GridDirection.East, 0, null));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        Assert.True(caster.Hp > 1000, "Corrente Sagrada deve curar o conjurador.");
+        Assert.Equal(0UL, caster.MovementLockedUntilTick);
+
+        // Desliga Tempo do Imperador -> MaxHp volta integralmente para 2000!
+        caster.GlobalCooldownUntilTick = 0;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_tempo_imperador", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.False(caster.ActiveSustainedToggles.ContainsKey("escarlate_tempo_imperador"));
+        Assert.Equal(2000, caster.MaxHp);
+
+        // Corrente Prisão: fixa corrente dourada (golden_chain) no 1º uso e puxa no 2º!
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(5, 0, 0));
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_corrente_prisao", GridDirection.East, target.EntityId, null));
+        var chainEvs = loop.StepSingleTick();
+        Assert.Contains(chainEvs, e => e.Packet is ActiveTetherSyncPacket ts && ts.Tethers.Any(t => t.StyleKind == "golden_chain"));
+    }
+
+    [Fact]
+    public void Wave2_NeteroZeroHandDrainsAllEnergy_AndZagredWordReflectAndOtherworldlyOozeDrainHpMp_WorkAuthoritatively()
+    {
+        var (loop, caster, target) = CreateArenaWorld();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 0, 0));
+
+        // 1. Netero: Mão Zero drena TODA a energia restante para disparar feixe solar + aplica exaustão pós-cast!
+        caster.PrimaryResource = 400;
+        var hpBeforeZero = target.Hp;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("palmas_mao_zero", GridDirection.East, target.EntityId, new TileCoord(3, 0, 0)));
+        var sawZeroVfx = false;
+        var minResourceAfterZero = caster.PrimaryResource;
+        for (var i = 0; i < 24; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (caster.PrimaryResource < minResourceAfterZero)
+                minResourceAfterZero = caster.PrimaryResource;
+            if (evs.Any(e => e.Packet is SkillCinematicVfxPacket cv && cv.VfxAssetId == "vfx_netero_zero_hand"))
+                sawZeroVfx = true;
+        }
+        Assert.True(sawZeroVfx);
+        Assert.Equal(0, minResourceAfterZero);
+        Assert.True(target.Hp < hpBeforeZero);
+        Assert.True(caster.ActiveSpeedEffectMultiplier < 0.7);
+
+        // 2. Zagred: Decreto "Retorne!" ativa barreira reflexiva que devolve dano ao atacante!
+        caster.PrimaryResource = 500;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(1, 0, 0));
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("abissal_decreto_retorne", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ReflectiveWordBarrierUntilTick > loop.CurrentTick);
+
+        var casterHpBeforeAtk = caster.Hp;
+        var attackerHpBeforeReflect = target.Hp;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(1, 0, 0));
+        target.LockedTargetEntityId = caster.EntityId;
+        target.NextAutoAttackTick = 0;
+        for (var i = 0; i < 12; i++) loop.StepSingleTick();
+        Assert.Equal(casterHpBeforeAtk, caster.Hp);
+        Assert.True(target.Hp < attackerHpBeforeReflect, "Decreto Retorne deve refletir dano ao atacante.");
+
+        // 3. Zagred: Massa Devoradora (Toggle) drena HP + Mana de inimigos em raio 4 e cura Zagred!
+        caster.Hp = 1500;
+        caster.ReflectiveWordBarrierUntilTick = 0;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
+        target.PrimaryResource = target.MaxPrimaryResource;
+        var targetHpBeforeOoze = target.Hp;
+        var targetMpBeforeOoze = target.PrimaryResource;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("abissal_massa_devoradora", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("abissal_massa_devoradora"));
+        for (var i = 0; i < 14; i++) loop.StepSingleTick();
+        Assert.True(target.Hp < targetHpBeforeOoze, "Massa Devoradora deve drenar HP de inimigos em raio 4.");
+        Assert.True(target.PrimaryResource < targetMpBeforeOoze, "Massa Devoradora deve drenar Mana de inimigos em raio 4.");
+        Assert.True(caster.Hp > 1500, "Massa Devoradora deve curar Zagred via roubo de vida.");
+    }
+
+    [Fact]
+    public void AdminPathSwitcher_OnlyAllowsDarkaivosAccount_RejectsNormalPlayers_AndRoundTripsWirePacket()
+    {
+        // 1. Round-trip do pacote wire AdminSetIndividualitiesIntentPacket + CharacterTreeSyncPacket.IsAdminAccount
+        string[] wave2Inds =
+        [
+            "ind_acervo_espirito", "ind_dez_sombras", "ind_rainha_espelho",
+            "ind_correntes_escarlate", "ind_cem_palmas", "ind_verbo_abissal"
+        ];
+        var reqBytes = PacketCodec.Encode(new AdminSetIndividualitiesIntentPacket(wave2Inds));
+        var reqDecoded = Assert.IsType<AdminSetIndividualitiesIntentPacket>(PacketCodec.DecodeFrame(reqBytes));
+        Assert.Equal(wave2Inds, reqDecoded.IndividualityIds);
+
+        var syncBytes = PacketCodec.Encode(new CharacterTreeSyncPacket("guerreiro", 123UL, 0, 10, 0, 100, [], [], [], IsAdminAccount: true));
+        var syncDecoded = Assert.IsType<CharacterTreeSyncPacket>(PacketCodec.DecodeFrame(syncBytes));
+        Assert.True(syncDecoded.IsAdminAccount);
+
+        // 2. Autoridade no servidor: jogador comum é BLOQUEADO; somente Darkaivos (IsAdminAccount=true) pode trocar os 6 caminhos!
+        var (loop, caster, _) = CreateArenaWorld();
+        string[] wave1Inds =
+        [
+            "ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente",
+            "ind_triade_punho", "ind_relampago_veloz", "ind_elastico_adesivo"
+        ];
+        Assert.True(loop.InitializeCharacterVocationAndTree(caster, "guerreiro", wave1Inds, 999UL));
+
+        // Jogador normal (IsAdminAccount = false) tenta trocar caminhos -> NEGADO!
+        caster.IsAdminAccount = false;
+        loop.EnqueueIntent(caster.EntityId, new AdminSetIndividualitiesIntentPacket(wave2Inds));
+        var deniedEvs = loop.StepSingleTick();
+        Assert.Contains(deniedEvs, e => e.Packet is SystemLogMessagePacket log && log.Message.Contains("Acesso negado", StringComparison.OrdinalIgnoreCase));
+        Assert.All(caster.AssembledTree!.Paths, p => Assert.Contains(p.IndividualityId, wave1Inds));
+
+        // Conta Admin Darkaivos (IsAdminAccount = true) troca os 6 caminhos -> APROVADO + TreeSync atualizado!
+        caster.IsAdminAccount = true;
+        loop.EnqueueIntent(caster.EntityId, new AdminSetIndividualitiesIntentPacket(wave2Inds));
+        var allowedEvs = loop.StepSingleTick();
+        Assert.Contains(allowedEvs, e => e.Packet is CharacterTreeSyncPacket ts && ts.IsAdminAccount && ts.AssignedVariantIds.Contains("var_acervo_espirito_v1"));
+        Assert.Equal(6, caster.AssembledTree!.Paths.Count);
+        Assert.All(caster.AssembledTree.Paths, p => Assert.Contains(p.IndividualityId, wave2Inds));
     }
 }

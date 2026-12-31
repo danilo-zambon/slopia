@@ -273,14 +273,17 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
     private async Task<string?> HandleAuthPacketAsync(ClientSession session, AuthenticateAccountPacket auth, CancellationToken ct)
     {
+        var rawLogin = auth.Login.Trim();
         if (_accountStore is null)
         {
+            session.AuthenticatedLogin = rawLogin;
+            session.IsAdminAccount = string.Equals(rawLogin, "Darkaivos", StringComparison.OrdinalIgnoreCase);
             var guestChar = new AccountCharacterEntry("chr_guest", auth.Login, 1, "breath_cadence", "umbral_vessel");
             await session.SendPacketAsync(new AuthResultPacket(true, string.Empty, "acc_guest", [guestChar]), ct);
             return "acc_guest";
         }
 
-        var normalizedLogin = auth.Login.Trim();
+        var normalizedLogin = rawLogin;
         if (normalizedLogin.Length < 3 || auth.Password.Length < 3)
         {
             await session.SendPacketAsync(new AuthResultPacket(false, "auth.invalid_credentials", string.Empty, []), ct);
@@ -318,6 +321,9 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             await session.SendPacketAsync(new AuthResultPacket(false, "auth.invalid_credentials", string.Empty, []), ct);
             return null;
         }
+
+        session.AuthenticatedLogin = normalizedLogin;
+        session.IsAdminAccount = string.Equals(normalizedLogin, "Darkaivos", StringComparison.OrdinalIgnoreCase);
 
         var chars = await _accountStore.ListAccountCharactersAsync(accId, ct);
         var entries = chars.Select(c => new AccountCharacterEntry(c.CharacterId, c.Name, c.Level, c.PrimarySourceId, c.SecondarySourceId, c.VocationId)).ToList();
@@ -470,7 +476,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             Chase = Enum.IsDefined(chosen.Chase) ? chosen.Chase : ChaseMode.Stand,
             DisplayMode = (byte)Math.Clamp((int)chosen.DisplayMode, 0, 2),
             FontSize = (byte)Math.Clamp((int)chosen.FontSize, 0, 2),
-            AllocatedAttributes = chosen.AllocatedAttributes ?? new CharacterAttributeAllocation()
+            AllocatedAttributes = chosen.AllocatedAttributes ?? new CharacterAttributeAllocation(),
+            IsAdminAccount = session.IsAdminAccount
         };
 
         if (chosen.HotbarSlots is { Count: > 0 })
@@ -591,6 +598,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
         private readonly Task _writerTask;
 
         public NetworkStream Stream { get; }
+        public string? AuthenticatedLogin { get; set; }
+        public bool IsAdminAccount { get; set; }
 
         public ClientSession(TcpClient client, CancellationToken serverCt)
         {

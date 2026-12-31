@@ -25,7 +25,13 @@ public enum ChoreographyStepKind : byte
     SacrificeVowTransformation = 16,
     DebrisLeapSmash = 17,
     ExpandAnimeDomain = 18,
-    LightningDashPalm = 19
+    LightningDashPalm = 19,
+    AbsorbCurseOrb = 20,
+    ConsumeStockpileSpiralBeam = 21,
+    AdaptiveGuardianSummon = 22,
+    SonicCommandFreeze = 23,
+    ReflectiveWordBarrier = 24,
+    DrainAllEnergySolarBeam = 25
 }
 
 public sealed record ChoreographyStepSpec(
@@ -54,7 +60,14 @@ public sealed record ChoreographyStepSpec(
     ushort FlashDurationMs = 0,
     byte CameraShakePx = 0,
     ushort CameraShakeDurationMs = 0,
-    string? SynergyDomainThemeId = null);
+    string? SynergyDomainThemeId = null,
+    bool BypassesShields = false,
+    double HealSelfPotency = 0.0,
+    bool CleanseDebuffs = false,
+    int SummonCount = 1,
+    bool AdaptiveGuardian = false,
+    string? SummonName = null,
+    ushort SummonOutfitId = 67);
 
 public sealed record AnimeDomainBehaviorSpec(
     string DomainThemeId,
@@ -113,7 +126,15 @@ public sealed record AnimeSustainedToggleSpec(
     double ReservedMaxResourcePercent = 0.0,
     int ReservedMaxResourceFlat = 0,
     int ToggleOffCooldownMs = 1500,
-    int PostDeactivateExhaustMs = 0);
+    int PostDeactivateExhaustMs = 0,
+    int PeriodicDrainAuraRadiusSqm = 0,
+    double PeriodicDrainAuraPotency = 0.0,
+    double PeriodicDrainAuraLifestealRatio = 0.0,
+    int PeriodicDrainAuraManaSteal = 0,
+    double EmpowerSkillTagBonus = 0.0,
+    string? EmpowerSkillIdPrefix = null,
+    bool RendersGroundBackdrop = false,
+    float AuraWorldScaleTiles = 2.6f);
 
 /// <summary>
 /// Coreografia multi-fase 100% orientada a dados que governa como a skill se comporta

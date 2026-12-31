@@ -689,6 +689,10 @@ public sealed partial class AuthoritativeWorldLoop
                     HandleRespecTreeIntent(actor, content, outbox);
                     break;
 
+                case AdminSetIndividualitiesIntentPacket adminPaths:
+                    HandleAdminSetIndividualitiesIntent(actor, adminPaths.IndividualityIds, content, outbox);
+                    break;
+
                 case AllocateAttributePointIntentPacket allocAttr:
                     HandleAllocateAttributePointIntent(actor, allocAttr, content, outbox);
                     break;
@@ -711,6 +715,11 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
                 {
+                    if (chat.Text.TrimStart().StartsWith("/adminpaths", StringComparison.OrdinalIgnoreCase))
+                    {
+                        HandleAdminPathsChatCommand(actor, chat.Text, content, outbox);
+                        break;
+                    }
                     var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
                     var safeText = chat.Text.Length > 140 ? chat.Text[..140] : chat.Text;
                     BroadcastToAoiPlayers(pos, new SpeechBubblePacket(actor.EntityId, actor.Name, pos, chat.Channel, safeText), outbox);
@@ -1548,10 +1557,14 @@ public sealed partial class AuthoritativeWorldLoop
         List<OutboundEnvelope> outbox,
         bool bypassCastChannel = false)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
+        if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
             return;
 
         if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
+            return;
+
+        var isSelfCleanseSkill = skill.Choreography?.Steps?.Any(s => s.CleanseDebuffs) == true;
+        if (CurrentTick < actor.MovementLockedUntilTick && !isSelfCleanseSkill)
             return;
 
         // Skills "ativas passivas" (Ligar/Desligar): se já estiver LIGADA, clicar novamente DESLIGA imediatamente (mesmo em PZ ou sob GCD)!
@@ -3205,12 +3218,14 @@ public sealed partial class AuthoritativeWorldLoop
         bool isDomainSureHit = false,
         bool isReflectableProjectile = false,
         IReadOnlyList<string>? perceptionCuttableTags = null,
-        bool requireSameFloor = true)
+        bool requireSameFloor = true,
+        bool bypassShieldsOverride = false,
+        bool allowAnimeReflect = true)
     {
         if (target.Hp <= 0 || target.IsNpc)
             return;
 
-        if (TryHandleAnimeDefenseHooks(attacker, target, isDomainSureHit, outbox))
+        if (TryHandleAnimeDefenseHooks(attacker, target, rawDamage, element, isDomainSureHit, allowAnimeReflect, outbox))
             return;
 
         // Proteção absoluta contra ataques entre andares diferentes (Z distinto)
@@ -3280,9 +3295,12 @@ public sealed partial class AuthoritativeWorldLoop
         if (isDomainSureHit && !ApplyDomainCountermeasureToSureHit(target, content, ref rawDamage))
             return;
 
-        var effectiveDefense = bypassArmorAndShield ? 0.0 : (target.BaseDefense * defenseStanceMult);
-        if (target.BodyReinforcementActive && !bypassArmorAndShield)
+        var effectiveDefense = (bypassArmorAndShield || bypassShieldsOverride) ? 0.0 : (target.BaseDefense * defenseStanceMult);
+        if (target.BodyReinforcementActive && !bypassArmorAndShield && !bypassShieldsOverride)
             effectiveDefense *= 1.0 + content.EnergyCombatSystems.Energy.BodyReinforcementDefenseBonus;
+
+        if (target.IsAdaptiveGuardianSummon && target.GuardianAdaptationStacks > 0)
+            mult *= Math.Max(0.40, 1.0 - (target.GuardianAdaptationStacks * 0.15));
 
         mult *= GetActiveCatalogVowDamageMultiplier(attacker, content);
         mult *= GetBestiaryBonusDamageMultiplier(attacker, target, content);
@@ -3313,7 +3331,7 @@ public sealed partial class AuthoritativeWorldLoop
         var finalDmg = Math.Max(1, (int)Math.Round((rawDamage * mult) - (effectiveDefense * 0.45)));
 
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
-        if (!bypassArmorAndShield && target.EnergyArmorHp > 0 && CurrentTick < target.EnergyArmorUntilTick)
+        if (!bypassArmorAndShield && !bypassShieldsOverride && target.EnergyArmorHp > 0 && CurrentTick < target.EnergyArmorUntilTick)
         {
             var armAbsorbed = Math.Min(target.EnergyArmorHp, finalDmg);
             target.EnergyArmorHp -= armAbsorbed;
@@ -3323,7 +3341,7 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         // Escudo temporário absorve dano antes da Vida
-        if (!bypassArmorAndShield && finalDmg > 0 && target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
+        if (!bypassArmorAndShield && !bypassShieldsOverride && finalDmg > 0 && target.ShieldHp > 0 && CurrentTick < target.ShieldUntilTick)
         {
             var absorbed = Math.Min(target.ShieldHp, finalDmg);
             target.ShieldHp -= absorbed;

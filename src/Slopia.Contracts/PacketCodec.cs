@@ -177,6 +177,12 @@ public static class PacketCodec
             case RespecTreeIntentPacket:
                 break;
 
+            case AdminSetIndividualitiesIntentPacket p:
+                WriteInt32(w, p.IndividualityIds.Count);
+                foreach (var id in p.IndividualityIds)
+                    WriteString(w, id ?? string.Empty);
+                break;
+
             case DeleteCharacterIntentPacket p:
                 WriteString(w, p.CharacterId);
                 break;
@@ -204,6 +210,7 @@ public static class PacketCodec
                 foreach (var a in p.AllocatedNodeOrBridgeIds) WriteString(w, a);
                 WriteInt32(w, p.VisibleBridgeIds.Count);
                 foreach (var b in p.VisibleBridgeIds) WriteString(w, b);
+                WriteBool(w, p.IsAdminAccount);
                 break;
 
             case AuthResultPacket p:
@@ -695,6 +702,16 @@ public static class PacketCodec
             case PacketOpcode.RespecTreeIntent:
                 return new RespecTreeIntentPacket();
 
+            case PacketOpcode.AdminSetIndividualitiesIntent:
+            {
+                var count = r.ReadInt32();
+                if (count < 0 || count > 16)
+                    throw new InvalidDataException($"Quantidade inválida de individualidades admin: {count}");
+                var ids = new List<string>(count);
+                for (var i = 0; i < count; i++) ids.Add(r.ReadString());
+                return new AdminSetIndividualitiesIntentPacket(ids);
+            }
+
             case PacketOpcode.DeleteCharacterIntent:
                 return new DeleteCharacterIntentPacket(r.ReadString());
 
@@ -727,7 +744,8 @@ public static class PacketCodec
                     throw new InvalidDataException($"Quantidade inválida de pontes na árvore: {bCount}");
                 var bridges = new List<string>(bCount);
                 for (var i = 0; i < bCount; i++) bridges.Add(r.ReadString());
-                return new CharacterTreeSyncPacket(voc, seed, spent, maxPts, respecs, nextCost, variants, allocs, bridges);
+                var isAdmin = r.Remaining > 0 && r.ReadBool();
+                return new CharacterTreeSyncPacket(voc, seed, spent, maxPts, respecs, nextCost, variants, allocs, bridges, isAdmin);
             }
 
             case PacketOpcode.AuthResult:

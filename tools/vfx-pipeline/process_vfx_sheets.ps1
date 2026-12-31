@@ -40,6 +40,31 @@ $copyMap = @{
     "vfx_bungee_gum_node_raw"          = "vfx_bungee_gum_node_raw*.jpg"
     "vfx_shu_cards_fan_raw"            = "vfx_shu_cards_fan_raw*.jpg"
     "vfx_texture_surprise_decoy_raw"   = "vfx_texture_surprise_decoy_raw*.jpg"
+    # Wave 2
+    "vfx_geto_curse_orb_raw"           = "vfx_geto_curse_orb_raw*.jpg"
+    "vfx_geto_centipede_swarm_raw"     = "vfx_geto_centipede_swarm_raw*.jpg"
+    "vfx_geto_curse_portal_raw"        = "vfx_geto_curse_portal_raw*.jpg"
+    "vfx_geto_uzumaki_spiral_raw"      = "vfx_geto_uzumaki_spiral_raw*.jpg"
+    "vfx_megumi_divine_dog_raw"        = "vfx_megumi_divine_dog_raw*.jpg"
+    "vfx_megumi_nue_lightning_raw"     = "vfx_megumi_nue_lightning_raw*.jpg"
+    "vfx_megumi_shadow_garden_raw"     = "vfx_megumi_shadow_garden_raw*.jpg"
+    "vfx_megumi_mahoraga_wheel_raw"    = "vfx_megumi_mahoraga_wheel_raw*.jpg"
+    "vfx_yuta_rika_aura_raw"           = "vfx_yuta_rika_aura_raw*.jpg"
+    "vfx_yuta_cursed_speech_raw"       = "vfx_yuta_cursed_speech_raw*.jpg"
+    "vfx_yuta_katana_arc_raw"          = "vfx_yuta_katana_arc_raw*.jpg"
+    "vfx_yuta_love_beam_raw"           = "vfx_yuta_love_beam_raw*.jpg"
+    "vfx_kurapika_emperor_aura_raw"    = "vfx_kurapika_emperor_aura_raw*.jpg"
+    "vfx_kurapika_chain_jail_raw"      = "vfx_kurapika_chain_jail_raw*.jpg"
+    "vfx_kurapika_holy_chain_raw"      = "vfx_kurapika_holy_chain_raw*.jpg"
+    "vfx_kurapika_judgment_chain_raw"  = "vfx_kurapika_judgment_chain_raw*.jpg"
+    "vfx_netero_guanyin_hand_raw"      = "vfx_netero_guanyin_hand_raw*.jpg"
+    "vfx_netero_clap_wave_raw"         = "vfx_netero_clap_wave_raw*.jpg"
+    "vfx_netero_99_barrage_raw"        = "vfx_netero_99_barrage_raw*.jpg"
+    "vfx_netero_zero_hand_raw"         = "vfx_netero_zero_hand_raw*.jpg"
+    "vfx_zagred_storm_blades_raw"      = "vfx_zagred_storm_blades_raw*.jpg"
+    "vfx_zagred_word_reflect_raw"      = "vfx_zagred_word_reflect_raw*.jpg"
+    "vfx_zagred_trident_lance_raw"     = "vfx_zagred_trident_lance_raw*.jpg"
+    "vfx_zagred_otherworldly_ooze_raw" = "vfx_zagred_otherworldly_ooze_raw*.jpg"
 }
 
 if (Test-Path $ArtifactDir) {
@@ -303,6 +328,24 @@ public static class VfxSheetProcessor
                     case "vfx_godspeed_aura": DrawGodspeedAura(g, cx, cy, fw, t, rng); break;
                     case "vfx_whirlwind_counter": DrawWhirlwindCounter(g, cx, cy, fw, t, rng); break;
                     case "vfx_shu_cards_fan": DrawShuCardsFan(g, ox, cy, fw, fh, t); break;
+                    // Wave 2 HD 2D RGBA synthesizers (auto-replaced when Nano Banana raw JPGs drop in)
+                    case "vfx_geto_curse_orb": DrawWave2SpiralOrb(g, cx, cy, fw, t, rng, Color.FromArgb(220, 147, 51, 234), Color.FromArgb(255, 240, 171, 252)); break;
+                    case "vfx_geto_centipede_swarm": DrawWave2Swarm(g, ox, cy, fw, fh, t, rng, Color.FromArgb(230, 126, 34, 206), Color.FromArgb(255, 244, 63, 94)); break;
+                    case "vfx_geto_curse_portal": DrawWave2RingRune(g, cx, cy, fw, t, rng, Color.FromArgb(230, 168, 85, 247), Color.FromArgb(255, 250, 232, 255)); break;
+                    case "vfx_megumi_divine_dog": DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(235, 30, 64, 175), Color.FromArgb(255, 191, 219, 254)); break;
+                    case "vfx_megumi_nue_lightning": DrawThunderboltSkyBeam(g, cx, fw, fh, t, rng); break;
+                    case "vfx_megumi_shadow_garden": DrawWave2ShadowGarden(g, cx, cy, fw, rng); break;
+                    case "vfx_yuta_rika_aura": DrawWave2HollowAura(g, cx, cy, fw, t, rng, Color.FromArgb(220, 56, 189, 248), Color.FromArgb(240, 232, 121, 249)); break;
+                    case "vfx_yuta_cursed_speech": DrawWave2SonicRings(g, ox, cy, fw, t, Color.FromArgb(230, 129, 140, 248), Color.FromArgb(255, 224, 242, 254)); break;
+                    case "vfx_yuta_katana_arc": DrawWave2BladeArc(g, ox, cy, fw, fh, t, Color.FromArgb(235, 34, 211, 238), Color.FromArgb(255, 240, 253, 250)); break;
+                    case "vfx_kurapika_chain_jail": DrawWave2ChainSpiral(g, cx, cy, fw, t, Color.FromArgb(245, 250, 204, 21), Color.FromArgb(255, 254, 249, 195)); break;
+                    case "vfx_kurapika_holy_chain": DrawWave2HolyCross(g, cx, cy, fw, t, Color.FromArgb(240, 74, 222, 128), Color.FromArgb(255, 254, 240, 138)); break;
+                    case "vfx_kurapika_judgment_chain": DrawWave2ChainSpiral(g, cx, cy, fw, t, Color.FromArgb(245, 239, 68, 68), Color.FromArgb(255, 254, 215, 170)); break;
+                    case "vfx_netero_clap_wave": DrawWave2GoldenShock(g, cx, cy, fw, t, rng); break;
+                    case "vfx_netero_99_barrage": DrawWave2GoldenBarrage(g, cx, cy, fw, t, rng); break;
+                    case "vfx_netero_zero_hand": DrawWave2SolarBeam(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_zagred_storm_blades": DrawWave2SwordRain(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_zagred_word_reflect": DrawWave2RingRune(g, cx, cy, fw, t, rng, Color.FromArgb(240, 192, 38, 211), Color.FromArgb(255, 252, 165, 165)); break;
                     default: DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(200, 120, 220, 255)); break;
                 }
                 g.ResetClip();
@@ -687,6 +730,240 @@ public static class VfxSheetProcessor
             }
         }
     }
+
+    private static void DrawWave2SpiralOrb(Graphics g, float cx, float cy, float size, float t, Random rng, Color outer, Color core)
+    {
+        float r = size * (0.28f + 0.10f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.45f, Color.FromArgb(180, outer.R, outer.G, outer.B));
+        DrawGlowCircle(g, cx, cy, r * 0.55f, Color.FromArgb(245, core.R, core.G, core.B));
+        using (var p = new Pen(outer, 5f))
+        using (var c = new Pen(Color.White, 2.2f))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * 90f + t * 180f;
+                g.DrawArc(p, cx - r, cy - r, r * 2f, r * 2f, a, 65f);
+                g.DrawArc(c, cx - r * 0.7f, cy - r * 0.7f, r * 1.4f, r * 1.4f, a + 20f, 50f);
+            }
+        }
+    }
+
+    private static void DrawWave2Swarm(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng, Color glow, Color eye)
+    {
+        using (var p = new Pen(glow, 11f))
+        using (var c = new Pen(Color.FromArgb(230, 240, 171, 252), 3.5f))
+        using (var eb = new SolidBrush(eye))
+        {
+            p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+            for (int s = 0; s < 5; s++)
+            {
+                float y0 = cy + (s - 2) * (fh * 0.14f);
+                var pts = new PointF[6];
+                for (int k = 0; k < 6; k++)
+                {
+                    float frac = k / 5f;
+                    float x = ox + fw * (0.08f + frac * (0.68f + t * 0.18f));
+                    float y = y0 + (float)Math.Sin(frac * 7.5 + t * 6.0 + s) * 14f;
+                    pts[k] = new PointF(x, y);
+                }
+                g.DrawCurve(p, pts);
+                g.DrawCurve(c, pts);
+                g.FillEllipse(eb, pts[5].X - 4, pts[5].Y - 4, 8, 8);
+            }
+        }
+    }
+
+    private static void DrawWave2RingRune(Graphics g, float cx, float cy, float size, float t, Random rng, Color glow, Color core)
+    {
+        float r = size * (0.28f + 0.12f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.35f, Color.FromArgb(165, glow.R, glow.G, glow.B));
+        using (var p1 = new Pen(glow, 7f))
+        using (var p2 = new Pen(core, 2.8f))
+        {
+            g.DrawEllipse(p1, cx - r, cy - r, r * 2f, r * 2f);
+            g.DrawEllipse(p2, cx - r * 0.72f, cy - r * 0.72f, r * 1.44f, r * 1.44f);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = (float)(i * Math.PI / 3.0) + t * 1.4f;
+                float a2 = a + (float)(Math.PI * 2.0 / 3.0);
+                g.DrawLine(p2, cx + (float)Math.Cos(a) * r, cy + (float)Math.Sin(a) * r, cx + (float)Math.Cos(a2) * r, cy + (float)Math.Sin(a2) * r);
+            }
+        }
+    }
+
+    private static void DrawWave2ClawSlash(Graphics g, float cx, float cy, float size, float t, Color glow, Color core)
+    {
+        float r = size * (0.34f + 0.08f * t);
+        DrawGlowCircle(g, cx, cy, r, Color.FromArgb(160, glow.R, glow.G, glow.B));
+        using (var p1 = new Pen(glow, 12f))
+        using (var p2 = new Pen(core, 4.2f))
+        {
+            p1.StartCap = LineCap.Triangle; p1.EndCap = LineCap.Triangle;
+            p2.StartCap = LineCap.Triangle; p2.EndCap = LineCap.Triangle;
+            for (int k = -1; k <= 1; k++)
+            {
+                float off = k * 20f;
+                g.DrawArc(p1, cx - r + off, cy - r + off * 0.4f, r * 2f, r * 2f, -65f + t * 40f, 120f);
+                g.DrawArc(p2, cx - r + off, cy - r + off * 0.4f, r * 2f, r * 2f, -65f + t * 40f, 120f);
+            }
+        }
+    }
+
+    private static void DrawWave2ShadowGarden(Graphics g, float cx, float cy, float size, Random rng)
+    {
+        float r = size * 0.46f;
+        DrawGlowCircle(g, cx, cy, r, Color.FromArgb(225, 15, 23, 42));
+        DrawGlowCircle(g, cx, cy, r * 0.82f, Color.FromArgb(190, 49, 46, 129));
+        using (var ring = new Pen(Color.FromArgb(215, 56, 189, 248), 5f))
+        using (var inner = new Pen(Color.FromArgb(180, 99, 102, 241), 3f))
+        {
+            g.DrawEllipse(ring, cx - r * 0.85f, cy - r * 0.85f, r * 1.7f, r * 1.7f);
+            g.DrawEllipse(inner, cx - r * 0.52f, cy - r * 0.52f, r * 1.04f, r * 1.04f);
+        }
+    }
+
+    private static void DrawWave2HollowAura(Graphics g, float cx, float cy, float size, float t, Random rng, Color c1, Color c2)
+    {
+        float r = size * 0.35f;
+        using (var p1 = new Pen(Color.FromArgb(185, c1.R, c1.G, c1.B), 16f))
+        using (var p2 = new Pen(Color.FromArgb(215, c2.R, c2.G, c2.B), 7f))
+        using (var pw = new Pen(Color.White, 2.5f))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * 90f + t * 120f;
+                g.DrawArc(p1, cx - r, cy - r, r * 2f, r * 2f, a, 75f);
+                g.DrawArc(p2, cx - r * 0.94f, cy - r * 0.94f, r * 1.88f, r * 1.88f, a + 15f, 65f);
+                g.DrawArc(pw, cx - r * 0.96f, cy - r * 0.96f, r * 1.92f, r * 1.92f, a + 20f, 45f);
+            }
+        }
+    }
+
+    private static void DrawWave2SonicRings(Graphics g, float ox, float cy, float fw, float t, Color glow, Color core)
+    {
+        using (var p1 = new Pen(glow, 9f))
+        using (var p2 = new Pen(core, 3.2f))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float x = ox + fw * (0.20f + i * 0.19f + t * 0.10f);
+                float h = fw * (0.26f + i * 0.15f);
+                g.DrawArc(p1, x - h * 0.35f, cy - h * 0.5f, h * 0.7f, h, -65f, 130f);
+                g.DrawArc(p2, x - h * 0.35f, cy - h * 0.5f, h * 0.7f, h, -65f, 130f);
+            }
+        }
+    }
+
+    private static void DrawWave2BladeArc(Graphics g, float ox, float cy, float fw, float fh, float t, Color glow, Color core)
+    {
+        float r = fw * 0.40f;
+        float cx = ox + fw * 0.45f;
+        DrawGlowCircle(g, cx + 18f, cy, r * 0.9f, Color.FromArgb(150, glow.R, glow.G, glow.B));
+        using (var p1 = new Pen(glow, 16f))
+        using (var p2 = new Pen(core, 5f))
+        {
+            p1.StartCap = LineCap.Triangle; p1.EndCap = LineCap.Triangle;
+            p2.StartCap = LineCap.Triangle; p2.EndCap = LineCap.Triangle;
+            g.DrawArc(p1, cx - r, cy - r, r * 2f, r * 2f, -85f + t * 35f, 170f);
+            g.DrawArc(p2, cx - r, cy - r, r * 2f, r * 2f, -85f + t * 35f, 170f);
+        }
+    }
+
+    private static void DrawWave2ChainSpiral(Graphics g, float cx, float cy, float size, float t, Color gold, Color core)
+    {
+        float r = size * (0.30f + 0.08f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.25f, Color.FromArgb(170, gold.R, gold.G, gold.B));
+        using (var p = new Pen(gold, 6f))
+        using (var pc = new Pen(core, 2.4f))
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                float a = (float)(i * Math.PI * 2.0 / 12.0) + t * 1.2f;
+                float lx = cx + (float)Math.Cos(a) * r;
+                float ly = cy + (float)Math.Sin(a) * r;
+                g.DrawEllipse(p, lx - 10, ly - 7, 20, 14);
+                g.DrawEllipse(pc, lx - 8, ly - 5, 16, 10);
+            }
+        }
+    }
+
+    private static void DrawWave2HolyCross(Graphics g, float cx, float cy, float size, float t, Color glow, Color core)
+    {
+        float r = size * (0.32f + 0.10f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.35f, Color.FromArgb(190, glow.R, glow.G, glow.B));
+        DrawGlowCircle(g, cx, cy, r * 0.55f, Color.FromArgb(245, core.R, core.G, core.B));
+        using (var p1 = new Pen(glow, 14f))
+        using (var p2 = new Pen(Color.White, 5f))
+        {
+            p1.StartCap = LineCap.Round; p1.EndCap = LineCap.Round;
+            g.DrawLine(p1, cx, cy - r, cx, cy + r);
+            g.DrawLine(p1, cx - r * 0.72f, cy - r * 0.18f, cx + r * 0.72f, cy - r * 0.18f);
+            g.DrawLine(p2, cx, cy - r * 0.85f, cx, cy + r * 0.85f);
+            g.DrawLine(p2, cx - r * 0.60f, cy - r * 0.18f, cx + r * 0.60f, cy - r * 0.18f);
+        }
+    }
+
+    private static void DrawWave2GoldenShock(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * (0.26f + 0.16f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.35f, Color.FromArgb(220, 245, 158, 11));
+        DrawGlowCircle(g, cx, cy, r * 0.55f, Color.FromArgb(250, 255, 251, 235));
+        using (var p1 = new Pen(Color.FromArgb(235, 250, 204, 21), 11f))
+        using (var p2 = new Pen(Color.White, 4f))
+        {
+            g.DrawEllipse(p1, cx - r, cy - r * 0.75f, r * 2f, r * 1.5f);
+            g.DrawEllipse(p2, cx - r * 0.75f, cy - r * 0.55f, r * 1.5f, r * 1.1f);
+        }
+    }
+
+    private static void DrawWave2GoldenBarrage(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        DrawGlowCircle(g, cx, cy, size * 0.44f, Color.FromArgb(195, 245, 158, 11));
+        for (int i = 0; i < 6; i++)
+        {
+            float a = (float)(i * Math.PI / 3.0) + t * 2.2f;
+            float r = size * 0.24f;
+            float px = cx + (float)Math.Cos(a) * r;
+            float py = cy + (float)Math.Sin(a) * r;
+            DrawGlowCircle(g, px, py, size * 0.16f, Color.FromArgb(230, 253, 224, 71));
+            DrawGlowCircle(g, px, py, size * 0.08f, Color.White);
+        }
+    }
+
+    private static void DrawWave2SolarBeam(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        float h = fh * (0.34f + 0.14f * t);
+        DrawGlowCircle(g, ox + fw * 0.22f, cy, h * 0.85f, Color.FromArgb(235, 245, 158, 11));
+        using (var outer = new Pen(Color.FromArgb(220, 245, 158, 11), h * 0.65f))
+        using (var mid = new Pen(Color.FromArgb(245, 254, 240, 138), h * 0.34f))
+        using (var core = new Pen(Color.White, h * 0.16f))
+        {
+            outer.StartCap = LineCap.Round; outer.EndCap = LineCap.Round;
+            g.DrawLine(outer, ox + fw * 0.10f, cy, ox + fw * 0.92f, cy);
+            g.DrawLine(mid, ox + fw * 0.10f, cy, ox + fw * 0.92f, cy);
+            g.DrawLine(core, ox + fw * 0.10f, cy, ox + fw * 0.92f, cy);
+        }
+    }
+
+    private static void DrawWave2SwordRain(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        using (var pGlow = new Pen(Color.FromArgb(225, 147, 51, 234), 10f))
+        using (var pBlade = new Pen(Color.FromArgb(250, 248, 250, 252), 3.6f))
+        using (var pEdge = new Pen(Color.FromArgb(220, 220, 38, 38), 2.0f))
+        {
+            pGlow.EndCap = LineCap.Triangle; pBlade.EndCap = LineCap.Triangle;
+            for (int i = 0; i < 5; i++)
+            {
+                float sx = ox + fw * (0.16f + i * 0.16f);
+                float sy = fh * (0.08f + ((i % 2) * 0.12f) + t * 0.14f);
+                float ex = sx + 22f;
+                float ey = sy + fh * 0.56f;
+                g.DrawLine(pGlow, sx, sy, ex, ey);
+                g.DrawLine(pBlade, sx, sy, ex, ey);
+                g.DrawLine(pEdge, sx - 6f, sy + 14f, sx + 12f, sy + 6f);
+            }
+        }
+    }
 }
 "@
 
@@ -723,7 +1000,38 @@ $specs = @(
 
     @{ id="vfx_bungee_gum_node";         raw="vfx_bungee_gum_node_raw.jpg";         cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
     @{ id="vfx_shu_cards_fan";           raw="vfx_shu_cards_fan_raw.jpg";           cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
-    @{ id="vfx_texture_surprise_decoy";  raw="vfx_texture_surprise_decoy_raw.jpg";  cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" }
+    @{ id="vfx_texture_surprise_decoy";  raw="vfx_texture_surprise_decoy_raw.jpg";  cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+
+    # Wave 2 (Geto, Megumi, Yuta, Kurapika, Netero, Zagred)
+    @{ id="vfx_geto_curse_orb";          raw="vfx_geto_curse_orb_raw.jpg";          cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_geto_centipede_swarm";    raw="vfx_geto_centipede_swarm_raw.jpg";    cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_geto_curse_portal";       raw="vfx_geto_curse_portal_raw.jpg";       cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_geto_uzumaki_spiral";     raw="vfx_geto_uzumaki_spiral_raw.jpg";     cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_megumi_divine_dog";       raw="vfx_megumi_divine_dog_raw.jpg";       cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_megumi_nue_lightning";    raw="vfx_megumi_nue_lightning_raw.jpg";    cols=2; rows=2; fw=192; fh=384; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_megumi_shadow_garden";    raw="vfx_megumi_shadow_garden_raw.jpg";    cols=1; rows=1; fw=384; fh=384; fps=4;  mode="cosmic_backdrop"; blend="AlphaBlend" },
+    @{ id="vfx_megumi_mahoraga_wheel";   raw="vfx_megumi_mahoraga_wheel_raw.jpg";   cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_yuta_rika_aura";          raw="vfx_yuta_rika_aura_raw.jpg";          cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_yuta_cursed_speech";      raw="vfx_yuta_cursed_speech_raw.jpg";      cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_yuta_katana_arc";         raw="vfx_yuta_katana_arc_raw.jpg";         cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_yuta_love_beam";          raw="vfx_yuta_love_beam_raw.jpg";          cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_kurapika_emperor_aura";   raw="vfx_kurapika_emperor_aura_raw.jpg";   cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_kurapika_chain_jail";     raw="vfx_kurapika_chain_jail_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_kurapika_holy_chain";     raw="vfx_kurapika_holy_chain_raw.jpg";     cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_kurapika_judgment_chain"; raw="vfx_kurapika_judgment_chain_raw.jpg"; cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_netero_guanyin_hand";     raw="vfx_netero_guanyin_hand_raw.jpg";     cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_netero_clap_wave";        raw="vfx_netero_clap_wave_raw.jpg";        cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_netero_99_barrage";       raw="vfx_netero_99_barrage_raw.jpg";       cols=2; rows=2; fw=224; fh=224; fps=18; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_netero_zero_hand";        raw="vfx_netero_zero_hand_raw.jpg";        cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+
+    @{ id="vfx_zagred_storm_blades";     raw="vfx_zagred_storm_blades_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_zagred_word_reflect";     raw="vfx_zagred_word_reflect_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_zagred_trident_lance";    raw="vfx_zagred_trident_lance_raw.jpg";    cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_zagred_otherworldly_ooze";raw="vfx_zagred_otherworldly_ooze_raw.jpg";cols=1; rows=1; fw=384; fh=384; fps=6;  mode="chroma_green";    blend="AlphaBlend" }
 )
 
 $manifestEntries = @()

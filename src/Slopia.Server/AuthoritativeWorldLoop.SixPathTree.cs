@@ -654,7 +654,112 @@ public sealed partial class AuthoritativeWorldLoop
                 nextCost,
                 tree.Paths.Select(p => p.VariantId).ToList(),
                 actor.AllocatedTreeNodes.OrderBy(id => id, StringComparer.Ordinal).ToList(),
-                tree.VisibleBridgesById.Keys.OrderBy(id => id, StringComparer.Ordinal).ToList())));
+                tree.VisibleBridgesById.Keys.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+                IsAdminAccount: actor.IsAdminAccount)));
+    }
+
+    private void HandleAdminSetIndividualitiesIntent(
+        LiveActorState actor,
+        IReadOnlyList<string> requestedIds,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        // Regra de ouro: APENAS a conta admin autenticada (Darkaivos) pode trocar seus 6 caminhos!
+        if (!actor.IsAdminAccount)
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(1, "Acesso negado: apenas a conta admin pode alterar caminhos de individualidade.")));
+            return;
+        }
+
+        var distinctIds = (requestedIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id) && content.Individualities.ContainsKey(id))
+            .Distinct(StringComparer.Ordinal)
+            .Take(content.TreeRules.MaxIndividualities)
+            .ToList();
+
+        if (distinctIds.Count < content.TreeRules.MinIndividualities)
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(1, $"Selecione entre {content.TreeRules.MinIndividualities} e {content.TreeRules.MaxIndividualities} individualidades validas.")));
+            return;
+        }
+
+        // Restaura qualquer reserva de vida/mana de toggles ativos antes de remontar a árvore
+        DeactivateAllSustainedToggles(actor, content, outbox);
+
+        var newSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(actor.CharacterId, actor.VocationId, distinctIds, CurrentTick + 1);
+        if (!InitializeCharacterVocationAndTree(actor, actor.VocationId, distinctIds, newSeed, allocatedNodes: [], respecCount: actor.RespecCount))
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(1, "Nao foi possivel montar a nova arvore de caminhos.")));
+            return;
+        }
+
+        // Limpa da hotbar skills de árvore que não pertencem mais aos novos caminhos
+        for (var i = 0; i < actor.SavedHotbarSlots.Count; i++)
+        {
+            var slot = actor.SavedHotbarSlots[i];
+            if (slot.Kind == 0 && !string.IsNullOrWhiteSpace(slot.TargetId) &&
+                content.Skills.TryGetValue(slot.TargetId, out var sk) &&
+                sk.Scope == SkillScope.Tree &&
+                !actor.UnlockedTreeSkillIds.Contains(slot.TargetId))
+            {
+                actor.SavedHotbarSlots[i] = slot with { Kind = 2, TargetId = string.Empty };
+            }
+        }
+
+        EmitCharacterTreeSync(actor, content, outbox);
+        EmitCharacterAttributesSync(actor, outbox);
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList())));
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+        var names = string.Join(", ", distinctIds.Select(id => content.Glossary.Resolve(content.Individualities[id].NameKey)));
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Admin [Darkaivos]: {distinctIds.Count} caminhos atualizados ({names}).")));
+    }
+
+    private void HandleAdminPathsChatCommand(
+        LiveActorState actor,
+        string rawText,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (!actor.IsAdminAccount)
+        {
+            outbox.Add(new OutboundEnvelope(
+                actor.EntityId,
+                new SystemLogMessagePacket(1, "Acesso negado: apenas a conta admin pode usar /adminpaths.")));
+            return;
+        }
+
+        var parts = rawText.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        var arg = parts.Length > 1 ? parts[1].Trim() : "list";
+        if (string.Equals(arg, "list", StringComparison.OrdinalIgnoreCase))
+        {
+            var allIds = string.Join(", ", content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal));
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Admin caminhos disponiveis ({content.Individualities.Count}): {allIds}")));
+            return;
+        }
+
+        List<string> ids;
+        if (string.Equals(arg, "onda1", StringComparison.OrdinalIgnoreCase))
+        {
+            ids = ["ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_triade_punho", "ind_relampago_veloz", "ind_elastico_adesivo"];
+        }
+        else if (string.Equals(arg, "onda2", StringComparison.OrdinalIgnoreCase))
+        {
+            ids = ["ind_acervo_espirito", "ind_dez_sombras", "ind_rainha_espelho", "ind_correntes_escarlate", "ind_cem_palmas", "ind_verbo_abissal"];
+        }
+        else
+        {
+            ids = arg.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        }
+
+        HandleAdminSetIndividualitiesIntent(actor, ids, content, outbox);
     }
 
     private static int CountAllocatedUpgradesForSkill(LiveActorState actor, string skillId)

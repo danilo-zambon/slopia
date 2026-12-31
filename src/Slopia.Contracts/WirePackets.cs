@@ -31,6 +31,7 @@ public enum PacketOpcode : byte
     PickupGroundItemIntent = 0x1A,
     NpcShopActionIntent = 0x1B,
     InteractWorldTileIntent = 0x1C,
+    AdminSetIndividualitiesIntent = 0x1D,
 
     // Server -> Client (0x80 .. 0xFE)
     Pong = 0x80,
@@ -206,6 +207,12 @@ public sealed record RespecTreeIntentPacket() : IWirePacket
     public PacketOpcode Opcode => PacketOpcode.RespecTreeIntent;
 }
 
+public sealed record AdminSetIndividualitiesIntentPacket(
+    IReadOnlyList<string> IndividualityIds) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.AdminSetIndividualitiesIntent;
+}
+
 // --- Server -> Client Authoritative Events / Deltas ---
 
 public sealed record AccountCharacterEntry(
@@ -225,7 +232,8 @@ public sealed record CharacterTreeSyncPacket(
     int NextRespecGoldCost,
     IReadOnlyList<string> AssignedVariantIds,
     IReadOnlyList<string> AllocatedNodeOrBridgeIds,
-    IReadOnlyList<string> VisibleBridgeIds) : IWirePacket
+    IReadOnlyList<string> VisibleBridgeIds,
+    bool IsAdminAccount = false) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.CharacterTreeSync;
 }

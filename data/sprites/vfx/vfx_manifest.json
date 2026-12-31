@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-31T01:49:54Z",
-    "nanoBananaCount":  26,
-    "hdSynthCount":  0,
+    "generatedAt":  "2026-12-31T02:09:50Z",
+    "nanoBananaCount":  33,
+    "hdSynthCount":  17,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -288,6 +288,270 @@
                        "fps":  12,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_geto_curse_orb",
+                       "relativePath":  "data/sprites/vfx/vfx_geto_curse_orb.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_geto_centipede_swarm",
+                       "relativePath":  "data/sprites/vfx/vfx_geto_centipede_swarm.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_geto_curse_portal",
+                       "relativePath":  "data/sprites/vfx/vfx_geto_curse_portal.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_geto_uzumaki_spiral",
+                       "relativePath":  "data/sprites/vfx/vfx_geto_uzumaki_spiral.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_megumi_divine_dog",
+                       "relativePath":  "data/sprites/vfx/vfx_megumi_divine_dog.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_megumi_nue_lightning",
+                       "relativePath":  "data/sprites/vfx/vfx_megumi_nue_lightning.png",
+                       "frameWidth":  192,
+                       "frameHeight":  384,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_megumi_shadow_garden",
+                       "relativePath":  "data/sprites/vfx/vfx_megumi_shadow_garden.png",
+                       "frameWidth":  384,
+                       "frameHeight":  384,
+                       "frameCount":  1,
+                       "fps":  4,
+                       "blendMode":  "AlphaBlend",
+                       "keyMode":  "cosmic_backdrop",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_megumi_mahoraga_wheel",
+                       "relativePath":  "data/sprites/vfx/vfx_megumi_mahoraga_wheel.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_yuta_rika_aura",
+                       "relativePath":  "data/sprites/vfx/vfx_yuta_rika_aura.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_yuta_cursed_speech",
+                       "relativePath":  "data/sprites/vfx/vfx_yuta_cursed_speech.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_yuta_katana_arc",
+                       "relativePath":  "data/sprites/vfx/vfx_yuta_katana_arc.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_yuta_love_beam",
+                       "relativePath":  "data/sprites/vfx/vfx_yuta_love_beam.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_kurapika_emperor_aura",
+                       "relativePath":  "data/sprites/vfx/vfx_kurapika_emperor_aura.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_kurapika_chain_jail",
+                       "relativePath":  "data/sprites/vfx/vfx_kurapika_chain_jail.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_kurapika_holy_chain",
+                       "relativePath":  "data/sprites/vfx/vfx_kurapika_holy_chain.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_kurapika_judgment_chain",
+                       "relativePath":  "data/sprites/vfx/vfx_kurapika_judgment_chain.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_netero_guanyin_hand",
+                       "relativePath":  "data/sprites/vfx/vfx_netero_guanyin_hand.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_netero_clap_wave",
+                       "relativePath":  "data/sprites/vfx/vfx_netero_clap_wave.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_netero_99_barrage",
+                       "relativePath":  "data/sprites/vfx/vfx_netero_99_barrage.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  18,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_netero_zero_hand",
+                       "relativePath":  "data/sprites/vfx/vfx_netero_zero_hand.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_zagred_storm_blades",
+                       "relativePath":  "data/sprites/vfx/vfx_zagred_storm_blades.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_zagred_word_reflect",
+                       "relativePath":  "data/sprites/vfx/vfx_zagred_word_reflect.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_zagred_trident_lance",
+                       "relativePath":  "data/sprites/vfx/vfx_zagred_trident_lance.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_zagred_otherworldly_ooze",
+                       "relativePath":  "data/sprites/vfx/vfx_zagred_otherworldly_ooze.png",
+                       "frameWidth":  384,
+                       "frameHeight":  384,
+                       "frameCount":  1,
+                       "fps":  6,
+                       "blendMode":  "AlphaBlend",
+                       "keyMode":  "chroma_green",
                        "source":  "NanoBanana_Offline_Anime2DHD"
                    }
                ]

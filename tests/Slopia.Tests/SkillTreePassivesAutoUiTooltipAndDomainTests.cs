@@ -46,13 +46,21 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
             Assert.Equal(granted.Count, granted.Distinct(StringComparer.Ordinal).Count());
         }
 
-        // 2. Nenhuma árvore montada de 6 caminhos pode repetir qualquer skill entre seus caminhos
-        var inds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        // 2. Nenhuma árvore montada de 6 caminhos sorteados aleatoriamente pode repetir qualquer skill entre seus caminhos
+        var allInds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var vocs = content.Vocations.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         var rng = new DeterministicRng(0xD3D0F10AUL);
 
         for (var i = 0; i < 40; i++)
         {
+            var pool = allInds.ToList();
+            var inds = new List<string>(content.TreeRules.MaxIndividualities);
+            for (var k = 0; k < content.TreeRules.MaxIndividualities && pool.Count > 0; k++)
+            {
+                var idx = rng.NextInt(0, pool.Count);
+                inds.Add(pool[idx]);
+                pool.RemoveAt(idx);
+            }
             var voc = vocs[rng.NextInt(0, vocs.Count)];
             var seed = SixPathTreeEngine.DeriveDeterministicTreeSeed($"no_dup_{i}", voc, inds);
             var tree = SixPathTreeEngine.AssembleCharacterTree(voc, inds, seed, content);
@@ -63,8 +71,8 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
                 .Select(n => n.GrantedSkillId!)
                 .ToList();
 
-            Assert.Equal(22, allGranted.Count);
-            Assert.Equal(22, allGranted.Distinct(StringComparer.Ordinal).Count());
+            Assert.True(allGranted.Count >= 18, $"Esperado >= 18 skills nos 6 caminhos sorteados, obtido {allGranted.Count}.");
+            Assert.Equal(allGranted.Count, allGranted.Distinct(StringComparer.Ordinal).Count());
 
             // Cliente e servidor devem resolver exatamente as mesmas skills deduplicadas
             var clientVariants = SixPathTreeEngine.ResolveDeduplicatedVariantsForSync(
@@ -178,7 +186,11 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
 
         // Simulação 20 Hz no servidor: desbloquear skill passiva OnDamageTaken (devolve dano) e OnKill (dano em volta ao matar)
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content), rngSeed: 2026);
-        var inds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var inds = new[] { baseVariant.IndividualityId }
+            .Concat(content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .Take(content.TreeRules.MaxIndividualities)
+            .ToList();
         var hero = new LiveActorState
         {
             EntityId = 100,

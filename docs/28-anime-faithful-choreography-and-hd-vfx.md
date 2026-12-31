@@ -1,6 +1,6 @@
-# 28 — Coreografia Multi-Fase Fiel aos Animes, VFX 2D HD (Nano Banana) & Catálogo Limpo Wave 1
+# 28 — Coreografia Multi-Fase Fiel aos Animes, VFX 2D HD (Nano Banana) & Catálogo Wave 1 + Wave 2
 
-> **Status:** Implementado, auditado (`SchemaErrors=0 | IpLeaks=0`) e empacotado em `data/bundles/world_v1.pak`.
+> **Status:** Implementado, auditado (`SchemaErrors=0 | IpLeaks=0 | SkillsAudited=52 | Simulated=52/52 | Approved=True`) e empacotado em `data/bundles/world_v1.pak`.
 
 ---
 
@@ -46,9 +46,23 @@ Todos os textos públicos ficam em `data/i18n/pt-BR.json` com **0 vazamentos de 
 
 ## 3. Pipeline Offline de VFX 2D HD (`data/sprites/vfx/`)
 
-- Manifesto: `data/sprites/vfx/vfx_manifest.json` (26 folhas PNG RGBA 32-bit em `192px–384px`, 4–8 quadros horizontais por efeito).
+- Manifesto: `data/sprites/vfx/vfx_manifest.json` (50 folhas PNG RGBA 32-bit em `192px–384px`, 4–8 quadros horizontais por efeito — **33 Nano Banana + 17 HD 2D RGBA Synth** aguardando upgrade na próxima janela de cota do Nano Banana).
 - Processador: `tools/vfx-pipeline/process_vfx_sheets.ps1` (C# `System.Drawing` `LockBits`, sem dependências externas pagas):
   - Converte os brutos gerados pelo **Nano Banana** arquivados em `data/sprites/vfx/raw/` (remoção de fundo preto/chroma-green → canal alpha luminoso limpo + centralização por quadro).
-  - **100% da Wave 1 concluída no Nano Banana (`26/26`, `HdAnimeSynth=0`)** — todos os 26 brutos preservados em `data/sprites/vfx/raw/` e processados com alpha limpo e centralização automática em `data/sprites/vfx/`.
-- Gerador do Catálogo Wave 1: `tools/vfx-pipeline/build_wave1_clean_catalog.ps1`.
-- Migração automática de contas legadas: `TcpRealtimeServer.cs` migra personagens antigos no SQLite para as 6 Individualidades da Wave 1 e limpa automaticamente skills legadas removidas da hotbar salva.
+  - **Wave 1 (`26/26` Nano Banana)** + **Wave 2 (`7/24` assinaturas Nano Banana + `17/24` folhas HD 2D RGBA dedicadas)** processadas em `data/sprites/vfx/`.
+- Geradores de Catálogo: `tools/vfx-pipeline/build_wave1_clean_catalog.ps1` e `tools/vfx-pipeline/build_wave2_catalog.ps1`.
+- Migração automática de contas legadas: `TcpRealtimeServer.cs` sorteia deterministicamente **6 de 12 Individualidades** na criação de personagem ou fallback, mantendo o limite fixo de 6 caminhos para jogadores normais.
+
+---
+
+## 4. Expansão Wave 2 (6 Novas Individualidades / 24 Skills Ultra-Fiéis + Painel Admin `Darkaivos`)
+
+- **Total atual no jogo:** **12 Individualidades / 46 Skills de Jogador + 6 Skills Internas de Monstros = 52 Skills** (`138` nós curados `Skill → Melhoria Tier-1 → Sub-melhoria Tier-2` + `24` pontes semânticas), com **0 vazamentos de IP** em `data/i18n/pt-BR.json` e nomes originais exclusivamente no overlay local gitignored (`data/i18n/pt-BR.local.json`).
+- **6 Novos Passos Coreográficos (`ChoreographyStepKind 20..25`):** `AbsorbCurseOrb` (acervo de cargas), `ConsumeStockpileSpiralBeam` (fusão de invocações + cargas escalando o feixe espiral), `AdaptiveGuardianSummon` (invocações físicas + guardião com Roda Dourada reduzindo dano recebido em `15%/carga` até `60%`), `SonicCommandFreeze` (cone sônico paralisante), `ReflectiveWordBarrier` (barreira reflexiva que devolve `115%` do golpe + repulsão) e `DrainAllEnergySolarBeam` (drena toda a energia restante para escalar o feixe solar + exaustão), além de `BypassesShields`, `HealSelfPotency`, `CleanseDebuffs` (utilizável mesmo sob stun/root para purificar CC) e auras periódicas de dreno/roubo de vida em toggles (`PeriodicDrainAuraRadiusSqm`).
+- **3 Novas Ativas Passivas (Ligar/Desligar) na Wave 2:**
+  - `escarlate_tempo_imperador`: reserva `15%` da Vida Máxima (restaurada ao desligar) + dreno crescente `12 → 32 HP/s` (piso `25 HP`) concedendo `+45%` em todas as skills `escarlate_*`.
+  - `abissal_massa_devoradora`: dreno crescente `10 → 26 Fluxo/s` mantendo miasma roxo com olhos (`AlphaBlend` sob o conjurador em raio 4) que desacelera e drena HP + Mana a cada `0,5s` com roubo de vida.
+  - `espelho_manifestacao_guardia`: dreno crescente `10 → 24 Fluxo/s` concedendo `+35%` dano, `+15%` velocidade e `+45%` no `espelho_raio_puro`.
+- **Regra dos 6 Caminhos & Conta Admin Exclusiva `Darkaivos`:**
+  - Jogadores normais sempre recebem **6 caminhos sorteados aleatoriamente** dentre as 12 Individualidades sem escolha livre.
+  - Somente a conta autenticada com login **`Darkaivos`** (`IsAdminAccount` verificado autoritativamente no servidor em `TcpRealtimeServer.cs` e `AuthoritativeWorldLoop.SixPathTree.cs`) recebe acesso ao pacote `AdminSetIndividualitiesIntentPacket (0x1D)`, ao comando `/adminpaths [onda1|onda2|list|id1,...]` e ao botão **`ADMIN: 6 CAMINHOS`** dentro da Skill Tree (`SkillTreeModalController.cs`). Qualquer outra conta recebe `Acesso negado`.

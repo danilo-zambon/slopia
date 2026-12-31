@@ -27,6 +27,27 @@ public static class CinematicAnimeVfxRenderer
         int tilePx,
         double animNowSec)
     {
+        // 0. Auras de solo com AlphaBlend (ex.: Massa Devoradora do Submundo — miasma roxo com olhos sob o conjurador!)
+        foreach (var (entId, aura) in hud.ActorAuras)
+        {
+            if (!aura.ActiveAuraAssetIds.Contains("vfx_zagred_otherworldly_ooze"))
+                continue;
+            if (!hud.Entities.TryGetValue(entId, out var ent) || ent.LogicalPos.Z != selfZ)
+                continue;
+            if (sprites.GetAnimeVfxSheet("vfx_zagred_otherworldly_ooze") is not { } oozeSheet)
+                continue;
+
+            var cx = (ent.RenderPos.X * tilePx) - camLeftPx + (tilePx * 0.5f);
+            var cy = (ent.RenderPos.Y * tilePx) - camTopPx + (tilePx * 0.5f);
+            var radPx = 4.2f * tilePx;
+            if (cx + radPx < 0 || cy + radPx < 0 || cx - radPx > mapW || cy - radPx > mapH)
+                continue;
+
+            var pulse = 0.88f + (0.12f * MathF.Sin((float)animNowSec * 5.0f));
+            var rot = (float)(animNowSec * 0.35);
+            DrawLoopingSheetAtCenter(sb, oozeSheet, cx, cy, radPx * 2.0f, animNowSec, Color.White * (0.90f * pulse), rot);
+        }
+
         if (hud.ActiveDomains.Count == 0)
             return;
 
@@ -195,6 +216,8 @@ public static class CinematicAnimeVfxRenderer
             {
                 if (assetId == "vfx_infinity_dome" && aura.HasInfinityBarrier)
                     continue;
+                if (assetId == "vfx_zagred_otherworldly_ooze")
+                    continue;
                 if (sprites.GetAnimeVfxSheet(assetId) is { } aSheet)
                     DrawLoopingSheetAtCenter(sb, aSheet, cx, cy, tilePx * 2.35f, animNowSec, Color.White * 0.88f, 0f);
             }
@@ -223,14 +246,16 @@ public static class CinematicAnimeVfxRenderer
 
             var p0 = new Vector2((src.RenderPos.X * tilePx) - camLeftPx + (tilePx * 0.5f), (src.RenderPos.Y * tilePx) - camTopPx + (tilePx * 0.5f));
             var p1 = new Vector2((endTilePos.X * tilePx) - camLeftPx + (tilePx * 0.5f), (endTilePos.Y * tilePx) - camTopPx + (tilePx * 0.5f));
-            var col = NpcShopModalController.ParseHexColor(tether.ColorHex, new Color(244, 114, 182));
+            var isGoldenChain = string.Equals(tether.StyleKind, "golden_chain", StringComparison.OrdinalIgnoreCase);
+            var col = NpcShopModalController.ParseHexColor(tether.ColorHex, isGoldenChain ? new Color(250, 204, 21) : new Color(244, 114, 182));
 
             DrawElasticTetherStrand(sb, sprites, p0, p1, col, animNowSec);
 
-            if (sprites.GetAnimeVfxSheet("vfx_bungee_gum_node") is { } nodeSheet)
+            var nodeAsset = isGoldenChain ? "vfx_kurapika_chain_jail" : "vfx_bungee_gum_node";
+            if (sprites.GetAnimeVfxSheet(nodeAsset) is { } nodeSheet)
             {
                 DrawLoopingSheetAtCenter(sb, nodeSheet, p0.X, p0.Y, tilePx * 1.25f, animNowSec, col * 0.9f, 0f);
-                DrawLoopingSheetAtCenter(sb, nodeSheet, p1.X, p1.Y, tilePx * 1.55f, animNowSec, col, 0f);
+                DrawLoopingSheetAtCenter(sb, nodeSheet, p1.X, p1.Y, tilePx * (isGoldenChain ? 2.0f : 1.55f), animNowSec, col, 0f);
             }
         }
 

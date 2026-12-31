@@ -21,6 +21,11 @@ public sealed partial class LiveActorState
     public ulong ActivePersistentAuraUntilTick { get; set; }
     public string? GodspeedCounterVfxAssetId { get; set; }
     public Dictionary<string, ActiveSustainedToggleState> ActiveSustainedToggles { get; } = new(StringComparer.Ordinal);
+    public bool IsAdminAccount { get; set; }
+    public int CurseStockpileStacks { get; set; }
+    public ulong ReflectiveWordBarrierUntilTick { get; set; }
+    public bool IsAdaptiveGuardianSummon { get; set; }
+    public int GuardianAdaptationStacks { get; set; }
 }
 
 public sealed class ActiveSustainedToggleState
@@ -31,6 +36,7 @@ public sealed class ActiveSustainedToggleState
     public AnimePersistentAuraSpec? AuraSpec { get; init; }
     public required ulong ActivatedAtTick { get; init; }
     public required ulong NextUpkeepTick { get; set; }
+    public ulong NextPeriodicAuraTick { get; set; }
     public int ReservedMaxHpApplied { get; set; }
     public int ReservedMaxResourceApplied { get; set; }
     public bool GrantsInfinityBarrier { get; init; }
@@ -154,6 +160,7 @@ public sealed partial class AuthoritativeWorldLoop
     public IReadOnlyList<ActiveAnimeMovingOrb> ActiveAnimeMovingOrbs => _animeMovingOrbs;
     public IReadOnlyList<ActiveAnimeDomainState> ActiveAnimeDomains => _animeDomains;
     public IReadOnlyList<ActiveAnimeTetherState> ActiveAnimeTethers => _animeTethers;
+    public IReadOnlyList<LiveActorState> GetActorsSnapshot() { lock (_worldGate) return [.. _actors.Values]; }
 
     /// <summary>
     /// Inicia canalização real (castTimeMs > 0) para skills com coreografia de anime antes de disparar o efeito.
@@ -323,6 +330,7 @@ public sealed partial class AuthoritativeWorldLoop
             AuraSpec = aura,
             ActivatedAtTick = CurrentTick,
             NextUpkeepTick = CurrentTick + SimClock.TickRateHz, // 1º dreno após 1.0s
+            NextPeriodicAuraTick = CurrentTick + 10, // 1º pulso de aura de dreno após 0.5s
             ReservedMaxHpApplied = appliedHpReserve,
             ReservedMaxResourceApplied = appliedMpReserve,
             GrantsInfinityBarrier = grantsInf,
@@ -516,6 +524,70 @@ public sealed partial class AuthoritativeWorldLoop
 
         foreach (var st in actor.ActiveSustainedToggles.Values)
         {
+            // Aura periódica de dreno ao redor do conjurador (ex.: Massa Devoradora do Submundo — Zagred)
+            if (st.Spec.PeriodicDrainAuraRadiusSqm > 0 && CurrentTick >= st.NextPeriodicAuraTick)
+            {
+                st.NextPeriodicAuraTick = CurrentTick + 10; // a cada 0.5s (10 ticks)
+                if (_grid.GetEntity(actor.EntityId) is { } auraBody && !_grid.IsProtectionZone(auraBody.Position))
+                {
+                    var auraTiles = ActiveSpatialDomain.GetCircularAreaTiles(auraBody.Position, Math.Clamp(st.Spec.PeriodicDrainAuraRadiusSqm, 1, 6));
+                    var auraVictims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, auraTiles, isOffensive: true, auraVictims);
+                    var auraDmg = ComputeChoreoDamage(actor, Math.Max(0.25, st.Spec.PeriodicDrainAuraPotency));
+                    var totalHeal = 0;
+                    var totalManaGain = 0;
+                    foreach (var v in auraVictims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, auraDmg, DamageElement.Astral, outbox, allowParry: false);
+                        if (v.Hp > 0 && !v.IsTrainingDummy && !v.IsNpc)
+                        {
+                            v.ActiveSpeedEffectMultiplier = Math.Min(v.ActiveSpeedEffectMultiplier, 0.65);
+                            v.ActiveSpeedEffectUntilTick = Math.Max(v.ActiveSpeedEffectUntilTick, CurrentTick + 16);
+                        }
+                        if (st.Spec.PeriodicDrainAuraManaSteal > 0 && v.PrimaryResource > 0)
+                        {
+                            var stolen = Math.Min(v.PrimaryResource, st.Spec.PeriodicDrainAuraManaSteal);
+                            v.PrimaryResource -= stolen;
+                            totalManaGain += Math.Max(1, stolen / 2);
+                        }
+                        if (st.Spec.PeriodicDrainAuraLifestealRatio > 0)
+                            totalHeal += Math.Max(1, (int)Math.Round(auraDmg * st.Spec.PeriodicDrainAuraLifestealRatio));
+                    }
+                    if (totalHeal > 0 && actor.Hp < actor.MaxHp)
+                    {
+                        var actualHeal = Math.Min(totalHeal, actor.MaxHp - actor.Hp);
+                        actor.Hp += actualHeal;
+                        vitalsDirty = true;
+                        BroadcastToAoiPlayers(
+                            auraBody.Position,
+                            new CombatHitEventPacket(actor.EntityId, actor.EntityId, auraBody.Position, actualHeal, IsHeal: true, IsCritical: false, (byte)DamageElement.Astral, actor.Hp, actor.MaxHp),
+                            outbox);
+                    }
+                    if (totalManaGain > 0 && actor.PrimaryResource < actor.MaxPrimaryResource)
+                    {
+                        actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + totalManaGain);
+                        vitalsDirty = true;
+                    }
+                    if (!string.IsNullOrWhiteSpace(st.AuraAssetId))
+                    {
+                        BroadcastToAoiPlayers(
+                            auraBody.Position,
+                            new SkillCinematicVfxPacket(
+                                st.SkillId,
+                                st.AuraAssetId,
+                                null,
+                                VfxAnchorMode.CenterpieceWorld,
+                                st.Spec.RendersGroundBackdrop ? VfxBlendMode.AlphaBlend : VfxBlendMode.Additive,
+                                auraBody.Position,
+                                auraBody.Position,
+                                actor.EntityId,
+                                st.Spec.AuraWorldScaleTiles,
+                                12),
+                            outbox);
+                    }
+                }
+            }
+
             if (CurrentTick < st.NextUpkeepTick)
                 continue;
 
@@ -577,6 +649,24 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    private static double GetActiveSustainedEmpowerBonus(LiveActorState actor, string skillId)
+    {
+        if (actor.ActiveSustainedToggles.Count == 0 || string.IsNullOrWhiteSpace(skillId))
+            return 1.0;
+
+        var bonus = 0.0;
+        foreach (var st in actor.ActiveSustainedToggles.Values)
+        {
+            if (st.Spec.EmpowerSkillTagBonus > 0 &&
+                !string.IsNullOrWhiteSpace(st.Spec.EmpowerSkillIdPrefix) &&
+                skillId.StartsWith(st.Spec.EmpowerSkillIdPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                bonus += st.Spec.EmpowerSkillTagBonus;
+            }
+        }
+        return 1.0 + bonus;
+    }
+
     /// <summary>
     /// Executa todos os passos coreográficos de anime quando a skill (instantânea ou pós-canalização) dispara.
     /// </summary>
@@ -596,6 +686,8 @@ public sealed partial class AuthoritativeWorldLoop
         var ch = skill.Choreography;
         if (ch is null)
             return;
+
+        potencyAmplifier *= GetActiveSustainedEmpowerBonus(actor, skill.Id);
 
         // 1. Ativa aura persistente / forma / estado (Infinito, Godspeed, Zona, Voto Absoluto)
         if (ch.PersistentAura is { } aura)
@@ -629,6 +721,36 @@ public sealed partial class AuthoritativeWorldLoop
                         step.CameraShakePx,
                         step.CameraShakeDurationMs),
                     outbox);
+            }
+
+            if (step.HealSelfPotency > 0 && actor.Hp > 0)
+            {
+                var healAmt = Math.Max(15, (int)Math.Round(actor.MaxHp * 0.14 * step.HealSelfPotency * potencyAmplifier));
+                var restored = Math.Min(healAmt, Math.Max(0, actor.MaxHp - actor.Hp));
+                if (restored > 0)
+                {
+                    actor.Hp += restored;
+                    BroadcastToAoiPlayers(
+                        casterBody.Position,
+                        new CombatHitEventPacket(actor.EntityId, actor.EntityId, casterBody.Position, restored, IsHeal: true, IsCritical: false, (byte)step.Element, actor.Hp, actor.MaxHp),
+                        outbox);
+                }
+                if (step.CleanseDebuffs)
+                {
+                    actor.MovementLockedUntilTick = 0;
+                    if (actor.ActiveSpeedEffectMultiplier < 1.0)
+                    {
+                        actor.ActiveSpeedEffectMultiplier = 1.0;
+                        actor.ActiveSpeedEffectUntilTick = 0;
+                    }
+                    actor.ActiveDots.Clear();
+                }
+                if (IsHumanPlayer(actor))
+                {
+                    outbox.Add(new OutboundEnvelope(
+                        actor.EntityId,
+                        new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+                }
             }
 
             switch (step.Kind)
@@ -724,6 +846,16 @@ public sealed partial class AuthoritativeWorldLoop
                     {
                         foreach (var tile in affectedTiles)
                             DestroyTemporaryWallAtTile(tile, outbox);
+                    }
+                    if (step.BypassesShields && step.PotencyMultiplier > 0)
+                    {
+                        var pierceDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                        foreach (var v in hitTargets.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                        {
+                            ApplyDamage(actor, v, pierceDmg, step.Element, outbox, allowParry: false, bypassShieldsOverride: true);
+                            if (step.KnockbackSqm > 0 && v.Hp > 0)
+                                PushAwayFromCenter(v, casterBody.Position, step.KnockbackSqm, outbox);
+                        }
                     }
                     var endTile = affectedTiles.Count > 0 ? affectedTiles[^1] : new TileCoord(casterBody.Position.X + fdx * 3, casterBody.Position.Y + fdy * 3, casterBody.Position.Z);
                     EmitCinematicVfx(skill.Id, step, casterBody.Position, endTile, 0, SimClock.MsToTicks(Math.Max(250, step.DurationMs)), rotRad, outbox);
@@ -1029,6 +1161,213 @@ public sealed partial class AuthoritativeWorldLoop
                     EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, 0, durTicks, 0f, outbox);
                     break;
                 }
+
+                case ChoreographyStepKind.AbsorbCurseOrb:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    var fxTile = target is not null ? (_grid.GetEntity(target.EntityId)?.Position ?? targetTile) : targetTile;
+                    EmitCinematicVfx(skill.Id, step, fxTile, casterBody.Position, target?.EntityId ?? actor.EntityId, SimClock.MsToTicks(Math.Max(400, step.DurationMs)), rotRad, outbox);
+                    if (target is not null && target.Hp > 0)
+                    {
+                        var lowHpExec = target.MaxHp > 0 && (target.Hp * 100L) <= (target.MaxHp * 35L);
+                        var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * (lowHpExec ? 1.55 : 1.0));
+                        ApplyDamage(actor, target, dmg, step.Element, outbox);
+                        var gain = (target.Hp <= 0 || lowHpExec) ? 3 : 1;
+                        actor.CurseStockpileStacks = Math.Min(10, actor.CurseStockpileStacks + gain);
+                        actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + (gain * 12));
+                        if (IsHumanPlayer(actor))
+                        {
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Acervo Espiritual: +{gain} carga(s) ({actor.CurseStockpileStacks}/10).")));
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+                        }
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.ConsumeStockpileSpiralBeam:
+                {
+                    // Uzumaki: consome todas as invocações ativas do conjurador + cargas do acervo para escalar o feixe espiral!
+                    var ownedSummons = _actors.Values.Where(a => a.IsSummon && a.OwnerEntityId == actor.EntityId && a.Hp > 0).ToList();
+                    var consumedSummons = ownedSummons.Count;
+                    foreach (var sum in ownedSummons)
+                        DespawnActor(sum.EntityId, outbox);
+
+                    var consumedStacks = actor.CurseStockpileStacks;
+                    actor.CurseStockpileStacks = 0;
+                    var totalFuel = consumedSummons + consumedStacks;
+                    var scaleBonus = 1.0 + Math.Min(2.5, totalFuel * 0.25);
+
+                    var dist = Math.Clamp(step.DistanceSqm, 4, 10);
+                    var dirX = Math.Sign(aimDx);
+                    var dirY = Math.Sign(aimDy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (fdx, fdy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (0, 1);
+
+                    var beamTiles = new List<TileCoord>();
+                    for (var s = 1; s <= dist; s++)
+                    {
+                        var center = new TileCoord(casterBody.Position.X + (dirX * s), casterBody.Position.Y + (dirY * s), casterBody.Position.Z);
+                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, Math.Clamp(step.RadiusSqm, 1, 2)))
+                        {
+                            if (!beamTiles.Contains(bt))
+                                beamTiles.Add(bt);
+                        }
+                    }
+                    var beamEnd = new TileCoord(casterBody.Position.X + (dirX * dist), casterBody.Position.Y + (dirY * dist), casterBody.Position.Z);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(600, step.DurationMs)), rotRad, outbox);
+
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, beamTiles, isOffensive: true, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * scaleBonus);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox, allowParry: false, bypassShieldsOverride: step.BypassesShields);
+                        if (step.KnockbackSqm > 0 && v.Hp > 0)
+                            DisplaceEntityWithWallSlamCheck(v, (dirX, dirY), step.KnockbackSqm, outbox);
+                    }
+                    if (IsHumanPlayer(actor) && totalFuel > 0)
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} espirito(s) fundido(s) ({scaleBonus:0.00}x dano)!")));
+                    break;
+                }
+
+                case ChoreographyStepKind.AdaptiveGuardianSummon:
+                {
+                    var count = Math.Clamp(step.SummonCount, 1, 5);
+                    var durTicks = SimClock.MsToTicks(Math.Max(6000, step.DurationMs));
+                    var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 5
+                        ? targetTile
+                        : casterBody.Position;
+                    for (var si = 0; si < count; si++)
+                    {
+                        var summonId = AllocateEntityId();
+                        var hpScale = step.AdaptiveGuardian ? 1.45 : (count > 1 ? 0.42 : 0.72);
+                        var atkScale = step.AdaptiveGuardian ? 0.95 : (count > 1 ? 0.45 : 0.72);
+                        var sum = new LiveActorState
+                        {
+                            EntityId = summonId,
+                            CharacterId = $"sum_{summonId}",
+                            Name = !string.IsNullOrWhiteSpace(step.SummonName) ? step.SummonName : content.Glossary.Resolve(skill.NameKey),
+                            IsMonster = actor.IsMonster,
+                            IsSummon = true,
+                            IsAdaptiveGuardianSummon = step.AdaptiveGuardian,
+                            OwnerEntityId = actor.EntityId,
+                            SummonExpiresAtTick = CurrentTick + durTicks,
+                            OutfitId = step.SummonOutfitId > 0 ? step.SummonOutfitId : (ushort)67,
+                            Hp = Math.Max(80, (int)Math.Round(actor.MaxHp * hpScale)),
+                            MaxHp = Math.Max(80, (int)Math.Round(actor.MaxHp * hpScale)),
+                            BaseAttackPower = Math.Max(14, (int)Math.Round(actor.BaseAttackPower * Math.Max(0.4, step.PotencyMultiplier) * atkScale)),
+                            BaseDefense = step.AdaptiveGuardian ? Math.Max(18, actor.BaseDefense + 10) : Math.Max(8, actor.BaseDefense / 2),
+                            AutoAttackIntervalTicks = step.AdaptiveGuardian ? (ushort)18 : (ushort)22
+                        };
+                        var offset = new TileCoord(spawnOrigin.X + (si % 2 == 0 ? 1 : -1), spawnOrigin.Y + (si / 2), spawnOrigin.Z);
+                        TrySpawnActor(sum, offset, baseStepTicks: 4, outbox);
+                    }
+                    EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, SimClock.MsToTicks(Math.Max(500, Math.Min(1400, step.DurationMs))), 0f, outbox);
+                    if (step.PotencyMultiplier > 0 && step.RadiusSqm > 0)
+                    {
+                        var burstTiles = ActiveSpatialDomain.GetCircularAreaTiles(spawnOrigin, Math.Clamp(step.RadiusSqm, 1, 4));
+                        var victims = new List<LiveActorState>();
+                        CollectTargetsInTiles(actor, burstTiles, isOffensive: true, victims);
+                        var burstDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * 0.70);
+                        foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                        {
+                            ApplyDamage(actor, v, burstDmg, step.Element, outbox);
+                            if (step.StunDurationMs > 0 && v.Hp > 0)
+                                ApplyAnimeStun(v, step.StunDurationMs);
+                        }
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.SonicCommandFreeze:
+                {
+                    var coneTiles = affectedTiles.Count > 0
+                        ? affectedTiles
+                        : ActiveSpatialDomain.GetCircularAreaTiles(targetTile, Math.Clamp(step.RadiusSqm, 1, 4));
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, coneTiles, isOffensive: true, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox, allowParry: false);
+                        if (v.Hp > 0)
+                            ApplyAnimeStun(v, Math.Max(800, step.StunDurationMs));
+                    }
+                    var endTile = coneTiles.Count > 0 ? coneTiles[^1] : targetTile;
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, endTile, actor.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.ReflectiveWordBarrier:
+                {
+                    var durTicks = SimClock.MsToTicks(Math.Max(1500, step.DurationMs));
+                    actor.ReflectiveWordBarrierUntilTick = Math.Max(actor.ReflectiveWordBarrierUntilTick, CurrentTick + durTicks);
+                    actor.ActivePersistentAuraAssetId = step.VfxAssetId ?? "vfx_zagred_word_reflect";
+                    actor.ActivePersistentAuraUntilTick = Math.Max(actor.ActivePersistentAuraUntilTick, CurrentTick + durTicks);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, Math.Min(durTicks, (ushort)20), 0f, outbox);
+                    if (step.RadiusSqm > 0)
+                    {
+                        var ring = ActiveSpatialDomain.GetCircularAreaTiles(casterBody.Position, Math.Clamp(step.RadiusSqm, 1, 4));
+                        var victims = new List<LiveActorState>();
+                        CollectTargetsInTiles(actor, ring, isOffensive: true, victims);
+                        var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                        foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                        {
+                            ApplyDamage(actor, v, dmg, step.Element, outbox);
+                            if (step.KnockbackSqm > 0 && v.Hp > 0)
+                                PushAwayFromCenter(v, casterBody.Position, step.KnockbackSqm, outbox);
+                        }
+                    }
+                    BroadcastActorAuraAndChannelState(actor, casterBody.Position, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.DrainAllEnergySolarBeam:
+                {
+                    // Mao Zero (Netero): drena TODA a energia restante para disparar o feixe solar supremo!
+                    var drainedEnergy = Math.Max(0, actor.PrimaryResource);
+                    actor.PrimaryResource = 0;
+                    var energyScale = 1.0 + Math.Min(2.2, drainedEnergy / 90.0);
+
+                    var dist = Math.Clamp(step.DistanceSqm, 5, 11);
+                    var dirX = Math.Sign(aimDx);
+                    var dirY = Math.Sign(aimDy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (fdx, fdy);
+                    if (dirX == 0 && dirY == 0) (dirX, dirY) = (0, 1);
+
+                    var beamTiles = new List<TileCoord>();
+                    for (var s = 1; s <= dist; s++)
+                    {
+                        var center = new TileCoord(casterBody.Position.X + (dirX * s), casterBody.Position.Y + (dirY * s), casterBody.Position.Z);
+                        foreach (var bt in ActiveSpatialDomain.GetCircularAreaTiles(center, Math.Clamp(step.RadiusSqm, 1, 2)))
+                        {
+                            if (!beamTiles.Contains(bt))
+                                beamTiles.Add(bt);
+                        }
+                    }
+                    var beamEnd = new TileCoord(casterBody.Position.X + (dirX * dist), casterBody.Position.Y + (dirY * dist), casterBody.Position.Z);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, beamEnd, 0, SimClock.MsToTicks(Math.Max(700, step.DurationMs)), rotRad, outbox);
+
+                    var victims = new List<LiveActorState>();
+                    CollectTargetsInTiles(actor, beamTiles, isOffensive: true, victims);
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * energyScale);
+                    foreach (var v in victims.Where(t => t.EntityId != actor.EntityId && t.Hp > 0))
+                    {
+                        ApplyDamage(actor, v, dmg, step.Element, outbox, allowParry: false, bypassShieldsOverride: true);
+                        if (step.KnockbackSqm > 0 && v.Hp > 0)
+                            DisplaceEntityWithWallSlamCheck(v, (dirX, dirY), step.KnockbackSqm, outbox);
+                    }
+
+                    // Exaustão pós-disparo (fiel ao anime)
+                    actor.ActiveSpeedEffectMultiplier = 0.55;
+                    actor.ActiveSpeedEffectUntilTick = CurrentTick + SimClock.MsToTicks(2500);
+                    if (IsHumanPlayer(actor))
+                    {
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Luz Absoluta: {drainedEnergy} energia drenada ({energyScale:0.00}x potencia)!")));
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+                    }
+                    break;
+                }
             }
         }
     }
@@ -1330,6 +1669,15 @@ public sealed partial class AuthoritativeWorldLoop
                     // Vazio Ilimitado: paralisia sensorial absoluta contínua dentro do domínio!
                     v.MovementLockedUntilTick = Math.Max(v.MovementLockedUntilTick, CurrentTick + 14);
                 }
+                else if (string.Equals(dom.Spec.DomainThemeId, "ChimeraShadowGarden", StringComparison.Ordinal))
+                {
+                    // Jardim de Sombras (Megumi): desacelera inimigos no pântano de sombras!
+                    if (!v.IsTrainingDummy && !v.IsNpc)
+                    {
+                        v.ActiveSpeedEffectMultiplier = Math.Min(v.ActiveSpeedEffectMultiplier, 0.60);
+                        v.ActiveSpeedEffectUntilTick = Math.Max(v.ActiveSpeedEffectUntilTick, CurrentTick + 20);
+                    }
+                }
 
                 ApplyDamage(owner, v, tickDmg, dom.Spec.TickElement, outbox, allowParry: false, isDomainSureHit: true);
 
@@ -1410,13 +1758,17 @@ public sealed partial class AuthoritativeWorldLoop
     }
 
     /// <summary>
-    /// Interceptação da Barreira do Infinito (Gojo) e Contra-Ataque Automático do Redemoinho (Killua Godspeed)
-    /// chamado antes do dano em ApplyDamage! Retorna true se o ataque foi completamente bloqueado pelo Infinito.
+    /// Interceptação da Barreira do Infinito (Gojo), Decreto Reflexivo (Zagred), Adaptação (Mahoraga)
+    /// e Contra-Ataque Automático do Redemoinho (Killua Godspeed) chamado antes do dano em ApplyDamage!
+    /// Retorna true se o ataque foi completamente bloqueado ou refletido.
     /// </summary>
     private bool TryHandleAnimeDefenseHooks(
         LiveActorState attacker,
         LiveActorState defender,
+        int incomingRawDamage,
+        DamageElement element,
         bool isDomainSureHit,
+        bool allowReflect,
         List<OutboundEnvelope> outbox)
     {
         // 1. Barreira Assintótica (Infinito): para qualquer ataque não-domínio antes do contato!
@@ -1431,6 +1783,59 @@ public sealed partial class AuthoritativeWorldLoop
                     outbox);
             }
             return true;
+        }
+
+        // 1B. Decreto "Retorne!" (Zagred): reflete o golpe de volta no atacante e o repele!
+        if (allowReflect && !isDomainSureHit && attacker.EntityId != defender.EntityId && CurrentTick < defender.ReflectiveWordBarrierUntilTick)
+        {
+            if (_grid.GetEntity(defender.EntityId) is { } rBody)
+            {
+                BroadcastToAoiPlayers(
+                    rBody.Position,
+                    new SkillCinematicVfxPacket(
+                        "abissal_decreto_retorne",
+                        "vfx_zagred_word_reflect",
+                        null,
+                        VfxAnchorMode.AttachedToActor,
+                        VfxBlendMode.Additive,
+                        rBody.Position,
+                        rBody.Position,
+                        defender.EntityId,
+                        3.0f,
+                        10),
+                    outbox);
+            }
+            if (attacker.Hp > 0 && incomingRawDamage > 0)
+            {
+                var reflectedDmg = Math.Max(10, (int)Math.Round(incomingRawDamage * 1.15));
+                ApplyDamage(defender, attacker, reflectedDmg, element, outbox, allowParry: false, allowAnimeReflect: false);
+                if (attacker.Hp > 0 && _grid.GetEntity(defender.EntityId) is { } defPos)
+                    PushAwayFromCenter(attacker, defPos.Position, 2, outbox);
+            }
+            return true;
+        }
+
+        // 1C. Roda Dourada Adaptativa (Mahoraga — Megumi): cada impacto gira a roda e aumenta resistência (15%/stack até 60%)!
+        if (defender.IsAdaptiveGuardianSummon && attacker.EntityId != defender.EntityId && defender.GuardianAdaptationStacks < 4)
+        {
+            defender.GuardianAdaptationStacks++;
+            if (_grid.GetEntity(defender.EntityId) is { } mBody)
+            {
+                BroadcastToAoiPlayers(
+                    mBody.Position,
+                    new SkillCinematicVfxPacket(
+                        "sombras_general_roda",
+                        "vfx_megumi_mahoraga_wheel",
+                        null,
+                        VfxAnchorMode.AttachedToActor,
+                        VfxBlendMode.Additive,
+                        mBody.Position,
+                        mBody.Position,
+                        defender.EntityId,
+                        3.0f,
+                        12),
+                    outbox);
+            }
         }
 
         // 2. Velocidade Relâmpago — Redemoinho Automático (Killua): contra-ataca instantaneamente quem tentar atacar!

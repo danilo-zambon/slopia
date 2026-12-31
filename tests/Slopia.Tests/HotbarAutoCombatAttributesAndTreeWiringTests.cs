@@ -96,7 +96,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
-        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).Take(content.TreeRules.MaxIndividualities).ToList();
         var hero = new LiveActorState
         {
             EntityId = 10,
@@ -370,7 +370,7 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content));
         StarterRegionMapBuilder.PopulateStarterRegion(loop.Grid);
 
-        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var indIds = content.Individualities.Keys.OrderBy(k => k, StringComparer.Ordinal).Take(content.TreeRules.MaxIndividualities).ToList();
         var hero = new LiveActorState
         {
             EntityId = 88,
@@ -1062,11 +1062,11 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
 
-        // 1. Valida em TODAS as 6 variantes curadas da Wave 1 (66 nós) a hierarquia estrita:
+        // 1. Valida em TODAS as 12 variantes curadas (Wave 1 + Wave 2 = 138 nós) a hierarquia estrita:
         //    - Skills (Active/Keystone/Supreme) só têm pais Skills (ou raiz)
         //    - Melhorias Tier-1 só ficam ligadas à sua Skill dona
         //    - Sub-melhorias Tier-2 ("melhoria de uma melhoria") só ficam ligadas à sua Melhoria pai
-        Assert.Equal(6, content.TreeVariants.Count);
+        Assert.Equal(12, content.TreeVariants.Count);
         var totalTier1 = 0;
         var totalTier2 = 0;
         var observedCategories = new HashSet<SkillFocusCategory>();
@@ -1119,8 +1119,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
         }
 
-        Assert.Equal(22, totalTier1);
-        Assert.Equal(22, totalTier2);
+        Assert.Equal(46, totalTier1);
+        Assert.Equal(46, totalTier2);
 
         // 2. Legenda de cores com 6 categorias distintas e explicação rica em português
         Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Length);
