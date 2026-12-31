@@ -21,11 +21,13 @@ public sealed class TibiaHudWindowInstance
     public TibiaHudWindowKind Kind { get; init; }
     public bool IsDocked { get; set; } = true;
     public bool IsMinimized { get; set; }
+    public bool IsLocked { get; set; }
     public int DockedHeight { get; set; } = 160;
     public Rectangle FloatingBounds { get; set; } = new(40, 80, 340, 220);
     public int ScrollOffset { get; set; }
     public Rectangle LastRenderedBounds { get; set; }
     public Rectangle TitleBarRect { get; set; }
+    public Rectangle LockBtnRect { get; set; }
     public Rectangle MinimizeBtnRect { get; set; }
     public Rectangle CloseBtnRect { get; set; }
     public Rectangle ResizeBottomRect { get; set; }
@@ -141,12 +143,37 @@ public sealed class TibiaSidebarWindowManager
         var idx = _windows.FindIndex(w => w.WindowId == windowId);
         if (idx < 0)
             return false;
+        if (_windows[idx].IsLocked)
+            return false;
         if (_activeDragWindowId == windowId)
         {
             _activeDragWindowId = 0;
             _activeDragMode = 0;
         }
         _windows.RemoveAt(idx);
+        return true;
+    }
+
+    public bool ToggleLock(int windowId)
+    {
+        var win = _windows.FirstOrDefault(w => w.WindowId == windowId);
+        if (win is null)
+            return false;
+        win.IsLocked = !win.IsLocked;
+        if (win.IsLocked && _activeDragWindowId == windowId && _activeDragMode is 2 or 3)
+        {
+            _activeDragWindowId = 0;
+            _activeDragMode = 0;
+        }
+        return win.IsLocked;
+    }
+
+    public bool ToggleMinimize(int windowId)
+    {
+        var win = _windows.FirstOrDefault(w => w.WindowId == windowId);
+        if (win is null || win.IsLocked)
+            return false;
+        win.IsMinimized = !win.IsMinimized;
         return true;
     }
 
@@ -223,12 +250,14 @@ public sealed class TibiaSidebarWindowManager
 
             w.LastRenderedBounds = bounds;
             w.TitleBarRect = new Rectangle(bounds.X + 2, bounds.Y + 2, Math.Max(1, bounds.Width - 4), TitleBarHeight);
-            w.CloseBtnRect = new Rectangle(bounds.Right - 19, bounds.Y + 4, 15, 15);
-            w.MinimizeBtnRect = new Rectangle(bounds.Right - 36, bounds.Y + 4, 15, 15);
-            w.ResizeBottomRect = w.IsMinimized
+            // Ordem exata da esquerda para a direita: [Cadeado], [Maximizar/Minimizar (-/+)], [Fechar (X)]
+            w.CloseBtnRect = new Rectangle(bounds.Right - 20, bounds.Y + 4, 16, 16);
+            w.MinimizeBtnRect = new Rectangle(bounds.Right - 38, bounds.Y + 4, 16, 16);
+            w.LockBtnRect = new Rectangle(bounds.Right - 56, bounds.Y + 4, 16, 16);
+            w.ResizeBottomRect = (w.IsMinimized || w.IsLocked)
                 ? Rectangle.Empty
                 : new Rectangle(bounds.X + 4, bounds.Bottom - ResizeGripHeight, Math.Max(1, bounds.Width - 18), ResizeGripHeight);
-            w.ResizeCornerRect = (w.IsMinimized || w.IsDocked)
+            w.ResizeCornerRect = (w.IsMinimized || w.IsDocked || w.IsLocked)
                 ? Rectangle.Empty
                 : new Rectangle(bounds.Right - 14, bounds.Bottom - 14, 14, 14);
             w.ContentRect = w.IsMinimized
@@ -446,20 +475,31 @@ public sealed class TibiaSidebarWindowManager
         if (!target.IsDocked)
             BringToFront(target);
 
-        // 3. Botões da barra de título ([_] minimizar, [X] fechar — sem botão "+") e início de arrasto/redimensionamento
+        // 3. Botões da barra de título ([Cadeado], [-/+] minimizar/maximizar, [X] fechar) e início de arrasto/redimensionamento
         if (leftPressed)
         {
+            if (target.LockBtnRect.Contains(mp))
+            {
+                ToggleLock(target.WindowId);
+                LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                return new SidebarWindowActionResult(true);
+            }
             if (target.CloseBtnRect.Contains(mp))
             {
-                CloseWindow(target.WindowId);
+                if (!target.IsLocked)
+                    CloseWindow(target.WindowId);
                 return new SidebarWindowActionResult(true);
             }
             if (target.MinimizeBtnRect.Contains(mp))
             {
-                target.IsMinimized = !target.IsMinimized;
+                if (!target.IsLocked)
+                {
+                    ToggleMinimize(target.WindowId);
+                    LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                }
                 return new SidebarWindowActionResult(true);
             }
-            if (!target.IsMinimized && target.ResizeCornerRect.Contains(mp))
+            if (!target.IsMinimized && !target.IsLocked && target.ResizeCornerRect.Contains(mp))
             {
                 _activeDragWindowId = target.WindowId;
                 _activeDragMode = 3;
@@ -467,7 +507,7 @@ public sealed class TibiaSidebarWindowManager
                 _dragStartBounds = target.FloatingBounds;
                 return new SidebarWindowActionResult(true);
             }
-            if (!target.IsMinimized && target.ResizeBottomRect.Contains(mp))
+            if (!target.IsMinimized && !target.IsLocked && target.ResizeBottomRect.Contains(mp))
             {
                 _activeDragWindowId = target.WindowId;
                 _activeDragMode = 2;
@@ -665,11 +705,42 @@ public sealed class TibiaSidebarWindowManager
             TibiaHudWindowKind.Attributes => $"Atributos{suffix}",
             _ => $"Inventario ({hud.BackpackItems.Count}/{BackpackSlotCount}){suffix}"
         };
-        font.DrawOutlined(sb, title, win.TitleBarRect.X + 5, win.TitleBarRect.Y + 4, TibiaUiTheme.TextTitle, scale: 1);
+        var maxTitleW = Math.Max(40, win.LockBtnRect.X - (win.TitleBarRect.X + 8));
+        var displayTitle = title;
+        while (displayTitle.Length > 3 && font.MeasureWidth(displayTitle, 1) > maxTitleW)
+            displayTitle = displayTitle[..^1];
+        if (displayTitle.Length < title.Length && displayTitle.Length > 2)
+            displayTitle = displayTitle[..^2] + "..";
+        font.DrawOutlined(sb, displayTitle, win.TitleBarRect.X + 5, win.TitleBarRect.Y + 4, TibiaUiTheme.TextTitle, scale: 1);
 
-        // Botões [_] Minimizar e [X] Fechar (sem botão "+" na barra de título)
-        DrawTitleIconButton(sb, font, sprites, win.MinimizeBtnRect, win.IsMinimized ? "=" : "_", mouse, new Color(210, 220, 235));
-        DrawTitleIconButton(sb, font, sprites, win.CloseBtnRect, "X", mouse, new Color(255, 130, 130));
+        // Ordem: [Cadeado (fechado/aberto)], [Maximizar/Minimizar (+ quando minimizada, - quando maximizada)], [Fechar (X)] — todos ícones brancos
+        DrawTitleBitmapIconButton(
+            sb,
+            sprites,
+            win.LockBtnRect,
+            win.IsLocked ? IconLockClosed : IconLockOpen,
+            mouse,
+            Color.White,
+            disabled: false,
+            activeFill: win.IsLocked ? new Color(62, 82, 108) : null);
+
+        var lockedControlIconColor = win.IsLocked ? new Color(255, 255, 255, 115) : Color.White;
+        DrawTitleBitmapIconButton(
+            sb,
+            sprites,
+            win.MinimizeBtnRect,
+            win.IsMinimized ? IconPlus : IconMinus,
+            mouse,
+            lockedControlIconColor,
+            disabled: win.IsLocked);
+        DrawTitleBitmapIconButton(
+            sb,
+            sprites,
+            win.CloseBtnRect,
+            IconClose,
+            mouse,
+            lockedControlIconColor,
+            disabled: win.IsLocked);
 
         if (win.IsMinimized || win.ContentRect.Height < 12)
             return;
@@ -687,16 +758,24 @@ public sealed class TibiaSidebarWindowManager
                 break;
         }
 
-        // Alça inferior de redimensionamento (estilo barra === do Tibia!)
-        var gripHover = win.ResizeBottomRect.Contains(mouse.Position) || (_activeDragWindowId == win.WindowId && _activeDragMode == 2);
-        sb.Draw(sprites.WhitePixel, win.ResizeBottomRect, gripHover ? new Color(92, 108, 132) : new Color(56, 56, 56));
-        var gx = win.ResizeBottomRect.X + (win.ResizeBottomRect.Width / 2) - 14;
-        var gy = win.ResizeBottomRect.Y + 2;
-        sb.Draw(sprites.WhitePixel, new Rectangle(gx, gy, 28, 1), gripHover ? TibiaUiTheme.TextGold : TibiaUiTheme.BevelLight);
-        sb.Draw(sprites.WhitePixel, new Rectangle(gx, gy + 2, 28, 1), gripHover ? TibiaUiTheme.TextGold : TibiaUiTheme.BevelLight);
+        // Alça inferior de redimensionamento (desabilitada/travada quando o cadeado está fechado)
+        if (!win.IsLocked && !win.ResizeBottomRect.IsEmpty)
+        {
+            var gripHover = win.ResizeBottomRect.Contains(mouse.Position) || (_activeDragWindowId == win.WindowId && _activeDragMode == 2);
+            sb.Draw(sprites.WhitePixel, win.ResizeBottomRect, gripHover ? new Color(92, 108, 132) : new Color(56, 56, 56));
+            var gx = win.ResizeBottomRect.X + (win.ResizeBottomRect.Width / 2) - 14;
+            var gy = win.ResizeBottomRect.Y + 2;
+            sb.Draw(sprites.WhitePixel, new Rectangle(gx, gy, 28, 1), gripHover ? TibiaUiTheme.TextGold : TibiaUiTheme.BevelLight);
+            sb.Draw(sprites.WhitePixel, new Rectangle(gx, gy + 2, 28, 1), gripHover ? TibiaUiTheme.TextGold : TibiaUiTheme.BevelLight);
+        }
+        else
+        {
+            var lockedFooter = new Rectangle(b.X + 4, b.Bottom - ResizeGripHeight, Math.Max(1, b.Width - 8), ResizeGripHeight);
+            sb.Draw(sprites.WhitePixel, lockedFooter, new Color(46, 46, 50));
+        }
 
-        // Canto de redimensionamento (W+H) quando flutuante
-        if (!win.IsDocked && !win.ResizeCornerRect.IsEmpty)
+        // Canto de redimensionamento (W+H) quando flutuante e destrancada
+        if (!win.IsLocked && !win.IsDocked && !win.ResizeCornerRect.IsEmpty)
         {
             var cHover = win.ResizeCornerRect.Contains(mouse.Position) || (_activeDragWindowId == win.WindowId && _activeDragMode == 3);
             var col = cHover ? TibiaUiTheme.TextGold : TibiaUiTheme.BevelLight;
@@ -930,19 +1009,119 @@ public sealed class TibiaSidebarWindowManager
         }
     }
 
-    private static void DrawTitleIconButton(
+    // Ícones pixel-art 10x10 nítidos em branco puro para os botões da barra de título (centralizados em 16x16)
+    private static readonly string[] IconLockClosed =
+    [
+        "...####...",
+        "..##..##..",
+        "..##..##..",
+        "..##..##..",
+        ".########.",
+        ".########.",
+        ".###..###.",
+        ".###..###.",
+        ".########.",
+        ".########."
+    ];
+
+    private static readonly string[] IconLockOpen =
+    [
+        ".....####.",
+        "....##..##",
+        "....##..##",
+        "....##....",
+        "########..",
+        "########..",
+        "###..###..",
+        "###..###..",
+        "########..",
+        "########.."
+    ];
+
+    private static readonly string[] IconMinus =
+    [
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        ".########.",
+        ".########.",
+        "..........",
+        "..........",
+        "..........",
+        ".........."
+    ];
+
+    private static readonly string[] IconPlus =
+    [
+        "..........",
+        "....##....",
+        "....##....",
+        "....##....",
+        ".########.",
+        ".########.",
+        "....##....",
+        "....##....",
+        "....##....",
+        ".........."
+    ];
+
+    private static readonly string[] IconClose =
+    [
+        "..........",
+        ".##....##.",
+        ".###..###.",
+        "..######..",
+        "...####...",
+        "...####...",
+        "..######..",
+        ".###..###.",
+        ".##....##.",
+        ".........."
+    ];
+
+    private static void DrawTitleBitmapIconButton(
         SpriteBatch sb,
-        TibiaMiniFont font,
         GpuSpriteCache sprites,
         Rectangle rect,
-        string glyph,
+        string[] bitmap,
         MouseState mouse,
-        Color fg)
+        Color fg,
+        bool disabled = false,
+        Color? activeFill = null)
     {
-        var hover = rect.Contains(mouse.Position);
-        TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, hover ? new Color(84, 88, 96) : new Color(56, 56, 60));
-        var gw = font.MeasureWidth(glyph, 1);
-        font.DrawOutlined(sb, glyph, rect.X + Math.Max(2, (rect.Width - gw) / 2), rect.Y + 2, fg, scale: 1);
+        var hover = !disabled && rect.Contains(mouse.Position);
+        var bg = disabled
+            ? new Color(46, 46, 50)
+            : hover
+                ? new Color(84, 88, 96)
+                : activeFill ?? new Color(56, 56, 60);
+        TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, bg);
+
+        var rows = bitmap.Length;
+        var cols = rows > 0 ? bitmap[0].Length : 0;
+        var ox = rect.X + ((rect.Width - cols) / 2);
+        var oy = rect.Y + ((rect.Height - rows) / 2);
+        var shadowCol = new Color(10, 12, 16, Math.Min((int)fg.A, 180));
+
+        for (var r = 0; r < rows; r++)
+        {
+            var line = bitmap[r];
+            for (var c = 0; c < line.Length; c++)
+            {
+                if (line[c] == '#')
+                    sb.Draw(sprites.WhitePixel, new Rectangle(ox + c + 1, oy + r + 1, 1, 1), shadowCol);
+            }
+        }
+        for (var r = 0; r < rows; r++)
+        {
+            var line = bitmap[r];
+            for (var c = 0; c < line.Length; c++)
+            {
+                if (line[c] == '#')
+                    sb.Draw(sprites.WhitePixel, new Rectangle(ox + c, oy + r, 1, 1), fg);
+            }
+        }
     }
 
     private int CountPrecedingSameKind(TibiaHudWindowInstance win)

@@ -1992,12 +1992,42 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(24, rtPkt.LiveStats!.Count);
         Assert.Equal(moveRow.BuffDelta, rtPkt.LiveStats.Single(s => s.StatCode == (byte)StatAttribute.Agility).BuffDelta);
 
-        // 4. Janelas modulares estilo Tibia: ordem padrão [Equipment, Attributes, Inventory], duplicar, fechar e reabrir!
+        // 4. Janelas modulares estilo Tibia: ordem padrão [Equipment, Attributes, Inventory], duplicar, travar com cadeado, minimizar/maximizar, fechar e reabrir!
         var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
         Assert.Equal(3, winMgr.Windows.Count);
         Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Equipment, winMgr.Windows[0].Kind);
         Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Attributes, winMgr.Windows[1].Kind);
         Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Inventory, winMgr.Windows[2].Kind);
+
+        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
+        var attrWin = winMgr.Windows[1];
+        // Ordem exata da barra de título: [Cadeado] -> [Minimizar/Maximizar (-/+)] -> [Fechar (X)]
+        Assert.True(attrWin.LockBtnRect.X < attrWin.MinimizeBtnRect.X);
+        Assert.True(attrWin.MinimizeBtnRect.X < attrWin.CloseBtnRect.X);
+        Assert.False(attrWin.IsLocked);
+        Assert.False(attrWin.ResizeBottomRect.IsEmpty);
+
+        // Quando minimizada/maximizada destrancada, alterna estado livremente
+        Assert.True(winMgr.ToggleMinimize(attrWin.WindowId));
+        Assert.True(attrWin.IsMinimized);
+        Assert.True(winMgr.ToggleMinimize(attrWin.WindowId));
+        Assert.False(attrWin.IsMinimized);
+
+        // Quando travada com o cadeado: não pode fechar, não pode minimizar/maximizar e não pode redimensionar!
+        Assert.True(winMgr.ToggleLock(attrWin.WindowId));
+        Assert.True(attrWin.IsLocked);
+        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
+        Assert.True(attrWin.ResizeBottomRect.IsEmpty, "Janela travada nao pode ter alca inferior de redimensionamento.");
+        Assert.True(attrWin.ResizeCornerRect.IsEmpty, "Janela travada nao pode ter canto de redimensionamento.");
+        Assert.False(winMgr.ToggleMinimize(attrWin.WindowId), "Janela travada nao pode minimizar/maximizar.");
+        Assert.False(attrWin.IsMinimized);
+        Assert.False(winMgr.CloseWindow(attrWin.WindowId), "Janela travada nao pode ser fechada.");
+        Assert.Equal(3, winMgr.Windows.Count);
+
+        // Destrancando o cadeado restaura redimensionamento, minimizar e fechar
+        Assert.False(winMgr.ToggleLock(attrWin.WindowId));
+        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
+        Assert.False(attrWin.ResizeBottomRect.IsEmpty);
 
         var dup = winMgr.DuplicateWindow(winMgr.Windows[1].WindowId);
         Assert.NotNull(dup);
