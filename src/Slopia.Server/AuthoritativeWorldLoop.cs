@@ -4231,6 +4231,18 @@ public sealed partial class AuthoritativeWorldLoop
                 ExecuteTenShadowAbility(summon, owner, sBody, abKind, target, tBody.Position, 0.72, outbox);
                 summon.NextTenShadowAbilityTick = CurrentTick + 50; // a cada 2.5s
             }
+            // Se for a Guardiã Espectral (Rika), desfere esmagamento espectral com VFX próprio!
+            else if (summon.IsRikaToggleGuardian && CurrentTick >= summon.NextTenShadowAbilityTick && dist <= 2 && !_grid.IsProtectionZone(sBody.Position))
+            {
+                var rikaDmg = ComputeChoreoDamage(owner, 1.45);
+                ApplyDamage(summon, target, rikaDmg, DamageElement.Astral, outbox);
+                var rRot = MathF.Atan2(tBody.Position.Y - sBody.Position.Y, tBody.Position.X - sBody.Position.X);
+                BroadcastToAoiPlayers(
+                    tBody.Position,
+                    new SkillCinematicVfxPacket("espelho_manifestacao_guardia", "vfx_yuta_rika_claw_slam", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, sBody.Position, tBody.Position, target.EntityId, 3.2f, 11, rRot),
+                    outbox);
+                summon.NextTenShadowAbilityTick = CurrentTick + 42; // a cada 2.1s
+            }
         }
         else if (_grid.GetEntity(owner.EntityId) is { } oBody &&
                  sBody.Position.IsSameFloor(oBody.Position) &&

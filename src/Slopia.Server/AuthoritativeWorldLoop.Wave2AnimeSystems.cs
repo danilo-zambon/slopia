@@ -689,7 +689,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var dmg = ComputeChoreoDamage(owner, 1.85 * potencyAmplifier);
                     ApplyDamage(executor, target, dmg, DamageElement.Umbral, outbox);
                     if (target.Hp > 0) ApplyAnimeStun(target, 1400);
-                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_geto_centipede_swarm", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.0f, 12), outbox);
+                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_great_serpent_bite", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.1f, 12), outbox);
                 }
                 break;
             }
@@ -705,7 +705,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var dmg = ComputeChoreoDamage(owner, 1.35 * potencyAmplifier);
                     ApplyDamage(executor, target, dmg, DamageElement.Physical, outbox);
                     if (target.Hp > 0) ApplyAnimeStun(target, 650);
-                    BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_bungee_gum_node", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, tb.Position, 0, 2.2f, 8, rot), outbox);
+                    BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_toad_tongue_whip", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, tb.Position, 0, 2.4f, 9, rot), outbox);
                 }
                 break;
             }
@@ -726,7 +726,7 @@ public sealed partial class AuthoritativeWorldLoop
                     ApplyDamage(executor, v, dmg, DamageElement.Cryo, outbox);
                     if (v.Hp > 0) DisplaceEntityWithWallSlamCheck(v, (dx, dy), 4, outbox);
                 }
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_blue_vortex", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, beam[^1], 0, 3.2f, 12, rot), outbox);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_max_elephant_flood", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, execBody.Position, beam[^1], 0, 3.4f, 12, rot), outbox);
                 break;
             }
             case TenShadowKind.RabbitEscape:
@@ -743,7 +743,7 @@ public sealed partial class AuthoritativeWorldLoop
                 owner.ActiveSpeedEffectMultiplier = Math.Max(owner.ActiveSpeedEffectMultiplier, 1.35);
                 owner.ActiveSpeedEffectUntilTick = Math.Max(owner.ActiveSpeedEffectUntilTick, CurrentTick + 40);
                 owner.TrueStealthUntilTick = Math.Max(owner.TrueStealthUntilTick, CurrentTick + 30);
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_texture_surprise_decoy", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, execBody.Position, execBody.Position, 0, 3.0f, 10), outbox);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_rabbit_swarm_burst", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, execBody.Position, execBody.Position, 0, 3.2f, 11), outbox);
                 break;
             }
             case TenShadowKind.RoundDeer:
@@ -765,7 +765,7 @@ public sealed partial class AuthoritativeWorldLoop
                     f.ShieldHp = 0;
                     f.EnergyArmorHp = 0;
                 }
-                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_kurapika_holy_chain", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, execBody.Position, owner.EntityId, 3.0f, 12), outbox);
+                BroadcastToAoiPlayers(execBody.Position, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_round_deer_rct_aura", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, execBody.Position, owner.EntityId, 3.2f, 12), outbox);
                 break;
             }
             case TenShadowKind.PiercingOx:
@@ -782,7 +782,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var dy = Math.Sign(tPos.Y - execBody.Position.Y);
                     if (dx == 0 && dy == 0) (dx, dy) = execBody.Facing.ToDelta();
                     if (target.Hp > 0) DisplaceEntityWithWallSlamCheck(target, (dx, dy), 3, outbox);
-                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_jajanken_rock_impact", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, tPos, target.EntityId, 3.2f, 10, rot), outbox);
+                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_piercing_ox_charge", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, execBody.Position, tPos, target.EntityId, 3.3f, 11, rot), outbox);
                 }
                 break;
             }
@@ -796,7 +796,7 @@ public sealed partial class AuthoritativeWorldLoop
                     var heal = Math.Max(15, (int)Math.Round(dmg * 0.45));
                     if (owner.Hp > 0 && owner.Hp < owner.MaxHp)
                         owner.Hp = Math.Min(owner.MaxHp, owner.Hp + heal);
-                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_cleave_web", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.0f, 10), outbox);
+                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_tiger_funeral_claws", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.1f, 11), outbox);
                 }
                 break;
             }
@@ -807,7 +807,7 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var dmg = ComputeChoreoDamage(owner, 2.55 * potencyAmplifier);
                     ApplyDamage(executor, target, dmg, DamageElement.Astral, outbox, allowParry: false, bypassShieldsOverride: true);
-                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_megumi_mahoraga_wheel", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.4f, 12), outbox);
+                    BroadcastToAoiPlayers(tPos, new SkillCinematicVfxPacket("sombras_habilidade_emprestada", "vfx_shadow_mahoraga_extermination_slash", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, tPos, tPos, target.EntityId, 3.5f, 12, rot), outbox);
                 }
                 break;
             }

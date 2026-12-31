@@ -1776,16 +1776,17 @@ public sealed class SlopiaRealtimeGame : Game
 
             var isWalkingAnim = ent.StepTotalSec > 0 || ent.WalkAnimHoldRemainingSec > 0;
             var walkPhase = isWalkingAnim ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
-            var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
-            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099)
+            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099 &&
+                sprites.TryGetCustomSummonWalkFrame(ent.OutfitId, walkPhase, out var customSumTex, out var customSrcRect))
             {
-                var hdDrawW = Math.Max(TilePx, (int)Math.Round(outfitTex.Width * (TilePx / 64.0)));
-                var hdDrawH = Math.Max(TilePx, (int)Math.Round(outfitTex.Height * (TilePx / 64.0)));
+                var hdDrawW = Math.Max(TilePx, (int)Math.Round(customSrcRect.Width * (TilePx / 64.0)));
+                var hdDrawH = Math.Max(TilePx, (int)Math.Round(customSrcRect.Height * (TilePx / 64.0)));
                 var flip = ent.Facing.ToCardinalFacing() == GridDirection.East ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-                sb.Draw(outfitTex, new Rectangle(sx + ((footW - hdDrawW) / 2), sy + footH - hdDrawH, hdDrawW, hdDrawH), null, Color.White, 0f, Vector2.Zero, flip, 0f);
+                sb.Draw(customSumTex, new Rectangle(sx + ((footW - hdDrawW) / 2), sy + footH - hdDrawH, hdDrawW, hdDrawH), customSrcRect, Color.White, 0f, Vector2.Zero, flip, 0f);
             }
             else
             {
+                var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
                 var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
                 var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
                 sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
@@ -2226,8 +2227,16 @@ public sealed class SlopiaRealtimeGame : Game
             }
 
             // Mini sprite da criatura na Battle List (igual ao cliente do Tibia!)
-            var miniTex = sprites.GetOutfitTexture(ent.OutfitId == 0 ? (ushort)27 : ent.OutfitId, GridDirection.South, 0);
-            sb.Draw(miniTex, new Rectangle(rowRect.X + 2, rowRect.Y + 1, 20, 20), Color.White);
+            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099 &&
+                sprites.TryGetCustomSummonWalkFrame(ent.OutfitId, 0, out var miniSumTex, out var miniSumSrc))
+            {
+                sb.Draw(miniSumTex, new Rectangle(rowRect.X + 2, rowRect.Y + 1, 20, 20), miniSumSrc, Color.White);
+            }
+            else
+            {
+                var miniTex = sprites.GetOutfitTexture(ent.OutfitId == 0 ? (ushort)27 : ent.OutfitId, GridDirection.South, 0);
+                sb.Draw(miniTex, new Rectangle(rowRect.X + 2, rowRect.Y + 1, 20, 20), Color.White);
+            }
 
             var markTag = ent.AggressorMark == PvpAggressorMark.SerialAggressor ? "[!!] " : (ent.AggressorMark == PvpAggressorMark.Aggressor ? "[!] " : string.Empty);
             var label = $"{markTag}{_hud.ResolveDisplayName(ent.RawNameOrKey)}";

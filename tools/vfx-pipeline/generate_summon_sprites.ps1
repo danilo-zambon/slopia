@@ -77,6 +77,128 @@ public static class AnimeSummonSpriteGen
         }
     }
 
+    public static void ProcessRawChromaGreenWalkSheet(string rawPath, string outPath, int targetSize)
+    {
+        using (var src = new Bitmap(rawPath))
+        {
+            int cellW = src.Width / 2;
+            int cellH = src.Height / 2;
+            using (var strip = new Bitmap(targetSize * 4, targetSize, PixelFormat.Format32bppArgb))
+            {
+                using (var gStrip = Graphics.FromImage(strip))
+                {
+                    gStrip.Clear(Color.Transparent);
+                    gStrip.SmoothingMode = SmoothingMode.HighQuality;
+                    gStrip.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+                    int fIdx = 0;
+                    for (int r = 0; r < 2; r++)
+                    {
+                        for (int c = 0; c < 2; c++)
+                        {
+                            int trimX = Math.Max(3, (int)(cellW * 0.025));
+                            int trimY = Math.Max(3, (int)(cellH * 0.025));
+                            int cropW = Math.Max(1, cellW - trimX * 2);
+                            int cropH = Math.Max(1, cellH - trimY * 2);
+                            using (var keyed = new Bitmap(cropW, cropH, PixelFormat.Format32bppArgb))
+                            {
+                                int minX = cropW, minY = cropH, maxX = 0, maxY = 0;
+                                for (int y = 0; y < cropH; y++)
+                                {
+                                    for (int x = 0; x < cropW; x++)
+                                    {
+                                        var col = src.GetPixel(c * cellW + trimX + x, r * cellH + trimY + y);
+                                        int gDiff = col.G - Math.Max(col.R, col.B);
+                                        if (col.G > 130 && gDiff > 35)
+                                        {
+                                            keyed.SetPixel(x, y, Color.FromArgb(0, 0, 0, 0));
+                                        }
+                                        else
+                                        {
+                                            int alpha = gDiff > 15 ? Math.Max(0, 255 - (gDiff - 15) * 10) : 255;
+                                            int gVal = Math.Min((int)col.G, Math.Max((int)col.R, (int)col.B) + 20);
+                                            keyed.SetPixel(x, y, Color.FromArgb(alpha, col.R, Math.Min(255, gVal), col.B));
+                                            if (alpha > 40)
+                                            {
+                                                if (x < minX) minX = x;
+                                                if (y < minY) minY = y;
+                                                if (x > maxX) maxX = x;
+                                                if (y > maxY) maxY = y;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (maxX > minX && maxY > minY)
+                                {
+                                    int cw = maxX - minX + 1;
+                                    int ch = maxY - minY + 1;
+                                    float scale = Math.Min((targetSize * 0.90f) / cw, (targetSize * 0.90f) / ch);
+                                    int dw = Math.Max(1, (int)(cw * scale));
+                                    int dh = Math.Max(1, (int)(ch * scale));
+                                    int dx = fIdx * targetSize + (targetSize - dw) / 2;
+                                    int dy = targetSize - dh - (int)(targetSize * 0.04f);
+                                    gStrip.DrawImage(keyed, new Rectangle(dx, dy, dw, dh), new Rectangle(minX, minY, cw, ch), GraphicsUnit.Pixel);
+                                }
+                            }
+                            fIdx++;
+                        }
+                    }
+                }
+                strip.Save(outPath, ImageFormat.Png);
+            }
+        }
+    }
+
+    public static void SynthesizeWalkStripFromStatic(string staticPngPath, string outPath, string kind, int targetSize)
+    {
+        using (var src = new Bitmap(staticPngPath))
+        using (var strip = new Bitmap(targetSize * 4, targetSize, PixelFormat.Format32bppArgb))
+        using (var g = Graphics.FromImage(strip))
+        {
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+            bool isHover = (kind == "nue" || kind == "rika" || kind == "chimera");
+            bool isHop = (kind == "rabbit" || kind == "toad");
+            bool isSlither = (kind == "serpent");
+
+            float[] yShifts = isHover
+                ? new float[] { 0f, -6f, -2f, 4f }
+                : (isHop
+                    ? new float[] { 0f, -9f, -1f, -6f }
+                    : new float[] { 0f, -4f, 1f, -4f });
+            float[] xShifts = isSlither
+                ? new float[] { 0f, -4f, 0f, 4f }
+                : new float[] { 0f, -2.5f, 0f, 2.5f };
+            float[] angles = isHover
+                ? new float[] { 0f, -3.5f, 0f, 3.5f }
+                : (isSlither
+                    ? new float[] { 0f, -4.5f, 0f, 4.5f }
+                    : new float[] { 0f, -3.2f, 0f, 3.2f });
+            float[] scaleX = new float[] { 1.00f, 1.04f, 0.97f, 1.03f };
+            float[] scaleY = isHop
+                ? new float[] { 1.00f, 1.06f, 0.93f, 1.04f }
+                : new float[] { 1.00f, 0.97f, 1.03f, 0.97f };
+
+            float s = targetSize / 128f;
+            for (int f = 0; f < 4; f++)
+            {
+                var state = g.Save();
+                g.SetClip(new Rectangle(f * targetSize, 0, targetSize, targetSize));
+                float pivotX = f * targetSize + targetSize * 0.5f + xShifts[f] * s;
+                float pivotY = targetSize * 0.88f + yShifts[f] * s;
+                g.TranslateTransform(pivotX, pivotY);
+                g.RotateTransform(angles[f]);
+                g.ScaleTransform(scaleX[f], scaleY[f]);
+                g.DrawImage(src, new RectangleF(-targetSize * 0.5f, -targetSize * 0.88f, targetSize, targetSize));
+                g.Restore(state);
+            }
+            strip.Save(outPath, ImageFormat.Png);
+        }
+    }
+
     public static void GenerateCreature(string kind, string outPath, int size)
     {
         using (var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
@@ -339,6 +461,8 @@ $specs = @(
 
 $nbCount = 0
 $synthCount = 0
+$walkNbCount = 0
+$walkSynthCount = 0
 foreach ($sp in $specs) {
     $outPath = Join-Path $outDir ("outfit_" + $sp.Id + ".png")
     $rawPath = Join-Path $rawDir ($sp.Name + "_raw.jpg")
@@ -349,6 +473,16 @@ foreach ($sp in $specs) {
         [AnimeSummonSpriteGen]::GenerateCreature($sp.Kind, $outPath, $sp.Size)
         $synthCount++
     }
+
+    $walkOutPath = Join-Path $outDir ("outfit_" + $sp.Id + "_walk.png")
+    $walkRawPath = Join-Path $rawDir ($sp.Name + "_walk_raw.jpg")
+    if (Test-Path $walkRawPath) {
+        [AnimeSummonSpriteGen]::ProcessRawChromaGreenWalkSheet($walkRawPath, $walkOutPath, $sp.Size)
+        $walkNbCount++
+    } else {
+        [AnimeSummonSpriteGen]::SynthesizeWalkStripFromStatic($outPath, $walkOutPath, $sp.Kind, $sp.Size)
+        $walkSynthCount++
+    }
 }
 
-Write-Output "=== SUMMON SPRITES GENERATED: Total=$($specs.Count) | NanoBanana=$nbCount | Bespoke2DSynth=$synthCount ==="
+Write-Output "=== SUMMON SPRITES GENERATED: Base(Total=$($specs.Count) NanoBanana=$nbCount Synth=$synthCount) | Walk4F(NanoBanana=$walkNbCount Synth=$walkSynthCount) ==="

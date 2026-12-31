@@ -663,6 +663,66 @@ public sealed class GpuSpriteCache : IDisposable
     }
 
     private readonly Dictionary<ushort, Texture2D?> _customSummonTextures = [];
+    private readonly Dictionary<ushort, Texture2D?> _customSummonWalkSheets = [];
+
+    public bool TryGetCustomSummonWalkFrame(ushort outfitId, int walkPhase, out Texture2D texture, out Rectangle sourceRect)
+    {
+        if (outfitId >= 9001 && outfitId <= 9099)
+        {
+            var walkSheet = TryLoadCustomSummonWalkSheet(outfitId);
+            if (walkSheet is not null && walkSheet.Height > 0 && walkSheet.Width >= walkSheet.Height)
+            {
+                var frameCount = Math.Max(1, walkSheet.Width / walkSheet.Height);
+                var frameW = walkSheet.Width / frameCount;
+                var frameIdx = ((walkPhase % frameCount) + frameCount) % frameCount;
+                texture = walkSheet;
+                sourceRect = new Rectangle(frameIdx * frameW, 0, frameW, walkSheet.Height);
+                return true;
+            }
+
+            var staticTex = TryLoadCustomSummonTexture(outfitId);
+            if (staticTex is not null)
+            {
+                texture = staticTex;
+                sourceRect = new Rectangle(0, 0, staticTex.Width, staticTex.Height);
+                return true;
+            }
+        }
+
+        texture = null!;
+        sourceRect = Rectangle.Empty;
+        return false;
+    }
+
+    private Texture2D? TryLoadCustomSummonWalkSheet(ushort outfitId)
+    {
+        if (_customSummonWalkSheets.TryGetValue(outfitId, out var cached))
+            return cached;
+
+        Texture2D? loaded = null;
+        if (!string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        {
+            var spritesDir = Directory.GetParent(_vfxDataRootDir)?.FullName;
+            if (!string.IsNullOrWhiteSpace(spritesDir))
+            {
+                var pngPath = Path.Combine(spritesDir, "summons", $"outfit_{outfitId}_walk.png");
+                if (File.Exists(pngPath))
+                {
+                    try
+                    {
+                        using var fs = File.OpenRead(pngPath);
+                        loaded = Texture2D.FromStream(_device, fs);
+                    }
+                    catch
+                    {
+                        loaded = null;
+                    }
+                }
+            }
+        }
+        _customSummonWalkSheets[outfitId] = loaded;
+        return loaded;
+    }
 
     private Texture2D? TryLoadCustomSummonTexture(ushort outfitId)
     {
@@ -864,6 +924,8 @@ public sealed class GpuSpriteCache : IDisposable
         foreach (var t in _mountainCliffCache.Values) t.Dispose();
         foreach (var t in _stairsCache.Values) t.Dispose();
         foreach (var t in _outfitCache.Values) t.Dispose();
+        foreach (var t in _customSummonTextures.Values) t?.Dispose();
+        foreach (var t in _customSummonWalkSheets.Values) t?.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
         foreach (var t in _animeVfxCache.Values) t?.Texture.Dispose();

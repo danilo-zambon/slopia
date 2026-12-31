@@ -1,17 +1,43 @@
 {
-  "note": "Fila oficial de sprites e VFX 2D HD aguardando renovacao da cota do Nano Banana (image-generator). Ja concluidos via Nano Banana: 10/13 sprites de invocacoes (outfit_9001..9010) + 33/51 folhas VFX. Quando a cota voltar (~5h apos 2026-12-31T14:53Z), gere os 3 summon sprites restantes primeiro e depois os 18 VFX em lotes de no maximo 5 paralelos, executando generate_summon_sprites.ps1 e process_vfx_sheets.ps1.",
+  "note": "Fila oficial prioritaria do Nano Banana (image-generator). Ordem de prioridade: 1) 3 sprites base restantes de invocacoes (9011..9013), 2) 13 animacoes de andar 2x2 (4 frames chroma_green) para todas as invocacoes (9001..9013), 3) 11 VFX dedicados de ataque das invocacoes (10 Sombras + Rika), 4) 16 VFX restantes de skills da Onda 2. Gere em lotes de no maximo 5 paralelos e execute generate_summon_sprites.ps1 e process_vfx_sheets.ps1.",
   "summonCreatureSprites": [
-    { "outfitId": 9011, "rawFile": "data/sprites/summons/raw/summon_sh_mahoraga_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Divine General Mahoraga pale muscular colossus with eye wings, golden 8-handled Dharma wheel and Sword of Extermination on #00FF00" },
-    { "outfitId": 9012, "rawFile": "data/sprites/summons/raw/summon_yuta_rika_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Rika Orimoto Queen of Curses manifested spectral entity with pale mask, glowing eye, dark flowing hair and violet-cyan aura on #00FF00" },
-    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Merged Beast Agito / Ten Shadows Chimera winged dark beast shikigami with lightning aura on #00FF00" }
+    { "outfitId": 9011, "rawFile": "data/sprites/summons/raw/summon_sh_mahoraga_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Divine General Mahoraga pale muscular colossus with eye wings, golden 8-handled Dharma wheel and Sword of Extermination on #00FF00" },
+    { "outfitId": 9012, "rawFile": "data/sprites/summons/raw/summon_yuta_rika_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Rika Orimoto Queen of Curses manifested spectral entity with pale mask, glowing eye, dark flowing hair and violet-cyan aura on #00FF00" },
+    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_raw.jpg", "keyMode": "chroma_green", "grid": "1x1", "description": "Jujutsu Kaisen Merged Beast Agito / Ten Shadows Chimera winged dark beast shikigami with lightning aura on #00FF00" }
+  ],
+  "summonWalkAnimations": [
+    { "outfitId": 9001, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_white_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime walk/run cycle sprite sheet of Divine Dog White wolf shikigami prowling/running facing bottom-left on flat #00FF00" },
+    { "outfitId": 9002, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_black_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime walk/run cycle sprite sheet of Divine Dog Black wolf shikigami prowling/running facing bottom-left on flat #00FF00" },
+    { "outfitId": 9003, "rawFile": "data/sprites/summons/raw/summon_sh_nue_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime wing-flap flight cycle sprite sheet of Nue owl shikigami flapping bat wings with golden sparks on flat #00FF00" },
+    { "outfitId": 9004, "rawFile": "data/sprites/summons/raw/summon_sh_great_serpent_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime slither cycle sprite sheet of Great Serpent (Orochi) giant coiled white snake undulating forward on flat #00FF00" },
+    { "outfitId": 9005, "rawFile": "data/sprites/summons/raw/summon_sh_toad_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime hop cycle sprite sheet of Toad (Gama) dark navy-blue giant toad crouching and leaping forward on flat #00FF00" },
+    { "outfitId": 9006, "rawFile": "data/sprites/summons/raw/summon_sh_max_elephant_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime heavy stomp walk cycle sprite sheet of Max Elephant armored purple elephant marching forward on flat #00FF00" },
+    { "outfitId": 9007, "rawFile": "data/sprites/summons/raw/summon_sh_rabbit_escape_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime bounding hop cycle sprite sheet of Rabbit Escape white rabbit with crimson eyes leaping on flat #00FF00" },
+    { "outfitId": 9008, "rawFile": "data/sprites/summons/raw/summon_sh_round_deer_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime graceful trot walk cycle sprite sheet of Round Deer four-eyed stag with golden antlers on flat #00FF00" },
+    { "outfitId": 9009, "rawFile": "data/sprites/summons/raw/summon_sh_piercing_ox_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime charging gallop cycle sprite sheet of Piercing Ox dark armored bull lowering horns on flat #00FF00" },
+    { "outfitId": 9010, "rawFile": "data/sprites/summons/raw/summon_sh_tiger_funeral_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime stalking/pouncing walk cycle sprite sheet of Tiger Funeral dark purple-gold striped tiger on flat #00FF00" },
+    { "outfitId": 9011, "rawFile": "data/sprites/summons/raw/summon_sh_mahoraga_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime menacing stride cycle sprite sheet of Divine General Mahoraga marching with Sword of Extermination and rotating golden wheel on flat #00FF00" },
+    { "outfitId": 9012, "rawFile": "data/sprites/summons/raw/summon_yuta_rika_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime spectral floating glide cycle sprite sheet of Rika Orimoto hovering with billowing hair and violet-cyan aura on flat #00FF00" },
+    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime winged stride/hover cycle sprite sheet of Merged Beast Agito / Ten Shadows Chimera with lightning wings on flat #00FF00" }
+  ],
+  "summonAttackVfxSheets": [
+    { "assetId": "vfx_megumi_divine_dog", "keyMode": "additive_black", "grid": "2x2", "description": "Divine Dogs shadow-blue & white twin wolf fang claw rend slash VFX on #000000" },
+    { "assetId": "vfx_megumi_nue_lightning", "keyMode": "additive_black", "grid": "2x2", "description": "Nue descending golden-amber anime lightning bolt strike & feathered spark burst on #000000" },
+    { "assetId": "vfx_shadow_great_serpent_bite", "keyMode": "additive_black", "grid": "2x2", "description": "Great Serpent (Orochi) giant ghostly ivory-white snake jaws emerging in dark shadow coil ambush bite on #000000" },
+    { "assetId": "vfx_shadow_toad_tongue_whip", "keyMode": "additive_black", "grid": "2x2", "description": "Toad (Gama) glowing crimson-pink elastic whip tongue lash with cursed energy snap impact on #000000" },
+    { "assetId": "vfx_shadow_max_elephant_flood", "keyMode": "additive_black", "grid": "2x2", "description": "Max Elephant (Banyu) colossal pressurized anime cyan-white water jet torrent cannon & foam blast on #000000" },
+    { "assetId": "vfx_shadow_rabbit_swarm_burst", "keyMode": "additive_black", "grid": "2x2", "description": "Rabbit Escape (Datsuso) whirlwind swarm of glowing snow-white rabbit silhouettes, red eye trails & smoke burst on #000000" },
+    { "assetId": "vfx_shadow_round_deer_rct_aura", "keyMode": "additive_black", "grid": "2x2", "description": "Round Deer (Madoka) radiant pale-gold & sky-cyan Reverse Cursed Technique positive energy healing & barrier-shattering pulse on #000000" },
+    { "assetId": "vfx_shadow_piercing_ox_charge", "keyMode": "additive_black", "grid": "2x2", "description": "Piercing Ox (Kangu) devastating straight-line horned kinetic impact shockwave with crimson-gold speed lines & sparks on #000000" },
+    { "assetId": "vfx_shadow_tiger_funeral_claws", "keyMode": "additive_black", "grid": "2x2", "description": "Tiger Funeral (Kiso) ferocious triple dark-violet & gold shadow tiger claw rend with draining soul wisps on #000000" },
+    { "assetId": "vfx_shadow_mahoraga_extermination_slash", "keyMode": "additive_black", "grid": "2x2", "description": "Mahoraga Sword of Extermination radiant golden-white positive energy crescent cleave wave tearing through barriers on #000000" },
+    { "assetId": "vfx_yuta_rika_claw_slam", "keyMode": "additive_black", "grid": "2x2", "description": "Rika Orimoto Queen of Curses giant violet-magenta & cyan spectral claw slam & cursed shockwave crater on #000000" }
   ],
   "vfxSheets": [
     "vfx_yuta_domain_katanas",
     "vfx_geto_curse_orb",
     "vfx_geto_centipede_swarm",
     "vfx_geto_curse_portal",
-    "vfx_megumi_divine_dog",
-    "vfx_megumi_nue_lightning",
     "vfx_megumi_shadow_garden",
     "vfx_yuta_rika_aura",
     "vfx_yuta_cursed_speech",

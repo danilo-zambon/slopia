@@ -64,8 +64,18 @@ $copyMap = @{
     "vfx_netero_zero_hand_raw"         = "vfx_netero_zero_hand_raw*.jpg"
     "vfx_zagred_storm_blades_raw"      = "vfx_zagred_storm_blades_raw*.jpg"
     "vfx_zagred_word_reflect_raw"      = "vfx_zagred_word_reflect_raw*.jpg"
-    "vfx_zagred_trident_lance_raw"     = "vfx_zagred_trident_lance_raw*.jpg"
-    "vfx_zagred_otherworldly_ooze_raw" = "vfx_zagred_otherworldly_ooze_raw*.jpg"
+    "vfx_zagred_trident_lance_raw"            = "vfx_zagred_trident_lance_raw*.jpg"
+    "vfx_zagred_otherworldly_ooze_raw"        = "vfx_zagred_otherworldly_ooze_raw*.jpg"
+    # Dedicated Summon Attack VFX (10 Shadows + Rika)
+    "vfx_shadow_great_serpent_bite_raw"       = "vfx_shadow_great_serpent_bite_raw*.jpg"
+    "vfx_shadow_toad_tongue_whip_raw"         = "vfx_shadow_toad_tongue_whip_raw*.jpg"
+    "vfx_shadow_max_elephant_flood_raw"       = "vfx_shadow_max_elephant_flood_raw*.jpg"
+    "vfx_shadow_rabbit_swarm_burst_raw"       = "vfx_shadow_rabbit_swarm_burst_raw*.jpg"
+    "vfx_shadow_round_deer_rct_aura_raw"      = "vfx_shadow_round_deer_rct_aura_raw*.jpg"
+    "vfx_shadow_piercing_ox_charge_raw"       = "vfx_shadow_piercing_ox_charge_raw*.jpg"
+    "vfx_shadow_tiger_funeral_claws_raw"      = "vfx_shadow_tiger_funeral_claws_raw*.jpg"
+    "vfx_shadow_mahoraga_extermination_slash_raw" = "vfx_shadow_mahoraga_extermination_slash_raw*.jpg"
+    "vfx_yuta_rika_claw_slam_raw"             = "vfx_yuta_rika_claw_slam_raw*.jpg"
 }
 
 if (Test-Path $ArtifactDir) {
@@ -348,6 +358,16 @@ public static class VfxSheetProcessor
                     case "vfx_zagred_storm_blades": DrawWave2SwordRain(g, ox, cy, fw, fh, t, rng); break;
                     case "vfx_yuta_domain_katanas": DrawWave2YutaDomainKatanas(g, cx, cy, fw, rng); break;
                     case "vfx_zagred_word_reflect": DrawWave2RingRune(g, cx, cy, fw, t, rng, Color.FromArgb(240, 192, 38, 211), Color.FromArgb(255, 252, 165, 165)); break;
+                    // Dedicated Summon Attack VFX (auto-replaced when Nano Banana raw JPGs drop in)
+                    case "vfx_shadow_great_serpent_bite": DrawWave2Swarm(g, ox, cy, fw, fh, t, rng, Color.FromArgb(235, 226, 232, 240), Color.FromArgb(255, 250, 204, 21)); break;
+                    case "vfx_shadow_toad_tongue_whip": DrawWave2BladeArc(g, ox, cy, fw, fh, t, Color.FromArgb(240, 244, 114, 182), Color.FromArgb(255, 253, 242, 248)); break;
+                    case "vfx_shadow_max_elephant_flood": DrawWave2SolarBeam(g, ox, cy, fw, fh, t, rng); DrawWave2RingRune(g, cx, cy, fw, t, rng, Color.FromArgb(235, 14, 165, 233), Color.FromArgb(255, 224, 242, 254)); break;
+                    case "vfx_shadow_rabbit_swarm_burst": DrawWave2GoldenShock(g, cx, cy, fw, t, rng); DrawGlowCircle(g, cx, cy, fw * 0.36f, Color.FromArgb(215, 248, 250, 252)); break;
+                    case "vfx_shadow_round_deer_rct_aura": DrawWave2HolyCross(g, cx, cy, fw, t, Color.FromArgb(235, 250, 204, 21), Color.FromArgb(255, 125, 211, 252)); break;
+                    case "vfx_shadow_piercing_ox_charge": DrawWave2GoldenBarrage(g, cx, cy, fw, t, rng); DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(235, 220, 38, 38), Color.FromArgb(255, 254, 240, 138)); break;
+                    case "vfx_shadow_tiger_funeral_claws": DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(240, 147, 51, 234), Color.FromArgb(255, 250, 204, 21)); break;
+                    case "vfx_shadow_mahoraga_extermination_slash": DrawWave2BladeArc(g, ox, cy, fw, fh, t, Color.FromArgb(245, 250, 204, 21), Color.White); break;
+                    case "vfx_yuta_rika_claw_slam": DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(240, 192, 38, 211), Color.FromArgb(255, 103, 232, 249)); break;
                     default: DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(200, 120, 220, 255)); break;
                 }
                 g.ResetClip();
@@ -1071,8 +1091,19 @@ $specs = @(
 
     @{ id="vfx_zagred_storm_blades";     raw="vfx_zagred_storm_blades_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
     @{ id="vfx_zagred_word_reflect";     raw="vfx_zagred_word_reflect_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
-    @{ id="vfx_zagred_trident_lance";    raw="vfx_zagred_trident_lance_raw.jpg";    cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
-    @{ id="vfx_zagred_otherworldly_ooze";raw="vfx_zagred_otherworldly_ooze_raw.jpg";cols=1; rows=1; fw=384; fh=384; fps=6;  mode="chroma_green";    blend="AlphaBlend" }
+    @{ id="vfx_zagred_trident_lance";                 raw="vfx_zagred_trident_lance_raw.jpg";                 cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_zagred_otherworldly_ooze";             raw="vfx_zagred_otherworldly_ooze_raw.jpg";             cols=1; rows=1; fw=384; fh=384; fps=6;  mode="chroma_green";    blend="AlphaBlend" },
+
+    # Dedicated Summon Attack VFX (10 Shadows + Rika)
+    @{ id="vfx_shadow_great_serpent_bite";            raw="vfx_shadow_great_serpent_bite_raw.jpg";            cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_toad_tongue_whip";              raw="vfx_shadow_toad_tongue_whip_raw.jpg";              cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_max_elephant_flood";            raw="vfx_shadow_max_elephant_flood_raw.jpg";            cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_rabbit_swarm_burst";            raw="vfx_shadow_rabbit_swarm_burst_raw.jpg";            cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_round_deer_rct_aura";           raw="vfx_shadow_round_deer_rct_aura_raw.jpg";           cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_piercing_ox_charge";            raw="vfx_shadow_piercing_ox_charge_raw.jpg";            cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_tiger_funeral_claws";           raw="vfx_shadow_tiger_funeral_claws_raw.jpg";           cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_shadow_mahoraga_extermination_slash";  raw="vfx_shadow_mahoraga_extermination_slash_raw.jpg";  cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_yuta_rika_claw_slam";                  raw="vfx_yuta_rika_claw_slam_raw.jpg";                  cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" }
 )
 
 $manifestEntries = @()

@@ -34,7 +34,10 @@ Siga este procedimento completo sempre que adicionar novos personagens, novas on
 ## 2. Geração de VFX 2D HD & Sprites Únicas de Invocações (Nano Banana)
 1. **VFX de Skills (`data/sprites/vfx/`) + Sprites Únicas de Invocações (`data/sprites/summons/outfit_90xx.png`):**
    - Toda skill deve ter VFX 2D HD fiel ao anime.
-   - **Toda invocação icônica** (shikigami, guardião, quimera, clone especial, demônio, etc.) deve ter **sprite própria fiel ao anime** registrada em `data/sprites/summons/outfit_90xx.png` via `tools/vfx-pipeline/generate_summon_sprites.ps1` (carregada pelo `GpuSpriteCache.GetOutfitTexture`), **nunca** reaproveitando sprites genéricas de monstros do Tibia.
+   - **Toda invocação icônica** (shikigami, guardião, quimera, clone especial, demônio, etc.) deve ter:
+     - **sprite própria fiel ao anime** em `data/sprites/summons/outfit_90xx.png`,
+     - **animação de andar 4 frames** em `data/sprites/summons/outfit_90xx_walk.png` (2×2 `chroma_green` via Nano Banana + fallback animado imediato em `generate_summon_sprites.ps1`), e
+     - **VFX próprio e exclusivo de ataque** em `data/sprites/vfx/` (nunca reutilizar VFX de ataque de outro personagem ou sprite genérica de monstro do Tibia).
 2. Lance o subagente `image-generator` em **lotes de no máximo 5 paralelos** (evita `503` transitórios).
 3. Regras dos prompts de sprite sheet:
    - `additive_black` (VFX luminosos): fundo preto puro `#000000`, grade `2x2` sem linhas/bordas/texto/personagens, margem preta generosa em cada quadrante.

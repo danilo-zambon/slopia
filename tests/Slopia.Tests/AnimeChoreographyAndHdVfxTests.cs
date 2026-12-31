@@ -89,12 +89,14 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
             File.ReadAllText(manifestPath),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        Assert.Equal(51, manifest.Assets.Count);
+        Assert.Equal(60, manifest.Assets.Count);
 
         for (var oid = 9001; oid <= 9013; oid++)
         {
             var sumPng = Path.Combine(DataDir, "sprites", "summons", $"outfit_{oid}.png");
             Assert.True(File.Exists(sumPng), $"Missing unique summon sprite: {sumPng}");
+            var walkPng = Path.Combine(DataDir, "sprites", "summons", $"outfit_{oid}_walk.png");
+            Assert.True(File.Exists(walkPng), $"Missing 4-frame summon walk strip: {walkPng}");
         }
 
         var assetSet = manifest.Assets.Select(a => a.AssetId).ToHashSet(StringComparer.Ordinal);
