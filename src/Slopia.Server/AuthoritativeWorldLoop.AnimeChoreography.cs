@@ -1297,19 +1297,34 @@ public sealed partial class AuthoritativeWorldLoop
                 case ChoreographyStepKind.ConsumeStockpileSpiralBeam:
                 {
                     // Uzumaki: sacrifica permanentemente TODAS as maldições capturadas atualmente em campo (+ outras invocações/cargas) escalando sem teto artificial
-                    // E absorve temporariamente (20s) a soma de TODOS os status (HP Max, Ataque e Defesa) das criaturas sacrificadas!
+                    // E absorve temporariamente (20s) a soma de TODOS os atributos e status das criaturas sacrificadas!
                     var ownedSummons = _actors.Values.Where(a => a.IsSummon && a.OwnerEntityId == actor.EntityId && a.Hp > 0).ToList();
                     var consumedSummons = ownedSummons.Count;
                     var sacrificedLevelSum = 0;
                     var summedMaxHp = 0;
+                    var summedMaxResource = 0;
                     var summedAtk = 0;
                     var summedDef = 0;
+                    var summedMight = 0;
+                    var summedAgility = 0;
+                    var summedCrit = 0.0;
+                    var summedDmgMult = 0.0;
+                    var summedCdrMs = 0;
+                    var summedEnergyRegen = 0;
                     foreach (var sum in ownedSummons)
                     {
-                        sacrificedLevelSum += Math.Max(1, sum.Level);
+                        var lv = Math.Max(1, sum.Level);
+                        sacrificedLevelSum += lv;
                         summedMaxHp += Math.Max(0, sum.MaxHp);
+                        summedMaxResource += Math.Max(0, sum.MaxPrimaryResource);
                         summedAtk += Math.Max(0, sum.BaseAttackPower);
                         summedDef += Math.Max(0, sum.BaseDefense);
+                        summedMight += sum.Might > 0 ? sum.Might : Math.Max(2, sum.BaseAttackPower / 4);
+                        summedAgility += sum.Agility > 0 ? sum.Agility : Math.Max(2, (lv / 2) + 2);
+                        summedCrit += sum.AttributeCritChanceBonus > 0 ? sum.AttributeCritChanceBonus : Math.Min(0.05, 0.01 + (lv * 0.001));
+                        summedDmgMult += sum.AttributeDamageMultiplierBonus > 0 ? sum.AttributeDamageMultiplierBonus : Math.Min(0.12, 0.02 + (lv * 0.002));
+                        summedCdrMs += sum.AttributeCooldownReductionMs > 0 ? sum.AttributeCooldownReductionMs : Math.Min(250, 30 + (lv * 5));
+                        summedEnergyRegen += sum.AttributeEnergyRegenBonus > 0 ? sum.AttributeEnergyRegenBonus : Math.Max(2, 1 + (lv / 4));
                         if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
                             actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
@@ -1318,13 +1333,24 @@ public sealed partial class AuthoritativeWorldLoop
                     if (consumedSummons > 0)
                     {
                         actor.UzumakiAbsorbedMaxHpBonus = summedMaxHp;
+                        actor.UzumakiAbsorbedMaxResourceBonus = summedMaxResource;
                         actor.UzumakiAbsorbedAttackBonus = summedAtk;
                         actor.UzumakiAbsorbedDefenseBonus = summedDef;
+                        actor.UzumakiAbsorbedMightBonus = summedMight;
+                        actor.UzumakiAbsorbedAgilityBonus = summedAgility;
+                        actor.UzumakiAbsorbedCritBonus = Math.Min(0.45, summedCrit);
+                        actor.UzumakiAbsorbedDamageMultBonus = Math.Min(1.50, summedDmgMult);
+                        actor.UzumakiAbsorbedCooldownReductionMs = Math.Min(2500, summedCdrMs);
+                        actor.UzumakiAbsorbedEnergyRegenBonus = Math.Min(60, summedEnergyRegen);
                         actor.UzumakiStatsBuffUntilTick = CurrentTick + SimClock.MsToTicks(20_000);
                         ApplyAggregatedVocationAndTreeStats(actor, content);
                         actor.Hp = Math.Min(actor.MaxHp, actor.Hp + summedMaxHp);
+                        actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + summedMaxResource);
                         if (IsHumanPlayer(actor))
+                        {
+                            SendInventorySync(actor, outbox);
                             outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+                        }
                     }
 
                     var consumedStacks = actor.CurseStockpileStacks;
@@ -1361,7 +1387,7 @@ public sealed partial class AuthoritativeWorldLoop
                             DisplaceEntityWithWallSlamCheck(v, (dirX, dirY), step.KnockbackSqm, outbox);
                     }
                     if (IsHumanPlayer(actor) && totalFuel > 0)
-                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} maldicao(oes) sacrificada(s) ({scaleBonus:0.00}x dano) | +{summedMaxHp} HP Max, +{summedAtk} ATQ, +{summedDef} DEF por 20s!")));
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} maldicao(oes) sacrificada(s) ({scaleBonus:0.00}x dano) | +{summedMaxHp} HP, +{summedMaxResource} MP, +{summedAtk} ATQ, +{summedDef} DEF, +{summedMight} FOR, +{summedAgility} AGI, +{(int)Math.Round(actor.UzumakiAbsorbedCritBonus * 100)}% CRIT por 20s!")));
                     break;
                 }
 
@@ -2567,6 +2593,9 @@ public sealed partial class AuthoritativeWorldLoop
             var respTicks = wildMonster.CalibratedRespawnTicks > 0 ? wildMonster.CalibratedRespawnTicks : 200UL;
             _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + respTicks, wildMonster.MonsterTemplateId, wildMonster.HomeSpawn, wildMonster.OwningHuntId, respTicks));
         }
+
+        // Auto-Mirar Próximo Inimigo também dispara ao capturar/executar o alvo com a Esfera de Absorção!
+        TryAutoTargetNextEnemyOnKill(wildMonster, outbox);
 
         if (capturer.LockedTargetEntityId == wildMonster.EntityId)
             capturer.LockedTargetEntityId = 0;

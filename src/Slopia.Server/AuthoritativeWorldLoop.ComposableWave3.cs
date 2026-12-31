@@ -306,7 +306,8 @@ public sealed partial class AuthoritativeWorldLoop
             FootprintW = entity.FootprintW,
             FootprintH = entity.FootprintH,
             BaseOrthogonalStepTicks = 4,
-            BlocksMovement = bodyBlocksMovement
+            BlocksMovement = bodyBlocksMovement,
+            OwnerEntityId = entity.IsSummon ? entity.OwnerEntityId : 0UL
         };
 
         if (!_grid.TrySpawnEntity(body))

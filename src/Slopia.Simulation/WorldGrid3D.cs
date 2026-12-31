@@ -24,6 +24,7 @@ public sealed class SpatialEntityBody
     public double SpeedMultiplier { get; set; } = 1.0; // Modificador combinado de atributos + efeitos (Haste/Slow)
     public ulong NextStepAllowedTick { get; set; }
     public bool BlocksMovement { get; set; } = true;
+    public ulong OwnerEntityId { get; init; }
     public bool AllowWaterWalk { get; set; }
     public bool AllowSolidPermeation { get; set; }
     public bool IgnoreTerrainStepPenalty { get; set; }
@@ -52,7 +53,7 @@ public sealed class WorldGrid3D
     private readonly Dictionary<WorldChunkCoord, RichChunk32> _richChunks = [];
     private readonly Dictionary<TerrainTileKind, double> _terrainStepCostMultipliers = [];
     private readonly Dictionary<ulong, SpatialEntityBody> _entities = [];
-    private readonly Dictionary<TileCoord, ulong> _occupiedTiles = [];
+    private readonly Dictionary<TileCoord, List<ulong>> _occupiedTiles = [];
 
     public TileCollisionFlags DefaultFlags { get; }
     public TerrainTileKind DefaultTerrain { get; }
@@ -565,7 +566,7 @@ public sealed class WorldGrid3D
         _entities.GetValueOrDefault(entityId);
 
     public ulong? GetOccupyingEntityId(TileCoord coord) =>
-        _occupiedTiles.TryGetValue(coord, out var id) ? id : null;
+        _occupiedTiles.TryGetValue(coord, out var ids) && ids.Count > 0 ? ids[0] : null;
 
     /// <summary>
     /// Executa 1 passo discreto autoritativo no grid estilo Tibia.
@@ -679,6 +680,22 @@ public sealed class WorldGrid3D
         body.FootprintH = h;
     }
 
+    private bool AreEntitiesPassThrough(ulong moverId, ulong moverOwnerId, ulong otherEntityId)
+    {
+        if (otherEntityId == moverId)
+            return true;
+        if (!_entities.TryGetValue(otherEntityId, out var other))
+            return true;
+        // Dono atravessa livremente suas próprias invocações; invocações não bloqueiam seu dono nem irmãs do mesmo dono
+        if (other.OwnerEntityId != 0 && other.OwnerEntityId == moverId)
+            return true;
+        if (moverOwnerId != 0 && moverOwnerId == other.EntityId)
+            return true;
+        if (moverOwnerId != 0 && moverOwnerId == other.OwnerEntityId)
+            return true;
+        return false;
+    }
+
     private bool CanOccupyFootprintForBody(SpatialEntityBody body, TileCoord topLeft)
     {
         if (topLeft.Z is < MinZ or > MaxZ)
@@ -702,11 +719,13 @@ public sealed class WorldGrid3D
                 if (!walkable)
                     return false;
 
-                if (body.BlocksMovement &&
-                    _occupiedTiles.TryGetValue(cell, out var otherId) &&
-                    otherId != body.EntityId)
+                if (body.BlocksMovement && _occupiedTiles.TryGetValue(cell, out var occupants))
                 {
-                    return false;
+                    for (var i = 0; i < occupants.Count; i++)
+                    {
+                        if (!AreEntitiesPassThrough(body.EntityId, body.OwnerEntityId, occupants[i]))
+                            return false;
+                    }
                 }
             }
         }
@@ -722,6 +741,8 @@ public sealed class WorldGrid3D
         if (WorldBoundaryHalfExtent is { } bound && (Math.Abs(topLeft.X) > bound || Math.Abs(topLeft.Y) > bound))
             return false;
 
+        var selfOwnerId = _entities.TryGetValue(selfId, out var sb) ? sb.OwnerEntityId : 0UL;
+
         for (var dy = 0; dy < h; dy++)
         {
             for (var dx = 0; dx < w; dx++)
@@ -730,11 +751,13 @@ public sealed class WorldGrid3D
                 if (!IsWalkableTerrain(cell))
                     return false;
 
-                if (checksEntityCollision &&
-                    _occupiedTiles.TryGetValue(cell, out var otherId) &&
-                    otherId != selfId)
+                if (checksEntityCollision && _occupiedTiles.TryGetValue(cell, out var occupants))
                 {
-                    return false;
+                    for (var i = 0; i < occupants.Count; i++)
+                    {
+                        if (!AreEntitiesPassThrough(selfId, selfOwnerId, occupants[i]))
+                            return false;
+                    }
                 }
             }
         }
@@ -745,8 +768,19 @@ public sealed class WorldGrid3D
     private void StampOccupancy(ulong entityId, TileCoord topLeft, byte w, byte h)
     {
         for (var dy = 0; dy < h; dy++)
+        {
             for (var dx = 0; dx < w; dx++)
-                _occupiedTiles[new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z)] = entityId;
+            {
+                var cell = new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z);
+                if (!_occupiedTiles.TryGetValue(cell, out var list))
+                {
+                    list = new List<ulong>(1);
+                    _occupiedTiles[cell] = list;
+                }
+                if (!list.Contains(entityId))
+                    list.Add(entityId);
+            }
+        }
     }
 
     private void ClearOccupancy(ulong entityId, TileCoord topLeft, byte w, byte h)
@@ -756,8 +790,12 @@ public sealed class WorldGrid3D
             for (var dx = 0; dx < w; dx++)
             {
                 var cell = new TileCoord(topLeft.X + dx, topLeft.Y + dy, topLeft.Z);
-                if (_occupiedTiles.TryGetValue(cell, out var current) && current == entityId)
-                    _occupiedTiles.Remove(cell);
+                if (_occupiedTiles.TryGetValue(cell, out var list))
+                {
+                    list.Remove(entityId);
+                    if (list.Count == 0)
+                        _occupiedTiles.Remove(cell);
+                }
             }
         }
     }

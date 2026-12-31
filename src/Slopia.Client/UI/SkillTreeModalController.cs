@@ -469,7 +469,7 @@ public sealed class SkillTreeModalController
             ? hud.Content.Glossary.Resolve(vocDef.NameKey)
             : tree.VocationId;
         var availPts = Math.Max(0, tree.MaxSkillPoints - tree.SpentPoints);
-        var subLine = $"Vocacao: {vocName}  |  Pontos de Skill: {tree.SpentPoints}/{tree.MaxSkillPoints} (Livres: {availPts})";
+        var subLine = $"Vocacao: {vocName}  |  Pontos da Arvore (ate Nv.100): {tree.SpentPoints}/{tree.MaxSkillPoints} (Livres: {availPts})";
         font.DrawOutlined(sb, subLine, mx + 16, my + 48, availPts > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
 
         // Botão de Respec
@@ -1498,10 +1498,10 @@ public sealed class SkillTreeModalController
         var attrs = hud.AttributesState;
         var level = attrs?.Level ?? hud.SelfLevel;
         var spent = attrs?.SpentPoints ?? 0;
-        var maxPts = attrs?.MaxAttributePoints ?? Math.Clamp(level, 1, 100);
+        var maxPts = attrs?.MaxAttributePoints ?? Math.Clamp(level, 1, SixPathTreeEngine.MaxPlayerLevel);
         var avail = Math.Max(0, maxPts - spent);
 
-        var subLine = $"Nivel {level}  |  Pontos de Atributo: {spent}/{maxPts} (Livres: {avail})  |  +1 Ponto por Nivel";
+        var subLine = $"Nivel {level}  |  Pontos de Atributo: {spent}/{maxPts} (Livres: {avail})  |  +1 Ponto em qualquer Nivel";
         font.DrawOutlined(sb, subLine, mx + 16, my + 48, avail > 0 ? new Color(130, 245, 165) : new Color(195, 210, 230), scale: 1);
 
         var contentTop = my + 70;
@@ -1563,7 +1563,7 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, $"Reducao CD: -{attrs?.CooldownReductionMs ?? 0}ms", rx, ry2, new Color(165, 235, 255), scale: 2); ry2 += 26;
         font.DrawOutlined(sb, $"Regen Energia: +{attrs?.EnergyRegenPerSec ?? 5}/s", rx, ry2, new Color(160, 245, 210), scale: 2); ry2 += 36;
 
-        var note = "Atributos agora sao separados da Arvore de Skills: voce ganha 1 ponto de Atributo e 1 ponto de Skill por nivel.";
+        var note = "Atributos sobem em qualquer nivel (+1 ponto/nivel sem teto); pontos da Arvore de Habilidades sao ganhos ate o nivel 100.";
         DrawWrappedText(sb, font, note, rx, ref ry2, rightRect.Width - 32, new Color(180, 195, 218), scale: 1, maxY: rightRect.Bottom - 62);
 
         // Botão de Reset de Atributos

@@ -142,18 +142,32 @@ public sealed record CharacterSimilarityReport(
 /// </summary>
 public static class SixPathTreeEngine
 {
+    /// <summary>
+    /// Nível máximo praticamente infinito (999.999) que mantém 100% de segurança contra overflow em Int32/Int64.
+    /// </summary>
+    public const int MaxPlayerLevel = 999_999;
+
+    /// <summary>
+    /// Nível teto para ganho de pontos da Árvore de Habilidades (100 pontos no nível 100).
+    /// Pontos de Atributos continuam sendo ganhos em qualquer nível sem limite.
+    /// </summary>
+    public const int SkillTreePointCapLevel = 100;
+
     public static int ComputeMaxSkillPointsForLevel(int level, CharacterTreeRulesDefinition rules)
     {
-        var clamped = Math.Clamp(level, 1, 100);
-        // 1 ponto de habilidade por nível (até MaxLevelSkillPoints = 100 no nível 100)
+        var clamped = Math.Clamp(level, 1, SkillTreePointCapLevel);
+        // 1 ponto de árvore de habilidades por nível (somente até o nível 100 -> MaxLevelSkillPoints = 100)
         return Math.Clamp((int)Math.Floor(clamped * (rules.MaxLevelSkillPoints / 100.0)), 1, rules.MaxLevelSkillPoints);
     }
 
     public static int ComputeMaxAttributePointsForLevel(int level, CharacterTreeRulesDefinition? rules = null)
     {
-        var maxPts = rules?.MaxLevelAttributePoints ?? 100;
-        var clamped = Math.Clamp(level, 1, 100);
-        return Math.Clamp((int)Math.Floor(clamped * (maxPts / 100.0)), 1, maxPts);
+        var clamped = Math.Clamp(level, 1, MaxPlayerLevel);
+        var ptsPerLevel = rules is not null && rules.MaxLevelAttributePoints > 0
+            ? rules.MaxLevelAttributePoints / 100.0
+            : 1.0;
+        // Ganho contínuo em qualquer nível (+1 ponto por nível sem teto de nível 100)
+        return Math.Max(1, (int)Math.Floor(clamped * ptsPerLevel));
     }
 
     /// <summary>
@@ -962,7 +976,7 @@ public static class SixPathTreeEngine
         ImmutableWorldContent content)
     {
         var vocation = content.Vocations[tree.VocationId];
-        var clampedLv = Math.Clamp(characterLevel, 1, 100);
+        var clampedLv = Math.Clamp(characterLevel, 1, MaxPlayerLevel);
         var maxHp = vocation.BaseMaxHp + (clampedLv - 1) * vocation.HpPerLevel;
         var maxEnergy = vocation.BaseMaxEnergy + (clampedLv - 1) * vocation.EnergyPerLevel;
         var atk = vocation.BaseAttackPower + (clampedLv - 1) * 2;

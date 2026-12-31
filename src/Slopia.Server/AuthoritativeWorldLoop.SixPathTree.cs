@@ -56,12 +56,24 @@ public sealed partial class AuthoritativeWorldLoop
         var attrAtk = (attrs.Might * 4) + (attrs.Precision * 2);
         var attrAgi = attrs.Agility;
 
-        actor.Might = attrs.Might;
-        actor.Agility = attrAgi + actor.EquippedBonusAgility;
-        actor.AttributeDamageMultiplierBonus = (attrs.Might * 0.01) + (attrs.Focus * 0.02);
-        actor.AttributeCooldownReductionMs = attrs.Willpower * 15;
-        actor.AttributeCritChanceBonus = Math.Min(0.45, attrs.Precision * 0.015);
-        actor.AttributeEnergyRegenBonus = attrs.Willpower;
+        var hasUzu = CurrentTick < actor.UzumakiStatsBuffUntilTick;
+        var uzuHp = hasUzu ? actor.UzumakiAbsorbedMaxHpBonus : 0;
+        var uzuMp = hasUzu ? actor.UzumakiAbsorbedMaxResourceBonus : 0;
+        var uzuAtk = hasUzu ? actor.UzumakiAbsorbedAttackBonus : 0;
+        var uzuDef = hasUzu ? actor.UzumakiAbsorbedDefenseBonus : 0;
+        var uzuMight = hasUzu ? actor.UzumakiAbsorbedMightBonus : 0;
+        var uzuAgi = hasUzu ? actor.UzumakiAbsorbedAgilityBonus : 0;
+        var uzuCrit = hasUzu ? actor.UzumakiAbsorbedCritBonus : 0.0;
+        var uzuDmgMult = hasUzu ? actor.UzumakiAbsorbedDamageMultBonus : 0.0;
+        var uzuCdr = hasUzu ? actor.UzumakiAbsorbedCooldownReductionMs : 0;
+        var uzuRegen = hasUzu ? actor.UzumakiAbsorbedEnergyRegenBonus : 0;
+
+        actor.Might = attrs.Might + uzuMight;
+        actor.Agility = attrAgi + actor.EquippedBonusAgility + uzuAgi;
+        actor.AttributeDamageMultiplierBonus = (attrs.Might * 0.01) + (attrs.Focus * 0.02) + uzuDmgMult;
+        actor.AttributeCooldownReductionMs = (attrs.Willpower * 15) + uzuCdr;
+        actor.AttributeCritChanceBonus = Math.Min(0.65, (attrs.Precision * 0.015) + uzuCrit);
+        actor.AttributeEnergyRegenBonus = attrs.Willpower + uzuRegen;
 
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
             return;
@@ -75,13 +87,9 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AssembledTree,
             actor.AllocatedTreeNodes);
 
-        var uzuHp = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedMaxHpBonus : 0;
-        var uzuAtk = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedAttackBonus : 0;
-        var uzuDef = CurrentTick < actor.UzumakiStatsBuffUntilTick ? actor.UzumakiAbsorbedDefenseBonus : 0;
-
         actor.MaxHp = stats.MaxHp + attrHp + actor.EquippedBonusMaxHp + uzuHp;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
-        actor.MaxPrimaryResource = stats.MaxEnergy + attrEnergy;
+        actor.MaxPrimaryResource = stats.MaxEnergy + attrEnergy + uzuMp;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
         actor.BaseAttackPower = stats.AttackPower + attrAtk + actor.EquippedBonusAttack + uzuAtk;
         actor.BaseDefense = stats.Defense + attrDef + actor.EquippedBonusDefense + uzuDef;

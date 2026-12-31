@@ -67,10 +67,17 @@ public sealed partial class LiveActorState
     // Boneco de treino: timestamp do último golpe recebido para retorno em 10s
     public ulong LastDamagedAtTick { get; set; }
 
-    // Geto Uzumaki: absorção temporária (20s) da soma dos status das criaturas sacrificadas
+    // Geto Uzumaki: absorção temporária (20s) da soma de TODOS os atributos e status das criaturas sacrificadas
     public int UzumakiAbsorbedMaxHpBonus { get; set; }
+    public int UzumakiAbsorbedMaxResourceBonus { get; set; }
     public int UzumakiAbsorbedAttackBonus { get; set; }
     public int UzumakiAbsorbedDefenseBonus { get; set; }
+    public int UzumakiAbsorbedMightBonus { get; set; }
+    public int UzumakiAbsorbedAgilityBonus { get; set; }
+    public double UzumakiAbsorbedCritBonus { get; set; }
+    public double UzumakiAbsorbedDamageMultBonus { get; set; }
+    public int UzumakiAbsorbedCooldownReductionMs { get; set; }
+    public int UzumakiAbsorbedEnergyRegenBonus { get; set; }
     public ulong UzumakiStatsBuffUntilTick { get; set; }
 }
 
@@ -197,13 +204,21 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 act.UzumakiStatsBuffUntilTick = 0;
                 act.UzumakiAbsorbedMaxHpBonus = 0;
+                act.UzumakiAbsorbedMaxResourceBonus = 0;
                 act.UzumakiAbsorbedAttackBonus = 0;
                 act.UzumakiAbsorbedDefenseBonus = 0;
+                act.UzumakiAbsorbedMightBonus = 0;
+                act.UzumakiAbsorbedAgilityBonus = 0;
+                act.UzumakiAbsorbedCritBonus = 0;
+                act.UzumakiAbsorbedDamageMultBonus = 0;
+                act.UzumakiAbsorbedCooldownReductionMs = 0;
+                act.UzumakiAbsorbedEnergyRegenBonus = 0;
                 ApplyAggregatedVocationAndTreeStats(act, content);
                 if (IsHumanPlayer(act))
                 {
+                    SendInventorySync(act, outbox);
                     outbox.Add(new OutboundEnvelope(act.EntityId, new VitalsAndCooldownDeltaPacket(act.EntityId, act.Hp, act.MaxHp, act.PrimaryResource, act.MaxPrimaryResource, null, 0, null, 0)));
-                    outbox.Add(new OutboundEnvelope(act.EntityId, new SystemLogMessagePacket(0, "Os status absorvidos pela Espiral Maxima expiraram.")));
+                    outbox.Add(new OutboundEnvelope(act.EntityId, new SystemLogMessagePacket(0, "Os atributos absorvidos pela Espiral Maxima expiraram.")));
                 }
             }
         }
@@ -324,38 +339,106 @@ public sealed partial class AuthoritativeWorldLoop
         return 0.80;
     }
 
+    private LiveActorState CreateRikaGuardianActor(
+        LiveActorState owner,
+        string skillId,
+        ulong expiresAtTick,
+        ushort outfitId,
+        string name,
+        LiveActorState? aggressor)
+    {
+        var summonId = AllocateEntityId();
+        var rikaMaxHp = Math.Max(650, (int)Math.Round(owner.MaxHp * 2.40));
+        var rikaAtk = Math.Max(48, (int)Math.Round(owner.BaseAttackPower * 1.75));
+        var rikaDef = Math.Max(26, (int)Math.Round(owner.BaseDefense * 1.50));
+        return new LiveActorState
+        {
+            EntityId = summonId,
+            CharacterId = $"rika_{summonId}",
+            Name = name,
+            Level = Math.Max(1, owner.Level),
+            IsMonster = false,
+            IsSummon = true,
+            IsRikaToggleGuardian = true,
+            RikaToggleSkillId = skillId,
+            OwnerEntityId = owner.EntityId,
+            SummonExpiresAtTick = expiresAtTick,
+            OutfitId = outfitId > 0 ? outfitId : (ushort)9012,
+            Hp = rikaMaxHp,
+            MaxHp = rikaMaxHp,
+            PrimaryResource = 500,
+            MaxPrimaryResource = 500,
+            BaseAttackPower = rikaAtk,
+            BaseDefense = rikaDef,
+            AttributeCritChanceBonus = Math.Max(0.25, owner.AttributeCritChanceBonus),
+            AttributeDamageMultiplierBonus = Math.Max(0.25, owner.AttributeDamageMultiplierBonus),
+            AutoAttackRangeSqm = 2,
+            PreferredAiRangeSqm = 1,
+            AutoAttackIntervalTicks = 12,
+            LockedTargetEntityId = aggressor is not null && aggressor.Hp > 0 && CanActorOffensivelyTarget(owner, aggressor) ? aggressor.EntityId : 0UL
+        };
+    }
+
     private LiveActorState? SpawnReactiveRikaGuardian(
         LiveActorState owner,
         SpatialEntityBody ownerBody,
         LiveActorState? aggressor,
         List<OutboundEnvelope> outbox)
     {
-        var summonId = AllocateEntityId();
-        var rika = new LiveActorState
-        {
-            EntityId = summonId,
-            CharacterId = $"rika_{summonId}",
-            Name = "Guardia Espectral",
-            Level = Math.Max(1, owner.Level),
-            IsMonster = false,
-            IsSummon = true,
-            IsRikaToggleGuardian = true,
-            RikaToggleSkillId = "espelho_manifestacao_guardia",
-            OwnerEntityId = owner.EntityId,
-            SummonExpiresAtTick = CurrentTick + 300UL, // 15s defensivos (renovados ao ser atacado)
-            OutfitId = 9012,
-            Hp = Math.Max(280, (int)Math.Round(owner.MaxHp * 1.25)),
-            MaxHp = Math.Max(280, (int)Math.Round(owner.MaxHp * 1.25)),
-            PrimaryResource = 250,
-            MaxPrimaryResource = 250,
-            BaseAttackPower = Math.Max(22, (int)Math.Round(owner.BaseAttackPower * 0.95)),
-            BaseDefense = Math.Max(14, owner.BaseDefense),
-            PreferredAiRangeSqm = 1,
-            AutoAttackIntervalTicks = 18,
-            LockedTargetEntityId = aggressor is not null && aggressor.Hp > 0 && CanActorOffensivelyTarget(owner, aggressor) ? aggressor.EntityId : 0UL
-        };
+        var rika = CreateRikaGuardianActor(
+            owner,
+            "espelho_manifestacao_guardia",
+            CurrentTick + 300UL, // 15s defensivos (renovados ao ser atacado)
+            9012,
+            "Guardia Espectral",
+            aggressor);
         var desired = new TileCoord(ownerBody.Position.X + 1, ownerBody.Position.Y, ownerBody.Position.Z);
-        return TrySpawnActor(rika, desired, baseStepTicks: 3, outbox) ? rika : null;
+        return TrySpawnActor(rika, desired, baseStepTicks: 2, outbox) ? rika : null;
+    }
+
+    /// <summary>
+    /// Seleciona até <paramref name="maxTargets"/> inimigos hostis próximos (padrão 5) para ataques multi-alvo da Rika.
+    /// Inclui sempre o alvo primário e prioriza inimigos mais próximos de forma 100% determinística.
+    /// </summary>
+    private List<(LiveActorState Target, SpatialEntityBody Body)> FindRikaMultiTargets(
+        LiveActorState rika,
+        SpatialEntityBody rikaBody,
+        LiveActorState primaryTarget,
+        SpatialEntityBody primaryBody,
+        int maxTargets = 5,
+        int rangeSqm = 3)
+    {
+        var results = new List<(LiveActorState Target, SpatialEntityBody Body)>(maxTargets)
+        {
+            (primaryTarget, primaryBody)
+        };
+        if (maxTargets <= 1)
+            return results;
+
+        var scanRadius = Math.Max(rangeSqm, 3) + 2;
+        var extras = _aoi.QueryViewport(rikaBody.Position, scanRadius, scanRadius)
+            .Where(id => id != primaryTarget.EntityId &&
+                         id != rika.EntityId &&
+                         id != rika.OwnerEntityId &&
+                         _actors.TryGetValue(id, out var cand) &&
+                         cand.Hp > 0 &&
+                         !cand.IsNpc &&
+                         cand.IsTrainingDummy == primaryTarget.IsTrainingDummy &&
+                         CanActorOffensivelyTarget(rika, cand) &&
+                         _grid.GetEntity(cand.EntityId) is { } cb &&
+                         cb.Position.IsSameFloor(rikaBody.Position) &&
+                         !_grid.IsProtectionZone(cb.Position) &&
+                         (cb.Position.ChebyshevDistance2D(rikaBody.Position) <= rangeSqm ||
+                          cb.Position.ChebyshevDistance2D(primaryBody.Position) <= 2))
+            .Select(id => (_actors[id], _grid.GetEntity(id)!))
+            .OrderBy(pair => pair.Item2.Position.ChebyshevDistance2D(rikaBody.Position))
+            .ThenBy(pair => pair.Item1.EntityId)
+            .Take(maxTargets - 1);
+
+        foreach (var pair in extras)
+            results.Add(pair);
+
+        return results;
     }
 
     private TenShadowKind SelectSmartTenShadowAbility(LiveActorState summon, LiveActorState owner, LiveActorState target, int dist)
@@ -605,6 +688,11 @@ public sealed partial class AuthoritativeWorldLoop
                 player.LockedTargetEntityId = nextEnemy.EntityId;
                 outbox.Add(new OutboundEnvelope(player.EntityId, new TargetLockSyncPacket(nextEnemy.EntityId)));
             }
+            else
+            {
+                player.LockedTargetEntityId = 0UL;
+                outbox.Add(new OutboundEnvelope(player.EntityId, new TargetLockSyncPacket(0UL)));
+            }
         }
     }
 
@@ -739,31 +827,15 @@ public sealed partial class AuthoritativeWorldLoop
     private void SpawnRikaGuardianForToggle(LiveActorState owner, SpatialEntityBody ownerBody, string skillId, AnimeSustainedToggleSpec spec, List<OutboundEnvelope> outbox)
     {
         DespawnRikaGuardianForOwner(owner.EntityId, outbox);
-        var summonId = AllocateEntityId();
-        var rika = new LiveActorState
-        {
-            EntityId = summonId,
-            CharacterId = $"rika_{summonId}",
-            Name = !string.IsNullOrWhiteSpace(spec.GuardianName) ? spec.GuardianName : "Guardia Espectral",
-            Level = Math.Max(1, owner.Level),
-            IsMonster = false,
-            IsSummon = true,
-            IsRikaToggleGuardian = true,
-            RikaToggleSkillId = skillId,
-            OwnerEntityId = owner.EntityId,
-            SummonExpiresAtTick = ulong.MaxValue,
-            OutfitId = spec.GuardianOutfitId > 0 ? spec.GuardianOutfitId : (ushort)9012,
-            Hp = Math.Max(250, (int)Math.Round(owner.MaxHp * 1.15)),
-            MaxHp = Math.Max(250, (int)Math.Round(owner.MaxHp * 1.15)),
-            PrimaryResource = 250,
-            MaxPrimaryResource = 250,
-            BaseAttackPower = Math.Max(20, (int)Math.Round(owner.BaseAttackPower * 0.92)),
-            BaseDefense = Math.Max(12, owner.BaseDefense),
-            PreferredAiRangeSqm = 1,
-            AutoAttackIntervalTicks = 18
-        };
+        var rika = CreateRikaGuardianActor(
+            owner,
+            skillId,
+            ulong.MaxValue,
+            spec.GuardianOutfitId > 0 ? spec.GuardianOutfitId : (ushort)9012,
+            !string.IsNullOrWhiteSpace(spec.GuardianName) ? spec.GuardianName : "Guardia Espectral",
+            aggressor: null);
         var desired = new TileCoord(ownerBody.Position.X + 1, ownerBody.Position.Y, ownerBody.Position.Z);
-        TrySpawnActor(rika, desired, baseStepTicks: 3, outbox);
+        TrySpawnActor(rika, desired, baseStepTicks: 2, outbox);
     }
 
     private void DespawnRikaGuardianForOwner(ulong ownerEntityId, List<OutboundEnvelope> outbox)

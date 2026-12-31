@@ -698,8 +698,6 @@
         "castTimeMs":  0,
         "resourceCost":  0,
         "hpPercentCost":  0,
-        "isPassiveActivation":  true,
-        "passiveTrigger":  "OnDamageTaken",
         "conditions":  [
                            {
                                "kind":  "SelfHpBelowPercent",
@@ -716,6 +714,15 @@
                             "durationMs":  4000
                         }
                     ],
+        "composablePieces":  [
+                                 {
+                                     "kind":  "P01_TriggerAndGate",
+                                     "triggerGate":  {
+                                                         "trigger":  "OnDamageTaken",
+                                                         "maxRecursionDepth":  1
+                                                     }
+                                 }
+                             ],
         "visual":  {
                        "archetype":  "AuraPulse",
                        "primaryColorHex":  "#38BDF8",

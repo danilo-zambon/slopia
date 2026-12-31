@@ -335,29 +335,41 @@ public static class EconomyPvpAndWorldRules
         bool hadProtectionAmulet,
         Func<int, long> xpForNextLevel)
     {
-        var safeLevel = Math.Max(1, currentLevel);
+        var safeLevel = Math.Clamp(currentLevel, 1, SixPathTreeEngine.MaxPlayerLevel);
         var safeXp = Math.Max(0L, currentXp);
 
-        // Soma XP acumulada total desde o Nível 1
-        long cumulativeXp = safeXp;
+        // Soma XP acumulada total desde o Nível 1 com proteção contra overflow em níveis muito altos
+        decimal cumulativeXp = safeXp;
         for (var lvl = 1; lvl < safeLevel; lvl++)
-            cumulativeXp += xpForNextLevel(lvl);
+        {
+            cumulativeXp += Math.Max(1L, xpForNextLevel(lvl));
+            if (cumulativeXp >= long.MaxValue)
+            {
+                cumulativeXp = long.MaxValue;
+                break;
+            }
+        }
 
-        if (cumulativeXp <= 0 || lossPercent <= 0)
+        if (cumulativeXp <= 0m || lossPercent <= 0)
             return (safeLevel, safeXp, 0L);
 
         var effectiveLossPct = hadProtectionAmulet ? lossPercent * 0.50 : lossPercent;
-        var lost = Math.Max(1L, (long)Math.Round(cumulativeXp * Math.Clamp(effectiveLossPct, 0.0, 0.50)));
-        var remaining = Math.Max(0L, cumulativeXp - lost);
+        var lostDec = Math.Max(1m, Math.Round(cumulativeXp * (decimal)Math.Clamp(effectiveLossPct, 0.0, 0.50)));
+        var remaining = Math.Max(0m, cumulativeXp - lostDec);
 
         var rebuiltLevel = 1;
-        while (rebuiltLevel < 100 && remaining >= xpForNextLevel(rebuiltLevel))
+        while (rebuiltLevel < SixPathTreeEngine.MaxPlayerLevel)
         {
-            remaining -= xpForNextLevel(rebuiltLevel);
+            var need = Math.Max(1L, xpForNextLevel(rebuiltLevel));
+            if (remaining < need)
+                break;
+            remaining -= need;
             rebuiltLevel++;
         }
 
-        return (rebuiltLevel, remaining, cumulativeXp - ( cumulativeXp - lost ));
+        var finalXp = remaining >= long.MaxValue ? long.MaxValue : (long)remaining;
+        var finalLost = lostDec >= long.MaxValue ? long.MaxValue : (long)lostDec;
+        return (rebuiltLevel, finalXp, finalLost);
     }
 
     /// <summary>

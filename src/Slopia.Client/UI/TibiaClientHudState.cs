@@ -1207,8 +1207,16 @@ public sealed class TibiaClientHudState
                         if (wire is not null)
                         {
                             var kind = Enum.IsDefined((HotbarSlotKind)wire.Kind) ? (HotbarSlotKind)wire.Kind : HotbarSlotKind.Empty;
+                            var targetId = wire.TargetId ?? string.Empty;
+                            if (kind == HotbarSlotKind.Skill &&
+                                Content.Skills.TryGetValue(targetId, out var hbSkill) &&
+                                hbSkill.IsPassiveActivation)
+                            {
+                                kind = HotbarSlotKind.Empty;
+                                targetId = string.Empty;
+                            }
                             var key = Enum.IsDefined((Keys)wire.KeyCode) ? (Keys)wire.KeyCode : GetDefaultHotbarKey(i);
-                            target.Add(new HotbarSlotBinding(i, kind, wire.TargetId ?? string.Empty, key));
+                            target.Add(new HotbarSlotBinding(i, kind, targetId, key));
                         }
                         else
                         {

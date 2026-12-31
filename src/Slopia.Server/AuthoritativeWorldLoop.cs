@@ -364,7 +364,8 @@ public sealed partial class AuthoritativeWorldLoop
                 Position = freePos,
                 FootprintW = actor.FootprintW,
                 FootprintH = actor.FootprintH,
-                BaseOrthogonalStepTicks = baseStepTicks
+                BaseOrthogonalStepTicks = baseStepTicks,
+                OwnerEntityId = actor.IsSummon ? actor.OwnerEntityId : 0UL
             };
 
             if (!_grid.TrySpawnEntity(body))
@@ -3271,7 +3272,27 @@ public sealed partial class AuthoritativeWorldLoop
             }
 
             var raw = (int)Math.Round((attacker.BaseAttackPower + attacker.EnergyArmorCoAttackBonus) * (0.85 + (_rng.NextDouble01() * 0.30)));
-            ApplyDamage(attacker, target, raw, DamageElement.Physical, outbox);
+            if (attacker.IsRikaToggleGuardian)
+            {
+                // Rika (Guardiã Espectral) atinge até 5 inimigos simultaneamente em cada golpe!
+                var rikaTargets = FindRikaMultiTargets(attacker, aBody, target, tBody, maxTargets: 5, rangeSqm: 3);
+                foreach (var (rt, rtBody) in rikaTargets)
+                {
+                    ApplyDamage(attacker, rt, raw, DamageElement.Astral, outbox);
+                    if (rt.EntityId != target.EntityId)
+                    {
+                        var rRot = MathF.Atan2(rtBody.Position.Y - aBody.Position.Y, rtBody.Position.X - aBody.Position.X);
+                        BroadcastToAoiPlayers(
+                            rtBody.Position,
+                            new SkillCinematicVfxPacket("espelho_manifestacao_guardia", "vfx_yuta_rika_claw_slam", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, aBody.Position, rtBody.Position, rt.EntityId, 2.4f, 8, rRot),
+                            outbox);
+                    }
+                }
+            }
+            else
+            {
+                ApplyDamage(attacker, target, raw, DamageElement.Physical, outbox);
+            }
         }
     }
 
@@ -3823,7 +3844,7 @@ public sealed partial class AuthoritativeWorldLoop
     {
         player.Xp += xpGain;
         var leveledUp = false;
-        while (player.Level < 100 && player.Xp >= XpForNextLevel(player.Level))
+        while (player.Level < SixPathTreeEngine.MaxPlayerLevel && player.Xp >= XpForNextLevel(player.Level))
         {
             player.Xp -= XpForNextLevel(player.Level);
             player.Level++;
@@ -3863,7 +3884,11 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    public static long XpForNextLevel(int level) => 50L + (level * level * 20L);
+    public static long XpForNextLevel(int level)
+    {
+        var lv = Math.Max(1L, level);
+        return 50L + (lv * lv * 20L);
+    }
 
     private void StepStaggeredNaturalRegen(List<OutboundEnvelope> outbox)
     {
@@ -4324,17 +4349,23 @@ public sealed partial class AuthoritativeWorldLoop
                 ExecuteTenShadowAbility(summon, owner, sBody, abKind, target, tBody.Position, 0.72, outbox);
                 summon.NextTenShadowAbilityTick = CurrentTick + 50; // a cada 2.5s
             }
-            // Se for a Guardiã Espectral (Rika), desfere esmagamento espectral com VFX próprio!
-            else if (summon.IsRikaToggleGuardian && CurrentTick >= summon.NextTenShadowAbilityTick && dist <= 2 && !_grid.IsProtectionZone(sBody.Position))
+            // Se for a Guardiã Espectral (Rika), desfere esmagamento espectral devastador em até 5 inimigos simultaneamente!
+            else if (summon.IsRikaToggleGuardian && CurrentTick >= summon.NextTenShadowAbilityTick && dist <= 3 && !_grid.IsProtectionZone(sBody.Position))
             {
-                var rikaDmg = ComputeChoreoDamage(owner, 1.45);
-                ApplyDamage(summon, target, rikaDmg, DamageElement.Astral, outbox);
-                var rRot = MathF.Atan2(tBody.Position.Y - sBody.Position.Y, tBody.Position.X - sBody.Position.X);
-                BroadcastToAoiPlayers(
-                    tBody.Position,
-                    new SkillCinematicVfxPacket("espelho_manifestacao_guardia", "vfx_yuta_rika_claw_slam", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, sBody.Position, tBody.Position, target.EntityId, 3.2f, 11, rRot),
-                    outbox);
-                summon.NextTenShadowAbilityTick = CurrentTick + 42; // a cada 2.1s
+                var rikaDmg = Math.Max(
+                    (int)Math.Round(summon.BaseAttackPower * 1.45),
+                    ComputeChoreoDamage(owner, 2.35));
+                var rikaTargets = FindRikaMultiTargets(summon, sBody, target, tBody, maxTargets: 5, rangeSqm: 3);
+                foreach (var (rt, rtBody) in rikaTargets)
+                {
+                    ApplyDamage(summon, rt, rikaDmg, DamageElement.Astral, outbox);
+                    var rRot = MathF.Atan2(rtBody.Position.Y - sBody.Position.Y, rtBody.Position.X - sBody.Position.X);
+                    BroadcastToAoiPlayers(
+                        rtBody.Position,
+                        new SkillCinematicVfxPacket("espelho_manifestacao_guardia", "vfx_yuta_rika_claw_slam", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, sBody.Position, rtBody.Position, rt.EntityId, 3.6f, 12, rRot),
+                        outbox);
+                }
+                summon.NextTenShadowAbilityTick = CurrentTick + 32; // a cada 1.6s
             }
         }
         else if (_grid.GetEntity(owner.EntityId) is { } oBody &&

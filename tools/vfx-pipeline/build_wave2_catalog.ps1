@@ -485,14 +485,21 @@ $wave2Skills = @(
         castTimeMs = 0
         resourceCost = 0
         hpPercentCost = 0.0
-        isPassiveActivation = $true
-        passiveTrigger = "OnDamageTaken"
         conditions = @(
             [ordered]@{ kind = "SelfHpBelowPercent"; thresholdValue = 100.0 }
         )
         bindingVow = $null
         effects = @(
             [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.0; element = "Astral"; durationMs = 4000 }
+        )
+        composablePieces = @(
+            [ordered]@{
+                kind = "P01_TriggerAndGate"
+                triggerGate = [ordered]@{
+                    trigger = "OnDamageTaken"
+                    maxRecursionDepth = 1
+                }
+            }
         )
         visual = (New-Visual -Arch "AuraPulse" -C1 "#38BDF8" -C2 "#7C3AED" -C3 "#F5F3FF" -Seed 90031 -AssetId "vfx_yuta_rika_aura" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 3.2 -ShakePx 6 -ShakeMs 220 -Sfx "DomainHum")
         scope = "Tree"
@@ -1516,7 +1523,7 @@ $w2PublicStrings = [ordered]@{
     "skill.acervo_exercito_maldicoes.name"     = "Exercito do Acervo (Liberar/Recolher)"
     "skill.acervo_exercito_maldicoes.desc"     = "Abre fenda dimensional invocando TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Tecnica Maxima: Espiral"
-    "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo em um feixe espiral colossal (+30% por criatura + bonus por nivel) e absorve a soma de TODOS os status delas (HP Max, Ataque e Defesa) por 20s!"
+    "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo em um feixe espiral colossal (+30% por criatura + bonus por nivel) e absorve a soma de TODOS os atributos e status delas (HP, Mana, Ataque, Defesa, Forca, Agilidade, Critico, Recarga e Regeneracao) por 20s!"
 
     "skill.sombras_invocar_shikigami.name"     = "Invocar uma das Dez Sombras"
     "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (apenas 1 sombra ativa por vez; multi-entidades como Caes 2x, Sapos 2x e Coelhos 5x nascem juntas), cada uma com sprite unico e habilidade propria!"
@@ -1530,7 +1537,7 @@ $w2PublicStrings = [ordered]@{
     "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao da Guardia"
-    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que voce sofre um ataque, a Guardia aparece automaticamente por 15s para defende-lo e contra-atacar, reduzindo em 20% todo dano recebido enquanto estiver em campo!"
+    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que voce sofre um ataque, a Guardia aparece automaticamente por 15s (poder massivo e ataques em ate 5 inimigos simultaneos!), reduzindo em 20% todo dano recebido!"
     "skill.espelho_decreto_vocal.name"         = "Decreto Vocal: Parar"
     "skill.espelho_decreto_vocal.desc"         = "Projeta onda sonica imperativa em cone que paralisa imediatamente todos os inimigos atingidos por 1,5s."
     "skill.espelho_lamina_copiada.name"        = "Mimica: Copia & Katana"
@@ -1651,7 +1658,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.acervo_exercito_maldicoes.name"     = "Desfile Noturno: Liberar/Recolher"
     "skill.acervo_exercito_maldicoes.desc"     = "Invoca TODAS as maldicoes capturadas da sua reserva ao mesmo tempo (sem limite!). Se todas ja estiverem fora, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Gokuban: Uzumaki"
-    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel) e absorve a soma de TODOS os status delas (HP Max, Ataque e Defesa) por 20s!"
+    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel) e absorve a soma de TODOS os atributos e status delas (HP, Mana, Ataque, Defesa, Forca, Agilidade, Critico, Recarga e Regeneracao) por 20s!"
 
     "skill.sombras_invocar_shikigami.name"     = "Dez Sombras: Invocar Shikigami"
     "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (Caes Divinos 2x, Nue, Orochi, Sapos 2x, Elefante Maximo, Coelhos 5x, Cervo Redondo, Touro Perfurante, Tigre Funebre ou Mahoraga), cada uma com sprite unico e poder fiel!"
@@ -1665,7 +1672,7 @@ $w2LocalAnimeStrings = [ordered]@{
     "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada de Mahoraga; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao Total: Rika"
-    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que Yuta sofre um ataque, Rika aparece automaticamente por 15s para defende-lo e contra-atacar, reduzindo em 20% todo dano sofrido enquanto ela estiver ativa!"
+    "skill.espelho_manifestacao_guardia.desc"  = "Passiva Reativa (0 Mana): sempre que Yuta sofre um ataque, Rika aparece automaticamente por 15s (forca colossal e golpes em ate 5 inimigos por vez!), reduzindo em 20% todo dano sofrido!"
     "skill.espelho_decreto_vocal.name"         = "Fala Amaldicoada: Nao se Mova!"
     "skill.espelho_decreto_vocal.desc"         = "Tecnica copiada por Yuta: grito amplificado com selos de cobra que congela todos os inimigos no cone por 1,5s."
     "skill.espelho_lamina_copiada.name"        = "Copia (Mimica) & Katana"

@@ -1343,6 +1343,9 @@ public sealed partial class AuthoritativeWorldLoop
         {
             foreach (var skillId in actor.EquippedReactiveSkillIds.ToList())
             {
+                // Manifestação da Guardiã (Rika) é tratada diretamente por TryTriggerReactiveRikaDefense no ApplyDamage (0 mana, -20% dano)
+                if (string.Equals(skillId, "espelho_manifestacao_guardia", StringComparison.Ordinal))
+                    continue;
                 if (!content.Skills.TryGetValue(skillId, out var sk) || sk.ComposablePieces is null)
                     continue;
                 if (SkillKillSwitch.IsSkillDisabled(sk.Id))

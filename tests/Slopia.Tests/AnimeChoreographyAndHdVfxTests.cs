@@ -645,7 +645,18 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var (loop, caster, target) = CreateArenaWorld();
         loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
 
-        // 1. Yuta: Manifestação da Guardiã é PASSIVA REATIVA (0 Mana)! Ao sofrer ataque, Rika física (9012) aparece para defender e reduz 20% do dano!
+        // 1. Yuta: Manifestação da Guardiã é 100% PASSIVA REATIVA (0 Mana, sempre ativa após desbloquear, impossível desligar ou castar manualmente)!
+        var rikaDef = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1).Skills["espelho_manifestacao_guardia"];
+        Assert.True(rikaDef.IsPassiveActivation, "Manifestacao da Guardia (Rika) deve ser 100% passiva (IsPassiveActivation == true via P01_TriggerAndGate).");
+        Assert.False(rikaDef.IsSustainedToggle);
+        Assert.Equal(0, rikaDef.ResourceCost);
+
+        // Tentativa de cast manual deve ser recusada como skill passiva
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
+        var manualPassiveEvs = loop.StepSingleTick();
+        Assert.Contains(manualPassiveEvs, e => e.Packet is SystemLogMessagePacket log && log.Message.Contains("Skill passiva", StringComparison.OrdinalIgnoreCase));
+
+        // Ao sofrer ataque, Rika física (9012) aparece automaticamente para defender com 0 mana e reduz 20% do dano!
         caster.PrimaryResource = 500;
         caster.UnlockedTreeSkillIds.Add("espelho_manifestacao_guardia");
         target.LockedTargetEntityId = caster.EntityId;
@@ -946,20 +957,46 @@ public sealed class AnimeChoreographyAndHdVfxTests
         // Invocação ataca inimigos automaticamente mesmo sem o jogador travar alvo!
         Assert.True(mySum.LockedTargetEntityId != 0, "Invocacao deve adquirir inimigo automaticamente.");
 
-        // Uzumaki sacrifica a invocação e soma seus status (MaxHp, Attack, Defense) temporariamente no Geto!
+        // Invocação NÃO bloqueia o caminho de quem a invocou (dono atravessa livremente a invocação!),
+        // mas ainda bloqueia inimigos!
+        var testSumTile = new TileCoord(2, 2, 0);
+        Assert.True(loop.Grid.TryTeleportEntity(mySum.EntityId, testSumTile));
+        Assert.True(loop.Grid.TryTeleportEntity(caster.EntityId, new TileCoord(1, 2, 0)));
+        Assert.True(loop.Grid.TryStepEntity(caster.EntityId, GridDirection.East, loop.CurrentTick + 20, out _, out var ownerSteppedTo, out _),
+            "O conjurador deve poder atravessar o tile ocupado por sua propria invocacao.");
+        Assert.Equal(testSumTile, ownerSteppedTo);
+        // Retorna dono para (0,0,0) e confirma que monstro inimigo AINDA sofre body-block da invocação!
+        Assert.True(loop.Grid.TryTeleportEntity(caster.EntityId, new TileCoord(0, 0, 0)));
+        Assert.True(loop.Grid.TryTeleportEntity(mob1.EntityId, new TileCoord(3, 2, 0)));
+        Assert.False(loop.Grid.TryStepEntity(mob1.EntityId, GridDirection.West, loop.CurrentTick + 20, out _, out _, out _),
+            "Inimigos ainda devem sofrer body-block ao tentar atravessar invocacoes do jogador.");
+
+        // Uzumaki sacrifica a invocação e soma TODOS os atributos/status dela (HP, MP, ATQ, DEF, FOR, AGI, CRIT, CDR, Regen, DmgMult) temporariamente no Geto!
         var maxHpBeforeUzu = caster.MaxHp;
+        var maxMpBeforeUzu = caster.MaxPrimaryResource;
         var atkBeforeUzu = caster.BaseAttackPower;
         var defBeforeUzu = caster.BaseDefense;
+        var mightBeforeUzu = caster.Might;
+        var agiBeforeUzu = caster.Agility;
+        var critBeforeUzu = caster.AttributeCritChanceBonus;
+        var cdrBeforeUzu = caster.AttributeCooldownReductionMs;
+        var regenBeforeUzu = caster.AttributeEnergyRegenBonus;
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         caster.PrimaryResource = 500;
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_espiral_maxima", GridDirection.East, mob1.EntityId, new TileCoord(3, 0, 0)));
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_espiral_maxima", GridDirection.East, mob1.EntityId, new TileCoord(3, 2, 0)));
         for (var i = 0; i < 20; i++) loop.StepSingleTick();
         Assert.True(caster.UzumakiStatsBuffUntilTick > loop.CurrentTick);
         Assert.Equal(maxHpBeforeUzu + 400, caster.MaxHp);
+        Assert.True(caster.MaxPrimaryResource > maxMpBeforeUzu, "Uzumaki deve absorver Mana Maxima da invocacao.");
         Assert.Equal(atkBeforeUzu + 45, caster.BaseAttackPower);
         Assert.Equal(defBeforeUzu + 25, caster.BaseDefense);
+        Assert.True(caster.Might > mightBeforeUzu, "Uzumaki deve absorver Forca da invocacao.");
+        Assert.True(caster.Agility > agiBeforeUzu, "Uzumaki deve absorver Agilidade da invocacao.");
+        Assert.True(caster.AttributeCritChanceBonus > critBeforeUzu, "Uzumaki deve absorver Chance Critica da invocacao.");
+        Assert.True(caster.AttributeCooldownReductionMs > cdrBeforeUzu, "Uzumaki deve absorver Reducao de Recarga da invocacao.");
+        Assert.True(caster.AttributeEnergyRegenBonus > regenBeforeUzu, "Uzumaki deve absorver Regeneracao de Fluxo da invocacao.");
 
         // 7. Combate Automático Inteligente: pula cura quando HP está cheio e pula skill #1 em CD disparando #2 imediatamente!
         caster.Hp = caster.MaxHp;
@@ -1021,6 +1058,39 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(sawTargetSync, "Ao matar alvo com AutoTargetNextEnemy ligado, deve mirar automaticamente no proximo inimigo.");
         Assert.Equal(mobNext.EntityId, caster.LockedTargetEntityId);
 
+        // 8C. Auto-Mirar Próximo Inimigo também funciona quando Geto captura/executa um monstro com Esfera de Absorção!
+        var mobAfterCapture = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "mob_after_capture_test",
+            Name = "Inimigo Pos-Captura",
+            IsMonster = true,
+            Level = 5,
+            Hp = 500,
+            MaxHp = 500,
+            BaseAttackPower = 10,
+            HomeSpawn = new TileCoord(3, 1, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mobAfterCapture, new TileCoord(3, 1, 0)));
+        mobNext.Hp = 100; // <= 40% HP para captura imediata
+        caster.LockedTargetEntityId = mobNext.EntityId;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UpdateAutoCombatConfigIntentPacket(caster.AutoCombatConfig with { AutoCombatEnabled = false, AutoTargetNextEnemyEnabled = true }));
+        loop.StepSingleTick();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_esfera_absorcao", GridDirection.East, mobNext.EntityId, new TileCoord(2, 1, 0)));
+        var sawCaptureAutoTarget = false;
+        for (var i = 0; i < 8; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (evs.Any(e => e.TargetEntityId == caster.EntityId && e.Packet is TargetLockSyncPacket tls && tls.TargetEntityId == mobAfterCapture.EntityId))
+                sawCaptureAutoTarget = true;
+        }
+        Assert.True(sawCaptureAutoTarget, "Ao capturar/executar inimigo com Geto e AutoTargetNextEnemy ligado, deve mirar automaticamente no proximo inimigo!");
+        Assert.Equal(mobAfterCapture.EntityId, caster.LockedTargetEntityId);
+
         // 10 & 11. Boneco de Treino: usa sprite exclusiva 9014 e volta a HomeSpawn apos 10s (200 ticks) sem ataque!
         Assert.True(File.Exists(Path.Combine(DataDir, "sprites", "summons", "outfit_9014.png")));
         var dummy = new LiveActorState
@@ -1054,5 +1124,126 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(loop.TrySpawnActor(admin, new TileCoord(0, -4, 0)));
         Assert.Equal(100, admin.Level);
         Assert.Equal(AuthoritativeWorldLoop.AdminInfiniteGoldAmount, admin.Gold);
+    }
+
+    [Fact]
+    public void Rika_IsMassivelyStronger_AndHitsUpToFiveEnemiesSimultaneously_NeverMoreThanFive()
+    {
+        var (loop, yuta, primaryMob) = CreateArenaWorld();
+        yuta.UnlockedTreeSkillIds.Add("espelho_manifestacao_guardia");
+        yuta.MaxHp = 1000;
+        yuta.Hp = 1000;
+        yuta.BaseAttackPower = 100;
+        yuta.BaseDefense = 40;
+        primaryMob.Hp = 5000;
+        primaryMob.MaxHp = 5000;
+        primaryMob.BaseAttackPower = 20;
+        loop.Grid.TryTeleportEntity(primaryMob.EntityId, new TileCoord(1, 0, 0));
+
+        // Posiciona 6 inimigos hostis ao redor para validar teto estrito de 5 alvos simultâneos!
+        var extras = new List<LiveActorState>();
+        TileCoord[] coords = [new(2, 0, 0), new(1, 1, 0), new(2, 1, 0), new(1, -1, 0), new(2, -1, 0), new(0, 2, 0)];
+        for (var i = 0; i < coords.Length; i++)
+        {
+            var m = new LiveActorState
+            {
+                EntityId = loop.AllocateEntityId(),
+                CharacterId = $"rika_multi_mob_{i}",
+                Name = $"Alvo {i}",
+                IsMonster = true,
+                Hp = 5000,
+                MaxHp = 5000,
+                BaseAttackPower = 5,
+                BaseDefense = 5,
+                AutoAttackIntervalTicks = 200,
+                HomeSpawn = coords[i]
+            };
+            Assert.True(loop.TrySpawnActor(m, coords[i]));
+            extras.Add(m);
+        }
+
+        // Inimigo ataca Yuta -> Passiva pura manifesta Rika automaticamente com status muito superiores ao dono!
+        primaryMob.LockedTargetEntityId = yuta.EntityId;
+        primaryMob.NextAutoAttackTick = 0;
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+
+        var rika = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.IsRikaToggleGuardian && a.OwnerEntityId == yuta.EntityId);
+        Assert.NotNull(rika);
+        Assert.True(rika!.MaxHp >= (int)(yuta.MaxHp * 2.2), $"Rika MaxHp ({rika.MaxHp}) deve ser muito mais forte que o dono ({yuta.MaxHp}).");
+        Assert.True(rika.BaseAttackPower >= (int)(yuta.BaseAttackPower * 1.6), $"Rika ATQ ({rika.BaseAttackPower}) deve ser muito superior ao dono ({yuta.BaseAttackPower}).");
+        Assert.True(rika.BaseDefense >= (int)(yuta.BaseDefense * 1.4), $"Rika DEF ({rika.BaseDefense}) deve ser muito superior ao dono ({yuta.BaseDefense}).");
+
+        // Reseta HP dos 7 inimigos (1 primário + 6 extras) e dispara um único ciclo de ataque da Rika!
+        var allEnemies = new List<LiveActorState> { primaryMob };
+        allEnemies.AddRange(extras);
+        foreach (var e in allEnemies) e.Hp = 5000;
+        yuta.LockedTargetEntityId = 0;
+        primaryMob.LockedTargetEntityId = 0;
+        rika.LockedTargetEntityId = primaryMob.EntityId;
+        rika.NextAutoAttackTick = loop.CurrentTick;
+        rika.NextTenShadowAbilityTick = loop.CurrentTick + 1000; // isola 1 auto-ataque primeiro
+        loop.StepSingleTick();
+
+        var damagedByAuto = allEnemies.Count(e => e.Hp < 5000);
+        Assert.Equal(5, damagedByAuto);
+
+        // Testa também o Esmagamento Espectral da Rika -> atinge exatamente 5 dos 7 inimigos!
+        foreach (var e in allEnemies) e.Hp = 5000;
+        rika.NextAutoAttackTick = loop.CurrentTick + 1000;
+        rika.NextTenShadowAbilityTick = loop.CurrentTick;
+        loop.StepSingleTick();
+
+        var damagedBySlam = allEnemies.Count(e => e.Hp < 5000);
+        Assert.Equal(5, damagedBySlam);
+    }
+
+    [Fact]
+    public void InfiniteLevelProgression_ExceedsLevel100_CapsSkillTreePointsAt100_AndGrantsAttributePointsAtEveryLevel()
+    {
+        var (loop, hero, mob) = CreateArenaWorld();
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        string[] inds = ["ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_triade_punho", "ind_relampago_veloz", "ind_elastico_adesivo"];
+        hero.Level = 100;
+        hero.HighestLevelReached = 100;
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 777UL));
+
+        // 1. Verifica XpForNextLevel sem overflow mesmo em níveis altíssimos (50.000 e 999.999!)
+        Assert.True(AuthoritativeWorldLoop.XpForNextLevel(50_000) > 0);
+        Assert.True(AuthoritativeWorldLoop.XpForNextLevel(SixPathTreeEngine.MaxPlayerLevel) > 0);
+
+        // 2. Ao matar monstros estando no nível 100, o jogador ultrapassa o nível 100 normalmente!
+        var xpNeed100 = AuthoritativeWorldLoop.XpForNextLevel(100);
+        var xpNeed101 = AuthoritativeWorldLoop.XpForNextLevel(101);
+        hero.Xp = xpNeed100 + xpNeed101 - 10;
+        mob.Level = 5;
+        mob.Hp = 1;
+        hero.LockedTargetEntityId = mob.EntityId;
+        hero.NextAutoAttackTick = 0;
+        loop.Grid.TryTeleportEntity(mob.EntityId, new TileCoord(1, 0, 0));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+
+        Assert.Equal(102, hero.Level);
+        Assert.Equal(102, hero.HighestLevelReached);
+
+        // 3. Pontos da Árvore de Habilidades ficam travados em 100; Pontos de Atributo sobem para 102 (e sem teto em 250 / 5000)!
+        Assert.Equal(100, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(102, content.TreeRules));
+        Assert.Equal(100, SixPathTreeEngine.ComputeMaxSkillPointsForLevel(5000, content.TreeRules));
+        Assert.Equal(102, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(102, content.TreeRules));
+        Assert.Equal(5000, SixPathTreeEngine.ComputeMaxAttributePointsForLevel(5000, content.TreeRules));
+
+        // 4. Jogador consegue de fato alocar 102 pontos de atributo (além dos 100 antigos!)
+        loop.EnqueueIntent(hero.EntityId, new AllocateAttributePointIntentPacket((byte)StatAttribute.Might, 102));
+        loop.StepSingleTick();
+        Assert.Equal(102, hero.AllocatedAttributes.Might);
+        Assert.Equal(102, loop.BuildAttributesSyncPacket(hero).MaxAttributePoints);
+
+        // 5. Penalidade de morte acima do nível 100 preserva níveis acima de 100 (não trunca de volta para 100!)
+        var (lvlAfterDeath, _, _) = EconomyPvpAndWorldRules.ApplyDeathExperiencePenalty(
+            currentLevel: 150,
+            currentXp: 0,
+            lossPercent: 0.05,
+            hadProtectionAmulet: false,
+            AuthoritativeWorldLoop.XpForNextLevel);
+        Assert.True(lvlAfterDeath > 100 && lvlAfterDeath < 150, $"Morte no nivel 150 deve cair proporcionalmente sem truncar em 100 (recebido: {lvlAfterDeath}).");
     }
 }
