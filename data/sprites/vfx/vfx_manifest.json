@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-30T20:44:04Z",
-    "nanoBananaCount":  22,
-    "hdSynthCount":  4,
+    "generatedAt":  "2026-12-31T01:49:54Z",
+    "nanoBananaCount":  26,
+    "hdSynthCount":  0,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -233,7 +233,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_godspeed_aura",
@@ -244,7 +244,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_whirlwind_counter",
@@ -255,7 +255,7 @@
                        "fps":  18,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_bungee_gum_node",
@@ -277,7 +277,7 @@
                        "fps":  16,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_texture_surprise_decoy",
