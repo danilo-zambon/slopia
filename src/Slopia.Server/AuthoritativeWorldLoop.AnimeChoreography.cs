@@ -183,12 +183,12 @@ public sealed partial class AuthoritativeWorldLoop
             return false;
 
         var effectiveCastMs = skill.CastTimeMs;
-        // Geto (Desfile Noturno): 1,5s de canalização para LIBERAR invocações da reserva; INSTANTÂNEO (0s) para RECOLHER!
+        // Geto (Desfile Noturno): 0,5s de canalização para LIBERAR invocações da reserva; INSTANTÂNEO (0s) para RECOLHER!
         if (string.Equals(skill.Id, "acervo_exercito_maldicoes", StringComparison.Ordinal))
         {
             var deployedIds = GetDeployedCapturedSpiritIds(actor.EntityId);
             var hasReserveToDeploy = actor.CapturedSpirits.Any(s => !deployedIds.Contains(s.SpiritId));
-            effectiveCastMs = hasReserveToDeploy ? 1500 : 0;
+            effectiveCastMs = hasReserveToDeploy ? 500 : 0;
         }
 
         if (effectiveCastMs <= 0)

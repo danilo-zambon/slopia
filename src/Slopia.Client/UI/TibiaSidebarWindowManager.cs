@@ -27,7 +27,6 @@ public sealed class TibiaHudWindowInstance
     public Rectangle LastRenderedBounds { get; set; }
     public Rectangle TitleBarRect { get; set; }
     public Rectangle MinimizeBtnRect { get; set; }
-    public Rectangle DuplicateBtnRect { get; set; }
     public Rectangle CloseBtnRect { get; set; }
     public Rectangle ResizeBottomRect { get; set; }
     public Rectangle ResizeCornerRect { get; set; }
@@ -80,8 +79,22 @@ public sealed class TibiaSidebarWindowManager
     private Rectangle _dragStartBounds;
     private int _dragStartDockedHeight;
 
+    // Menu de contexto (botão direito na área das abas) para abrir/criar novas janelas
+    private bool _contextMenuOpen;
+    private Rectangle _contextMenuBounds;
+    private readonly Rectangle[] _contextMenuOptionRects = new Rectangle[3];
+    private static readonly (TibiaHudWindowKind Kind, string Label)[] ContextMenuOptions =
+    [
+        (TibiaHudWindowKind.Equipment, "Nova aba: Equipamentos"),
+        (TibiaHudWindowKind.Attributes, "Nova aba: Atributos"),
+        (TibiaHudWindowKind.Inventory, "Nova aba: Inventario")
+    ];
+
     public IReadOnlyList<TibiaHudWindowInstance> Windows => _windows;
     public bool IsDraggingOrResizing => _activeDragWindowId != 0 && _activeDragMode != 0;
+    public bool IsContextMenuOpen => _contextMenuOpen;
+
+    public void CloseContextMenu() => _contextMenuOpen = false;
 
     public TibiaSidebarWindowManager()
     {
@@ -211,8 +224,7 @@ public sealed class TibiaSidebarWindowManager
             w.LastRenderedBounds = bounds;
             w.TitleBarRect = new Rectangle(bounds.X + 2, bounds.Y + 2, Math.Max(1, bounds.Width - 4), TitleBarHeight);
             w.CloseBtnRect = new Rectangle(bounds.Right - 19, bounds.Y + 4, 15, 15);
-            w.DuplicateBtnRect = new Rectangle(bounds.Right - 36, bounds.Y + 4, 15, 15);
-            w.MinimizeBtnRect = new Rectangle(bounds.Right - 53, bounds.Y + 4, 15, 15);
+            w.MinimizeBtnRect = new Rectangle(bounds.Right - 36, bounds.Y + 4, 15, 15);
             w.ResizeBottomRect = w.IsMinimized
                 ? Rectangle.Empty
                 : new Rectangle(bounds.X + 4, bounds.Bottom - ResizeGripHeight, Math.Max(1, bounds.Width - 18), ResizeGripHeight);
@@ -393,24 +405,53 @@ public sealed class TibiaSidebarWindowManager
         if (!leftPressed && !rightPressed)
             return new SidebarWindowActionResult(false);
 
+        // 2B. Se o menu de contexto (botão direito na área das abas) estiver aberto, processa clique nele ou fecha!
+        if (_contextMenuOpen)
+        {
+            if (leftPressed && _contextMenuBounds.Contains(mp))
+            {
+                for (var i = 0; i < ContextMenuOptions.Length; i++)
+                {
+                    if (_contextMenuOptionRects[i].Contains(mp))
+                    {
+                        SpawnWindow(ContextMenuOptions[i].Kind, docked: true);
+                        _contextMenuOpen = false;
+                        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                        return new SidebarWindowActionResult(true);
+                    }
+                }
+            }
+            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+            {
+                OpenContextMenuAt(mp, viewportW, viewportH);
+                return new SidebarWindowActionResult(true);
+            }
+            _contextMenuOpen = false;
+            if (_contextMenuBounds.Contains(mp))
+                return new SidebarWindowActionResult(true);
+        }
+
         var target = FindTopWindowAt(mp, dockTopY);
         if (target is null)
+        {
+            // Botão direito em espaço vazio na área das abas -> abre menu de criar janelas!
+            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+            {
+                OpenContextMenuAt(mp, viewportW, viewportH);
+                return new SidebarWindowActionResult(true);
+            }
             return new SidebarWindowActionResult(false);
+        }
 
         if (!target.IsDocked)
             BringToFront(target);
 
-        // 3. Botões da barra de título ([_] minimizar, [+] duplicar, [X] fechar) e início de arrasto/redimensionamento
+        // 3. Botões da barra de título ([_] minimizar, [X] fechar — sem botão "+") e início de arrasto/redimensionamento
         if (leftPressed)
         {
             if (target.CloseBtnRect.Contains(mp))
             {
                 CloseWindow(target.WindowId);
-                return new SidebarWindowActionResult(true);
-            }
-            if (target.DuplicateBtnRect.Contains(mp))
-            {
-                DuplicateWindow(target.WindowId);
                 return new SidebarWindowActionResult(true);
             }
             if (target.MinimizeBtnRect.Contains(mp))
@@ -441,6 +482,19 @@ public sealed class TibiaSidebarWindowManager
                 _activeDragMode = 1;
                 _dragStartMouse = mp;
                 _dragOffset = new Point(mp.X - target.LastRenderedBounds.X, mp.Y - target.LastRenderedBounds.Y);
+                return new SidebarWindowActionResult(true);
+            }
+        }
+
+        // Botão direito na barra de título (ou em área das abas fora de slots de item) abre o menu de criar novas janelas!
+        if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+        {
+            var clickedItemSlot = !target.IsMinimized && target.ContentRect.Contains(mp) && (
+                (target.Kind == TibiaHudWindowKind.Equipment && TryGetPaperdollSlotAt(target, mp, out var eqSl) && hud.EquippedSlots.ContainsKey(eqSl)) ||
+                (target.Kind == TibiaHudWindowKind.Inventory && TryGetInventorySlotAt(target, mp, hud.FindNearestLootableCorpse() is not null, out var bpIdx) && bpIdx >= 0 && bpIdx < hud.BackpackItems.Count));
+            if (!clickedItemSlot)
+            {
+                OpenContextMenuAt(mp, viewportW, viewportH);
                 return new SidebarWindowActionResult(true);
             }
         }
@@ -542,6 +596,40 @@ public sealed class TibiaSidebarWindowManager
             if (win.IsDocked) continue;
             DrawSingleWindow(sb, font, sprites, hud, mouse, win, screenClip, highlightInventoryDropTarget, draggedBackpackSlotIndex);
         }
+
+        if (_contextMenuOpen)
+            DrawContextMenu(sb, font, sprites, mouse);
+    }
+
+    public void OpenContextMenuAt(Point mp, int viewportW, int viewportH)
+    {
+        const int menuW = 206;
+        const int headerH = 20;
+        const int optH = 24;
+        var menuH = headerH + (ContextMenuOptions.Length * optH) + 8;
+        var mx = Math.Clamp(mp.X, 6, Math.Max(6, viewportW - menuW - 6));
+        var my = Math.Clamp(mp.Y, 6, Math.Max(6, viewportH - menuH - 6));
+        _contextMenuBounds = new Rectangle(mx, my, menuW, menuH);
+        for (var i = 0; i < ContextMenuOptions.Length; i++)
+            _contextMenuOptionRects[i] = new Rectangle(mx + 4, my + headerH + 3 + (i * optH), menuW - 8, optH - 2);
+        _contextMenuOpen = true;
+    }
+
+    private void DrawContextMenu(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites, MouseState mouse)
+    {
+        TibiaUiTheme.DrawRaisedPanel(sb, sprites, _contextMenuBounds, new Color(48, 50, 56));
+        sb.Draw(sprites.WhitePixel, new Rectangle(_contextMenuBounds.X + 2, _contextMenuBounds.Y + 2, _contextMenuBounds.Width - 4, 18), TibiaUiTheme.TitleBarBg);
+        font.DrawOutlined(sb, "Criar Nova Aba", _contextMenuBounds.X + 8, _contextMenuBounds.Y + 5, TibiaUiTheme.TextGold, scale: 1);
+
+        for (var i = 0; i < ContextMenuOptions.Length; i++)
+        {
+            var r = _contextMenuOptionRects[i];
+            var hover = r.Contains(mouse.Position);
+            sb.Draw(sprites.WhitePixel, r, hover ? new Color(76, 92, 118) : new Color(36, 38, 44));
+            if (hover)
+                TibiaUiTheme.DrawInnerOutline(sb, sprites, r, TibiaUiTheme.TextGold);
+            font.DrawOutlined(sb, ContextMenuOptions[i].Label, r.X + 8, r.Y + 5, hover ? Color.White : TibiaUiTheme.TextPrimary, scale: 1);
+        }
     }
 
     private void DrawSingleWindow(
@@ -579,9 +667,8 @@ public sealed class TibiaSidebarWindowManager
         };
         font.DrawOutlined(sb, title, win.TitleBarRect.X + 5, win.TitleBarRect.Y + 4, TibiaUiTheme.TextTitle, scale: 1);
 
-        // Botões [_] Minimizar, [+] Duplicar, [X] Fechar
+        // Botões [_] Minimizar e [X] Fechar (sem botão "+" na barra de título)
         DrawTitleIconButton(sb, font, sprites, win.MinimizeBtnRect, win.IsMinimized ? "=" : "_", mouse, new Color(210, 220, 235));
-        DrawTitleIconButton(sb, font, sprites, win.DuplicateBtnRect, "+", mouse, new Color(135, 240, 165));
         DrawTitleIconButton(sb, font, sprites, win.CloseBtnRect, "X", mouse, new Color(255, 130, 130));
 
         if (win.IsMinimized || win.ContentRect.Height < 12)
@@ -708,6 +795,15 @@ public sealed class TibiaSidebarWindowManager
         var usableW = c.Width - 10 - scrollW;
         var visibleCount = Math.Min(maxVisible, rows.Count - win.ScrollOffset);
 
+        // Coluna fixa de valores calculada sobre todos os 24 atributos para alinhamento perfeito em tabela sem divisórias (sem tremer ao rolar!)
+        var maxLabelW = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var lw = font.MeasureWidth(GetShortStatDisplayName((StatAttribute)rows[i].StatCode), 1);
+            if (lw > maxLabelW) maxLabelW = lw;
+        }
+        var valueColX = c.X + 6 + Math.Min(maxLabelW + 12, Math.Max(78, usableW - 110));
+
         for (var v = 0; v < visibleCount; v++)
         {
             var s = rows[win.ScrollOffset + v];
@@ -717,17 +813,16 @@ public sealed class TibiaSidebarWindowManager
 
             var label = GetShortStatDisplayName((StatAttribute)s.StatCode);
             var baseStr = FormatLiveStatValue(s.BaseValue, s.UnitKind);
-            var rx = c.X + 6;
-            font.DrawOutlined(sb, $"{label}: ", rx, ry, new Color(195, 208, 226), scale: 1);
-            rx += font.MeasureWidth($"{label}: ", 1);
+            font.DrawOutlined(sb, label, c.X + 6, ry, new Color(195, 208, 226), scale: 1);
 
+            var rx = valueColX;
             if (s.BuffDelta == 0)
             {
                 font.DrawOutlined(sb, baseStr, rx, ry, Color.White, scale: 1);
             }
             else
             {
-                // Formato solicitado: "Ataque: 120 (+80) = 200" ou "Vel. Mov.: 12.0% (-40.0%) = -28.0%" com cor própria!
+                // Formato alinhado em coluna (sem divisórias): "120 (+80) = 200" ou "12.0% (-40.0%) = -28.0%" com cor própria!
                 font.DrawOutlined(sb, $"{baseStr} ", rx, ry, new Color(215, 220, 230), scale: 1);
                 rx += font.MeasureWidth($"{baseStr} ", 1);
 

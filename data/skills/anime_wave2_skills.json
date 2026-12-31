@@ -152,7 +152,7 @@
         "rangeSqm":  6,
         "requiresLineOfSight":  false,
         "cooldownMs":  100,
-        "castTimeMs":  1500,
+        "castTimeMs":  500,
         "resourceCost":  0,
         "hpPercentCost":  0,
         "conditions":  [
@@ -200,7 +200,7 @@
                                            {
                                                "kind":  "DeployOrRecallCapturedArmy",
                                                "durationMs":  700,
-                                               "potencyMultiplier":  1,
+                                               "potencyMultiplier":  0.5,
                                                "element":  "Umbral",
                                                "scalingStat":  "Focus",
                                                "vfxAssetId":  "vfx_geto_curse_portal",

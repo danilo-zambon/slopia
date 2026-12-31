@@ -69,7 +69,12 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly NpcShopModalController _npcShopModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private readonly TibiaSidebarWindowManager _sidebarWindows = new();
-    private const int SidebarDockTopY = 308;
+    private const int MinimapSquareSize = SidebarWidth - 16; // 388x388 (100% quadrado ocupando toda a largura da sidebar!)
+    private const int SidebarInfoTopY = 6 + MinimapSquareSize + 4;
+    private const int SidebarInfoHeight = 144; // Área generosa para Nome, Nível, HP, MP, XP, Gold e Cap sem apertar!
+    private const int SidebarButtonsRow1Y = SidebarInfoTopY + SidebarInfoHeight + 6;
+    private const int SidebarButtonsRow2Y = SidebarButtonsRow1Y + 30;
+    private const int SidebarDockTopY = SidebarButtonsRow2Y + 30;
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
@@ -307,7 +312,11 @@ public sealed class SlopiaRealtimeGame : Game
         }
         else if (IsNewKeyPress(kb, Keys.Escape))
         {
-            if (_hud.InWorld && _hud.IsTypingChat)
+            if (_sidebarWindows.IsContextMenuOpen)
+            {
+                _sidebarWindows.CloseContextMenu();
+            }
+            else if (_hud.InWorld && _hud.IsTypingChat)
             {
                 _hud.ChatInputBuffer = string.Empty;
                 _hud.IsTypingChat = false;
@@ -823,23 +832,6 @@ public sealed class SlopiaRealtimeGame : Game
             _autoCombatModal.Toggle();
             return;
         }
-
-        // Botões de abrir/duplicar janelas móveis da sidebar (+EQUIP, +ATRIB, +INV)
-        if (GetSpawnWindowBtnRect(sideX, 0).Contains(mouse.X, mouse.Y))
-        {
-            _sidebarWindows.SpawnWindow(TibiaHudWindowKind.Equipment, docked: true);
-            return;
-        }
-        if (GetSpawnWindowBtnRect(sideX, 1).Contains(mouse.X, mouse.Y))
-        {
-            _sidebarWindows.SpawnWindow(TibiaHudWindowKind.Attributes, docked: true);
-            return;
-        }
-        if (GetSpawnWindowBtnRect(sideX, 2).Contains(mouse.X, mouse.Y))
-        {
-            _sidebarWindows.SpawnWindow(TibiaHudWindowKind.Inventory, docked: true);
-            return;
-        }
     }
 
     private void ClearItemDragState()
@@ -949,15 +941,13 @@ public sealed class SlopiaRealtimeGame : Game
         base.Draw(gameTime);
     }
 
-    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 8, 252, 126, 24);
-    private static Rectangle GetAttributesBtnRect(int sideX) => new(sideX + 138, 252, 126, 24);
-    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 268, 252, SidebarWidth - 276, 24);
-    private static Rectangle GetSpawnWindowBtnRect(int sideX, int idx)
+    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow1Y, (SidebarWidth - 22) / 2, 26);
+    private static Rectangle GetAttributesBtnRect(int sideX)
     {
-        var totalW = SidebarWidth - 16;
-        var w = (totalW - 8) / 3;
-        return new Rectangle(sideX + 8 + (idx * (w + 4)), 280, w, 22);
+        var w = (SidebarWidth - 22) / 2;
+        return new Rectangle(sideX + 8 + w + 6, SidebarButtonsRow1Y, (SidebarWidth - 16) - w - 6, 26);
     }
+    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow2Y, SidebarWidth - 16, 26);
 
     private readonly record struct EscMenuLayout(
         Rectangle Panel,
@@ -2281,76 +2271,66 @@ public sealed class SlopiaRealtimeGame : Game
         // Cabeçalho fixo (recobre qualquer sobra de scroll das janelas encaixadas abaixo)
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, SidebarDockTopY - 2));
 
-        // 1. MINIMAPA GRANDE (PRIMEIRO elemento no topo, ocupando TODA a largura horizontal da barra lateral!)
-        var mapBoxW = SidebarWidth - 16;
-        DrawMinimap(sb, sprites, self, sideX + 8, 6, mapBoxW, 128);
+        // 1. MINIMAPA QUADRADO GRANDE (PRIMEIRO elemento no topo, 388x388 ocupando toda a largura horizontal!)
+        DrawMinimap(sb, sprites, self, sideX + 8, 6, MinimapSquareSize, MinimapSquareSize);
 
-        // 2. INFORMAÇÕES DO PERSONAGEM EMBAIXO DO MINIMAPA (com letras maiores e barras vitais destacadas!)
-        var infoRect = new Rectangle(sideX + 8, 138, mapBoxW, 110);
+        // 2. INFORMAÇÕES DO PERSONAGEM EMBAIXO DO MINIMAPA (área ampliada de 144px, sem apertar textos/barras!)
+        var infoRect = new Rectangle(sideX + 8, SidebarInfoTopY, MinimapSquareSize, SidebarInfoHeight);
         TibiaUiTheme.DrawSunkenBox(sb, sprites, infoRect, new Color(30, 32, 38));
 
         var heroName = self?.RawNameOrKey ?? "Heroi";
         if (heroName.Length > 15) heroName = heroName[..15];
-        font.DrawOutlined(sb, heroName, infoRect.X + 8, infoRect.Y + 4, TibiaUiTheme.TextGold, scale: 2);
+        font.DrawOutlined(sb, heroName, infoRect.X + 10, infoRect.Y + 7, TibiaUiTheme.TextGold, scale: 2);
         var lvlTxt = $"Lv.{_hud.SelfLevel}";
         var lvlW = font.MeasureWidth(lvlTxt, 2);
-        font.DrawOutlined(sb, lvlTxt, infoRect.Right - lvlW - 8, infoRect.Y + 4, Color.White, scale: 2);
+        font.DrawOutlined(sb, lvlTxt, infoRect.Right - lvlW - 10, infoRect.Y + 7, Color.White, scale: 2);
 
-        // Barras grandes de Vida (HP) e Mana (MP) com texto ampliado
+        // Barras grandes de Vida (HP) e Mana (MP) com espaçamento confortável
         var hp = self?.Hp ?? 0;
         var maxHp = Math.Max(1, self?.MaxHp ?? 1);
         var mp = _hud.SelfResource;
         var maxMp = Math.Max(1, _hud.SelfMaxResource);
-        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 6, infoRect.Y + 26, infoRect.Width - 12, 22), (float)hp / maxHp, isHp: true, $"HP: {hp} / {maxHp}");
-        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 6, infoRect.Y + 51, infoRect.Width - 12, 22), (float)mp / maxMp, isHp: false, $"MP: {mp} / {maxMp}");
+        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 8, infoRect.Y + 34, infoRect.Width - 16, 24), (float)hp / maxHp, isHp: true, $"HP: {hp} / {maxHp}");
+        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 8, infoRect.Y + 62, infoRect.Width - 16, 24), (float)mp / maxMp, isHp: false, $"MP: {mp} / {maxMp}");
 
-        // Barra fina de XP + linha legível de XP, Ouro, Cap e Andar Z
+        // Barra de XP + linhas folgadas de XP, Andar Z, Ouro e Cap
         var xpPct = _hud.SelfNextXp > 0 ? Math.Clamp((float)_hud.SelfXp / _hud.SelfNextXp, 0f, 1f) : 0f;
-        var xpBarRect = new Rectangle(infoRect.X + 6, infoRect.Y + 76, infoRect.Width - 12, 5);
+        var xpBarRect = new Rectangle(infoRect.X + 8, infoRect.Y + 91, infoRect.Width - 16, 6);
         sb.Draw(sprites.WhitePixel, xpBarRect, new Color(16, 18, 22));
-        sb.Draw(sprites.WhitePixel, new Rectangle(xpBarRect.X + 1, xpBarRect.Y + 1, (int)((xpBarRect.Width - 2) * xpPct), 3), new Color(110, 225, 130));
+        sb.Draw(sprites.WhitePixel, new Rectangle(xpBarRect.X + 1, xpBarRect.Y + 1, (int)((xpBarRect.Width - 2) * xpPct), 4), new Color(110, 225, 130));
 
         var freeCap = Math.Max(0, _hud.MaxCapacityOz - _hud.CurrentWeightOz);
-        font.DrawOutlined(sb, $"XP: {_hud.SelfXp}/{_hud.SelfNextXp}", infoRect.X + 8, infoRect.Y + 84, new Color(155, 235, 165), scale: 1);
-        var zTxt = $"Z:{self?.LogicalPos.Z ?? 0}";
-        font.DrawOutlined(sb, zTxt, infoRect.Right - font.MeasureWidth(zTxt, 1) - 8, infoRect.Y + 84, new Color(195, 210, 230), scale: 1);
-        font.DrawOutlined(sb, $"Gold: {_hud.Gold}g", infoRect.X + 8, infoRect.Y + 96, new Color(250, 220, 105), scale: 1);
-        var capTxt = $"Cap: {freeCap}/{_hud.MaxCapacityOz}oz";
-        font.DrawOutlined(sb, capTxt, infoRect.Right - font.MeasureWidth(capTxt, 1) - 8, infoRect.Y + 96, freeCap < 30 ? new Color(255, 110, 110) : new Color(175, 220, 250), scale: 1);
+        font.DrawOutlined(sb, $"XP: {_hud.SelfXp} / {_hud.SelfNextXp}", infoRect.X + 10, infoRect.Y + 103, new Color(155, 235, 165), scale: 1);
+        var zTxt = $"Andar Z: {self?.LogicalPos.Z ?? 0}";
+        font.DrawOutlined(sb, zTxt, infoRect.Right - font.MeasureWidth(zTxt, 1) - 10, infoRect.Y + 103, new Color(195, 210, 230), scale: 1);
+        font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoRect.X + 10, infoRect.Y + 122, new Color(250, 220, 105), scale: 1);
+        var capTxt = $"Cap: {freeCap} / {_hud.MaxCapacityOz} oz";
+        font.DrawOutlined(sb, capTxt, infoRect.Right - font.MeasureWidth(capTxt, 1) - 10, infoRect.Y + 122, freeCap < 30 ? new Color(255, 110, 110) : new Color(175, 220, 250), scale: 1);
 
-        // 3. BOTÕES ABAIXO DAS INFORMAÇÕES DO PERSONAGEM (SKILLS [K], ATRIB [P], AUTO [O] + abrir/duplicar abas)
+        // 3. BOTÕES ABAIXO DAS INFORMAÇÕES: Linha 1 (SKILLS [K] | ATRIB [P]), Linha 2 (AUTOMATICO [O])
+        // Novas janelas são criadas via BOTÃO DIREITO na área das abas (sem botões "+ EQUIP/+ ATRIB/+ INV")!
         var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
         var availAttrPts = _hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
 
         var treeBtnRect = GetSkillTreeBtnRect(sideX);
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, treeBtnRect,
-            availTreePts > 0 ? $"SKILLS +{availTreePts}" : "SKILLS [K]",
+            availTreePts > 0 ? $"SKILLS [K] (+{availTreePts})" : "SKILLS [K]",
             active: false, hovered: treeBtnRect.Contains(curMouse.X, curMouse.Y),
             textColor: availTreePts > 0 ? TibiaUiTheme.TextGold : TibiaUiTheme.TextPrimary);
 
         var attrBtnRect = GetAttributesBtnRect(sideX);
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, attrBtnRect,
-            availAttrPts > 0 ? $"ATRIB +{availAttrPts}" : "ATRIB [P]",
+            availAttrPts > 0 ? $"ATRIB [P] (+{availAttrPts})" : "ATRIB [P]",
             active: false, hovered: attrBtnRect.Contains(curMouse.X, curMouse.Y),
             textColor: availAttrPts > 0 ? new Color(145, 235, 255) : TibiaUiTheme.TextPrimary);
 
         var activeAutoCount = AutoCombatModalController.CountEnabledAutomations(_hud.AutoCombatConfig);
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, autoCfgRect,
-            activeAutoCount > 0 ? $"AUTO [O] ({activeAutoCount}/6)" : "AUTO [O]",
+            activeAutoCount > 0 ? $"AUTOMATICO [O] ({activeAutoCount}/6 ATIVOS)" : "AUTOMATICO [O] (CONFIGURAR)",
             active: activeAutoCount > 0, hovered: autoCfgRect.Contains(curMouse.X, curMouse.Y),
             activeFill: new Color(42, 76, 48),
             textColor: activeAutoCount > 0 ? new Color(175, 250, 185) : TibiaUiTheme.TextGold);
-
-        // Barra compacta de abrir/duplicar janelas móveis (+EQUIP, +ATRIB, +INV)
-        string[] spawnLabels = ["+ EQUIP", "+ ATRIB", "+ INVENT."];
-        for (var i = 0; i < 3; i++)
-        {
-            var r = GetSpawnWindowBtnRect(sideX, i);
-            TibiaUiTheme.DrawTibiaButton(sb, font, sprites, r, spawnLabels[i],
-                active: false, hovered: r.Contains(curMouse.X, curMouse.Y),
-                textColor: new Color(195, 225, 248));
-        }
 
         sb.Draw(sprites.WhitePixel, new Rectangle(sideX + 4, SidebarDockTopY - 3, SidebarWidth - 8, 1), TibiaUiTheme.BevelShadow);
     }
@@ -2361,7 +2341,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (self is null)
             return;
 
-        const int cellPx = 3;
+        const int cellPx = 4;
         var halfCols = (w - 8) / (cellPx * 2);
         var halfRows = (h - 8) / (cellPx * 2);
         var center = self.LogicalPos;

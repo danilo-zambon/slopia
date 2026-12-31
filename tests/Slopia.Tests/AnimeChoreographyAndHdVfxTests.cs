@@ -509,7 +509,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
-        for (var i = 0; i < 32; i++) loop.StepSingleTick();
+        for (var i = 0; i < 12; i++) loop.StepSingleTick();
         var deployedCurses = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.OwnerEntityId == caster.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId)).ToList();
         Assert.Equal(4, deployedCurses.Count);
         Assert.All(deployedCurses, c =>
@@ -1738,19 +1738,19 @@ public sealed class AnimeChoreographyAndHdVfxTests
 
         int CountDeployed() => loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == geto.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId));
 
-        // Cast 1: Liberar da reserva -> inicia canalização de exatamente 30 ticks (1,5s)!
+        // Cast 1: Liberar da reserva -> inicia canalização de exatamente 10 ticks (0,5s)!
         loop.EnqueueIntent(geto.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
         loop.StepSingleTick();
         Assert.NotNull(geto.ActiveChannel);
         Assert.Equal("acervo_exercito_maldicoes", geto.ActiveChannel!.Skill.Id);
-        Assert.Equal(30UL, geto.ActiveChannel.CompletesAtTick - loop.CurrentTick);
+        Assert.Equal(10UL, geto.ActiveChannel.CompletesAtTick - loop.CurrentTick);
         Assert.Equal(0, CountDeployed());
 
-        // Durante os 1,5s (29 ticks), ainda não liberou
-        for (var i = 0; i < 29; i++) loop.StepSingleTick();
+        // Durante os 0,5s (9 ticks), ainda não liberou
+        for (var i = 0; i < 9; i++) loop.StepSingleTick();
         Assert.Equal(0, CountDeployed());
 
-        // Tick 30: canalização completa, ambos liberados e 0 cooldown na skill!
+        // Tick 10: canalização completa, ambos liberados e 0 cooldown na skill!
         loop.StepSingleTick();
         Assert.Equal(2, CountDeployed());
         Assert.False(geto.SkillCooldownUntilTick.ContainsKey("acervo_exercito_maldicoes"), "Liberar/Recolher nao deve ter cooldown.");
@@ -2006,5 +2006,11 @@ public sealed class AnimeChoreographyAndHdVfxTests
 
         Assert.True(winMgr.CloseWindow(dup!.WindowId));
         Assert.Equal(3, winMgr.Windows.Count);
+
+        // Menu de contexto via botão direito na área das abas cria novas janelas
+        winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(980, 660), 1364, 924);
+        Assert.True(winMgr.IsContextMenuOpen);
+        winMgr.CloseContextMenu();
+        Assert.False(winMgr.IsContextMenuOpen);
     }
 }
