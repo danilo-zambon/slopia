@@ -484,6 +484,16 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             actor.SavedHotbarSlots.AddRange(chosen.HotbarSlots);
         if (chosen.AutoCombatConfig is not null)
             actor.AutoCombatConfig = chosen.AutoCombatConfig;
+        if (chosen.CapturedSpirits is { Count: > 0 })
+            actor.CapturedSpirits.AddRange(chosen.CapturedSpirits);
+        if (chosen.CopiedSkillIds is { Count: > 0 })
+        {
+            foreach (var csid in chosen.CopiedSkillIds)
+            {
+                if (!string.IsNullOrWhiteSpace(csid))
+                    actor.CopiedSkillVault.Add(csid);
+            }
+        }
 
         if (_accountStore is not null)
         {

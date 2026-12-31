@@ -26,6 +26,9 @@ public sealed partial class LiveActorState
     public ulong ReflectiveWordBarrierUntilTick { get; set; }
     public bool IsAdaptiveGuardianSummon { get; set; }
     public int GuardianAdaptationStacks { get; set; }
+    public List<CapturedSpiritEntry> CapturedSpirits { get; } = [];
+    public string? CapturedSpiritId { get; set; }
+    public List<string> CapturedSkillIds { get; } = [];
 }
 
 public sealed class ActiveSustainedToggleState
@@ -346,6 +349,9 @@ public sealed partial class AuthoritativeWorldLoop
         actor.ActiveSustainedToggles[skill.Id] = state;
         RecomputeSustainedToggleEffects(actor);
 
+        if (toggleSpec.SummonsGuardianWhileActive)
+            SpawnRikaGuardianForToggle(actor, body, skill.Id, toggleSpec, outbox);
+
         // GCD curto apenas para evitar duplo clique no mesmo tick; recarga maior só ocorre ao DESLIGAR!
         var gcdTicks = SimClock.MsToTicks(Math.Max(200, content.CombatRules.GlobalCooldownMs));
         actor.GlobalCooldownUntilTick = CurrentTick + gcdTicks;
@@ -399,6 +405,9 @@ public sealed partial class AuthoritativeWorldLoop
             actor.MaxHp += st.ReservedMaxHpApplied;
         if (st.ReservedMaxResourceApplied > 0)
             actor.MaxPrimaryResource += st.ReservedMaxResourceApplied;
+
+        if (st.Spec.SummonsGuardianWhileActive)
+            DespawnRikaGuardianForOwner(actor.EntityId, outbox);
 
         RecomputeSustainedToggleEffects(actor);
 
@@ -481,6 +490,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (anyZone)
             actor.AnimeZoneUntilTick = Math.Max(actor.AnimeZoneUntilTick, CurrentTick + SustainedLeaseTicks);
+
+        actor.HasActiveAdaptationWheel = actor.ActiveSustainedToggles.Values.Any(t => t.Spec.GrantsAdaptationWheel);
 
         if (maxSpd > 1.0)
         {
@@ -969,6 +980,8 @@ public sealed partial class AuthoritativeWorldLoop
                         TotalDurationTicks = durTicks,
                         PotencyAmplifier = potencyAmplifier
                     });
+                    if (string.Equals(domSpec.DomainThemeId, "ChimeraShadowGarden", StringComparison.Ordinal))
+                        SummonAllTenShadowsForDomain(actor, casterBody.Position, domSpec.DurationMs, outbox);
                     BroadcastActiveDomainsSnapshot(casterBody.Position, outbox);
                     break;
                 }
@@ -1166,36 +1179,133 @@ public sealed partial class AuthoritativeWorldLoop
                 {
                     var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
                     var fxTile = target is not null ? (_grid.GetEntity(target.EntityId)?.Position ?? targetTile) : targetTile;
-                    EmitCinematicVfx(skill.Id, step, fxTile, casterBody.Position, target?.EntityId ?? actor.EntityId, SimClock.MsToTicks(Math.Max(400, step.DurationMs)), rotRad, outbox);
-                    if (target is not null && target.Hp > 0)
+                    EmitCinematicVfx(skill.Id, step, fxTile, casterBody.Position, target?.EntityId ?? actor.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), rotRad, outbox);
+                    if (target is null || target.Hp <= 0)
+                        break;
+
+                    var canCaptureTarget = target.IsMonster && !target.IsSummon && !target.IsNpc && !target.IsTrainingDummy && !target.IsRitualTrialEntity;
+                    var isTwoGradesBelow = canCaptureTarget && actor.Level >= target.Level + 10;
+                    var hpPctBefore = target.MaxHp > 0 ? (target.Hp * 100L) / target.MaxHp : 100L;
+
+                    if (canCaptureTarget && (isTwoGradesBelow || hpPctBefore <= 40L))
                     {
-                        var lowHpExec = target.MaxHp > 0 && (target.Hp * 100L) <= (target.MaxHp * 35L);
-                        var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * (lowHpExec ? 1.55 : 1.0));
-                        ApplyDamage(actor, target, dmg, step.Element, outbox);
-                        var gain = (target.Hp <= 0 || lowHpExec) ? 3 : 1;
-                        actor.CurseStockpileStacks = Math.Min(10, actor.CurseStockpileStacks + gain);
-                        actor.PrimaryResource = Math.Min(actor.MaxPrimaryResource, actor.PrimaryResource + (gain * 12));
+                        CaptureWildMonsterIntoVault(actor, target, content, outbox);
+                        break;
+                    }
+
+                    // Enfraquece o alvo; se o golpe levar o monstro a <= 40% HP (ou fatal), absorve imediatamente sem matar!
+                    var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                    if (canCaptureTarget && target.Hp - dmg <= Math.Max(1, (int)Math.Round(target.MaxHp * 0.40)))
+                    {
+                        CaptureWildMonsterIntoVault(actor, target, content, outbox);
+                        break;
+                    }
+
+                    ApplyDamage(actor, target, dmg, step.Element, outbox);
+                    if (canCaptureTarget && target.Hp > 0 && IsHumanPlayer(actor))
+                    {
+                        var pctAfter = target.MaxHp > 0 ? (target.Hp * 100L) / target.MaxHp : 100L;
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, $"{target.Name} resistiu ({pctAfter}% HP). Enfraqueca ate 40% HP (ou seja 10 niveis acima) para capturar!")));
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.SummonCapturedSpirit:
+                {
+                    var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 6
+                        ? targetTile
+                        : casterBody.Position;
+                    var deployedIds = GetDeployedCapturedSpiritIds(actor.EntityId);
+                    var nextSpirit = actor.CapturedSpirits
+                        .Where(s => !deployedIds.Contains(s.SpiritId))
+                        .OrderByDescending(s => s.Level)
+                        .ThenByDescending(s => s.MaxHp)
+                        .FirstOrDefault();
+
+                    if (nextSpirit is null)
+                    {
                         if (IsHumanPlayer(actor))
                         {
-                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Acervo Espiritual: +{gain} carga(s) ({actor.CurseStockpileStacks}/10).")));
-                            outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+                            var msg = actor.CapturedSpirits.Count == 0
+                                ? "Acervo vazio: enfraqueca um monstro (<=40% HP) e use Esfera de Absorcao para captura-lo!"
+                                : $"Todas as suas {actor.CapturedSpirits.Count} maldicoes capturadas ja estao invocadas em campo!";
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, msg)));
                         }
+                        break;
+                    }
+
+                    SpawnCapturedSpiritSummon(actor, nextSpirit, spawnOrigin, outbox);
+                    EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, SimClock.MsToTicks(Math.Max(450, step.DurationMs)), 0f, outbox);
+                    if (IsHumanPlayer(actor))
+                    {
+                        var nowDeployed = deployedIds.Count + 1;
+                        var remainingReserve = Math.Max(0, actor.CapturedSpirits.Count - nowDeployed);
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Invocada: {nextSpirit.DisplayName} (Nv.{nextSpirit.Level}, {nextSpirit.SkillIds.Count} skill(s)) | Em campo: {nowDeployed} | Reserva: {remainingReserve}.")));
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.DeployOrRecallCapturedArmy:
+                {
+                    var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 6
+                        ? targetTile
+                        : casterBody.Position;
+                    var deployedIds = GetDeployedCapturedSpiritIds(actor.EntityId);
+                    var reserve = actor.CapturedSpirits
+                        .Where(s => !deployedIds.Contains(s.SpiritId))
+                        .OrderByDescending(s => s.Level)
+                        .ThenByDescending(s => s.MaxHp)
+                        .ToList();
+
+                    if (reserve.Count > 0)
+                    {
+                        // Invoca TODAS as maldições da reserva ao mesmo tempo — SEM LIMITE!
+                        for (var i = 0; i < reserve.Count; i++)
+                        {
+                            var ring = 1 + (i / 8);
+                            var angle = (i % 8) * (Math.PI / 4.0);
+                            var ox = (int)Math.Round(Math.Cos(angle) * ring);
+                            var oy = (int)Math.Round(Math.Sin(angle) * ring);
+                            var desired = new TileCoord(spawnOrigin.X + ox, spawnOrigin.Y + oy, spawnOrigin.Z);
+                            SpawnCapturedSpiritSummon(actor, reserve[i], desired, outbox);
+                        }
+                        EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, SimClock.MsToTicks(Math.Max(600, step.DurationMs)), 0f, outbox);
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Desfile Noturno: {reserve.Count} maldicao(oes) capturada(s) liberada(s)! Total em campo: {deployedIds.Count + reserve.Count}.")));
+                    }
+                    else if (deployedIds.Count > 0)
+                    {
+                        // Todas já estão em campo -> recolhe todas as sobreviventes de volta ao Acervo preservando o HP atual!
+                        var recalled = RecallAllCapturedSpirits(actor, outbox);
+                        EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, SimClock.MsToTicks(450), 0f, outbox);
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Acervo Espiritual: {recalled} maldicao(oes) recolhida(s) de volta para a reserva.")));
+                    }
+                    else if (IsHumanPlayer(actor))
+                    {
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Acervo vazio: enfraqueca um monstro (<=40% HP) e use Esfera de Absorcao para captura-lo!")));
                     }
                     break;
                 }
 
                 case ChoreographyStepKind.ConsumeStockpileSpiralBeam:
                 {
-                    // Uzumaki: consome todas as invocações ativas do conjurador + cargas do acervo para escalar o feixe espiral!
+                    // Uzumaki: sacrifica permanentemente TODAS as maldições capturadas atualmente em campo (+ outras invocações/cargas) escalando sem teto artificial!
                     var ownedSummons = _actors.Values.Where(a => a.IsSummon && a.OwnerEntityId == actor.EntityId && a.Hp > 0).ToList();
                     var consumedSummons = ownedSummons.Count;
+                    var sacrificedLevelSum = 0;
                     foreach (var sum in ownedSummons)
+                    {
+                        sacrificedLevelSum += Math.Max(1, sum.Level);
+                        if (!string.IsNullOrEmpty(sum.CapturedSpiritId))
+                            actor.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
                         DespawnActor(sum.EntityId, outbox);
+                    }
 
                     var consumedStacks = actor.CurseStockpileStacks;
                     actor.CurseStockpileStacks = 0;
                     var totalFuel = consumedSummons + consumedStacks;
-                    var scaleBonus = 1.0 + Math.Min(2.5, totalFuel * 0.25);
+                    var scaleBonus = 1.0 + (totalFuel * 0.30) + (sacrificedLevelSum * 0.015);
 
                     var dist = Math.Clamp(step.DistanceSqm, 4, 10);
                     var dirX = Math.Sign(aimDx);
@@ -1226,7 +1336,7 @@ public sealed partial class AuthoritativeWorldLoop
                             DisplaceEntityWithWallSlamCheck(v, (dirX, dirY), step.KnockbackSqm, outbox);
                     }
                     if (IsHumanPlayer(actor) && totalFuel > 0)
-                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} espirito(s) fundido(s) ({scaleBonus:0.00}x dano)!")));
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Espiral Maxima: {totalFuel} maldicao(oes) sacrificada(s) ({scaleBonus:0.00}x dano)!")));
                     break;
                 }
 
@@ -1366,6 +1476,160 @@ public sealed partial class AuthoritativeWorldLoop
                         outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Luz Absoluta: {drainedEnergy} energia drenada ({energyScale:0.00}x potencia)!")));
                         outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
                     }
+                    break;
+                }
+
+                case ChoreographyStepKind.MimicCopyOrCastSkill:
+                {
+                    ExecuteYutaMimicCopyOrCast(actor, casterBody, skill, step, cast, primaryTarget, affectedTiles, hitTargets, potencyAmplifier, rotRad, content, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.ChainJailZetsuBind:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is not null && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tb)
+                    {
+                        var durMs = Math.Max(2000, step.DurationMs);
+                        var durTicks = SimClock.MsToTicks(durMs);
+                        // Prende o alvo (root), impõe Zetsu Forçado (bloqueia todas as skills!) e derruba escudos/toggles!
+                        ApplyAnimeStun(target, durMs);
+                        target.ZetsuSilencedUntilTick = Math.Max(target.ZetsuSilencedUntilTick, CurrentTick + durTicks);
+                        target.ShieldHp = 0;
+                        target.EnergyArmorHp = 0;
+                        DeactivateAllSustainedToggles(target, content, outbox);
+                        var dmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier);
+                        ApplyDamage(actor, target, dmg, step.Element, outbox);
+
+                        if (ch.TetherBehavior is { } tbSpec)
+                        {
+                            _animeTethers.RemoveAll(t => t.SourceEntityId == actor.EntityId);
+                            _animeTethers.Add(new ActiveAnimeTetherState
+                            {
+                                SourceEntityId = actor.EntityId,
+                                TargetEntityId = target.EntityId,
+                                FallbackTile = tb.Position,
+                                Spec = tbSpec,
+                                ExpiresAtTick = CurrentTick + durTicks
+                            });
+                            BroadcastActiveTethersSnapshot(casterBody.Position, outbox);
+                        }
+                        EmitCinematicVfx(skill.Id, step, tb.Position, tb.Position, target.EntityId, 14, 0f, outbox);
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Corrente Prisao: {target.Name} acorrentado sob Zetsu Forcado ({durMs / 1000.0:0.0}s)!")));
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.JudgmentChainSentence:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is not null && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tb)
+                    {
+                        var durMs = Math.Max(3000, step.DurationMs);
+                        var durTicks = SimClock.MsToTicks(durMs);
+                        var initialDmg = ComputeChoreoDamage(actor, step.PotencyMultiplier * potencyAmplifier * 0.45);
+                        ApplyDamage(actor, target, initialDmg, step.Element, outbox);
+                        if (target.Hp > 0)
+                        {
+                            target.ActiveJudgmentSentence = new ActiveJudgmentSentence
+                            {
+                                CasterEntityId = actor.EntityId,
+                                AnchorTile = tb.Position,
+                                ExpiresAtTick = CurrentTick + durTicks,
+                                PotencyMultiplier = step.PotencyMultiplier,
+                                PotencyAmplifier = potencyAmplifier
+                            };
+                            EmitCinematicVfx(skill.Id, step, tb.Position, tb.Position, target.EntityId, 14, 0f, outbox);
+                            if (IsHumanPlayer(actor))
+                                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Sentenca cravada em {target.Name} ({durMs / 1000.0:0.0}s): se usar skill ou andar >2 SQMs, sera executado!")));
+                            if (IsHumanPlayer(target))
+                                outbox.Add(new OutboundEnvelope(target.EntityId, new SystemLogMessagePacket(1, $"SENTENCA DO JULGAMENTO ({durMs / 1000.0:0.0}s): NAO use skills e NAO saia do lugar (>2 SQMs) ou seu coracao sera esmagado!")));
+                        }
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.TenShadowsSummonSingle:
+                {
+                    var shadowIdx = actor.NextTenShadowRotationIndex % CanonicalTenShadows.Length;
+                    actor.NextTenShadowRotationIndex = (shadowIdx + 1) % CanonicalTenShadows.Length;
+                    var chosen = (TenShadowKind)shadowIdx;
+                    var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 6
+                        ? targetTile : casterBody.Position;
+                    SpawnCanonicalTenShadow(actor, chosen, spawnOrigin, Math.Max(30_000, step.DurationMs), isSingleSlot: true, outbox);
+                    EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, 14, 0f, outbox);
+                    if (IsHumanPlayer(actor))
+                    {
+                        var t = CanonicalTenShadows[shadowIdx];
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Dez Sombras: {t.DisplayName} ({t.EntityCount}x) invocado(s) por 30s!")));
+                    }
+                    break;
+                }
+
+                case ChoreographyStepKind.TenShadowsSummonChimera:
+                {
+                    var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 6
+                        ? targetTile : casterBody.Position;
+                    SpawnTenShadowsChimera(actor, spawnOrigin, Math.Max(30_000, step.DurationMs), outbox);
+                    EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, 14, 0f, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.TenShadowsBorrowAbility:
+                {
+                    var pickedIdx = _rng.NextInt(0, CanonicalTenShadows.Length);
+                    var pickedKind = (TenShadowKind)pickedIdx;
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    ExecuteTenShadowAbility(actor, actor, casterBody, pickedKind, target, targetTile, potencyAmplifier, outbox);
+                    if (IsHumanPlayer(actor))
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Poder das Dez Sombras sorteado: {CanonicalTenShadows[pickedIdx].DisplayName}!")));
+                    break;
+                }
+
+                case ChoreographyStepKind.StationaryBladeStormZone:
+                {
+                    var stormCenter = primaryTarget is not null && _grid.GetEntity(primaryTarget.EntityId) is { } pb && pb.Position.IsSameFloor(casterBody.Position)
+                        ? pb.Position : targetTile;
+                    var durTicks = SimClock.MsToTicks(Math.Max(5000, step.DurationMs));
+                    var intTicks = Math.Max((ushort)4, SimClock.MsToTicks(Math.Max(250, step.IntervalMs)));
+                    _stationaryBladeStorms.Add(new ActiveStationaryBladeStorm
+                    {
+                        CasterEntityId = actor.EntityId,
+                        SkillId = skill.Id,
+                        CenterTile = stormCenter,
+                        RadiusSqm = Math.Clamp(step.RadiusSqm, 2, 4),
+                        PotencyMultiplier = step.PotencyMultiplier,
+                        PotencyAmplifier = potencyAmplifier,
+                        Element = step.Element,
+                        VfxAssetId = step.VfxAssetId ?? "vfx_zagred_storm_blades",
+                        NextPulseTick = CurrentTick,
+                        ExpiresAtTick = CurrentTick + durTicks,
+                        PulseIntervalTicks = intTicks
+                    });
+                    break;
+                }
+
+                case ChoreographyStepKind.RapidPalmBarrageWithKnockback:
+                {
+                    var target = primaryTarget ?? hitTargets.FirstOrDefault(v => v.EntityId != actor.EntityId && v.Hp > 0);
+                    if (target is null) break;
+                    var tPos = _grid.GetEntity(target.EntityId)?.Position ?? targetTile;
+                    var intTicks = Math.Max((ushort)1, SimClock.MsToTicks(Math.Max(50, step.IntervalMs)));
+                    _animeRapidSequences.Add(new ActiveAnimeRapidSequence
+                    {
+                        CasterEntityId = actor.EntityId,
+                        TargetEntityId = target.EntityId,
+                        FallbackTile = tPos,
+                        Facing = casterBody.Facing,
+                        SkillId = skill.Id,
+                        Step = step,
+                        RemainingHits = Math.Clamp(step.HitCount, 1, 8),
+                        NextHitTick = CurrentTick,
+                        IntervalTicks = intTicks,
+                        IsOffensive = isOffensive,
+                        PotencyAmplifier = potencyAmplifier
+                    });
                     break;
                 }
             }
@@ -1610,6 +1874,18 @@ public sealed partial class AuthoritativeWorldLoop
                     EmitCinematicVfx(seq.SkillId, seq.Step, tBody.Position, tBody.Position, target.EntityId, 6, 0f, outbox);
                 }
             }
+            else if (seq.Step.Kind == ChoreographyStepKind.RapidPalmBarrageWithKnockback)
+            {
+                if (_actors.TryGetValue(seq.TargetEntityId, out var target) && target.Hp > 0 && _grid.GetEntity(target.EntityId) is { } tBody && tBody.Position.IsSameFloor(cBody.Position))
+                {
+                    var isFinalBlow = seq.RemainingHits == 1;
+                    var dmg = ComputeChoreoDamage(caster, seq.Step.PotencyMultiplier * seq.PotencyAmplifier * (isFinalBlow ? 1.45 : 1.0));
+                    ApplyDamage(caster, target, dmg, seq.Step.Element, outbox);
+                    EmitCinematicVfx(seq.SkillId, seq.Step, tBody.Position, tBody.Position, target.EntityId, 6, 0f, outbox);
+                    if (isFinalBlow && target.Hp > 0)
+                        ApplyWallSlamKnockbackToVictim(caster, cBody, target, seq.Step, seq.PotencyAmplifier, outbox);
+                }
+            }
             else if (seq.Step.Kind == ChoreographyStepKind.RapidCardVolley)
             {
                 var target = seq.TargetEntityId != 0 ? _actors.GetValueOrDefault(seq.TargetEntityId) : null;
@@ -1656,6 +1932,13 @@ public sealed partial class AuthoritativeWorldLoop
             var tiles = ActiveSpatialDomain.GetCircularAreaTiles(dom.Center, dom.Spec.RadiusSqm);
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(owner, tiles, isOffensive: true, victims);
+
+            if (string.Equals(dom.Spec.DomainThemeId, "TrueMutualLove", StringComparison.Ordinal))
+            {
+                StepTrueMutualLoveDomainTick(dom, owner, victims, content, outbox);
+                continue;
+            }
+
             var tickDmg = ComputeChoreoDamage(owner, dom.Spec.TickPotencyMultiplier * dom.PotencyAmplifier);
 
             foreach (var v in victims.Where(t => t.EntityId != owner.EntityId && t.Hp > 0))
@@ -1755,6 +2038,9 @@ public sealed partial class AuthoritativeWorldLoop
                 _animeDecoys.RemoveAt(i);
             }
         }
+
+        // 9. Subsistemas dedicados Wave 2 (Tempestade de Espadas estacionária 5s + Sentença do Julgamento)
+        StepWave2AnimeSystems(content, outbox);
     }
 
     /// <summary>
@@ -1813,29 +2099,6 @@ public sealed partial class AuthoritativeWorldLoop
                     PushAwayFromCenter(attacker, defPos.Position, 2, outbox);
             }
             return true;
-        }
-
-        // 1C. Roda Dourada Adaptativa (Mahoraga — Megumi): cada impacto gira a roda e aumenta resistência (15%/stack até 60%)!
-        if (defender.IsAdaptiveGuardianSummon && attacker.EntityId != defender.EntityId && defender.GuardianAdaptationStacks < 4)
-        {
-            defender.GuardianAdaptationStacks++;
-            if (_grid.GetEntity(defender.EntityId) is { } mBody)
-            {
-                BroadcastToAoiPlayers(
-                    mBody.Position,
-                    new SkillCinematicVfxPacket(
-                        "sombras_general_roda",
-                        "vfx_megumi_mahoraga_wheel",
-                        null,
-                        VfxAnchorMode.AttachedToActor,
-                        VfxBlendMode.Additive,
-                        mBody.Position,
-                        mBody.Position,
-                        defender.EntityId,
-                        3.0f,
-                        12),
-                    outbox);
-            }
         }
 
         // 2. Velocidade Relâmpago — Redemoinho Automático (Killua): contra-ataca instantaneamente quem tentar atacar!
@@ -2222,5 +2485,165 @@ public sealed partial class AuthoritativeWorldLoop
         var pkt = new ActiveTetherSyncPacket(entries);
         foreach (var player in _actors.Values.Where(IsHumanPlayer))
             outbox.Add(new OutboundEnvelope(player.EntityId, pkt));
+    }
+
+    private HashSet<string> GetDeployedCapturedSpiritIds(ulong ownerEntityId)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in _actors.Values)
+        {
+            if (a.IsSummon && a.OwnerEntityId == ownerEntityId && a.Hp > 0 && !string.IsNullOrEmpty(a.CapturedSpiritId))
+                set.Add(a.CapturedSpiritId);
+        }
+        return set;
+    }
+
+    private void CaptureWildMonsterIntoVault(
+        LiveActorState capturer,
+        LiveActorState wildMonster,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        MonsterTemplateDefinition? tmpl = null;
+        if (!string.IsNullOrEmpty(wildMonster.MonsterTemplateId))
+            content.Monsters.TryGetValue(wildMonster.MonsterTemplateId, out tmpl);
+
+        var skillIds = tmpl?.SkillIds?.Where(id => content.Skills.ContainsKey(id)).Distinct(StringComparer.Ordinal).ToList() ?? [];
+        if (!string.IsNullOrWhiteSpace(wildMonster.TelegraphSkillId) &&
+            content.Skills.ContainsKey(wildMonster.TelegraphSkillId) &&
+            !skillIds.Contains(wildMonster.TelegraphSkillId, StringComparer.Ordinal))
+        {
+            skillIds.Add(wildMonster.TelegraphSkillId);
+        }
+
+        var spiritId = $"sp_{AllocateObjectSequence()}";
+        var entry = new CapturedSpiritEntry(
+            SpiritId: spiritId,
+            MonsterTemplateId: wildMonster.MonsterTemplateId ?? wildMonster.CharacterId,
+            DisplayName: wildMonster.Name,
+            Level: Math.Max(1, wildMonster.Level),
+            CurrentHp: Math.Max(1, wildMonster.MaxHp),
+            MaxHp: Math.Max(1, wildMonster.MaxHp),
+            AttackPower: Math.Max(8, wildMonster.BaseAttackPower),
+            Defense: Math.Max(0, wildMonster.BaseDefense),
+            OutfitId: wildMonster.OutfitId > 0 ? wildMonster.OutfitId : (tmpl?.SpriteOutfitId ?? (ushort)67),
+            PreferredAiRangeSqm: Math.Max(1, wildMonster.PreferredAiRangeSqm),
+            SkillIds: skillIds,
+            IsBoss: wildMonster.IsBoss);
+
+        capturer.CapturedSpirits.Add(entry);
+        capturer.PrimaryResource = Math.Min(capturer.MaxPrimaryResource, capturer.PrimaryResource + 18);
+
+        // Agenda respawn normal do monstro selvagem no mundo (sem duplicar loot) e remove a instância selvagem do mapa
+        if (!string.IsNullOrEmpty(wildMonster.MonsterTemplateId) && tmpl is not null)
+        {
+            var respTicks = wildMonster.CalibratedRespawnTicks > 0 ? wildMonster.CalibratedRespawnTicks : 200UL;
+            _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + respTicks, wildMonster.MonsterTemplateId, wildMonster.HomeSpawn, wildMonster.OwningHuntId, respTicks));
+        }
+
+        if (capturer.LockedTargetEntityId == wildMonster.EntityId)
+            capturer.LockedTargetEntityId = 0;
+
+        DespawnActor(wildMonster.EntityId, outbox);
+
+        if (IsHumanPlayer(capturer))
+        {
+            outbox.Add(new OutboundEnvelope(
+                capturer.EntityId,
+                new SystemLogMessagePacket(0, $"CAPTURADA! {entry.DisplayName} (Nv.{entry.Level}, {entry.SkillIds.Count} skill(s)) adicionada ao Acervo ({capturer.CapturedSpirits.Count} no total).")));
+            outbox.Add(new OutboundEnvelope(
+                capturer.EntityId,
+                new VitalsAndCooldownDeltaPacket(capturer.EntityId, capturer.Hp, capturer.MaxHp, capturer.PrimaryResource, capturer.MaxPrimaryResource, null, 0, null, 0)));
+        }
+    }
+
+    private LiveActorState SpawnCapturedSpiritSummon(
+        LiveActorState owner,
+        CapturedSpiritEntry spirit,
+        TileCoord desiredPos,
+        List<OutboundEnvelope> outbox)
+    {
+        var summonId = AllocateEntityId();
+        var sum = new LiveActorState
+        {
+            EntityId = summonId,
+            CharacterId = $"sum_{spirit.SpiritId}",
+            Name = spirit.DisplayName,
+            MonsterTemplateId = spirit.MonsterTemplateId,
+            Level = Math.Max(1, spirit.Level),
+            IsMonster = false,
+            IsSummon = true,
+            IsBoss = false,
+            OwnerEntityId = owner.EntityId,
+            CapturedSpiritId = spirit.SpiritId,
+            SummonExpiresAtTick = ulong.MaxValue, // Fica viva com o conjurador ATE MORRER (sem limite de tempo!)
+            OutfitId = spirit.OutfitId > 0 ? spirit.OutfitId : (ushort)67,
+            Hp = Math.Clamp(spirit.CurrentHp, 1, Math.Max(1, spirit.MaxHp)),
+            MaxHp = Math.Max(1, spirit.MaxHp),
+            PrimaryResource = 250,
+            MaxPrimaryResource = 250,
+            BaseAttackPower = Math.Max(8, spirit.AttackPower),
+            BaseDefense = Math.Max(0, spirit.Defense),
+            PreferredAiRangeSqm = Math.Max(1, spirit.PreferredAiRangeSqm),
+            AutoAttackIntervalTicks = 22
+        };
+        if (spirit.SkillIds is { Count: > 0 })
+            sum.CapturedSkillIds.AddRange(spirit.SkillIds);
+
+        TrySpawnActor(sum, desiredPos, baseStepTicks: 4, outbox);
+        return sum;
+    }
+
+    private int RecallAllCapturedSpirits(LiveActorState owner, List<OutboundEnvelope> outbox)
+    {
+        var active = _actors.Values
+            .Where(a => a.IsSummon && a.OwnerEntityId == owner.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId))
+            .ToList();
+        var count = 0;
+        foreach (var sum in active)
+        {
+            SyncDeployedCapturedSpiritHp(owner, sum);
+            DespawnActor(sum.EntityId, outbox);
+            count++;
+        }
+        return count;
+    }
+
+    private static void SyncDeployedCapturedSpiritHp(LiveActorState owner, LiveActorState sum)
+    {
+        if (string.IsNullOrEmpty(sum.CapturedSpiritId))
+            return;
+        var idx = owner.CapturedSpirits.FindIndex(s => string.Equals(s.SpiritId, sum.CapturedSpiritId, StringComparison.Ordinal));
+        if (idx >= 0 && sum.Hp > 0)
+            owner.CapturedSpirits[idx] = owner.CapturedSpirits[idx] with { CurrentHp = Math.Clamp(sum.Hp, 1, owner.CapturedSpirits[idx].MaxHp) };
+    }
+
+    private void OnCapturedSpiritSummonDied(LiveActorState victim, LiveActorState owner, List<OutboundEnvelope> outbox)
+    {
+        if (string.IsNullOrEmpty(victim.CapturedSpiritId))
+            return;
+        owner.CapturedSpirits.RemoveAll(s => string.Equals(s.SpiritId, victim.CapturedSpiritId, StringComparison.Ordinal));
+        if (IsHumanPlayer(owner))
+        {
+            outbox.Add(new OutboundEnvelope(
+                owner.EntityId,
+                new SystemLogMessagePacket(1, $"Maldicao capturada '{victim.Name}' morreu em combate e foi perdida! Restantes no Acervo: {owner.CapturedSpirits.Count}.")));
+        }
+    }
+
+    private void HandleAcervoChatCommand(LiveActorState actor, List<OutboundEnvelope> outbox)
+    {
+        if (actor.CapturedSpirits.Count == 0)
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, "Acervo Espiritual vazio (0). Enfraqueca monstros ate 40% HP e use Esfera de Absorcao!")));
+            return;
+        }
+        var deployedIds = GetDeployedCapturedSpiritIds(actor.EntityId);
+        var summary = string.Join(" | ", actor.CapturedSpirits.Take(12).Select(s =>
+            $"{s.DisplayName} Nv.{s.Level} ({s.SkillIds.Count} sk) [{(deployedIds.Contains(s.SpiritId) ? "CAMPO" : "RESERVA")}]"));
+        var extra = actor.CapturedSpirits.Count > 12 ? $" ... (+{actor.CapturedSpirits.Count - 12})" : string.Empty;
+        outbox.Add(new OutboundEnvelope(
+            actor.EntityId,
+            new SystemLogMessagePacket(0, $"Acervo ({actor.CapturedSpirits.Count} total | {deployedIds.Count} em campo): {summary}{extra}")));
     }
 }

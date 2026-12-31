@@ -15,6 +15,10 @@ Siga este procedimento completo sempre que adicionar novos personagens, novas on
 2. Pesquise cada técnica solicitada via `search_web` para replicar exatamente fases, tempos, colisões, efeitos visuais e contrajogos do anime.
 3. Registre as fichas canônicas exclusivamente em `tools/ApprovalStudio/private-references/` (gitignored).
 4. **Ativas Passivas (Ligar/Desligar):** Avalie quais técnicas realmente funcionam como estados contínuos no anime e use `AnimeSustainedToggleSpec` (suporta Mana/s progressivo, HP/s progressivo, reserva de HP Máximo e reserva de Mana Máxima enquanto ativas). **Não transforme todas as skills em toggle**; em caso de dúvida, pergunte ao usuário detalhando cada skill candidata.
+5. **Regra Inviolável — Zero Atalhos Genéricos (Fidelidade Mecânica Real Acima de Simplificação):**
+   - **NUNCA** substitua a mecânica central de um personagem do anime por contadores genéricos, buffs simples (`+% dano`), ou invocações fixas genéricas só para entregar mais rápido.
+   - Se a identidade do personagem exige um subsistema próprio de jogo (ex.: **Suguru Geto** capturar monstros reais do mundo, persistir em SQLite, invocar sem limite até morrerem e a IA executar exatamente as skills originais de cada monstro capturado; ou roubo/cópia real de skills de inimigos; ou pactos/adaptações específicas), **construa o subsistema real e data-driven** (mesmo que exija migração de SQLite, nova IA, novo pacote de rede ou mais código/peso em runtime).
+   - Antes de começar a implementar qualquer onda, verifique explicitamente se alguma das skills propostas está usando um "atalho aproximado" em vez do comportamento real do anime; se estiver, projete a mecânica verdadeira desde a primeira versão (e pergunte ao usuário se houver ambiguidade de regra de jogo).
 
 ## 2. Geração de VFX 2D HD com Nano Banana
 1. Lance o subagente `image-generator` em **lotes de no máximo 5 paralelos** (evita `503` transitórios).

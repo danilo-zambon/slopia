@@ -79,7 +79,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var playerSkills = payload.Skills.Where(s => s.Scope == SkillScope.Tree).ToList();
         var monsterSkills = payload.Skills.Where(s => s.Scope == SkillScope.Monster).ToList();
 
-        Assert.Equal(46, playerSkills.Count);
+        Assert.Equal(48, playerSkills.Count);
         Assert.Equal(6, monsterSkills.Count);
         Assert.Equal(12, payload.Individualities!.Count);
         Assert.Equal(12, payload.TreeVariants!.Count);
@@ -89,7 +89,13 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
             File.ReadAllText(manifestPath),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        Assert.Equal(50, manifest.Assets.Count);
+        Assert.Equal(51, manifest.Assets.Count);
+
+        for (var oid = 9001; oid <= 9013; oid++)
+        {
+            var sumPng = Path.Combine(DataDir, "sprites", "summons", $"outfit_{oid}.png");
+            Assert.True(File.Exists(sumPng), $"Missing unique summon sprite: {sumPng}");
+        }
 
         var assetSet = manifest.Assets.Select(a => a.AssetId).ToHashSet(StringComparer.Ordinal);
         foreach (var sk in playerSkills)
@@ -452,28 +458,95 @@ public sealed class AnimeChoreographyAndHdVfxTests
     }
 
     [Fact]
-    public void Wave2_GetoStockpileAndUzumaki_MegumiMahoragaAdaptationAndShadowGarden_WorkAuthoritatively()
+    public void Wave2_GetoCaptureUnlimitedSummonOriginalSkillsAndUzumaki_MegumiMahoragaAndShadowGarden_WorkAuthoritatively()
     {
         var (loop, caster, target) = CreateArenaWorld();
+        var content = loop.CurrentContent;
+        var sampleTemplate = content.Monsters.Values.First(m => m.SkillIds.Contains("umbral_lance_bolt") && !m.IsBoss);
+
+        // 1. Geto captura 4 monstros selvagens reais (<=40% HP ou 10 niveis abaixo) com suas skills originais!
+        for (var i = 0; i < 4; i++)
+        {
+            var wild = new LiveActorState
+            {
+                EntityId = 300UL + (ulong)i,
+                CharacterId = $"wild_curse_{i}",
+                Name = $"MaldicaoSelvagem_{i}",
+                MonsterTemplateId = sampleTemplate.Id,
+                IsMonster = true,
+                Level = Math.Max(1, caster.Level - 15), // >= 10 niveis abaixo -> captura imediata fiel ao anime!
+                Hp = 500,
+                MaxHp = 500,
+                BaseAttackPower = 30,
+                BaseDefense = 10,
+                OutfitId = sampleTemplate.SpriteOutfitId,
+                PreferredAiRangeSqm = Math.Max(1, sampleTemplate.PreferredRangeSqm)
+            };
+            loop.TrySpawnActor(wild, new TileCoord(2, i - 1, 0));
+            caster.GlobalCooldownUntilTick = 0;
+            caster.ExhaustUntilTick.Clear();
+            caster.SkillCooldownUntilTick.Clear();
+            caster.PrimaryResource = 500;
+            loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_esfera_absorcao", GridDirection.East, wild.EntityId, null));
+            loop.StepSingleTick();
+            Assert.Null(loop.GetActor(wild.EntityId)); // Monstro selvagem foi absorvido para o acervo!
+        }
+
+        Assert.Equal(4, caster.CapturedSpirits.Count);
+        Assert.All(caster.CapturedSpirits, sp => Assert.Equal(sampleTemplate.SkillIds, sp.SkillIds));
+
+        // 2. Invoca 1 individualmente (acervo_enxame_centopeias) e depois TODAS as 3 restantes de uma vez (acervo_exercito_maldicoes) -> 4 em campo sem limite e sem expiracao!
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_enxame_centopeias", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        Assert.Equal(1, loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == caster.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId)));
+
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_exercito_maldicoes", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 10; i++) loop.StepSingleTick();
+        var deployedCurses = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.OwnerEntityId == caster.EntityId && !string.IsNullOrEmpty(a.CapturedSpiritId)).ToList();
+        Assert.Equal(4, deployedCurses.Count);
+        Assert.All(deployedCurses, c =>
+        {
+            Assert.Equal(ulong.MaxValue, c.SummonExpiresAtTick); // Sem tempo de expiracao: fica ate morrer!
+            Assert.Equal(sampleTemplate.SkillIds, c.CapturedSkillIds); // Mesmas habilidades originais!
+        });
+
+        // 3. As maldicoes capturadas conjuram suas PROPRIAS skills originais contra o alvo sem dar friendly-fire no Geto!
         loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 0, 0));
+        caster.LockedTargetEntityId = target.EntityId;
+        var getoHpBeforeFight = caster.Hp;
+        var targetHpBeforeFight = target.Hp;
+        var sawCapturedMonsterSkillCast = false;
+        for (var i = 0; i < 30; i++)
+        {
+            var evs = loop.StepSingleTick();
+            if (evs.Any(e => e.Packet is TileEffectVfxPacket v && sampleTemplate.SkillIds.Contains(v.SkillId)) ||
+                evs.Any(e => e.Packet is ProjectileSpawnPacket))
+                sawCapturedMonsterSkillCast = true;
+        }
+        Assert.True(sawCapturedMonsterSkillCast, "Maldicoes capturadas devem usar suas habilidades originais em combate.");
+        Assert.True(target.Hp < targetHpBeforeFight);
+        Assert.True(caster.Hp >= getoHpBeforeFight); // Zero fogo amigo no Geto!
 
-        // 1. Geto: Esfera de Absorção acumula cargas + Enxame invoca 2 centopeias -> Uzumaki consome TUDO escalando dano!
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_esfera_absorcao", GridDirection.East, target.EntityId, null));
-        loop.StepSingleTick();
-        Assert.True(caster.CurseStockpileStacks >= 1);
+        // 4. Quando 1 maldicao capturada morre em combate, ela e removida permanentemente do Acervo!
+        var doomedCurse = deployedCurses[0];
+        doomedCurse.Hp = 1;
+        loop.Grid.TryTeleportEntity(doomedCurse.EntityId, new TileCoord(2, 0, 0));
+        target.LockedTargetEntityId = doomedCurse.EntityId;
+        target.NextAutoAttackTick = 0;
+        for (var i = 0; i < 25 && doomedCurse.Hp > 0; i++) loop.StepSingleTick();
+        Assert.Equal(3, caster.CapturedSpirits.Count);
 
+        // 5. Uzumaki sacrifica as 3 maldicoes restantes em campo escalando dano macicamenete!
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_enxame_centopeias", GridDirection.East, target.EntityId, new TileCoord(2, 0, 0)));
-        for (var i = 0; i < 8; i++) loop.StepSingleTick();
-        var summonsBeforeUzumaki = loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == caster.EntityId);
-        Assert.True(summonsBeforeUzumaki >= 2, $"Esperado >=2 centopeias invocadas, encontrado {summonsBeforeUzumaki}.");
-
-        // Uzumaki consome cargas + todas as invocações e dispara feixe espiral!
-        caster.GlobalCooldownUntilTick = 0;
-        caster.ExhaustUntilTick.Clear();
-        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
         var hpBeforeUzumaki = target.Hp;
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("acervo_espiral_maxima", GridDirection.East, target.EntityId, new TileCoord(3, 0, 0)));
         var sawUzumakiVfx = false;
@@ -484,30 +557,71 @@ public sealed class AnimeChoreographyAndHdVfxTests
                 sawUzumakiVfx = true;
         }
         Assert.True(sawUzumakiVfx);
-        Assert.Equal(0, caster.CurseStockpileStacks);
+        Assert.Empty(caster.CapturedSpirits);
         Assert.Equal(0, loop.GetActorsSnapshot().Count(a => a.IsSummon && a.OwnerEntityId == caster.EntityId));
         Assert.True(target.Hp < hpBeforeUzumaki);
 
-        // 2. Megumi: General da Roda Dourada invoca guardião adaptativo que reduz dano a cada golpe recebido + Jardim de Sombras!
+        // 6. Megumi: 10 Sombras Canônicas (1 por vez / multi-entidade), Quimera (1-3), Habilidade Sorteada, Domínio invocando TODAS as 10 e Toggle da Roda Dourada!
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         caster.PrimaryResource = 500;
-        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_general_roda", GridDirection.East, 0, null));
-        for (var i = 0; i < 22; i++) loop.StepSingleTick();
-        var guardian = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.IsAdaptiveGuardianSummon && a.OwnerEntityId == caster.EntityId);
-        Assert.NotNull(guardian);
-        Assert.Equal(0, guardian!.GuardianAdaptationStacks);
+        // 1ª invocação: Cães Divinos (2 lobos com sprites 9001 & 9002 por 30s)
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_invocar_shikigami", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        var dogs = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.IsTenShadowSingleSlot && a.OwnerEntityId == caster.EntityId).ToList();
+        Assert.Equal(2, dogs.Count);
+        Assert.Contains(dogs, d => d.OutfitId == 9001);
+        Assert.Contains(dogs, d => d.OutfitId == 9002);
 
-        // Inimigo ataca o guardião -> roda gira e acumula adaptação!
-        var gPos = loop.Grid.GetEntity(guardian.EntityId)!.Position;
-        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(gPos.X + 1, gPos.Y, 0));
-        target.LockedTargetEntityId = guardian.EntityId;
+        // 2ª invocação substitui os Cães por Nue (1 entidade, outfit 9003)
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_invocar_shikigami", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        var singleNow = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.IsTenShadowSingleSlot && a.OwnerEntityId == caster.EntityId).ToList();
+        Assert.Single(singleNow);
+        Assert.Equal((ushort)9003, singleNow[0].OutfitId);
+
+        // Quimera fundindo aleatoriamente 1-3 sombras (outfit 9013)
+        caster.GlobalCooldownUntilTick = 0;
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_quimera_fusao", GridDirection.East, 0, new TileCoord(1, 0, 0)));
+        for (var i = 0; i < 12; i++) loop.StepSingleTick();
+        var chimera = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.OutfitId == 9013 && a.OwnerEntityId == caster.EntityId);
+        Assert.NotNull(chimera);
+        Assert.InRange(chimera!.TenShadowAbilities.Count, 1, 3);
+
+        // Habilidade sorteada das Dez Sombras
+        caster.GlobalCooldownUntilTick = 0;
+        caster.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_habilidade_emprestada", GridDirection.East, target.EntityId, null));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+
+        // Toggle da Roda Dourada de Adaptação (10->30 MP/s): adapta especificamente ao elemento/skill (30%->60%->85%->100% IMUNE + cura 12%!)
+        caster.GlobalCooldownUntilTick = 0;
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_roda_adaptacao", GridDirection.East, 0, null));
+        loop.StepSingleTick();
+        Assert.True(caster.HasActiveAdaptationWheel);
+        Assert.True(caster.ActiveSustainedToggles.ContainsKey("sombras_roda_adaptacao"));
+
+        // Inimigo ataca o Megumi com Physical várias vezes -> Roda gira até nível 4 (100% IMUNE a elem:Physical!)
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(1, 0, 0));
+        target.LockedTargetEntityId = caster.EntityId;
+        target.LastCastSkillId = null;
         target.NextAutoAttackTick = 0;
-        for (var i = 0; i < 30; i++) loop.StepSingleTick();
-        Assert.True(guardian.GuardianAdaptationStacks >= 1, "Roda Dourada deve acumular adaptacao ao receber golpes.");
+        for (var i = 0; i < 130; i++)
+        {
+            caster.PrimaryResource = 500;
+            loop.StepSingleTick();
+        }
+        Assert.True(caster.WheelAdaptationBySignature.TryGetValue("elem:Physical", out var adaptLvl) && adaptLvl >= 2,
+            $"Esperado adaptacao >=2 para elem:Physical, obtido {adaptLvl}.");
 
-        // Jardim de Sombras expande domínio ChimeraShadowGarden
+        // Domínio Jardim das Sombras Quiméricas: invoca TODAS as 10 Sombras ao mesmo tempo!
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
@@ -515,6 +629,12 @@ public sealed class AnimeChoreographyAndHdVfxTests
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_jardim_quimera", GridDirection.East, 0, null));
         for (var i = 0; i < 18; i++) loop.StepSingleTick();
         Assert.Contains(loop.ActiveAnimeDomains, d => d.Spec.DomainThemeId == "ChimeraShadowGarden");
+        var allTenKindsSpawned = loop.GetActorsSnapshot()
+            .Where(a => a.IsSummon && a.IsTenShadowSummon && a.OwnerEntityId == caster.EntityId)
+            .SelectMany(a => a.TenShadowAbilities)
+            .Distinct()
+            .Count();
+        Assert.Equal(10, allTenKindsSpawned);
     }
 
     [Fact]
@@ -523,23 +643,47 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var (loop, caster, target) = CreateArenaWorld();
         loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(2, 0, 0));
 
-        // 1. Yuta: Manifestação da Guardiã (Toggle) + Decreto Vocal (freeze cone) + Raio Puro!
+        // 1. Yuta: Manifestação da Guardiã (Toggle invoca Rika física 9012!) + Mímica (grava skill permanente) + Domínio de Katanas!
         caster.PrimaryResource = 500;
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
         loop.StepSingleTick();
         Assert.True(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
         Assert.True(caster.AnimeOutputDamageMultiplier >= 1.30);
+        Assert.Contains(loop.GetActorsSnapshot(), a => a.IsSummon && a.IsRikaToggleGuardian && a.OutfitId == 9012 && a.OwnerEntityId == caster.EntityId);
 
+        // Mímica copia skill do alvo e salva permanentemente no Grimório (CopiedSkillVault)
+        target.LastCastSkillId = "santuario_desmantelar";
         caster.GlobalCooldownUntilTick = 0;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_lamina_copiada", GridDirection.East, target.EntityId, new TileCoord(2, 0, 0)));
+        for (var i = 0; i < 6; i++) loop.StepSingleTick();
+        Assert.Contains("santuario_desmantelar", caster.CopiedSkillVault);
+        Assert.Equal("santuario_desmantelar", caster.ActiveMimicCopiedSkillId);
+
+        // Domínio Amor Verdadeiro e Mútuo (TrueMutualLove): sorteia e conjura skill real do Grimório permanente!
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        var hpBeforeYutaDom = target.Hp;
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_dominio_amor_verdadeiro", GridDirection.East, 0, null));
+        for (var i = 0; i < 24; i++) loop.StepSingleTick();
+        Assert.Contains(loop.ActiveAnimeDomains, d => d.Spec.DomainThemeId == "TrueMutualLove");
+        Assert.True(target.Hp < hpBeforeYutaDom);
+
+        // Decreto Vocal paralisa no cone
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_decreto_vocal", GridDirection.East, target.EntityId, new TileCoord(2, 0, 0)));
         for (var i = 0; i < 8; i++) loop.StepSingleTick();
         Assert.True(target.MovementLockedUntilTick > loop.CurrentTick, "Decreto Vocal deve paralisar inimigos no cone.");
 
-        // Desliga Manifestação
+        // Desliga Manifestação -> Rika física despawna junto!
         caster.GlobalCooldownUntilTick = 0;
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("espelho_manifestacao_guardia", GridDirection.East, 0, null));
         loop.StepSingleTick();
         Assert.False(caster.ActiveSustainedToggles.ContainsKey("espelho_manifestacao_guardia"));
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.IsSummon && a.IsRikaToggleGuardian && a.OwnerEntityId == caster.EntityId);
 
         // 2. Kurapika: Tempo do Imperador (Toggle com 15% MaxHP Reserve + dreno crescente de HP/s + restauração ao desligar!)
         caster.MaxHp = 2000;
@@ -573,14 +717,36 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.False(caster.ActiveSustainedToggles.ContainsKey("escarlate_tempo_imperador"));
         Assert.Equal(2000, caster.MaxHp);
 
-        // Corrente Prisão: fixa corrente dourada (golden_chain) no 1º uso e puxa no 2º!
+        // Corrente Prisão: aplica corrente dourada + Zetsu Forçado (bloqueia skills e derruba escudos!)
         loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(5, 0, 0));
+        target.ShieldHp = 300;
+        target.ShieldUntilTick = loop.CurrentTick + 200;
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_corrente_prisao", GridDirection.East, target.EntityId, null));
         var chainEvs = loop.StepSingleTick();
         Assert.Contains(chainEvs, e => e.Packet is ActiveTetherSyncPacket ts && ts.Tethers.Any(t => t.StyleKind == "golden_chain"));
+        Assert.True(target.ZetsuSilencedUntilTick > loop.CurrentTick, "Corrente Prisao deve aplicar Zetsu Forcado.");
+        Assert.Equal(0, target.ShieldHp);
+
+        // Corrente de Julgamento: crava sentença de 6s; se alvo mover > 2 SQMs, executa instantaneamente ignorando escudos!
+        target.ZetsuSilencedUntilTick = 0;
+        target.MovementLockedUntilTick = 0;
+        target.ShieldHp = 500;
+        target.ShieldUntilTick = loop.CurrentTick + 200;
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 0, 0));
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("escarlate_corrente_julgamento", GridDirection.East, target.EntityId, null));
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        Assert.NotNull(target.ActiveJudgmentSentence);
+        var hpBeforeBreak = target.Hp;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(3, 4, 0)); // Move > 2 SQMs violando a sentença!
+        loop.StepSingleTick();
+        Assert.Null(target.ActiveJudgmentSentence);
+        Assert.True(target.Hp < hpBeforeBreak, "Violar a Sentenca do Julgamento deve executar dano ignorando escudos.");
     }
 
     [Fact]
@@ -644,6 +810,33 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.True(target.Hp < targetHpBeforeOoze, "Massa Devoradora deve drenar HP de inimigos em raio 4.");
         Assert.True(target.PrimaryResource < targetMpBeforeOoze, "Massa Devoradora deve drenar Mana de inimigos em raio 4.");
         Assert.True(caster.Hp > 1500, "Massa Devoradora deve curar Zagred via roubo de vida.");
+
+        // 4. Zagred: Tempestade de Espadas estacionária por 5s no tile do inimigo (NÃO persegue o alvo!)
+        caster.GlobalCooldownUntilTick = 0;
+        caster.ExhaustUntilTick.Clear();
+        caster.SkillCooldownUntilTick.Clear();
+        caster.PrimaryResource = 500;
+        target.LockedTargetEntityId = 0;
+        loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(4, 0, 0));
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("abissal_chuva_espadas", GridDirection.East, target.EntityId, new TileCoord(4, 0, 0)));
+        var stormHits = 0;
+        TileCoord? anchoredStormTile = null;
+        var hpBeforeStorm = target.Hp;
+        for (var i = 0; i < 30; i++)
+        {
+            if (i == 12)
+                loop.Grid.TryTeleportEntity(target.EntityId, new TileCoord(10, 10, 0)); // Sai da área: a chuva NÃO deve perseguir!
+            var evs = loop.StepSingleTick();
+            foreach (var cv in evs.Select(e => e.Packet).OfType<SkillCinematicVfxPacket>().Where(v => v.VfxAssetId == "vfx_zagred_storm_blades" && v.AnchorMode == VfxAnchorMode.CenterpieceWorld))
+            {
+                anchoredStormTile ??= cv.OriginTile;
+                Assert.Equal(anchoredStormTile.Value, cv.OriginTile);
+                Assert.NotEqual(new TileCoord(10, 10, 0), cv.OriginTile);
+                stormHits++;
+            }
+        }
+        Assert.True(stormHits >= 2, "Tempestade de Espadas deve pulsar continuamente no ponto fixo sem perseguir o alvo.");
+        Assert.True(target.Hp < hpBeforeStorm);
     }
 
     [Fact]

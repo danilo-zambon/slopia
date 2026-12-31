@@ -31,7 +31,17 @@ public enum ChoreographyStepKind : byte
     AdaptiveGuardianSummon = 22,
     SonicCommandFreeze = 23,
     ReflectiveWordBarrier = 24,
-    DrainAllEnergySolarBeam = 25
+    DrainAllEnergySolarBeam = 25,
+    SummonCapturedSpirit = 26,
+    DeployOrRecallCapturedArmy = 27,
+    MimicCopyOrCastSkill = 28,
+    ChainJailZetsuBind = 29,
+    JudgmentChainSentence = 30,
+    TenShadowsSummonSingle = 31,
+    TenShadowsSummonChimera = 32,
+    TenShadowsBorrowAbility = 33,
+    StationaryBladeStormZone = 34,
+    RapidPalmBarrageWithKnockback = 35
 }
 
 public sealed record ChoreographyStepSpec(
@@ -134,7 +144,11 @@ public sealed record AnimeSustainedToggleSpec(
     double EmpowerSkillTagBonus = 0.0,
     string? EmpowerSkillIdPrefix = null,
     bool RendersGroundBackdrop = false,
-    float AuraWorldScaleTiles = 2.6f);
+    float AuraWorldScaleTiles = 2.6f,
+    bool SummonsGuardianWhileActive = false,
+    ushort GuardianOutfitId = 9012,
+    string? GuardianName = null,
+    bool GrantsAdaptationWheel = false);
 
 /// <summary>
 /// Coreografia multi-fase 100% orientada a dados que governa como a skill se comporta

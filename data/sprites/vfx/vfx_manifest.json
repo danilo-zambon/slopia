@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-31T02:09:50Z",
+    "generatedAt":  "2026-12-31T03:32:47Z",
     "nanoBananaCount":  33,
-    "hdSynthCount":  17,
+    "hdSynthCount":  18,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -421,6 +421,17 @@
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
                        "source":  "NanoBanana_Offline_Anime2DHD"
+                   },
+                   {
+                       "assetId":  "vfx_yuta_domain_katanas",
+                       "relativePath":  "data/sprites/vfx/vfx_yuta_domain_katanas.png",
+                       "frameWidth":  384,
+                       "frameHeight":  384,
+                       "frameCount":  1,
+                       "fps":  4,
+                       "blendMode":  "AlphaBlend",
+                       "keyMode":  "chroma_green",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
                    },
                    {
                        "assetId":  "vfx_kurapika_emperor_aura",

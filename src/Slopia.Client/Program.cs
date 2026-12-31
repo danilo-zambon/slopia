@@ -1779,7 +1779,15 @@ public sealed class SlopiaRealtimeGame : Game
             var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
             var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
             var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
-            sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
+            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099)
+            {
+                var flip = ent.Facing.ToCardinalFacing() == GridDirection.East ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+                sb.Draw(outfitTex, new Rectangle(sx + ((footW - drawW) / 2), sy + footH - drawH, drawW, drawH), null, Color.White, 0f, Vector2.Zero, flip, 0f);
+            }
+            else
+            {
+                sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
+            }
 
             var hpPct = ent.MaxHp > 0 ? Math.Clamp((float)ent.Hp / ent.MaxHp, 0f, 1f) : 0f;
             var hpColor = hpPct > 0.6f ? new Color(60, 220, 80) : (hpPct > 0.28f ? new Color(240, 200, 50) : new Color(235, 50, 50));

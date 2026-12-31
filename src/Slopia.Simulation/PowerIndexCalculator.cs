@@ -181,6 +181,16 @@ public static class PowerIndexCalculator
                     ChoreographyStepKind.SonicCommandFreeze => 115.0 + (st.PotencyMultiplier * 30.0) + (st.StunDurationMs * 0.03),
                     ChoreographyStepKind.ReflectiveWordBarrier => 165.0 + (st.PotencyMultiplier * 28.0),
                     ChoreographyStepKind.DrainAllEnergySolarBeam => 460.0 + (st.PotencyMultiplier * 65.0),
+                    ChoreographyStepKind.SummonCapturedSpirit => 190.0 + (st.PotencyMultiplier * 32.0),
+                    ChoreographyStepKind.DeployOrRecallCapturedArmy => 260.0 + (st.PotencyMultiplier * 40.0),
+                    ChoreographyStepKind.MimicCopyOrCastSkill => 170.0 + (st.PotencyMultiplier * 36.0),
+                    ChoreographyStepKind.ChainJailZetsuBind => 185.0 + (st.PotencyMultiplier * 28.0),
+                    ChoreographyStepKind.JudgmentChainSentence => 210.0 + (st.PotencyMultiplier * 38.0),
+                    ChoreographyStepKind.TenShadowsSummonSingle => 220.0 + (st.PotencyMultiplier * 34.0),
+                    ChoreographyStepKind.TenShadowsSummonChimera => 280.0 + (st.PotencyMultiplier * 42.0),
+                    ChoreographyStepKind.TenShadowsBorrowAbility => 175.0 + (st.PotencyMultiplier * 34.0),
+                    ChoreographyStepKind.StationaryBladeStormZone => 165.0 + (st.PotencyMultiplier * 32.0),
+                    ChoreographyStepKind.RapidPalmBarrageWithKnockback => 210.0 + (st.PotencyMultiplier * 36.0 * Math.Max(1.0, st.HitCount * 0.45)),
                     _ => 38.0 + (st.PotencyMultiplier * 16.0 * pulses)
                 };
                 score += baseStep;
@@ -188,7 +198,7 @@ public static class PowerIndexCalculator
                 if (st.BypassesShields) score += 60.0;
                 if (st.StunDurationMs > maxCc) maxCc = st.StunDurationMs;
                 if (st.WallSlamStunMs > maxCc) maxCc = st.WallSlamStunMs;
-                if (st.Kind is ChoreographyStepKind.ElasticTetherAttachOrYank or ChoreographyStepKind.DecoyStealthSwap or ChoreographyStepKind.DelayedBodyExplosion or ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley or ChoreographyStepKind.DirectionalSlashFan or ChoreographyStepKind.DebrisLeapSmash or ChoreographyStepKind.LightningDashPalm or ChoreographyStepKind.AbsorbCurseOrb or ChoreographyStepKind.ConsumeStockpileSpiralBeam or ChoreographyStepKind.AdaptiveGuardianSummon or ChoreographyStepKind.SonicCommandFreeze or ChoreographyStepKind.ReflectiveWordBarrier or ChoreographyStepKind.DrainAllEnergySolarBeam)
+                if (st.Kind is ChoreographyStepKind.ElasticTetherAttachOrYank or ChoreographyStepKind.DecoyStealthSwap or ChoreographyStepKind.DelayedBodyExplosion or ChoreographyStepKind.RapidMultiHitWeb or ChoreographyStepKind.RapidCardVolley or ChoreographyStepKind.DirectionalSlashFan or ChoreographyStepKind.DebrisLeapSmash or ChoreographyStepKind.LightningDashPalm or ChoreographyStepKind.AbsorbCurseOrb or ChoreographyStepKind.ConsumeStockpileSpiralBeam or ChoreographyStepKind.AdaptiveGuardianSummon or ChoreographyStepKind.SonicCommandFreeze or ChoreographyStepKind.ReflectiveWordBarrier or ChoreographyStepKind.DrainAllEnergySolarBeam or ChoreographyStepKind.SummonCapturedSpirit or ChoreographyStepKind.DeployOrRecallCapturedArmy or ChoreographyStepKind.MimicCopyOrCastSkill or ChoreographyStepKind.ChainJailZetsuBind or ChoreographyStepKind.JudgmentChainSentence or ChoreographyStepKind.TenShadowsSummonSingle or ChoreographyStepKind.TenShadowsSummonChimera or ChoreographyStepKind.TenShadowsBorrowAbility or ChoreographyStepKind.StationaryBladeStormZone or ChoreographyStepKind.RapidPalmBarrageWithKnockback)
                     cCount++;
             }
         }
@@ -222,6 +232,10 @@ public static class PowerIndexCalculator
                 score += 180.0 + (tog.PeriodicDrainAuraRadiusSqm * 24.0) + (tog.PeriodicDrainAuraPotency * 45.0);
             if (tog.EmpowerSkillTagBonus > 0)
                 score += 140.0 + (tog.EmpowerSkillTagBonus * 160.0);
+            if (tog.SummonsGuardianWhileActive)
+                score += 180.0;
+            if (tog.GrantsAdaptationWheel)
+                score += 380.0;
 
             var upkeepBonus =
                 Math.Min(0.45, (tog.ResourceDrainPerSecond + (tog.ResourceDrainRampPerSecond * 2.0)) * 0.015) +

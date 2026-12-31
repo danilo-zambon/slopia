@@ -47,7 +47,7 @@ function As-JsonList([string[]]$items) {
 # Sustained Toggles ONLY on: escarlate_tempo_imperador, abissal_massa_devoradora, espelho_manifestacao_guardia
 # ==============================================================================
 $wave2Skills = @(
-    # --- 1. ACERVO ESPIRITUAL (Suguru Geto — 4 Skills) ---
+    # --- 1. ACERVO ESPIRITUAL (Suguru Geto — 4 Skills: Captura real + Invocacao ilimitada + Desfile + Uzumaki) ---
     [ordered]@{
         id = "acervo_esfera_absorcao"
         nameKey = "skill.acervo_esfera_absorcao.name"
@@ -59,14 +59,14 @@ $wave2Skills = @(
         tileMaskId = $null
         rangeSqm = 5
         requiresLineOfSight = $true
-        cooldownMs = 5800
+        cooldownMs = 4200
         castTimeMs = 0
-        resourceCost = 22
+        resourceCost = 18
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Focus"; potencyMultiplier = 1.6; element = "Umbral" }
+            [ordered]@{ op = "ApplyMark"; scalingStat = "Focus"; potencyMultiplier = 1.0; element = "Umbral"; durationMs = 4000; statusOrMarkTag = "curse_capture_mark" }
         )
         visual = (New-Visual -Arch "GravityVortex" -C1 "#4C1D95" -C2 "#1E1B4B" -C3 "#C4B5FD" -Seed 90023 -AssetId "vfx_geto_curse_orb" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 2.5 -ShakePx 4 -ShakeMs 160 -Sfx "GravityPulse")
         scope = "Tree"
@@ -75,7 +75,7 @@ $wave2Skills = @(
                 [ordered]@{
                     kind = "AbsorbCurseOrb"
                     durationMs = 450
-                    potencyMultiplier = 1.55
+                    potencyMultiplier = 1.65
                     element = "Umbral"
                     scalingStat = "Focus"
                     vfxAssetId = "vfx_geto_curse_orb"
@@ -93,20 +93,20 @@ $wave2Skills = @(
         nameKey = "skill.acervo_enxame_centopeias.name"
         descriptionKey = "skill.acervo_enxame_centopeias.desc"
         powerSourceId = "umbral_vessel"
-        grade = "SemiSpecial"
+        grade = "SpecialGrade"
         targeting = "CrosshairTileMask"
-        exhaustGroupId = "attack"
+        exhaustGroupId = "support"
         tileMaskId = "adjacent_ring_3x3"
         rangeSqm = 6
         requiresLineOfSight = $true
-        cooldownMs = 7500
-        castTimeMs = 200
-        resourceCost = 28
+        cooldownMs = 1500
+        castTimeMs = 150
+        resourceCost = 14
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Focus"; potencyMultiplier = 1.6; element = "Umbral" }
+            [ordered]@{ op = "SpeedModifier"; scalingStat = "Focus"; potencyMultiplier = 1.10; element = "Umbral"; durationMs = 2000 }
         )
         visual = (New-Visual -Arch "ShadowTendrils" -C1 "#581C87" -C2 "#18181B" -C3 "#E879F9" -Seed 90024 -AssetId "vfx_geto_centipede_swarm" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 3.2 -ShakePx 5 -ShakeMs 200 -Sfx "BloodSlash")
         scope = "Tree"
@@ -115,16 +115,11 @@ $wave2Skills = @(
             interruptibleByHardCc = $true
             steps = @(
                 [ordered]@{
-                    kind = "AdaptiveGuardianSummon"
-                    durationMs = 12000
-                    radiusSqm = 2
-                    potencyMultiplier = 1.25
+                    kind = "SummonCapturedSpirit"
+                    durationMs = 500
+                    potencyMultiplier = 1.0
                     element = "Umbral"
                     scalingStat = "Focus"
-                    summonCount = 2
-                    adaptiveGuardian = $false
-                    summonName = "Centopeia Sombria"
-                    summonOutfitId = 67
                     vfxAssetId = "vfx_geto_centipede_swarm"
                     anchorMode = "CenterpieceWorld"
                     blendMode = "Additive"
@@ -140,20 +135,20 @@ $wave2Skills = @(
         nameKey = "skill.acervo_exercito_maldicoes.name"
         descriptionKey = "skill.acervo_exercito_maldicoes.desc"
         powerSourceId = "umbral_vessel"
-        grade = "SemiSpecial"
+        grade = "SpecialGrade"
         targeting = "CrosshairTileMask"
         exhaustGroupId = "special"
         tileMaskId = "radius_disc_5x5"
         rangeSqm = 6
         requiresLineOfSight = $false
-        cooldownMs = 14000
-        castTimeMs = 450
-        resourceCost = 44
+        cooldownMs = 6000
+        castTimeMs = 350
+        resourceCost = 32
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Focus"; potencyMultiplier = 2.0; element = "Umbral" }
+            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.2; element = "Umbral"; durationMs = 4000 }
         )
         visual = (New-Visual -Arch "DomainBarrier" -C1 "#6D28D9" -C2 "#0F172A" -C3 "#F0ABFC" -Seed 90025 -AssetId "vfx_geto_curse_portal" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 4.0 -ShakePx 7 -ShakeMs 260 -Sfx "DomainHum")
         scope = "Tree"
@@ -164,16 +159,11 @@ $wave2Skills = @(
             channelSpeechKey = "speech.acervo_exercito"
             steps = @(
                 [ordered]@{
-                    kind = "AdaptiveGuardianSummon"
-                    durationMs = 16000
-                    radiusSqm = 3
-                    potencyMultiplier = 1.65
+                    kind = "DeployOrRecallCapturedArmy"
+                    durationMs = 700
+                    potencyMultiplier = 1.0
                     element = "Umbral"
                     scalingStat = "Focus"
-                    summonCount = 3
-                    adaptiveGuardian = $false
-                    summonName = "Espectro do Acervo"
-                    summonOutfitId = 68
                     vfxAssetId = "vfx_geto_curse_portal"
                     anchorMode = "CenterpieceWorld"
                     blendMode = "Additive"
@@ -236,46 +226,43 @@ $wave2Skills = @(
         }
     },
 
-    # --- 2. DEZ SOMBRAS (Megumi Fushiguro — 4 Skills) ---
+    # --- 2. DEZ SOMBRAS (Megumi Fushiguro — 5 Skills 100% Fieis: 10 Sombras Canonicas, Quimera, Habilidade Sorteada, Dominio 10x & Roda Toggle) ---
     [ordered]@{
-        id = "sombras_caes_divinos"
-        nameKey = "skill.sombras_caes_divinos.name"
-        descriptionKey = "skill.sombras_caes_divinos.desc"
+        id = "sombras_invocar_shikigami"
+        nameKey = "skill.sombras_invocar_shikigami.name"
+        descriptionKey = "skill.sombras_invocar_shikigami.desc"
         powerSourceId = "umbral_vessel"
-        grade = "Grade1"
-        targeting = "TargetLock"
-        exhaustGroupId = "attack"
-        tileMaskId = $null
-        rangeSqm = 5
+        grade = "SemiSpecial"
+        targeting = "CrosshairTileMask"
+        exhaustGroupId = "support"
+        tileMaskId = "adjacent_ring_3x3"
+        rangeSqm = 6
         requiresLineOfSight = $true
-        cooldownMs = 7000
-        castTimeMs = 0
-        resourceCost = 22
+        cooldownMs = 5000
+        castTimeMs = 200
+        resourceCost = 28
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Might"; potencyMultiplier = 1.6; element = "Physical" }
+            [ordered]@{ op = "SpeedModifier"; scalingStat = "Focus"; potencyMultiplier = 1.08; element = "Umbral"; durationMs = 2000 }
         )
-        visual = (New-Visual -Arch "SlashArc" -C1 "#1E293B" -C2 "#0F172A" -C3 "#F8FAFC" -Seed 90027 -AssetId "vfx_megumi_divine_dog" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 2.7 -ShakePx 5 -ShakeMs 180 -Sfx "MeleeImpact")
+        visual = (New-Visual -Arch "SlashArc" -C1 "#1E293B" -C2 "#0F172A" -C3 "#F8FAFC" -Seed 90027 -AssetId "vfx_megumi_divine_dog" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 2.9 -ShakePx 5 -ShakeMs 180 -Sfx "MeleeImpact")
         scope = "Tree"
         choreography = [ordered]@{
+            canMoveWhileChanneling = $true
+            interruptibleByHardCc = $true
             steps = @(
                 [ordered]@{
-                    kind = "AdaptiveGuardianSummon"
-                    durationMs = 14000
-                    radiusSqm = 1
-                    potencyMultiplier = 1.5
-                    element = "Physical"
-                    scalingStat = "Might"
-                    summonCount = 1
-                    adaptiveGuardian = $false
-                    summonName = "Lobo das Sombras"
-                    summonOutfitId = 67
+                    kind = "TenShadowsSummonSingle"
+                    durationMs = 30000
+                    potencyMultiplier = 1.4
+                    element = "Umbral"
+                    scalingStat = "Focus"
                     vfxAssetId = "vfx_megumi_divine_dog"
-                    anchorMode = "AttachedToActor"
+                    anchorMode = "CenterpieceWorld"
                     blendMode = "Additive"
-                    worldScaleTiles = 2.8
+                    worldScaleTiles = 2.9
                     cameraShakePx = 5
                     cameraShakeDurationMs = 180
                 }
@@ -283,48 +270,87 @@ $wave2Skills = @(
         }
     },
     [ordered]@{
-        id = "sombras_ave_relampago"
-        nameKey = "skill.sombras_ave_relampago.name"
-        descriptionKey = "skill.sombras_ave_relampago.desc"
-        powerSourceId = "breath_cadence"
-        grade = "Grade1"
+        id = "sombras_quimera_fusao"
+        nameKey = "skill.sombras_quimera_fusao.name"
+        descriptionKey = "skill.sombras_quimera_fusao.desc"
+        powerSourceId = "umbral_vessel"
+        grade = "SemiSpecial"
         targeting = "CrosshairTileMask"
-        exhaustGroupId = "attack"
+        exhaustGroupId = "special"
         tileMaskId = "adjacent_ring_3x3"
-        rangeSqm = 7
+        rangeSqm = 6
         requiresLineOfSight = $true
-        cooldownMs = 8500
-        castTimeMs = 200
-        resourceCost = 30
+        cooldownMs = 14000
+        castTimeMs = 350
+        resourceCost = 42
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Focus"; potencyMultiplier = 2.0; element = "Voltaic" }
+            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Focus"; potencyMultiplier = 1.3; element = "Umbral"; durationMs = 4000 }
         )
-        visual = (New-Visual -Arch "LightningChain" -C1 "#F59E0B" -C2 "#78350F" -C3 "#FEF08A" -Seed 90028 -AssetId "vfx_megumi_nue_lightning" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 3.5 -ShakePx 7 -ShakeMs 240 -Sfx "LightningSnap")
+        visual = (New-Visual -Arch "LightningChain" -C1 "#F59E0B" -C2 "#1E293B" -C3 "#FEF08A" -Seed 90028 -AssetId "vfx_megumi_nue_lightning" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 3.5 -ShakePx 7 -ShakeMs 240 -Sfx "LightningSnap")
+        scope = "Tree"
+        choreography = [ordered]@{
+            canMoveWhileChanneling = $false
+            interruptibleByHardCc = $true
+            channelSpeechKey = "speech.sombras_quimera"
+            steps = @(
+                [ordered]@{
+                    kind = "TenShadowsSummonChimera"
+                    durationMs = 30000
+                    potencyMultiplier = 1.8
+                    element = "Umbral"
+                    scalingStat = "Focus"
+                    vfxAssetId = "vfx_megumi_nue_lightning"
+                    anchorMode = "CenterpieceWorld"
+                    blendMode = "Additive"
+                    worldScaleTiles = 3.5
+                    hitstopMs = 55
+                    cameraShakePx = 7
+                    cameraShakeDurationMs = 240
+                }
+            )
+        }
+    },
+    [ordered]@{
+        id = "sombras_habilidade_emprestada"
+        nameKey = "skill.sombras_habilidade_emprestada.name"
+        descriptionKey = "skill.sombras_habilidade_emprestada.desc"
+        powerSourceId = "breath_cadence"
+        grade = "Grade1"
+        targeting = "TargetLock"
+        exhaustGroupId = "attack"
+        tileMaskId = $null
+        rangeSqm = 6
+        requiresLineOfSight = $true
+        cooldownMs = 5500
+        castTimeMs = 150
+        resourceCost = 24
+        hpPercentCost = 0.0
+        conditions = @()
+        bindingVow = $null
+        effects = @(
+            [ordered]@{ op = "ApplyMark"; scalingStat = "Focus"; potencyMultiplier = 1.0; element = "Umbral"; durationMs = 3000; statusOrMarkTag = "ten_shadow_echo" }
+        )
+        visual = (New-Visual -Arch "ExpandingWave" -C1 "#475569" -C2 "#0F172A" -C3 "#E2E8F0" -Seed 90047 -AssetId "vfx_megumi_divine_dog" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 3.0 -ShakePx 5 -ShakeMs 180 -Sfx "AstralBeam")
         scope = "Tree"
         choreography = [ordered]@{
             canMoveWhileChanneling = $true
             interruptibleByHardCc = $true
             steps = @(
                 [ordered]@{
-                    kind = "SkyDropStrike"
-                    durationMs = 550
-                    radiusSqm = 2
-                    potencyMultiplier = 2.2
-                    element = "Voltaic"
+                    kind = "TenShadowsBorrowAbility"
+                    durationMs = 500
+                    potencyMultiplier = 1.15
+                    element = "Umbral"
                     scalingStat = "Focus"
-                    stunDurationMs = 950
-                    vfxAssetId = "vfx_megumi_nue_lightning"
+                    vfxAssetId = "vfx_megumi_divine_dog"
                     anchorMode = "CenterpieceWorld"
                     blendMode = "Additive"
-                    worldScaleTiles = 3.6
-                    hitstopMs = 50
-                    flashMode = "ElectricWhiteFlash"
-                    flashDurationMs = 95
-                    cameraShakePx = 7
-                    cameraShakeDurationMs = 240
+                    worldScaleTiles = 3.0
+                    cameraShakePx = 5
+                    cameraShakeDurationMs = 180
                 }
             )
         }
@@ -334,22 +360,22 @@ $wave2Skills = @(
         nameKey = "skill.sombras_jardim_quimera.name"
         descriptionKey = "skill.sombras_jardim_quimera.desc"
         powerSourceId = "umbral_vessel"
-        grade = "SpecialGrade"
+        grade = "Anomaly"
         targeting = "SpatialDomain"
         exhaustGroupId = "domain"
         tileMaskId = $null
-        rangeSqm = 5
+        rangeSqm = 6
         requiresLineOfSight = $false
-        cooldownMs = 36000
-        castTimeMs = 550
-        resourceCost = 72
+        cooldownMs = 45000
+        castTimeMs = 600
+        resourceCost = 88
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "ExpandSpatialDomain"; scalingStat = "Focus"; potencyMultiplier = 1.4; element = "Umbral"; durationMs = 8500; tickIntervalMs = 500; radiusSqm = 5; sureHitInsideDomain = $true }
+            [ordered]@{ op = "ExpandSpatialDomain"; scalingStat = "Focus"; potencyMultiplier = 1.8; element = "Umbral"; durationMs = 12000; tickIntervalMs = 600; radiusSqm = 6; sureHitInsideDomain = $true }
         )
-        visual = (New-Visual -Arch "ShadowTendrils" -C1 "#334155" -C2 "#020617" -C3 "#94A3B8" -Seed 90029 -AssetId "vfx_megumi_shadow_garden" -Anchor "FullDomainOverlay" -Blend "AlphaBlend" -WorldScale 10.0 -ShakePx 9 -ShakeMs 360 -Sfx "DomainHum")
+        visual = (New-Visual -Arch "ShadowTendrils" -C1 "#334155" -C2 "#020617" -C3 "#94A3B8" -Seed 90029 -AssetId "vfx_megumi_shadow_garden" -Anchor "FullDomainOverlay" -Blend "AlphaBlend" -WorldScale 12.0 -ShakePx 10 -ShakeMs 420 -Sfx "DomainHum")
         scope = "Tree"
         choreography = [ordered]@{
             canMoveWhileChanneling = $false
@@ -359,17 +385,17 @@ $wave2Skills = @(
             steps = @(
                 [ordered]@{
                     kind = "ExpandAnimeDomain"
-                    durationMs = 8500
-                    radiusSqm = 5
+                    durationMs = 12000
+                    radiusSqm = 6
                     vfxAssetId = "vfx_megumi_shadow_garden"
                     anchorMode = "FullDomainOverlay"
                     blendMode = "AlphaBlend"
-                    worldScaleTiles = 10.0
-                    hitstopMs = 75
+                    worldScaleTiles = 12.0
+                    hitstopMs = 85
                     flashMode = "CosmicVoidVignette"
-                    flashDurationMs = 240
-                    cameraShakePx = 9
-                    cameraShakeDurationMs = 360
+                    flashDurationMs = 280
+                    cameraShakePx = 10
+                    cameraShakeDurationMs = 420
                 }
             )
             domainBehavior = [ordered]@{
@@ -377,9 +403,9 @@ $wave2Skills = @(
                 centerpieceAssetId = $null
                 backdropAssetId = "vfx_megumi_shadow_garden"
                 primaryColorHex = "#334155"
-                radiusSqm = 5
-                durationMs = 8500
-                tickIntervalMs = 500
+                radiusSqm = 6
+                durationMs = 12000
+                tickIntervalMs = 600
                 paralyzesNonImmuneEnemies = $false
                 rainOfSlashesPerTick = $true
                 tickSlashVfxAssetId = "vfx_megumi_divine_dog"
@@ -389,66 +415,61 @@ $wave2Skills = @(
         }
     },
     [ordered]@{
-        id = "sombras_general_roda"
-        nameKey = "skill.sombras_general_roda.name"
-        descriptionKey = "skill.sombras_general_roda.desc"
+        id = "sombras_roda_adaptacao"
+        nameKey = "skill.sombras_roda_adaptacao.name"
+        descriptionKey = "skill.sombras_roda_adaptacao.desc"
         powerSourceId = "vow_weaver"
-        grade = "SpecialGrade"
-        targeting = "CenteredMask"
-        exhaustGroupId = "special"
-        tileMaskId = "radius_disc_5x5"
-        rangeSqm = 4
+        grade = "SemiSpecial"
+        targeting = "Self"
+        exhaustGroupId = "support"
+        tileMaskId = $null
+        rangeSqm = 0
         requiresLineOfSight = $false
-        cooldownMs = 42000
-        castTimeMs = 800
-        resourceCost = 82
-        hpPercentCost = 0.12
+        cooldownMs = 2500
+        castTimeMs = 0
+        resourceCost = 16
+        hpPercentCost = 0.0
         conditions = @()
-        bindingVow = [ordered]@{
-            id = "vow_ritual_general"
-            descriptionKey = "vow.ritual_general.desc"
-            selfPenaltySeverity = 0.75
-            forbidsSelfHeal = $false
-            incomingDamageMultiplier = 1.15
-        }
+        bindingVow = $null
         effects = @(
-            [ordered]@{ op = "SummonEntity"; scalingStat = "Willpower"; potencyMultiplier = 3.2; element = "Astral"; durationMs = 20000 },
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Willpower"; potencyMultiplier = 3.0; element = "Astral" }
+            [ordered]@{ op = "ShieldBarrier"; scalingStat = "Willpower"; potencyMultiplier = 1.4; element = "Astral"; durationMs = 12000 }
         )
-        visual = (New-Visual -Arch "RunicSeal" -C1 "#EAB308" -C2 "#713F12" -C3 "#FEF9C3" -Seed 90030 -AssetId "vfx_megumi_mahoraga_wheel" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 4.2 -ShakePx 12 -ShakeMs 420 -Sfx "DomainHum")
+        visual = (New-Visual -Arch "RunicSeal" -C1 "#EAB308" -C2 "#713F12" -C3 "#FEF9C3" -Seed 90030 -AssetId "vfx_megumi_mahoraga_wheel" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 3.2 -ShakePx 6 -ShakeMs 220 -Sfx "DomainHum")
         scope = "Tree"
         choreography = [ordered]@{
-            canMoveWhileChanneling = $false
-            interruptibleByHardCc = $true
-            channelVfxAssetId = "vfx_megumi_mahoraga_wheel"
-            channelSpeechKey = "speech.sombras_general"
+            canMoveWhileChanneling = $true
+            interruptibleByHardCc = $false
             steps = @(
                 [ordered]@{
-                    kind = "AdaptiveGuardianSummon"
-                    durationMs = 20000
-                    radiusSqm = 3
-                    potencyMultiplier = 3.2
-                    element = "Astral"
-                    scalingStat = "Willpower"
-                    summonCount = 1
-                    adaptiveGuardian = $true
-                    summonName = "General da Roda Dourada"
-                    summonOutfitId = 68
+                    kind = "ConvergeOrbs"
+                    durationMs = 450
                     vfxAssetId = "vfx_megumi_mahoraga_wheel"
-                    anchorMode = "CenterpieceWorld"
+                    anchorMode = "AttachedToActor"
                     blendMode = "Additive"
-                    worldScaleTiles = 4.2
-                    hitstopMs = 95
+                    worldScaleTiles = 3.2
                     flashMode = "GoldenImpactFlash"
-                    flashDurationMs = 220
-                    cameraShakePx = 12
-                    cameraShakeDurationMs = 420
+                    flashDurationMs = 120
+                    cameraShakePx = 6
+                    cameraShakeDurationMs = 220
                 }
             )
+            persistentAura = [ordered]@{
+                auraAssetId = "vfx_megumi_mahoraga_wheel"
+                durationMs = 12000
+                energyDrainPerSecond = 10
+            }
+            sustainedToggle = [ordered]@{
+                resourceDrainPerSecond = 10.0
+                resourceDrainRampPerSecond = 2.5
+                maxResourceDrainPerSecond = 30.0
+                toggleOffCooldownMs = 3000
+                grantsAdaptationWheel = $true
+                auraWorldScaleTiles = 3.2
+            }
         }
     },
 
-    # --- 3. RAINHA & ESPELHO (Yuta Okkotsu — 4 Skills, 1 Toggle: espelho_manifestacao_guardia) ---
+    # --- 3. RAINHA & ESPELHO (Yuta Okkotsu — 5 Skills: Rika Fisica Toggle, Mimica Permanente, Fala, Love Beam & Dominio Katanas) ---
     [ordered]@{
         id = "espelho_manifestacao_guardia"
         nameKey = "skill.espelho_manifestacao_guardia.name"
@@ -501,6 +522,9 @@ $wave2Skills = @(
                 empowerSkillTagBonus = 0.45
                 empowerSkillIdPrefix = "espelho_raio_puro"
                 auraWorldScaleTiles = 3.2
+                summonsGuardianWhileActive = $true
+                guardianOutfitId = 9012
+                guardianName = "Guardia Espectral"
             }
         }
     },
@@ -555,30 +579,32 @@ $wave2Skills = @(
         nameKey = "skill.espelho_lamina_copiada.name"
         descriptionKey = "skill.espelho_lamina_copiada.desc"
         powerSourceId = "spirit_blade"
-        grade = "Grade1"
+        grade = "SemiSpecial"
         targeting = "DirectionalMask"
         exhaustGroupId = "attack"
         tileMaskId = "beam_north_5"
-        rangeSqm = 4
+        rangeSqm = 5
         requiresLineOfSight = $true
-        cooldownMs = 5500
-        castTimeMs = 0
-        resourceCost = 24
+        cooldownMs = 4500
+        castTimeMs = 150
+        resourceCost = 22
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Might"; potencyMultiplier = 2.0; element = "Astral" }
+            [ordered]@{ op = "ApplyMark"; scalingStat = "Might"; potencyMultiplier = 1.0; element = "Astral"; durationMs = 4000; statusOrMarkTag = "mimic_copy_mark" }
         )
         visual = (New-Visual -Arch "SlashArc" -C1 "#22D3EE" -C2 "#0369A1" -C3 "#ECFEFF" -Seed 90033 -AssetId "vfx_yuta_katana_arc" -Anchor "DirectionalBeam" -Blend "Additive" -WorldScale 2.9 -ShakePx 5 -ShakeMs 170 -Sfx "BloodSlash")
         scope = "Tree"
         choreography = [ordered]@{
+            canMoveWhileChanneling = $true
+            interruptibleByHardCc = $true
             steps = @(
                 [ordered]@{
-                    kind = "DirectionalSlashFan"
+                    kind = "MimicCopyOrCastSkill"
                     durationMs = 400
-                    distanceSqm = 4
-                    potencyMultiplier = 1.9
+                    distanceSqm = 5
+                    potencyMultiplier = 1.95
                     element = "Astral"
                     scalingStat = "Might"
                     healSelfPotency = 0.85
@@ -643,6 +669,64 @@ $wave2Skills = @(
                     cameraShakeDurationMs = 460
                 }
             )
+        }
+    },
+    [ordered]@{
+        id = "espelho_dominio_amor_verdadeiro"
+        nameKey = "skill.espelho_dominio_amor_verdadeiro.name"
+        descriptionKey = "skill.espelho_dominio_amor_verdadeiro.desc"
+        powerSourceId = "astral_lexicon"
+        grade = "Anomaly"
+        targeting = "SpatialDomain"
+        exhaustGroupId = "domain"
+        tileMaskId = $null
+        rangeSqm = 6
+        requiresLineOfSight = $false
+        cooldownMs = 45000
+        castTimeMs = 600
+        resourceCost = 86
+        hpPercentCost = 0.0
+        conditions = @()
+        bindingVow = $null
+        effects = @(
+            [ordered]@{ op = "ExpandSpatialDomain"; scalingStat = "Focus"; potencyMultiplier = 1.7; element = "Astral"; durationMs = 9000; tickIntervalMs = 1000; radiusSqm = 6; sureHitInsideDomain = $true }
+        )
+        visual = (New-Visual -Arch "DomainBarrier" -C1 "#F472B6" -C2 "#312E81" -C3 "#FDF2F8" -Seed 90048 -AssetId "vfx_yuta_domain_katanas" -Anchor "FullDomainOverlay" -Blend "AlphaBlend" -WorldScale 12.0 -ShakePx 10 -ShakeMs 420 -Sfx "DomainHum")
+        scope = "Tree"
+        choreography = [ordered]@{
+            canMoveWhileChanneling = $false
+            interruptibleByHardCc = $true
+            channelVfxAssetId = "vfx_yuta_rika_aura"
+            channelSpeechKey = "speech.espelho_dominio"
+            steps = @(
+                [ordered]@{
+                    kind = "ExpandAnimeDomain"
+                    durationMs = 9000
+                    radiusSqm = 6
+                    vfxAssetId = "vfx_yuta_domain_katanas"
+                    anchorMode = "FullDomainOverlay"
+                    blendMode = "AlphaBlend"
+                    worldScaleTiles = 12.0
+                    hitstopMs = 85
+                    flashMode = "CrimsonDomainTint"
+                    flashDurationMs = 280
+                    cameraShakePx = 10
+                    cameraShakeDurationMs = 420
+                }
+            )
+            domainBehavior = [ordered]@{
+                domainThemeId = "TrueMutualLove"
+                centerpieceAssetId = $null
+                backdropAssetId = "vfx_yuta_domain_katanas"
+                primaryColorHex = "#EC4899"
+                radiusSqm = 6
+                durationMs = 9000
+                tickIntervalMs = 1000
+                paralyzesNonImmuneEnemies = $false
+                rainOfSlashesPerTick = $false
+                tickPotencyMultiplier = 1.25
+                tickElement = "Astral"
+            }
         }
     },
 
@@ -717,23 +801,23 @@ $wave2Skills = @(
         tileMaskId = $null
         rangeSqm = 6
         requiresLineOfSight = $true
-        cooldownMs = 7500
+        cooldownMs = 12000
         castTimeMs = 0
-        resourceCost = 22
+        resourceCost = 28
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Willpower"; potencyMultiplier = 1.6; element = "Physical" }
+            [ordered]@{ op = "ApplyMark"; scalingStat = "Willpower"; potencyMultiplier = 1.0; element = "Physical"; durationMs = 4000; statusOrMarkTag = "zetsu_chain_jail" }
         )
         visual = (New-Visual -Arch "RunicSeal" -C1 "#FACC15" -C2 "#A16207" -C3 "#FEF9C3" -Seed 90036 -AssetId "vfx_kurapika_chain_jail" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 2.8 -ShakePx 5 -ShakeMs 180 -Sfx "CrystalShatter")
         scope = "Tree"
         choreography = [ordered]@{
             steps = @(
                 [ordered]@{
-                    kind = "ElasticTetherAttachOrYank"
-                    durationMs = 450
-                    potencyMultiplier = 1.8
+                    kind = "ChainJailZetsuBind"
+                    durationMs = 4000
+                    potencyMultiplier = 1.7
                     element = "Physical"
                     scalingStat = "Willpower"
                     vfxAssetId = "vfx_kurapika_chain_jail"
@@ -747,10 +831,10 @@ $wave2Skills = @(
             tetherBehavior = [ordered]@{
                 colorHex = "#FACC15"
                 styleKind = "golden_chain"
-                durationMs = 7000
+                durationMs = 4000
                 maxRangeSqm = 7
-                yankPotencyMultiplier = 2.4
-                yankWallSlamStunMs = 1350
+                yankPotencyMultiplier = 1.5
+                yankWallSlamStunMs = 800
                 attachVfxAssetId = "vfx_kurapika_chain_jail"
             }
         }
@@ -814,7 +898,7 @@ $wave2Skills = @(
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Willpower"; potencyMultiplier = 9.0; element = "Astral" }
+            [ordered]@{ op = "ApplyMark"; scalingStat = "Willpower"; potencyMultiplier = 1.0; element = "Astral"; durationMs = 6000; statusOrMarkTag = "judgment_sentence" }
         )
         visual = (New-Visual -Arch "PiercingLance" -C1 "#B91C1C" -C2 "#D97706" -C3 "#FEF08A" -Seed 90038 -AssetId "vfx_kurapika_judgment_chain" -Anchor "AttachedToActor" -Blend "Additive" -WorldScale 3.2 -ShakePx 8 -ShakeMs 260 -Sfx "CrystalShatter" -LayerSfx "BloodSlash")
         scope = "Tree"
@@ -824,13 +908,11 @@ $wave2Skills = @(
             channelSpeechKey = "speech.escarlate_julgamento"
             steps = @(
                 [ordered]@{
-                    kind = "DelayedBodyExplosion"
-                    delayMs = 950
-                    durationMs = 550
-                    potencyMultiplier = 3.6
+                    kind = "JudgmentChainSentence"
+                    durationMs = 6000
+                    potencyMultiplier = 3.2
                     element = "Astral"
                     scalingStat = "Willpower"
-                    stunDurationMs = 900
                     vfxAssetId = "vfx_kurapika_judgment_chain"
                     anchorMode = "AttachedToActor"
                     blendMode = "Additive"
@@ -971,13 +1053,16 @@ $wave2Skills = @(
             channelSpeechKey = "speech.palmas_99"
             steps = @(
                 [ordered]@{
-                    kind = "RapidMultiHitWeb"
+                    kind = "RapidPalmBarrageWithKnockback"
                     durationMs = 600
                     intervalMs = 100
                     hitCount = 6
-                    potencyMultiplier = 0.92
+                    potencyMultiplier = 0.95
                     element = "Physical"
                     scalingStat = "Might"
+                    knockbackSqm = 4
+                    wallSlamStunMs = 950
+                    wallSlamBonusMultiplier = 1.45
                     vfxAssetId = "vfx_netero_99_barrage"
                     anchorMode = "AttachedToActor"
                     blendMode = "Additive"
@@ -1056,39 +1141,42 @@ $wave2Skills = @(
         nameKey = "skill.abissal_chuva_espadas.name"
         descriptionKey = "skill.abissal_chuva_espadas.desc"
         powerSourceId = "crimson_covenant"
-        grade = "Grade2"
-        targeting = "TargetLock"
+        grade = "SemiSpecial"
+        targeting = "CrosshairTileMask"
         exhaustGroupId = "attack"
-        tileMaskId = $null
+        tileMaskId = "radius_disc_5x5"
         rangeSqm = 7
         requiresLineOfSight = $true
-        cooldownMs = 4500
-        castTimeMs = 0
-        resourceCost = 20
+        cooldownMs = 11000
+        castTimeMs = 200
+        resourceCost = 34
         hpPercentCost = 0.0
         conditions = @()
         bindingVow = $null
         effects = @(
-            [ordered]@{ op = "DirectDamage"; scalingStat = "Focus"; potencyMultiplier = 1.6; element = "Physical" }
+            [ordered]@{ op = "PeriodicDamage"; scalingStat = "Focus"; potencyMultiplier = 0.85; element = "Physical"; durationMs = 5000; tickIntervalMs = 500 }
         )
-        visual = (New-Visual -Arch "PiercingLance" -C1 "#94A3B8" -C2 "#3B0764" -C3 "#F8FAFC" -Seed 90043 -AssetId "vfx_zagred_storm_blades" -Anchor "DirectionalBeam" -Blend "Additive" -WorldScale 3.2 -ShakePx 5 -ShakeMs 190 -Sfx "BloodSlash")
+        visual = (New-Visual -Arch "PiercingLance" -C1 "#94A3B8" -C2 "#3B0764" -C3 "#F8FAFC" -Seed 90043 -AssetId "vfx_zagred_storm_blades" -Anchor "CenterpieceWorld" -Blend "Additive" -WorldScale 4.2 -ShakePx 6 -ShakeMs 220 -Sfx "BloodSlash")
         scope = "Tree"
         choreography = [ordered]@{
+            canMoveWhileChanneling = $true
+            interruptibleByHardCc = $true
+            channelSpeechKey = "speech.abissal_espadas"
             steps = @(
                 [ordered]@{
-                    kind = "RapidCardVolley"
-                    durationMs = 400
-                    intervalMs = 100
-                    hitCount = 4
-                    potencyMultiplier = 0.85
+                    kind = "StationaryBladeStormZone"
+                    durationMs = 5000
+                    intervalMs = 500
+                    radiusSqm = 3
+                    potencyMultiplier = 0.78
                     element = "Physical"
                     scalingStat = "Focus"
                     vfxAssetId = "vfx_zagred_storm_blades"
-                    anchorMode = "DirectionalBeam"
+                    anchorMode = "CenterpieceWorld"
                     blendMode = "Additive"
-                    worldScaleTiles = 3.2
-                    cameraShakePx = 5
-                    cameraShakeDurationMs = 190
+                    worldScaleTiles = 4.2
+                    cameraShakePx = 6
+                    cameraShakeDurationMs = 220
                 }
             )
         }
@@ -1335,19 +1423,21 @@ $w2Variants = @(
         [ordered]@{ bridgeId="br_espiral_spatial";nameKey="br.br_espiral_spatial.name";descriptionKey="br.br_espiral_spatial.desc";anchorNodeId="var_acervo_espirito_v1_sk_4"; requiredLeftMarkers=@("mk_spiral"); requiredRightMarkers=@("mk_spatial");emittedMarkers=@("mk_vortex_combo"); internalCooldownMs=1500; maxChainDepth=2; comboBonusMultiplier=1.24; triggeredSkillId=$null }
     )),
     (Add-PathVariant -IndId "ind_dez_sombras" -VarId "var_dez_sombras_v1" -Archetype "ShadowSummoner" -Markers @("mk_shadow", "mk_adapt") -SkillChain @(
-        @{ skillId="sombras_caes_divinos"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_crit_surge"; upg1Name="Garras Gemeas"; upg1Desc="Eleva o poder critico do Lobo das Sombras e do corte inicial."; upg2Effect="effect_execute_low_hp"; upg2Name="Caca Implacavel"; upg2Desc="Aumenta o dano contra alvos ja feridos." },
-        @{ skillId="sombras_ave_relampago"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Asas Trovejantes"; upg1Desc="Expande o dano da queda eletrica da Ave das Sombras."; upg2Effect="effect_slow_chill"; upg2Name="Choque Residual"; upg2Desc="Prolonga a desaceleracao apos a paralisia do raio." },
-        @{ skillId="sombras_jardim_quimera"; stage="Mid"; kind="Keystone"; reqLv=1; upg1Effect="effect_energy_leech"; upg1Name="Pantano Profundo"; upg1Desc="Recupera energia enquanto inimigos afundam no Jardim de Sombras."; upg2Effect="effect_aoe_amplification"; upg2Name="Ecos Quimericos"; upg2Desc="Intensifica os golpes periodicos dentro do dominio sombrio." },
-        @{ skillId="sombras_general_roda"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Oito Punhos"; upg1Desc="Concede barreira defensiva ao concluir o ritual da Roda Dourada."; upg2Effect="effect_thorns_reflect"; upg2Name="Adaptacao Suprema"; upg2Desc="Aumenta a pressao defensiva e contra-ataque durante o ritual." }
+        @{ skillId="sombras_invocar_shikigami"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_crit_surge"; upg1Name="Vinculo das Sombras"; upg1Desc="Amplifica o poder das 10 Sombras invocadas e reduz a recarga."; upg2Effect="effect_execute_low_hp"; upg2Name="Caca das Dez Sombras"; upg2Desc="Aumenta o dano das habilidades dos guardioes contra alvos feridos." },
+        @{ skillId="sombras_habilidade_emprestada"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Fluxo Sombrio"; upg1Desc="Potencializa qualquer uma das 10 habilidades sorteadas diretamente."; upg2Effect="effect_energy_leech"; upg2Name="Eco das Sombras"; upg2Desc="Recupera energia ao canalizar o poder emprestado das sombras." },
+        @{ skillId="sombras_quimera_fusao"; stage="Mid"; kind="Active"; reqLv=1; upg1Effect="effect_lifesteal"; upg1Name="Fusao Perfeita"; upg1Desc="Fortalece a Quimera resultante da fusao de 1-3 sombras."; upg2Effect="effect_slow_chill"; upg2Name="Instabilidade Quimerica"; upg2Desc="Desacelera inimigos atingidos pelas habilidades fundidas." },
+        @{ skillId="sombras_roda_adaptacao"; stage="Late"; kind="Keystone"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Oito Punhos"; upg1Desc="Concede barreira defensiva ao girar a Roda Dourada de adaptacao."; upg2Effect="effect_thorns_reflect"; upg2Name="Adaptacao Suprema"; upg2Desc="Aumenta a pressao defensiva enquanto a Roda esta ligada." },
+        @{ skillId="sombras_jardim_quimera"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_energy_leech"; upg1Name="Pantano Profundo"; upg1Desc="Recupera energia enquanto todas as 10 Sombras lutam no dominio."; upg2Effect="effect_aoe_amplification"; upg2Name="Ecos Quimericos"; upg2Desc="Intensifica os golpes periodicos dentro do dominio sombrio." }
     ) -Bridges @(
         [ordered]@{ bridgeId="br_sombras_volt";  nameKey="br.br_sombras_volt.name";  descriptionKey="br.br_sombras_volt.desc";  anchorNodeId="var_dez_sombras_v1_sk_2"; requiredLeftMarkers=@("mk_shadow"); requiredRightMarkers=@("mk_volt");   emittedMarkers=@("mk_storm_hound"); internalCooldownMs=1500; maxChainDepth=2; comboBonusMultiplier=1.22; triggeredSkillId=$null },
         [ordered]@{ bridgeId="br_adapt_voto";    nameKey="br.br_adapt_voto.name";    descriptionKey="br.br_adapt_voto.desc";    anchorNodeId="var_dez_sombras_v1_sk_4"; requiredLeftMarkers=@("mk_adapt");  requiredRightMarkers=@("mk_vow");    emittedMarkers=@("mk_unbroken");    internalCooldownMs=1500; maxChainDepth=2; comboBonusMultiplier=1.25; triggeredSkillId=$null }
     )),
     (Add-PathVariant -IndId "ind_rainha_espelho" -VarId "var_rainha_espelho_v1" -Archetype "MimicryDuelist" -Markers @("mk_mimic", "mk_beam") -SkillChain @(
-        @{ skillId="espelho_lamina_copiada"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_lifesteal"; upg1Name="Fluxo Reverso"; upg1Desc="Aumenta a cura vital e o dano da Lamina Espelhada."; upg2Effect="effect_crit_surge"; upg2Name="Corte Preciso"; upg2Desc="Eleva a chance de critico nos ataques de katana." },
+        @{ skillId="espelho_lamina_copiada"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_lifesteal"; upg1Name="Fluxo Reverso"; upg1Desc="Aumenta a cura vital e o dano da Mimica e da skill copiada."; upg2Effect="effect_crit_surge"; upg2Name="Corte Preciso"; upg2Desc="Eleva a chance de critico ao copiar e disparar tecnicas." },
         @{ skillId="espelho_decreto_vocal"; stage="Early"; kind="Active"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Eco Amplificado"; upg1Desc="Amplifica o impacto da onda sonica paralisante."; upg2Effect="effect_mark_detonator"; upg2Name="Palavra Absoluta"; upg2Desc="Aumenta o dano contra inimigos imobilizados pelo decreto." },
-        @{ skillId="espelho_manifestacao_guardia"; stage="Mid"; kind="Keystone"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Vinculo Total"; upg1Desc="Reforca a barreira e reduz o custo efetivo da Manifestacao da Guardia."; upg2Effect="effect_energy_leech"; upg2Name="Reserva Infinita"; upg2Desc="Melhora a sustentacao de energia enquanto a Guardia esta ativa." },
-        @{ skillId="espelho_raio_puro"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Convergencia Pura"; upg1Desc="Amplifica a largura e o dano massivo do Raio de Energia Pura."; upg2Effect="effect_execute_low_hp"; upg2Name="Ruptura Luminosa"; upg2Desc="Causa dano devastador extra em inimigos ja enfraquecidos." }
+        @{ skillId="espelho_manifestacao_guardia"; stage="Mid"; kind="Active"; reqLv=1; upg1Effect="effect_shield_on_cast"; upg1Name="Vinculo Total"; upg1Desc="Reforca a Guardia fisica e a barreira enquanto a manifestacao esta ligada."; upg2Effect="effect_energy_leech"; upg2Name="Reserva Infinita"; upg2Desc="Melhora a sustentacao de energia enquanto a Guardia luta ao seu lado." },
+        @{ skillId="espelho_raio_puro"; stage="Late"; kind="Keystone"; reqLv=1; upg1Effect="effect_aoe_amplification"; upg1Name="Convergencia Pura"; upg1Desc="Amplifica a largura e o dano massivo do Raio de Energia Pura."; upg2Effect="effect_execute_low_hp"; upg2Name="Ruptura Luminosa"; upg2Desc="Causa dano devastador extra em inimigos ja enfraquecidos." },
+        @{ skillId="espelho_dominio_amor_verdadeiro"; stage="Late"; kind="Supreme"; reqLv=1; upg1Effect="effect_crit_surge"; upg1Name="Arsenal Infinito"; upg1Desc="Eleva o potencial critico das katanas aleatorias do Grimorio permanente."; upg2Effect="effect_shield_on_cast"; upg2Name="Laco Eterno"; upg2Desc="Concede barreira extra ao expandir o campo de katanas." }
     ) -Bridges @(
         [ordered]@{ bridgeId="br_espelho_cortes"; nameKey="br.br_espelho_cortes.name"; descriptionKey="br.br_espelho_cortes.desc"; anchorNodeId="var_rainha_espelho_v1_sk_2"; requiredLeftMarkers=@("mk_mimic"); requiredRightMarkers=@("mk_slash");  emittedMarkers=@("mk_copy_slash"); internalCooldownMs=1500; maxChainDepth=2; comboBonusMultiplier=1.22; triggeredSkillId=$null },
         [ordered]@{ bridgeId="br_raio_verbo";     nameKey="br.br_raio_verbo.name";     descriptionKey="br.br_raio_verbo.desc";     anchorNodeId="var_rainha_espelho_v1_sk_4"; requiredLeftMarkers=@("mk_beam");  requiredRightMarkers=@("mk_decree"); emittedMarkers=@("mk_echo_beam");  internalCooldownMs=1500; maxChainDepth=2; comboBonusMultiplier=1.24; triggeredSkillId=$null }
@@ -1428,52 +1518,56 @@ $w2PublicStrings = [ordered]@{
     "var.var_verbo_abissal_v1.arc"        = "Espadas e Retorne -> Massa Devoradora -> Tridente."
 
     "skill.acervo_esfera_absorcao.name"        = "Esfera de Absorcao"
-    "skill.acervo_esfera_absorcao.desc"        = "Comprime energia sombria no alvo causando dano (execucao abaixo de 35% HP), acumula cargas do Acervo (ate 10) e restaura energia."
-    "skill.acervo_enxame_centopeias.name"      = "Enxame de Centopeias"
-    "skill.acervo_enxame_centopeias.desc"      = "Invoca 2 Centopeias Sombrias no ponto alvo causando dano inicial em area enquanto perseguem inimigos."
-    "skill.acervo_exercito_maldicoes.name"     = "Exercito do Acervo"
-    "skill.acervo_exercito_maldicoes.desc"     = "Abre fenda dimensional invocando 3 Espectros do Acervo para cercar inimigos e alimentar a Espiral Maxima."
+    "skill.acervo_esfera_absorcao.desc"        = "Captura qualquer criatura enfraquecida (<=40% HP ou 10 niveis abaixo) em uma esfera sombria: ela entra permanentemente no seu Acervo com todas as suas habilidades originais ate morrer."
+    "skill.acervo_enxame_centopeias.name"      = "Liberar Espirito Capturado"
+    "skill.acervo_enxame_centopeias.desc"      = "Invoca uma criatura capturada do seu Acervo no ponto alvo com todas as habilidades originais dela. Sem limite de quantidade e sem tempo: permanece com voce ate morrer! (Use /acervo para listar)"
+    "skill.acervo_exercito_maldicoes.name"     = "Exercito do Acervo (Liberar/Recolher)"
+    "skill.acervo_exercito_maldicoes.desc"     = "Abre fenda dimensional invocando TODAS as criaturas capturadas da sua reserva de uma vez (sem limite!). Se todas ja estiverem em campo, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Tecnica Maxima: Espiral"
-    "skill.acervo_espiral_maxima.desc"         = "Consome TODAS as invocacoes ativas e cargas do Acervo para fundi-las em um feixe espiral colossal (+25% dano por espirito, ate 3,5x)."
+    "skill.acervo_espiral_maxima.desc"         = "Sacrifica permanentemente TODAS as criaturas capturadas atualmente invocadas em campo, fundindo-as em um feixe espiral colossal (+30% dano por criatura + bonus por nivel, sem teto!)."
 
-    "skill.sombras_caes_divinos.name"          = "Lobo das Sombras"
-    "skill.sombras_caes_divinos.desc"          = "Invoca o Lobo das Sombras em salto cortante contra o alvo; o guardiao luta ao seu lado por 14 segundos."
-    "skill.sombras_ave_relampago.name"         = "Ave do Relampago"
-    "skill.sombras_ave_relampago.desc"         = "Invoca ave eletrica mergulhando do ceu em area 3x3 com descarga dourada que atordoa inimigos."
+    "skill.sombras_invocar_shikigami.name"     = "Invocar uma das Dez Sombras"
+    "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (apenas 1 sombra ativa por vez; multi-entidades como Caes 2x, Sapos 2x e Coelhos 5x nascem juntas), cada uma com sprite unico e habilidade propria!"
+    "skill.sombras_quimera_fusao.name"         = "Quimera das Sombras"
+    "skill.sombras_quimera_fusao.desc"         = "Invoca por 30s uma Sombra Quimerica que funde aleatoriamente os atributos e habilidades de 1 a 3 das Dez Sombras!"
+    "skill.sombras_habilidade_emprestada.name" = "Fluxo das Dez Sombras"
+    "skill.sombras_habilidade_emprestada.desc" = "Sorteia aleatoriamente 1 das 10 habilidades canonicas (uma de cada sombra) e a executa diretamente sobre o alvo!"
     "skill.sombras_jardim_quimera.name"        = "Expansao: Jardim de Sombras"
-    "skill.sombras_jardim_quimera.desc"        = "Alaga raio 5 em sombras vivas por 8,5s: desacelera inimigos continuamente e dispara golpes das sombras a cada 0,5s."
-    "skill.sombras_general_roda.name"          = "Ritual: General da Roda"
-    "skill.sombras_general_roda.desc"          = "Invoca o colosso da Roda Dourada por 20s: a cada golpe recebido, a roda gira e reduz dano sofrido em 15% por carga (ate 60%!)."
+    "skill.sombras_jardim_quimera.desc"        = "Alaga raio 6 em sombras vivas por 12s e INVOCA TODAS AS 10 SOMBRAS AO MESMO TEMPO dentro do dominio!"
+    "skill.sombras_roda_adaptacao.name"        = "Roda Dourada da Adaptacao"
+    "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao da Guardia"
-    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): manifesta a Guardia espectral concedendo +35% dano, +15% velocidade e +45% no Raio Puro. Consome 10 Fluxo/s (ate 24/s)."
+    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): invoca a Guardia fisicamente ao seu lado com +35% dano, +15% velocidade e +45% no Raio Puro. Consome 10->24 Fluxo/s."
     "skill.espelho_decreto_vocal.name"         = "Decreto Vocal: Parar"
     "skill.espelho_decreto_vocal.desc"         = "Projeta onda sonica imperativa em cone que paralisa imediatamente todos os inimigos atingidos por 1,5s."
-    "skill.espelho_lamina_copiada.name"        = "Lamina do Fluxo Reverso"
-    "skill.espelho_lamina_copiada.desc"        = "Corte amplo de katana energizada em linha que rasga inimigos e cura o usuario com energia reversa."
+    "skill.espelho_lamina_copiada.name"        = "Mimica: Copia & Katana"
+    "skill.espelho_lamina_copiada.desc"        = "Corte com cura reversa que COPIA a ultima skill do inimigo (salva permanentemente no Grimorio mesmo apos morrer!). O proximo uso dispara exatamente a skill copiada!"
     "skill.espelho_raio_puro.name"             = "Raio de Energia Pura"
     "skill.espelho_raio_puro.desc"             = "Canaliza 0,65s e dispara feixe rosa-carmesim massivo por 9 SQMs arremessando inimigos; +45% poder com a Guardia ativa!"
+    "skill.espelho_dominio_amor_verdadeiro.name" = "Expansao: Campo de Katanas"
+    "skill.espelho_dominio_amor_verdadeiro.desc" = "Expande campo de katanas (raio 6, 9s): a cada 1s sorteia e conjura uma skill aleatoria dentre TODAS as skills que voce ja copiou em toda a vida do personagem!"
 
     "skill.escarlate_tempo_imperador.name"     = "Tempo do Imperador"
     "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (para em 25 HP) em troca de +45% em TODAS as Correntes, +25% dano e +20% velocidade."
     "skill.escarlate_corrente_prisao.name"     = "Corrente Prisao"
-    "skill.escarlate_corrente_prisao.desc"     = "1o uso acorrenta o inimigo com elo dourado visivel; 2o uso contrai a corrente puxando-o violentamente com atordoamento."
+    "skill.escarlate_corrente_prisao.desc"     = "Acorrenta o alvo por 4s com elo dourado, prendendo-o e aplicando Silencio Total (bloqueia qualquer skill e derruba escudos/toggles do alvo)!"
     "skill.escarlate_corrente_cura.name"       = "Corrente Sagrada"
-    "skill.escarlate_corrente_cura.desc"       = "Restaura grande parcela de Vida imediatamente e purifica stuns, lentidoes e efeitos de dano continuo."
+    "skill.escarlate_corrente_cura.desc"       = "Restaura grande parcela de Vida imediatamente e purifica stuns, lentidoes e efeitos de dano continuo (utilizavel mesmo sob stun!)."
     "skill.escarlate_corrente_julgamento.name" = "Corrente de Julgamento"
-    "skill.escarlate_corrente_julgamento.desc" = "Crava lamina dourada no alvo que detona no peito 0,95s depois causando dano massivo e atordoamento."
+    "skill.escarlate_corrente_julgamento.desc" = "Crava sentenca no coracao do alvo por 6s: se o alvo tentar usar QUALQUER skill ou fugir (>2 SQMs), e executado instantaneamente ignorando escudos e defesa!"
 
     "skill.palmas_primeira_mao.name"           = "Primeira Mao"
     "skill.palmas_primeira_mao.desc"           = "Palma dourada gigante cai verticalmente do ceu esmagando area 3x3 com impacto e atordoamento."
     "skill.palmas_terceira_mao.name"           = "Terceira Mao"
     "skill.palmas_terceira_mao.desc"           = "Duas palmas douradas colidem em onda de choque frontal arremessando inimigos 5 SQMs com bonus em paredes."
     "skill.palmas_nonagesima_nona.name"        = "Nonagesima Nona Mao"
-    "skill.palmas_nonagesima_nona.desc"        = "Rajada relampago de 6 golpes consecutivos de palmas douradas em 0,6s sobre o alvo."
+    "skill.palmas_nonagesima_nona.desc"        = "Rajada relampago de 6 impactos dourados em 0,6s, culminando em empurrao brutal de 4 SQMs com wall-slam no 6o golpe."
     "skill.palmas_mao_zero.name"               = "Mao Zero"
     "skill.palmas_mao_zero.desc"               = "Drena TODA a energia restante para disparar feixe solar colossal de 9 SQMs que ignora escudos e causa exaustao apos o disparo."
 
     "skill.abissal_chuva_espadas.name"         = "Tempestade de Espadas"
-    "skill.abissal_chuva_espadas.desc"         = "Invoca 4 espadas sombrias que disparam em rajada rapida contra o alvo."
+    "skill.abissal_chuva_espadas.desc"         = "Fixa uma zona estacionaria (raio 3) no ponto onde o inimigo estava: chovem espadas continuamente durante 5 segundos dentro da area (nao persegue o alvo)."
     "skill.abissal_decreto_retorne.name"       = "Decreto: Retorne!"
     "skill.abissal_decreto_retorne.desc"       = "Erga selo reflexivo por 3s: repele inimigos proximos e reflete 115% dos golpes recebidos de volta ao atacante!"
     "skill.abissal_tridente_submundo.name"     = "Tridente do Submundo"
@@ -1483,13 +1577,15 @@ $w2PublicStrings = [ordered]@{
 
     "speech.acervo_exercito"    = "Surjam, espiritos do meu acervo!"
     "speech.acervo_espiral"     = "Tecnica Maxima... Espiral!"
+    "speech.sombras_quimera"    = "Poco do Abismo... Quimera!"
     "speech.sombras_jardim"     = "Expansao de Dominio: Jardim de Sombras!"
-    "speech.sombras_general"    = "Com este tesouro... eu invoco o General!"
     "speech.espelho_nao_se_mova"= "NAO SE MOVA!"
     "speech.espelho_raio_puro"  = "Amor puro... libere tudo!"
-    "speech.escarlate_julgamento" = "Respeite o voto ou pereca!"
+    "speech.espelho_dominio"    = "Expansao de Dominio: Campo de Katanas!"
+    "speech.escarlate_julgamento" = "Respeite a sentenca ou pereca!"
     "speech.palmas_99"          = "Nonagesima Nona Mao!"
     "speech.palmas_zero"        = "Mao Zero... Luz Absoluta!"
+    "speech.abissal_espadas"    = "Tempestade de Espadas!"
     "speech.abissal_retorne"    = "Retorne!"
     "speech.abissal_tridente"   = "Apareca... Tridente do Submundo!"
     "vow.ritual_general.desc"   = "Ritual de subjugacao: sacrifica 12% da vida e amplia dano sofrido em 15% para invocar o guardiao adaptativo."
@@ -1556,53 +1652,57 @@ $w2LocalAnimeStrings = [ordered]@{
     "var.var_cem_palmas_v1.name"          = "Isaac Netero (Kannon)"
     "var.var_verbo_abissal_v1.name"       = "Zagred (Kotodama Maho)"
 
-    "skill.acervo_esfera_absorcao.name"        = "Esfera de Absorcao de Maldicao"
-    "skill.acervo_esfera_absorcao.desc"        = "Tecnica de Geto: condensa maldicao em esfera sombria (execucao <=35% HP), acumula cargas de maldicoes (ate 10) e restaura energia."
-    "skill.acervo_enxame_centopeias.name"      = "Enxame de Centopeias Amaldicoadas"
-    "skill.acervo_enxame_centopeias.desc"      = "Geto libera centopeias amaldicoadas no solo que atacam em area e perseguem inimigos."
-    "skill.acervo_exercito_maldicoes.name"     = "Desfile Noturno de Maldicoes"
-    "skill.acervo_exercito_maldicoes.desc"     = "Geto abre portal escuro invocando 3 Maldicoes para cercar o campo e alimentar o Uzumaki."
+    "skill.acervo_esfera_absorcao.name"        = "Jurei Sojutsu: Absorver Maldicao"
+    "skill.acervo_esfera_absorcao.desc"        = "Captura qualquer monstro enfraquecido (<=40% HP ou 10 niveis abaixo) em uma esfera negra: a maldicao fica com Geto permanentemente com TODAS as habilidades que tinha ate morrer."
+    "skill.acervo_enxame_centopeias.name"      = "Invocar Maldicao Capturada"
+    "skill.acervo_enxame_centopeias.desc"      = "Invoca 1 maldicao capturada do seu Acervo com a mesma aparencia, atributos e skills originais. Sem limite de quantidade e sem tempo: luta com voce ate morrer! (Digite /acervo no chat)"
+    "skill.acervo_exercito_maldicoes.name"     = "Desfile Noturno: Liberar/Recolher"
+    "skill.acervo_exercito_maldicoes.desc"     = "Invoca TODAS as maldicoes capturadas da sua reserva ao mesmo tempo (sem limite!). Se todas ja estiverem fora, recolhe as sobreviventes de volta ao Acervo."
     "skill.acervo_espiral_maxima.name"         = "Gokuban: Uzumaki"
-    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: funde TODAS as maldicoes invocadas e cargas em um vortex espiral devastador (+25% dano por maldicao, ate 3,5x)."
+    "skill.acervo_espiral_maxima.desc"         = "Tecnica Maxima de Geto: sacrifica permanentemente TODAS as maldicoes capturadas em campo em um vortex espiral devastador (+30% dano por maldicao + bonus por nivel, sem teto!)."
 
-    "skill.sombras_caes_divinos.name"          = "Caes Divinos: Totalidade"
-    "skill.sombras_caes_divinos.desc"          = "Shikigami de Megumi: invoca o Cao Divino com corte sombrio que luta ao seu lado por 14s."
-    "skill.sombras_ave_relampago.name"         = "Nue: Queda Relampago"
-    "skill.sombras_ave_relampago.desc"         = "Shikigami Nue mergulha do ceu descarregando relampagos dourados em area 3x3 com paralisia."
+    "skill.sombras_invocar_shikigami.name"     = "Dez Sombras: Invocar Shikigami"
+    "skill.sombras_invocar_shikigami.desc"     = "Invoca 1 das 10 Sombras canonicas por 30s (Caes Divinos 2x, Nue, Orochi, Sapos 2x, Elefante Maximo, Coelhos 5x, Cervo Redondo, Touro Perfurante, Tigre Funebre ou Mahoraga), cada uma com sprite unico e poder fiel!"
+    "skill.sombras_quimera_fusao.name"         = "Poco do Abismo: Quimera"
+    "skill.sombras_quimera_fusao.desc"         = "Invoca por 30s uma Quimera fundindo aleatoriamente o poder e as habilidades de 1 a 3 das Dez Sombras!"
+    "skill.sombras_habilidade_emprestada.name" = "Tecnica das Dez Sombras: Canalizar"
+    "skill.sombras_habilidade_emprestada.desc" = "Sorteia aleatoriamente 1 das 10 habilidades canonicas (uma de cada sombra) e a dispara diretamente!"
     "skill.sombras_jardim_quimera.name"        = "Jardim das Sombras Quimericas"
-    "skill.sombras_jardim_quimera.desc"        = "Expansao de Dominio de Megumi (Kango An'eitei): alaga raio 5 em sombras desacelerando inimigos e atacando a cada 0,5s."
-    "skill.sombras_general_roda.name"          = "General Divino Mahoraga"
-    "skill.sombras_general_roda.desc"          = "Ritual das Dez Sombras: invoca Mahoraga por 20s; a Roda Dourada gira a cada golpe recebido reduzindo o dano em 15% por carga (ate 60%!)."
+    "skill.sombras_jardim_quimera.desc"        = "Expansao de Dominio de Megumi (Kango An'eitei): alaga raio 6 por 12s invocando TODAS AS 10 SOMBRAS AO MESMO TEMPO!"
+    "skill.sombras_roda_adaptacao.name"        = "Roda de Mahoraga (Adaptacao)"
+    "skill.sombras_roda_adaptacao.desc"        = "Ativa Passiva (Ligar/Desligar): consome 10->30 Fluxo/s girando a Roda Dourada de Mahoraga; adapta especificamente a cada elemento/skill recebida (30% -> 60% -> 85% -> 100% IMUNE) + cura 12% HP a cada giro!"
 
     "skill.espelho_manifestacao_guardia.name"  = "Manifestacao Total: Rika"
-    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): manifesta Rika (Rainha das Maldicoes) com +35% dano, +15% velocidade e +45% no Love Beam. Consome 10->24 Fluxo/s."
+    "skill.espelho_manifestacao_guardia.desc"  = "Ativa Passiva (Ligar/Desligar): invoca Rika fisicamente lutando ao lado de Yuta com +35% dano, +15% velocidade e +45% no Love Beam. Consome 10->24 Fluxo/s."
     "skill.espelho_decreto_vocal.name"         = "Fala Amaldicoada: Nao se Mova!"
     "skill.espelho_decreto_vocal.desc"         = "Tecnica copiada por Yuta: grito amplificado com selos de cobra que congela todos os inimigos no cone por 1,5s."
-    "skill.espelho_lamina_copiada.name"        = "Katana + Energia Reversa"
-    "skill.espelho_lamina_copiada.desc"        = "Golpe de katana de Yuta banhado em energia amaldicoada que fatia inimigos e cura o usuario."
+    "skill.espelho_lamina_copiada.name"        = "Copia (Mimica) & Katana"
+    "skill.espelho_lamina_copiada.desc"        = "Corte com energia reversa que COPIA a ultima skill do inimigo (gravada permanentemente mesmo apos morrer!). O proximo uso dispara exatamente a skill copiada!"
     "skill.espelho_raio_puro.name"             = "Love Beam (Raio de Amor Puro)"
     "skill.espelho_raio_puro.desc"             = "Feixe colossal de amor puro de Yuta & Rika por 9 SQMs; +45% potencia enquanto Rika estiver manifestada!"
+    "skill.espelho_dominio_amor_verdadeiro.name" = "Amor Verdadeiro e Mutuo (Shingan Soai)"
+    "skill.espelho_dominio_amor_verdadeiro.desc" = "Expansao de Dominio de Yuta: campo de katanas (raio 6, 9s) que sorteia e conjura a cada 1s skills aleatorias dentre TODAS que Yuta ja copiou na vida inteira!"
 
     "skill.escarlate_tempo_imperador.name"     = "Emperor Time (Olhos Escarlate)"
     "skill.escarlate_tempo_imperador.desc"     = "Ativa Passiva (Ligar/Desligar): reserva 15% da Vida Maxima e drena 12->32 HP/s (min 25 HP) concedendo 100% eficiencia (+45% em todas as Correntes, +25% dano, +20% vel.)."
-    "skill.escarlate_corrente_prisao.name"     = "Chain Jail (Corrente Prisao)"
-    "skill.escarlate_corrente_prisao.desc"     = "Corrente do dedo medio de Kurapika: 1o uso acorrenta o alvo; 2o uso contrai a corrente puxando-o com stun."
+    "skill.escarlate_corrente_prisao.name"     = "Chain Jail (Zetsu Forcado)"
+    "skill.escarlate_corrente_prisao.desc"     = "Corrente do dedo medio de Kurapika: aprisiona o alvo por 4s forcando Zetsu (bloqueia TODAS as skills e derruba escudos/toggles do alvo)!"
     "skill.escarlate_corrente_cura.name"       = "Holy Chain (Corrente Sagrada)"
-    "skill.escarlate_corrente_cura.desc"       = "Corrente do polegar de Kurapika: cura instantaneamente grande quantidade de HP e purifica todos os debuffs."
-    "skill.escarlate_corrente_julgamento.name" = "Judgment Chain (Julgamento)"
-    "skill.escarlate_corrente_julgamento.desc" = "Corrente do dedo minimo de Kurapika: perfura o coracao do alvo e detona 0,95s depois com dano massivo e stun."
+    "skill.escarlate_corrente_cura.desc"       = "Corrente do polegar de Kurapika: cura instantaneamente grande quantidade de HP e purifica todos os debuffs (utilizavel mesmo sob stun!)."
+    "skill.escarlate_corrente_julgamento.name" = "Judgment Chain (Sentenca no Coracao)"
+    "skill.escarlate_corrente_julgamento.desc" = "Corrente do dedo minimo de Kurapika: crava sentenca de 6s no coracao do alvo — se tentar usar skill ou andar >2 SQMs, esmaga o coracao ignorando escudos!"
 
     "skill.palmas_primeira_mao.name"           = "Hyakushiki Kannon: 1a Mao"
     "skill.palmas_primeira_mao.desc"           = "Primeira Mao do Bodhisattva de Netero: palma dourada gigante esmaga area 3x3 com stun."
     "skill.palmas_terceira_mao.name"           = "Hyakushiki Kannon: 3a Mao"
     "skill.palmas_terceira_mao.desc"           = "Terceira Mao de Netero: palmas gemeas colidem arremessando inimigos 5 SQMs com bonus em paredes."
     "skill.palmas_nonagesima_nona.name"        = "Hyakushiki Kannon: 99a Mao"
-    "skill.palmas_nonagesima_nona.desc"        = "Nonagesima Nona Mao de Netero: rajada de 6 golpes dourados em 0,6s."
+    "skill.palmas_nonagesima_nona.desc"        = "Nonagesima Nona Mao de Netero: rajada de 6 golpes dourados em 0,6s arremessando o alvo 4 SQMs no 6o golpe!"
     "skill.palmas_mao_zero.name"               = "Hyakushiki Kannon: Mao Zero"
     "skill.palmas_mao_zero.desc"               = "Mao Zero de Netero: converte TODA a aura restante em feixe solar perfurante de 9 SQMs, seguido de exaustao."
 
     "skill.abissal_chuva_espadas.name"         = "Kotodama: Tempestade de Espadas"
-    "skill.abissal_chuva_espadas.desc"         = "Zagred pronuncia 'Tempestade de Espadas' invocando 4 laminas em rajada contra o alvo."
+    "skill.abissal_chuva_espadas.desc"         = "Zagred pronuncia 'Tempestade de Espadas': fixa zona estacionaria (raio 3) no ponto do inimigo onde chovem espadas continuamente por 5s!"
     "skill.abissal_decreto_retorne.name"       = "Kotodama: Retorne!"
     "skill.abissal_decreto_retorne.desc"       = "Zagred ordena 'Retorne!': reflete 115% dos ataques recebidos por 3s de volta ao atacante com repulsao!"
     "skill.abissal_tridente_submundo.name"     = "Tridente do Submundo"
@@ -1612,13 +1712,15 @@ $w2LocalAnimeStrings = [ordered]@{
 
     "speech.acervo_exercito"    = "Saia, exercito de maldicoes!"
     "speech.acervo_espiral"     = "Gokuban... UZUMAKI!"
+    "speech.sombras_quimera"    = "Seiteishirazu (Poco do Abismo)!"
     "speech.sombras_jardim"     = "Ryoiki Tenkai: Kango An'eitei!"
-    "speech.sombras_general"    = "Furube Yurayura... Mahoraga!"
     "speech.espelho_nao_se_mova"= "Tomare! (NAO SE MOVA!)"
     "speech.espelho_raio_puro"  = "Isso e amor puro... RIKA!"
-    "speech.escarlate_julgamento" = "Judgment Chain!"
+    "speech.espelho_dominio"    = "Ryoiki Tenkai: Shingan Soai!"
+    "speech.escarlate_julgamento" = "Judgment Chain! Obedeca ou morra!"
     "speech.palmas_99"          = "Hyakushiki Kannon: Kyujuku no Te!"
     "speech.palmas_zero"        = "Zero no Te!"
+    "speech.abissal_espadas"    = "Tempestade de Espadas!"
     "speech.abissal_retorne"    = "RETORNE!"
     "speech.abissal_tridente"   = "Lanca do Submundo!"
 }

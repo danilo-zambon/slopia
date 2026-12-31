@@ -300,6 +300,12 @@ public sealed partial class AuthoritativeWorldLoop
             var indIds = actor.AssembledTree is not null
                 ? actor.AssembledTree.Paths.Select(p => p.IndividualityId).Distinct(StringComparer.Ordinal).ToList()
                 : [];
+            // Sincroniza HP atual das maldições capturadas em campo antes de salvar o snapshot no SQLite
+            foreach (var sum in _actors.Values)
+            {
+                if (sum.IsSummon && sum.OwnerEntityId == actor.EntityId && sum.Hp > 0 && !string.IsNullOrEmpty(sum.CapturedSpiritId))
+                    SyncDeployedCapturedSpiritHp(actor, sum);
+            }
             return new CharacterPersistenceSnapshot(
                 actor.CharacterId,
                 pos,
@@ -324,7 +330,9 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.SavedHotbarSlots.ToList(),
                 actor.AutoCombatConfig,
                 Math.Max(actor.Level, actor.HighestLevelReached),
-                actor.FontSize);
+                actor.FontSize,
+                actor.CapturedSpirits.ToList(),
+                actor.CopiedSkillVault.OrderBy(s => s, StringComparer.Ordinal).ToList());
         }
     }
 
@@ -399,8 +407,23 @@ public sealed partial class AuthoritativeWorldLoop
     {
         lock (_worldGate)
         {
-            if (!_actors.Remove(entityId, out _))
+            if (!_actors.Remove(entityId, out var removedActor))
                 return;
+
+            // Ao desconectar um jogador humano, recolhe/despawna suas invocações ativas salvando o HP das maldições capturadas
+            if (IsHumanPlayer(removedActor))
+            {
+                var ownedSummonIds = _actors.Values
+                    .Where(a => a.IsSummon && a.OwnerEntityId == entityId)
+                    .Select(a => a.EntityId)
+                    .ToList();
+                foreach (var sid in ownedSummonIds)
+                {
+                    if (_actors.TryGetValue(sid, out var sum))
+                        SyncDeployedCapturedSpiritHp(removedActor, sum);
+                    DespawnActor(sid, outbox);
+                }
+            }
 
             _bufferedMoveActorIds.Remove(entityId);
             _autoCombatActorIds.Remove(entityId);
@@ -718,6 +741,11 @@ public sealed partial class AuthoritativeWorldLoop
                     if (chat.Text.TrimStart().StartsWith("/adminpaths", StringComparison.OrdinalIgnoreCase))
                     {
                         HandleAdminPathsChatCommand(actor, chat.Text, content, outbox);
+                        break;
+                    }
+                    if (chat.Text.TrimStart().StartsWith("/acervo", StringComparison.OrdinalIgnoreCase))
+                    {
+                        HandleAcervoChatCommand(actor, outbox);
                         break;
                     }
                     var pos = _grid.GetEntity(actor.EntityId)?.Position ?? default;
@@ -1567,6 +1595,22 @@ public sealed partial class AuthoritativeWorldLoop
         if (CurrentTick < actor.MovementLockedUntilTick && !isSelfCleanseSkill)
             return;
 
+        // Zetsu Forçado (Corrente Prisão do Kurapika): impede conjuração de qualquer habilidade!
+        if (CurrentTick < actor.ZetsuSilencedUntilTick && !isSelfCleanseSkill)
+        {
+            if (IsHumanPlayer(actor))
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Zetsu Forcado (Corrente Prisao): impossivel conjurar habilidades!")));
+            return;
+        }
+
+        // Sentença da Corrente de Julgamento (Kurapika): tentar conjurar qualquer skill viola a regra e executa imediatamente!
+        if (actor.ActiveJudgmentSentence is { } activeSentence && CurrentTick < activeSentence.ExpiresAtTick)
+        {
+            TriggerJudgmentChainExecution(actor, "tentou usar habilidade", outbox);
+            if (actor.Hp <= 0)
+                return;
+        }
+
         // Skills "ativas passivas" (Ligar/Desligar): se já estiver LIGADA, clicar novamente DESLIGA imediatamente (mesmo em PZ ou sob GCD)!
         if (TryDeactivateSustainedToggleIfActive(actor, skill, content, outbox))
             return;
@@ -2297,14 +2341,15 @@ public sealed partial class AuthoritativeWorldLoop
 
                     var summonId = AllocateEntityId();
                     var durTicks = SimClock.MsToTicks(Math.Max(4000, op.DurationMs));
+                    var effectiveOwnerId = actor.IsSummon ? actor.OwnerEntityId : actor.EntityId;
                     var summon = new LiveActorState
                     {
                         EntityId = summonId,
                         CharacterId = $"sum_{summonId}",
                         Name = op.StatusOrMarkTag ?? skill.NameKey,
-                        IsMonster = actor.IsMonster,
+                        IsMonster = actor.IsSummon ? false : actor.IsMonster,
                         IsSummon = true,
-                        OwnerEntityId = actor.EntityId,
+                        OwnerEntityId = effectiveOwnerId,
                         SummonExpiresAtTick = CurrentTick + durTicks,
                         OutfitId = 67,
                         Hp = Math.Max(60, (int)(actor.MaxHp * 0.55)),
@@ -3299,8 +3344,11 @@ public sealed partial class AuthoritativeWorldLoop
         if (target.BodyReinforcementActive && !bypassArmorAndShield && !bypassShieldsOverride)
             effectiveDefense *= 1.0 + content.EnergyCombatSystems.Energy.BodyReinforcementDefenseBonus;
 
-        if (target.IsAdaptiveGuardianSummon && target.GuardianAdaptationStacks > 0)
-            mult *= Math.Max(0.40, 1.0 - (target.GuardianAdaptationStacks * 0.15));
+        // Roda Dourada de Adaptação (Mahoraga Summon + Toggle do Megumi): 0% -> 30% -> 60% -> 85% -> 100% IMUNE por elemento/skill + cura 12% HP!
+        var wheelMult = ApplyMahoragaWheelAdaptation(attacker, target, element, outbox);
+        if (wheelMult <= 0.0)
+            return;
+        mult *= wheelMult;
 
         mult *= GetActiveCatalogVowDamageMultiplier(attacker, content);
         mult *= GetBestiaryBonusDamageMultiplier(attacker, target, content);
@@ -3430,7 +3478,12 @@ public sealed partial class AuthoritativeWorldLoop
         if (victim.IsSummon)
         {
             if (_actors.TryGetValue(victim.OwnerEntityId, out var sOwner))
+            {
                 OnAutonomousEntityDespawning(victim, sOwner, wasKilledInCombat: true, outbox);
+                OnCapturedSpiritSummonDied(victim, sOwner, outbox);
+                if (victim.IsRikaToggleGuardian && !string.IsNullOrEmpty(victim.RikaToggleSkillId))
+                    DeactivateSustainedToggle(sOwner, victim.RikaToggleSkillId, "desativada (Guardia abatida)", _contentStore.Current, outbox, applyOffCooldown: true);
+            }
             DespawnActor(victim.EntityId, outbox);
             return;
         }
@@ -3844,7 +3897,7 @@ public sealed partial class AuthoritativeWorldLoop
 
             if (aiActor.IsSummon)
             {
-                StepSummonAi(aiActor, mBody, outbox);
+                StepSummonAi(aiActor, mBody, content, outbox);
                 continue;
             }
 
@@ -4037,7 +4090,9 @@ public sealed partial class AuthoritativeWorldLoop
             }
 
             // Rotação inteligente de skills em tempo real (invocações, áreas, projéteis e controle)
-            if (tmpl is not null && tmpl.SkillIds.Count > 0 && CurrentTick >= aiActor.GlobalCooldownUntilTick)
+            // Enquanto um Boss está telegrafando seu ataque espacial, mantém foco no telegraph sem sobrepor outras skills.
+            if (tmpl is not null && tmpl.SkillIds.Count > 0 && CurrentTick >= aiActor.GlobalCooldownUntilTick &&
+                (!aiActor.IsBoss || !_bossTelegraphs.Any(bt => bt.BossEntityId == aiActor.EntityId)))
             {
                 var facing = GridDirectionExtensions.FromVector(targetBody.Position.X - mBody.Position.X, targetBody.Position.Y - mBody.Position.Y, mBody.Facing);
                 foreach (var skId in tmpl.SkillIds)
@@ -4071,10 +4126,14 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    private void StepSummonAi(LiveActorState summon, SpatialEntityBody sBody, List<OutboundEnvelope> outbox)
+    private void StepSummonAi(LiveActorState summon, SpatialEntityBody sBody, ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         if (!_actors.TryGetValue(summon.OwnerEntityId, out var owner))
             return;
+
+        // Regeneração natural de energia para invocações com skills capturadas (maldições do Geto)
+        if (summon.CapturedSkillIds.Count > 0 && CurrentTick % 20 == 0 && summon.PrimaryResource < summon.MaxPrimaryResource)
+            summon.PrimaryResource = Math.Min(summon.MaxPrimaryResource, summon.PrimaryResource + 20);
 
         if (summon.CurrentSummonCommand == SummonCommandKind.HoldTile && summon.SummonHoldAnchorTile.HasValue)
         {
@@ -4119,7 +4178,9 @@ public sealed partial class AuthoritativeWorldLoop
             if (threat is not null && _grid.GetEntity(threat.EntityId) is { } thBody && sBody.Position.IsSameFloor(thBody.Position))
             {
                 summon.LockedTargetEntityId = threat.EntityId;
-                if (sBody.Position.ChebyshevDistance2D(thBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
+                TryCastCapturedSpiritSkills(summon, sBody, threat, thBody, content, outbox);
+                var reqRange = Math.Max(1, summon.PreferredAiRangeSqm);
+                if (sBody.Position.ChebyshevDistance2D(thBody.Position) > reqRange && CurrentTick >= sBody.NextStepAllowedTick)
                     TryStepToward(summon, thBody.Position, outbox);
                 return;
             }
@@ -4128,13 +4189,48 @@ public sealed partial class AuthoritativeWorldLoop
         if (summon.CurrentSummonCommand != SummonCommandKind.AttackTarget || summon.LockedTargetEntityId == 0)
             summon.LockedTargetEntityId = owner.LockedTargetEntityId;
 
+        // Se o dono não tiver alvo travado e a invocação for uma maldição capturada, adquire automaticamente o inimigo hostil mais próximo!
+        if (summon.LockedTargetEntityId == 0 && !string.IsNullOrEmpty(summon.CapturedSpiritId) && _grid.GetEntity(owner.EntityId) is { } oPosBody && !_grid.IsProtectionZone(oPosBody.Position))
+        {
+            var autoTarget = _aoi.QueryViewport(oPosBody.Position, 7, 7)
+                .Where(id => id != owner.EntityId && id != summon.EntityId &&
+                             _actors.TryGetValue(id, out var cand) && cand.Hp > 0 && cand.IsMonster && !cand.IsSummon && !cand.IsTrainingDummy && !cand.IsNpc &&
+                             _grid.GetEntity(cand.EntityId) is { } cb && cb.Position.IsSameFloor(sBody.Position) && !_grid.IsProtectionZone(cb.Position))
+                .Select(id => _actors[id])
+                .OrderBy(a => _grid.GetEntity(a.EntityId)?.Position.ChebyshevDistance2D(sBody.Position) ?? 99)
+                .FirstOrDefault();
+            if (autoTarget is not null)
+                summon.LockedTargetEntityId = autoTarget.EntityId;
+        }
+
         if (summon.LockedTargetEntityId != 0 &&
             _actors.TryGetValue(summon.LockedTargetEntityId, out var target) &&
+            target.Hp > 0 &&
             _grid.GetEntity(target.EntityId) is { } tBody &&
-            sBody.Position.IsSameFloor(tBody.Position))
+            sBody.Position.IsSameFloor(tBody.Position) &&
+            !_grid.IsProtectionZone(tBody.Position))
         {
-            if (sBody.Position.ChebyshevDistance2D(tBody.Position) > 1 && CurrentTick >= sBody.NextStepAllowedTick)
-                TryStepToward(summon, tBody.Position, outbox);
+            var dist = sBody.Position.ChebyshevDistance2D(tBody.Position);
+            var desiredRange = Math.Max(1, summon.PreferredAiRangeSqm);
+            if (CurrentTick >= sBody.NextStepAllowedTick)
+            {
+                if (dist > desiredRange)
+                    TryStepToward(summon, tBody.Position, outbox);
+                else if (desiredRange >= 2 && dist < desiredRange)
+                    TryStepAwayFrom(summon, tBody.Position, outbox);
+            }
+
+            // Revalida posição e conjura as EXATAS skills originais que a maldição possuía antes de ser capturada!
+            sBody = _grid.GetEntity(summon.EntityId) ?? sBody;
+            TryCastCapturedSpiritSkills(summon, sBody, target, tBody, content, outbox);
+
+            // Se for uma das Dez Sombras ou Quimera do Megumi, executa sua(s) habilidade(s) canônica(s)!
+            if (summon.TenShadowAbilities.Count > 0 && CurrentTick >= summon.NextTenShadowAbilityTick && !_grid.IsProtectionZone(sBody.Position))
+            {
+                var abKind = summon.TenShadowAbilities[_rng.NextInt(0, summon.TenShadowAbilities.Count)];
+                ExecuteTenShadowAbility(summon, owner, sBody, abKind, target, tBody.Position, 0.72, outbox);
+                summon.NextTenShadowAbilityTick = CurrentTick + 50; // a cada 2.5s
+            }
         }
         else if (_grid.GetEntity(owner.EntityId) is { } oBody &&
                  sBody.Position.IsSameFloor(oBody.Position) &&
@@ -4142,6 +4238,44 @@ public sealed partial class AuthoritativeWorldLoop
                  CurrentTick >= sBody.NextStepAllowedTick)
         {
             TryStepToward(summon, oBody.Position, outbox);
+        }
+    }
+
+    private void TryCastCapturedSpiritSkills(
+        LiveActorState summon,
+        SpatialEntityBody sBody,
+        LiveActorState target,
+        SpatialEntityBody tBody,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        if (summon.CapturedSkillIds.Count == 0 || CurrentTick < summon.GlobalCooldownUntilTick)
+            return;
+        if (_grid.IsProtectionZone(sBody.Position) || _grid.IsProtectionZone(tBody.Position))
+            return;
+
+        var dist = sBody.Position.ChebyshevDistance2D(tBody.Position);
+        var facing = GridDirectionExtensions.FromVector(tBody.Position.X - sBody.Position.X, tBody.Position.Y - sBody.Position.Y, sBody.Facing);
+
+        foreach (var skId in summon.CapturedSkillIds)
+        {
+            if (!content.Skills.TryGetValue(skId, out var sk))
+                continue;
+            if (summon.PrimaryResource < sk.ResourceCost)
+                continue;
+            if (summon.SkillCooldownUntilTick.TryGetValue(skId, out var skCd) && CurrentTick < skCd)
+                continue;
+            if (summon.ExhaustUntilTick.TryGetValue(sk.ExhaustGroupId, out var exCd) && CurrentTick < exCd)
+                continue;
+
+            var inRange = sk.Targeting == SpatialTargetingMode.Self || dist <= Math.Max(1, sk.RangeSqm);
+            if (!inRange)
+                continue;
+
+            var prevGcd = summon.GlobalCooldownUntilTick;
+            HandleUseSkillIntent(summon, new UseSkillIntentPacket(skId, facing, target.EntityId, tBody.Position), content, outbox);
+            if (summon.GlobalCooldownUntilTick > prevGcd)
+                break;
         }
     }
 
@@ -4386,6 +4520,9 @@ public sealed partial class AuthoritativeWorldLoop
 
         var effAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var owner) ? owner : attacker;
         var effTarget = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var tOwner) ? tOwner : target;
+
+        if (effAttacker.EntityId == effTarget.EntityId)
+            return false;
 
         if (IsHumanPlayer(effAttacker) && IsHumanPlayer(effTarget) && effAttacker.EntityId != effTarget.EntityId)
             return CanExecutePvpHostility(effAttacker, effTarget);

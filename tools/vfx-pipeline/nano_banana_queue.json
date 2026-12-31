@@ -1,0 +1,38 @@
+{
+  "note": "Fila oficial de sprites e VFX 2D HD aguardando renovacao da cota do Nano Banana (image-generator). Quando a cota voltar, gere em lotes de no maximo 5 paralelos e execute generate_summon_sprites.ps1 e process_vfx_sheets.ps1.",
+  "summonCreatureSprites": [
+    { "outfitId": 9001, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_white_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Divine Dog White (Gyokuken Shiro) wolf shikigami with red forehead mark, anime top-down 2.5D RPG sprite on #00FF00" },
+    { "outfitId": 9002, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_black_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Divine Dog Black (Gyokuken Kuro) wolf shikigami with red forehead mark, anime top-down 2.5D RPG sprite on #00FF00" },
+    { "outfitId": 9003, "rawFile": "data/sprites/summons/raw/summon_sh_nue_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Nue owl shikigami with white mask, bat wings and golden lightning sparks on #00FF00" },
+    { "outfitId": 9004, "rawFile": "data/sprites/summons/raw/summon_sh_great_serpent_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Great Serpent (Orochi) giant coiled white snake shikigami with dark markings on #00FF00" },
+    { "outfitId": 9005, "rawFile": "data/sprites/summons/raw/summon_sh_toad_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Toad (Gama) giant teal amphibian shikigami with tribal forehead mark and whip tongue on #00FF00" },
+    { "outfitId": 9006, "rawFile": "data/sprites/summons/raw/summon_sh_max_elephant_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Max Elephant (Banyu) colossal dark purple armored elephant shikigami with water spray on #00FF00" },
+    { "outfitId": 9007, "rawFile": "data/sprites/summons/raw/summon_sh_rabbit_escape_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Rabbit Escape (Datsuso) white rabbit shikigami with piercing red eyes on #00FF00" },
+    { "outfitId": 9008, "rawFile": "data/sprites/summons/raw/summon_sh_round_deer_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Round Deer (Madoka) majestic giant four-eyed deer shikigami with golden antlers and green RCT glow on #00FF00" },
+    { "outfitId": 9009, "rawFile": "data/sprites/summons/raw/summon_sh_piercing_ox_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Piercing Ox (Kangu) dark armored charging bull shikigami with giant horns on #00FF00" },
+    { "outfitId": 9010, "rawFile": "data/sprites/summons/raw/summon_sh_tiger_funeral_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Tiger Funeral (Kiso) fierce dark shadow tiger shikigami with ominous purple-gold stripes on #00FF00" },
+    { "outfitId": 9011, "rawFile": "data/sprites/summons/raw/summon_sh_mahoraga_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Divine General Mahoraga pale muscular colossus with eye wings, golden 8-handled Dharma wheel and Sword of Extermination on #00FF00" },
+    { "outfitId": 9012, "rawFile": "data/sprites/summons/raw/summon_yuta_rika_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Rika Orimoto Queen of Curses manifested spectral entity with pale mask, glowing eye, dark flowing hair and violet-cyan aura on #00FF00" },
+    { "outfitId": 9013, "rawFile": "data/sprites/summons/raw/summon_sh_chimera_raw.jpg", "keyMode": "chroma_green", "description": "Jujutsu Kaisen Merged Beast Agito / Ten Shadows Chimera winged dark beast shikigami with lightning aura on #00FF00" }
+  ],
+  "vfxSheets": [
+    "vfx_yuta_domain_katanas",
+    "vfx_geto_curse_orb",
+    "vfx_geto_centipede_swarm",
+    "vfx_geto_curse_portal",
+    "vfx_megumi_divine_dog",
+    "vfx_megumi_nue_lightning",
+    "vfx_megumi_shadow_garden",
+    "vfx_yuta_rika_aura",
+    "vfx_yuta_cursed_speech",
+    "vfx_yuta_katana_arc",
+    "vfx_kurapika_chain_jail",
+    "vfx_kurapika_holy_chain",
+    "vfx_kurapika_judgment_chain",
+    "vfx_netero_clap_wave",
+    "vfx_netero_99_barrage",
+    "vfx_netero_zero_hand",
+    "vfx_zagred_storm_blades",
+    "vfx_zagred_word_reflect"
+  ]
+}

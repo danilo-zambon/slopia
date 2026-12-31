@@ -301,16 +301,16 @@
         "nodes":  [
                       {
                           "nodeId":  "var_dez_sombras_v1_sk_1",
-                          "nameKey":  "skill.sombras_caes_divinos.name",
-                          "descriptionKey":  "skill.sombras_caes_divinos.desc",
+                          "nameKey":  "skill.sombras_invocar_shikigami.name",
+                          "descriptionKey":  "skill.sombras_invocar_shikigami.desc",
                           "kind":  "Active",
                           "stage":  "Early",
                           "tier":  1,
                           "requiredLevel":  1,
                           "pointCost":  1,
                           "parentNodeIds": [],
-                          "grantedSkillId":  "sombras_caes_divinos",
-                          "targetModifierTag":  "skill:sombras_caes_divinos|primary_unlock",
+                          "grantedSkillId":  "sombras_invocar_shikigami",
+                          "targetModifierTag":  "skill:sombras_invocar_shikigami|primary_unlock",
                           "damageMultiplierBonus":  0,
                           "cooldownReductionMs":  0,
                           "producedMarkers":  [
@@ -330,7 +330,7 @@
                                                 "var_dez_sombras_v1_sk_1"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_caes_divinos|effect_crit_surge",
+                          "targetModifierTag":  "skill:sombras_invocar_shikigami|effect_crit_surge",
                           "damageMultiplierBonus":  0.06,
                           "cooldownReductionMs":  120,
                           "producedMarkers":  [
@@ -350,7 +350,7 @@
                                                 "var_dez_sombras_v1_upg_1"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_caes_divinos|subupgrade:var_dez_sombras_v1_upg_1|effect_execute_low_hp",
+                          "targetModifierTag":  "skill:sombras_invocar_shikigami|subupgrade:var_dez_sombras_v1_upg_1|effect_execute_low_hp",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [
@@ -359,16 +359,16 @@
                       },
                       {
                           "nodeId":  "var_dez_sombras_v1_sk_2",
-                          "nameKey":  "skill.sombras_ave_relampago.name",
-                          "descriptionKey":  "skill.sombras_ave_relampago.desc",
+                          "nameKey":  "skill.sombras_habilidade_emprestada.name",
+                          "descriptionKey":  "skill.sombras_habilidade_emprestada.desc",
                           "kind":  "Active",
                           "stage":  "Early",
                           "tier":  2,
                           "requiredLevel":  1,
                           "pointCost":  1,
                           "parentNodeIds": ["var_dez_sombras_v1_sk_1"],
-                          "grantedSkillId":  "sombras_ave_relampago",
-                          "targetModifierTag":  "skill:sombras_ave_relampago|primary_unlock",
+                          "grantedSkillId":  "sombras_habilidade_emprestada",
+                          "targetModifierTag":  "skill:sombras_habilidade_emprestada|primary_unlock",
                           "damageMultiplierBonus":  0,
                           "cooldownReductionMs":  0,
                           "producedMarkers":  [
@@ -388,7 +388,7 @@
                                                 "var_dez_sombras_v1_sk_2"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_ave_relampago|effect_aoe_amplification",
+                          "targetModifierTag":  "skill:sombras_habilidade_emprestada|effect_aoe_amplification",
                           "damageMultiplierBonus":  0.06,
                           "cooldownReductionMs":  120,
                           "producedMarkers":  [
@@ -408,7 +408,7 @@
                                                 "var_dez_sombras_v1_upg_2"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_ave_relampago|subupgrade:var_dez_sombras_v1_upg_2|effect_slow_chill",
+                          "targetModifierTag":  "skill:sombras_habilidade_emprestada|subupgrade:var_dez_sombras_v1_upg_2|effect_energy_leech",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [
@@ -417,16 +417,16 @@
                       },
                       {
                           "nodeId":  "var_dez_sombras_v1_sk_3",
-                          "nameKey":  "skill.sombras_jardim_quimera.name",
-                          "descriptionKey":  "skill.sombras_jardim_quimera.desc",
-                          "kind":  "Keystone",
+                          "nameKey":  "skill.sombras_quimera_fusao.name",
+                          "descriptionKey":  "skill.sombras_quimera_fusao.desc",
+                          "kind":  "Active",
                           "stage":  "Mid",
                           "tier":  3,
                           "requiredLevel":  1,
                           "pointCost":  1,
                           "parentNodeIds": ["var_dez_sombras_v1_sk_2"],
-                          "grantedSkillId":  "sombras_jardim_quimera",
-                          "targetModifierTag":  "skill:sombras_jardim_quimera|primary_unlock",
+                          "grantedSkillId":  "sombras_quimera_fusao",
+                          "targetModifierTag":  "skill:sombras_quimera_fusao|primary_unlock",
                           "damageMultiplierBonus":  0,
                           "cooldownReductionMs":  0,
                           "producedMarkers":  [
@@ -446,7 +446,7 @@
                                                 "var_dez_sombras_v1_sk_3"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_jardim_quimera|effect_energy_leech",
+                          "targetModifierTag":  "skill:sombras_quimera_fusao|effect_lifesteal",
                           "damageMultiplierBonus":  0.06,
                           "cooldownReductionMs":  120,
                           "producedMarkers":  [
@@ -466,7 +466,7 @@
                                                 "var_dez_sombras_v1_upg_3"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_jardim_quimera|subupgrade:var_dez_sombras_v1_upg_3|effect_aoe_amplification",
+                          "targetModifierTag":  "skill:sombras_quimera_fusao|subupgrade:var_dez_sombras_v1_upg_3|effect_slow_chill",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [
@@ -475,16 +475,16 @@
                       },
                       {
                           "nodeId":  "var_dez_sombras_v1_sk_4",
-                          "nameKey":  "skill.sombras_general_roda.name",
-                          "descriptionKey":  "skill.sombras_general_roda.desc",
-                          "kind":  "Supreme",
+                          "nameKey":  "skill.sombras_roda_adaptacao.name",
+                          "descriptionKey":  "skill.sombras_roda_adaptacao.desc",
+                          "kind":  "Keystone",
                           "stage":  "Late",
                           "tier":  4,
                           "requiredLevel":  1,
                           "pointCost":  1,
                           "parentNodeIds": ["var_dez_sombras_v1_sk_3"],
-                          "grantedSkillId":  "sombras_general_roda",
-                          "targetModifierTag":  "skill:sombras_general_roda|primary_unlock",
+                          "grantedSkillId":  "sombras_roda_adaptacao",
+                          "targetModifierTag":  "skill:sombras_roda_adaptacao|primary_unlock",
                           "damageMultiplierBonus":  0,
                           "cooldownReductionMs":  0,
                           "producedMarkers":  [
@@ -504,7 +504,7 @@
                                                 "var_dez_sombras_v1_sk_4"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_general_roda|effect_shield_on_cast",
+                          "targetModifierTag":  "skill:sombras_roda_adaptacao|effect_shield_on_cast",
                           "damageMultiplierBonus":  0.06,
                           "cooldownReductionMs":  120,
                           "producedMarkers":  [
@@ -524,7 +524,65 @@
                                                 "var_dez_sombras_v1_upg_4"
                                             ],
                           "grantedSkillId":  null,
-                          "targetModifierTag":  "skill:sombras_general_roda|subupgrade:var_dez_sombras_v1_upg_4|effect_thorns_reflect",
+                          "targetModifierTag":  "skill:sombras_roda_adaptacao|subupgrade:var_dez_sombras_v1_upg_4|effect_thorns_reflect",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sk_5",
+                          "nameKey":  "skill.sombras_jardim_quimera.name",
+                          "descriptionKey":  "skill.sombras_jardim_quimera.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_dez_sombras_v1_sk_4"],
+                          "grantedSkillId":  "sombras_jardim_quimera",
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_shadow"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_upg_5",
+                          "nameKey":  "node.var_dez_sombras_v1_upg_5.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_upg_5.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_sk_5"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|effect_energy_leech",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_adapt"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_dez_sombras_v1_sub_5",
+                          "nameKey":  "node.var_dez_sombras_v1_sub_5.name",
+                          "descriptionKey":  "node.var_dez_sombras_v1_sub_5.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  6,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_dez_sombras_v1_upg_5"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:sombras_jardim_quimera|subupgrade:var_dez_sombras_v1_upg_5|effect_aoe_amplification",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [
@@ -706,7 +764,7 @@
                           "nodeId":  "var_rainha_espelho_v1_sk_3",
                           "nameKey":  "skill.espelho_manifestacao_guardia.name",
                           "descriptionKey":  "skill.espelho_manifestacao_guardia.desc",
-                          "kind":  "Keystone",
+                          "kind":  "Active",
                           "stage":  "Mid",
                           "tier":  3,
                           "requiredLevel":  1,
@@ -764,7 +822,7 @@
                           "nodeId":  "var_rainha_espelho_v1_sk_4",
                           "nameKey":  "skill.espelho_raio_puro.name",
                           "descriptionKey":  "skill.espelho_raio_puro.desc",
-                          "kind":  "Supreme",
+                          "kind":  "Keystone",
                           "stage":  "Late",
                           "tier":  4,
                           "requiredLevel":  1,
@@ -812,6 +870,64 @@
                                             ],
                           "grantedSkillId":  null,
                           "targetModifierTag":  "skill:espelho_raio_puro|subupgrade:var_rainha_espelho_v1_upg_4|effect_execute_low_hp",
+                          "damageMultiplierBonus":  0.05,
+                          "cooldownReductionMs":  80,
+                          "producedMarkers":  [
+
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sk_5",
+                          "nameKey":  "skill.espelho_dominio_amor_verdadeiro.name",
+                          "descriptionKey":  "skill.espelho_dominio_amor_verdadeiro.desc",
+                          "kind":  "Supreme",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds": ["var_rainha_espelho_v1_sk_4"],
+                          "grantedSkillId":  "espelho_dominio_amor_verdadeiro",
+                          "targetModifierTag":  "skill:espelho_dominio_amor_verdadeiro|primary_unlock",
+                          "damageMultiplierBonus":  0,
+                          "cooldownReductionMs":  0,
+                          "producedMarkers":  [
+                                                  "mk_mimic"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_upg_5",
+                          "nameKey":  "node.var_rainha_espelho_v1_upg_5.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_upg_5.desc",
+                          "kind":  "Modifier",
+                          "stage":  "Late",
+                          "tier":  5,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_sk_5"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_dominio_amor_verdadeiro|effect_crit_surge",
+                          "damageMultiplierBonus":  0.06,
+                          "cooldownReductionMs":  120,
+                          "producedMarkers":  [
+                                                  "mk_beam"
+                                              ]
+                      },
+                      {
+                          "nodeId":  "var_rainha_espelho_v1_sub_5",
+                          "nameKey":  "node.var_rainha_espelho_v1_sub_5.name",
+                          "descriptionKey":  "node.var_rainha_espelho_v1_sub_5.desc",
+                          "kind":  "Passive",
+                          "stage":  "Late",
+                          "tier":  6,
+                          "requiredLevel":  1,
+                          "pointCost":  1,
+                          "parentNodeIds":  [
+                                                "var_rainha_espelho_v1_upg_5"
+                                            ],
+                          "grantedSkillId":  null,
+                          "targetModifierTag":  "skill:espelho_dominio_amor_verdadeiro|subupgrade:var_rainha_espelho_v1_upg_5|effect_shield_on_cast",
                           "damageMultiplierBonus":  0.05,
                           "cooldownReductionMs":  80,
                           "producedMarkers":  [

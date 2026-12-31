@@ -1119,8 +1119,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
         }
 
-        Assert.Equal(46, totalTier1);
-        Assert.Equal(46, totalTier2);
+        Assert.Equal(48, totalTier1);
+        Assert.Equal(48, totalTier2);
 
         // 2. Legenda de cores com 6 categorias distintas e explicação rica em português
         Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Length);

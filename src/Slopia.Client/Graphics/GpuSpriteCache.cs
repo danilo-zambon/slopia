@@ -651,9 +651,47 @@ public sealed class GpuSpriteCache : IDisposable
         if (_outfitCache.TryGetValue(key, out var cached))
             return cached;
 
+        if (requestedOutfitId >= 9001 && requestedOutfitId <= 9099 && TryLoadCustomSummonTexture(requestedOutfitId) is { } customTex)
+        {
+            _outfitCache[key] = customTex;
+            return customTex;
+        }
+
         var tex = ComposeOutfitTexture(requestedOutfitId, tibiaDir, walkPhase & 3);
         _outfitCache[key] = tex;
         return tex;
+    }
+
+    private readonly Dictionary<ushort, Texture2D?> _customSummonTextures = [];
+
+    private Texture2D? TryLoadCustomSummonTexture(ushort outfitId)
+    {
+        if (_customSummonTextures.TryGetValue(outfitId, out var existing))
+            return existing;
+
+        Texture2D? loaded = null;
+        if (!string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        {
+            var spritesDir = Directory.GetParent(_vfxDataRootDir)?.FullName;
+            if (!string.IsNullOrWhiteSpace(spritesDir))
+            {
+                var pngPath = Path.Combine(spritesDir, "summons", $"outfit_{outfitId}.png");
+                if (File.Exists(pngPath))
+                {
+                    try
+                    {
+                        using var fs = File.OpenRead(pngPath);
+                        loaded = Texture2D.FromStream(_device, fs);
+                    }
+                    catch
+                    {
+                        loaded = null;
+                    }
+                }
+            }
+        }
+        _customSummonTextures[outfitId] = loaded;
+        return loaded;
     }
 
     public Texture2D GetItemTexture(ushort spriteItemId)

@@ -53,6 +53,7 @@ $copyMap = @{
     "vfx_yuta_cursed_speech_raw"       = "vfx_yuta_cursed_speech_raw*.jpg"
     "vfx_yuta_katana_arc_raw"          = "vfx_yuta_katana_arc_raw*.jpg"
     "vfx_yuta_love_beam_raw"           = "vfx_yuta_love_beam_raw*.jpg"
+    "vfx_yuta_domain_katanas_raw"      = "vfx_yuta_domain_katanas_raw*.jpg"
     "vfx_kurapika_emperor_aura_raw"    = "vfx_kurapika_emperor_aura_raw*.jpg"
     "vfx_kurapika_chain_jail_raw"      = "vfx_kurapika_chain_jail_raw*.jpg"
     "vfx_kurapika_holy_chain_raw"      = "vfx_kurapika_holy_chain_raw*.jpg"
@@ -345,6 +346,7 @@ public static class VfxSheetProcessor
                     case "vfx_netero_99_barrage": DrawWave2GoldenBarrage(g, cx, cy, fw, t, rng); break;
                     case "vfx_netero_zero_hand": DrawWave2SolarBeam(g, ox, cy, fw, fh, t, rng); break;
                     case "vfx_zagred_storm_blades": DrawWave2SwordRain(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_yuta_domain_katanas": DrawWave2YutaDomainKatanas(g, cx, cy, fw, rng); break;
                     case "vfx_zagred_word_reflect": DrawWave2RingRune(g, cx, cy, fw, t, rng, Color.FromArgb(240, 192, 38, 211), Color.FromArgb(255, 252, 165, 165)); break;
                     default: DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(200, 120, 220, 255)); break;
                 }
@@ -964,6 +966,44 @@ public static class VfxSheetProcessor
             }
         }
     }
+
+    private static void DrawWave2YutaDomainKatanas(Graphics g, float cx, float cy, float size, Random rng)
+    {
+        float rad = size * 0.46f;
+        using (var bg = new SolidBrush(Color.FromArgb(148, 26, 20, 44)))
+            g.FillEllipse(bg, cx - rad, cy - rad, rad * 2f, rad * 2f);
+        using (var knot = new Pen(Color.FromArgb(180, 236, 72, 153), 4.5f))
+        using (var knot2 = new Pen(Color.FromArgb(150, 96, 165, 250), 2.5f))
+        {
+            g.DrawEllipse(knot, cx - rad * 0.92f, cy - rad * 0.92f, rad * 1.84f, rad * 1.84f);
+            g.DrawEllipse(knot2, cx - rad * 0.84f, cy - rad * 0.84f, rad * 1.68f, rad * 1.68f);
+        }
+        using (var crossPen = new Pen(Color.FromArgb(120, 148, 163, 184), 6f))
+        {
+            for (int c = 0; c < 6; c++)
+            {
+                double a = c * Math.PI / 3.0;
+                float px = cx + (float)Math.Cos(a) * rad * 0.58f;
+                float py = cy + (float)Math.Sin(a) * rad * 0.58f;
+                g.DrawLine(crossPen, px, py - 24f, px, py + 24f);
+                g.DrawLine(crossPen, px - 14f, py - 8f, px + 14f, py - 8f);
+            }
+        }
+        using (var bladePen = new Pen(Color.FromArgb(235, 226, 232, 240), 2.4f))
+        using (var hiltPen = new Pen(Color.FromArgb(245, 244, 114, 182), 3.4f))
+        {
+            for (int k = 0; k < 32; k++)
+            {
+                double ang = k * 2.39996;
+                float dist = (float)(Math.Sqrt((k + 0.5) / 32.0) * rad * 0.84);
+                float kx = cx + (float)Math.Cos(ang) * dist;
+                float ky = cy + (float)Math.Sin(ang) * dist;
+                float tilt = (float)Math.Sin(k * 1.9) * 7f;
+                g.DrawLine(bladePen, kx, ky, kx + tilt, ky - 24f);
+                g.DrawLine(hiltPen, kx + tilt - 5f, ky - 19f, kx + tilt + 5f, ky - 19f);
+            }
+        }
+    }
 }
 "@
 
@@ -1017,6 +1057,7 @@ $specs = @(
     @{ id="vfx_yuta_cursed_speech";      raw="vfx_yuta_cursed_speech_raw.jpg";      cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
     @{ id="vfx_yuta_katana_arc";         raw="vfx_yuta_katana_arc_raw.jpg";         cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
     @{ id="vfx_yuta_love_beam";          raw="vfx_yuta_love_beam_raw.jpg";          cols=2; rows=2; fw=256; fh=256; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_yuta_domain_katanas";     raw="vfx_yuta_domain_katanas_raw.jpg";     cols=1; rows=1; fw=384; fh=384; fps=4;  mode="chroma_green";    blend="AlphaBlend" },
 
     @{ id="vfx_kurapika_emperor_aura";   raw="vfx_kurapika_emperor_aura_raw.jpg";   cols=2; rows=2; fw=192; fh=192; fps=12; mode="additive_black";  blend="Additive" },
     @{ id="vfx_kurapika_chain_jail";     raw="vfx_kurapika_chain_jail_raw.jpg";     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },

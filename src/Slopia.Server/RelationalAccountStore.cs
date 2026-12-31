@@ -8,6 +8,20 @@ using Slopia.Simulation;
 
 namespace Slopia.Server;
 
+public sealed record CapturedSpiritEntry(
+    string SpiritId,
+    string MonsterTemplateId,
+    string DisplayName,
+    int Level,
+    int CurrentHp,
+    int MaxHp,
+    int AttackPower,
+    int Defense,
+    ushort OutfitId,
+    int PreferredAiRangeSqm,
+    IReadOnlyList<string> SkillIds,
+    bool IsBoss = false);
+
 public sealed record CharacterRecord(
     string CharacterId,
     string AccountId,
@@ -36,7 +50,9 @@ public sealed record CharacterRecord(
     IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
     AutoCombatConfigWireData? AutoCombatConfig = null,
     int HighestLevelReached = 1,
-    byte FontSize = 1);
+    byte FontSize = 1,
+    IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
+    IReadOnlyList<string>? CopiedSkillIds = null);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -71,7 +87,9 @@ public sealed record CharacterPersistenceSnapshot(
     IReadOnlyList<HotbarSlotWireEntry>? HotbarSlots = null,
     AutoCombatConfigWireData? AutoCombatConfig = null,
     int HighestLevelReached = 1,
-    byte FontSize = 1);
+    byte FontSize = 1,
+    IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
+    IReadOnlyList<string>? CopiedSkillIds = null);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -80,7 +98,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 9;
+    private const int CurrentSchemaVersion = 10;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -421,10 +439,11 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                         END;
                     END;
 
-                    PRAGMA user_version = {CurrentSchemaVersion};
+                    PRAGMA user_version = 9;
                     """;
                 cmd.ExecuteNonQuery();
                 tx.Commit();
+                version = 9;
             }
             finally
             {
@@ -432,6 +451,19 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 fkOn.CommandText = "PRAGMA foreign_keys = ON;";
                 fkOn.ExecuteNonQuery();
             }
+        }
+
+        if (version < 10)
+        {
+            // Migração v9 -> v10: persistência do Acervo de Maldições Capturadas (Geto) e Grimório de Cópias Permanente (Yuta).
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "captured_spirits_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "copied_skills_json", "TEXT NOT NULL DEFAULT '[]'");
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
         }
     }
 
@@ -622,7 +654,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
                    fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json,
-                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached
+                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached, captured_spirits_json, copied_skills_json
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -640,6 +672,14 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             var autoCombat = ParseAutoCombatJson(r.IsDBNull(27) ? "{}" : r.GetString(27));
             var lvl = r.GetInt32(3);
             var highestLvl = r.IsDBNull(28) ? lvl : Math.Max(lvl, r.GetInt32(28));
+            var capturedRaw = r.IsDBNull(29) ? "[]" : r.GetString(29);
+            List<CapturedSpiritEntry> captured;
+            try { captured = JsonSerializer.Deserialize<List<CapturedSpiritEntry>>(capturedRaw) ?? []; }
+            catch { captured = []; }
+            var copiedRaw = r.IsDBNull(30) ? "[]" : r.GetString(30);
+            List<string> copiedSkills;
+            try { copiedSkills = JsonSerializer.Deserialize<List<string>>(copiedRaw) ?? []; }
+            catch { copiedSkills = []; }
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -668,7 +708,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 hotbar,
                 autoCombat,
                 highestLvl,
-                fontSize));
+                fontSize,
+                captured,
+                copiedSkills));
         }
 
         return list;
@@ -1235,6 +1277,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     hotbar_json = $hotbar,
                     auto_combat_json = $autoCombat,
                     highest_level_reached = $highestLvl,
+                    captured_spirits_json = $capturedSpirits,
+                    copied_skills_json = $copiedSkills,
                     updated_at_utc = $now
                 WHERE character_id = $id;
                 """;
@@ -1261,6 +1305,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$hotbar", JsonSerializer.Serialize(snapshot.HotbarSlots ?? []));
             cmd.Parameters.AddWithValue("$autoCombat", JsonSerializer.Serialize(snapshot.AutoCombatConfig ?? new AutoCombatConfigWireData(false, [], false, 65, false, 50)));
             cmd.Parameters.AddWithValue("$highestLvl", Math.Max(snapshot.Level, snapshot.HighestLevelReached));
+            cmd.Parameters.AddWithValue("$capturedSpirits", JsonSerializer.Serialize(snapshot.CapturedSpirits ?? []));
+            cmd.Parameters.AddWithValue("$copiedSkills", JsonSerializer.Serialize(snapshot.CopiedSkillIds ?? []));
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
             await cmd.ExecuteNonQueryAsync(ct);
