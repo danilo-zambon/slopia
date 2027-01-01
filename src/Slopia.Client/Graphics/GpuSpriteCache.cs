@@ -332,7 +332,7 @@ public sealed class GpuSpriteCache : IDisposable
         {
             foreach (var id in HeadlessWorldCaptureRenderer.GetPropItemIdCandidates(prop, key.Item2, isFull))
             {
-                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba, key.Item3))
+                if (_pack.TryComposeItem(id, out var w, out var h, out var rgba, key.Item3) && HasAnyVisiblePixel(rgba))
                 {
                     tex = RgbaBytesToTexture(rgba, w, h);
                     break;
@@ -348,6 +348,16 @@ public sealed class GpuSpriteCache : IDisposable
 
         _propCache[key] = tex;
         return tex;
+    }
+
+    private static bool HasAnyVisiblePixel(byte[] rgba)
+    {
+        for (var i = 3; i < rgba.Length; i += 4)
+        {
+            if (rgba[i] > 16)
+                return true;
+        }
+        return false;
     }
 
     public Texture2D? GetRawPackItemTexture(int clientItemId, int animPhase = 0)

@@ -250,7 +250,7 @@ public sealed partial class AuthoritativeWorldLoop
                         if (!IsAnyHumanPlayerNearTile(wp, sightRadiusV3) && _grid.IsWalkableTerrain(wp))
                         {
                             return SpawnScaledInfiniteMonsterLocked(
-                                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, wp, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite),
+                                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, wp, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite, r.DungeonFloorDepth, r.IsDungeonMiniBoss),
                                 r.OwningRegionKey ?? "0,0", outbox, isHuntOneHourBoss: false);
                         }
                     }
@@ -260,7 +260,7 @@ public sealed partial class AuthoritativeWorldLoop
             }
 
             return SpawnScaledInfiniteMonsterLocked(
-                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, r.SpawnOrigin, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite),
+                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, r.SpawnOrigin, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite, r.DungeonFloorDepth, r.IsDungeonMiniBoss),
                 r.OwningRegionKey ?? "0,0", outbox, isHuntOneHourBoss: false);
         }
 

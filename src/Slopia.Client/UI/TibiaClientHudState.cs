@@ -777,16 +777,7 @@ public sealed class TibiaClientHudState
     {
         if (string.IsNullOrWhiteSpace(hoveredSkillId))
         {
-            ActiveNpcShop = null;
-        UnlockedWaystones.Clear();
-        WorldBanners.Clear();
-        ReturnCapitalCooldownUntilSec = 0;
-        PendingOpenWaystoneModal = false;
-        ActiveRegionName = "Capital Aurelia";
-        ActiveRegionLevelMin = 1;
-        ActiveRegionLevelMax = 25;
-        WorldSeed = 0;
-        _hoveredOutsideSkillId = null;
+            _hoveredOutsideSkillId = null;
             ActiveOutsideSkillTooltipId = null;
             return null;
         }
@@ -844,7 +835,6 @@ public sealed class TibiaClientHudState
         ActiveNpcShop = null;
         RedScreenAlertText = null;
         RedScreenAlertUntilSec = 0;
-        ActiveNpcShop = null;
         UnlockedWaystones.Clear();
         WorldBanners.Clear();
         ReturnCapitalCooldownUntilSec = 0;

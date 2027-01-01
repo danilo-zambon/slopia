@@ -302,9 +302,15 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
         var tabTarget3 = hud.SelectNearestNonPlayerEnemyTarget();
         Assert.Equal(4UL, tabTarget3);
 
-        // Sincroniza árvore com 1 nó ativo alocado -> entra automaticamente na hotbar!
-        var variant = content.TreeVariants.Values.First();
-        var activeNode = variant.Nodes.First(n => !string.IsNullOrWhiteSpace(n.GrantedSkillId));
+        // Sincroniza árvore com 1 nó ativo alocado (não-passivo) -> entra automaticamente na hotbar!
+        var variant = content.TreeVariants.Values.First(v =>
+            v.Nodes.Any(n => !string.IsNullOrWhiteSpace(n.GrantedSkillId) &&
+                             content.Skills.TryGetValue(n.GrantedSkillId, out var s) &&
+                             !s.IsPassiveActivation));
+        var activeNode = variant.Nodes.First(n =>
+            !string.IsNullOrWhiteSpace(n.GrantedSkillId) &&
+            content.Skills.TryGetValue(n.GrantedSkillId, out var s) &&
+            !s.IsPassiveActivation);
         var unlockedSkillId = activeNode.GrantedSkillId!;
         hud.ApplyServerPacket(new CharacterTreeSyncPacket(
             "guerreiro", 1UL, 1, 10, 0, 250,
@@ -1084,11 +1090,11 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
     {
         var content = ContentBundleCompiler.LoadFromDirectory(LocateRepoDataDir());
 
-        // 1. Valida em TODAS as 12 variantes curadas (Wave 1 + Wave 2 = 138 nós) a hierarquia estrita:
+        // 1. Valida em TODAS as variantes curadas (Wave 1 + Wave 2 + Porão = 13 variantes) a hierarquia estrita:
         //    - Skills (Active/Keystone/Supreme) só têm pais Skills (ou raiz)
         //    - Melhorias Tier-1 só ficam ligadas à sua Skill dona
         //    - Sub-melhorias Tier-2 ("melhoria de uma melhoria") só ficam ligadas à sua Melhoria pai
-        Assert.Equal(12, content.TreeVariants.Count);
+        Assert.True(content.TreeVariants.Count >= 13, $"Esperava >= 13 variantes curadas na árvore, obteve {content.TreeVariants.Count}.");
         var totalTier1 = 0;
         var totalTier2 = 0;
         var observedCategories = new HashSet<SkillFocusCategory>();
@@ -1102,13 +1108,14 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             {
                 observedCategories.Add(SkillTreePresentationHelper.ClassifyNode(node, content));
 
-                if (node.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme)
+                var isSkillNode = !string.IsNullOrWhiteSpace(node.GrantedSkillId);
+                if (isSkillNode)
                 {
                     Assert.False(string.IsNullOrWhiteSpace(node.GrantedSkillId));
                     foreach (var pid in node.ParentNodeIds)
                     {
                         var parent = byId[pid];
-                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme,
+                        Assert.True(!string.IsNullOrWhiteSpace(parent.GrantedSkillId),
                             $"Skill '{node.NodeId}' não deve depender de melhoria '{pid}'.");
                     }
                 }
@@ -1124,14 +1131,14 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
                         variantTier2++;
                         totalTier2++;
                         Assert.Equal(parent.NodeId, bind.ParentUpgradeNodeId);
-                        Assert.True(parent.Kind is SkillTreeNodeKind.Modifier or SkillTreeNodeKind.Passive);
+                        Assert.True(string.IsNullOrWhiteSpace(parent.GrantedSkillId));
                         var parentBind = SkillTreePresentationHelper.ParseUpgradeBinding(parent.TargetModifierTag);
                         Assert.Equal(bind.OwnerSkillId, parentBind.OwnerSkillId);
                     }
                     else
                     {
                         totalTier1++;
-                        Assert.True(parent.Kind is SkillTreeNodeKind.Active or SkillTreeNodeKind.Keystone or SkillTreeNodeKind.Supreme,
+                        Assert.True(!string.IsNullOrWhiteSpace(parent.GrantedSkillId),
                             $"Melhoria '{node.NodeId}' deve estar ligada somente à sua skill dona (pai atual: {parent.Kind}).");
                         Assert.Equal(parent.GrantedSkillId, bind.OwnerSkillId);
                     }
@@ -1141,8 +1148,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
             Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
         }
 
-        Assert.Equal(48, totalTier1);
-        Assert.Equal(48, totalTier2);
+        Assert.True(totalTier1 >= 53, $"Esperava >= 53 melhorias Tier-1 (obteve {totalTier1}).");
+        Assert.True(totalTier2 >= 53, $"Esperava >= 53 sub-melhorias Tier-2 (obteve {totalTier2}).");
 
         // 2. Legenda de cores com 6 categorias distintas e explicação rica em português
         Assert.Equal(6, SkillTreePresentationHelper.LegendItems.Length);

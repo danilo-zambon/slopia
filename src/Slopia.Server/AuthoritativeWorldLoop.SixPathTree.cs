@@ -123,7 +123,9 @@ public sealed partial class AuthoritativeWorldLoop
         actor.MaxHp = stats.MaxHp + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp + poraoProf.MaxHpBonus;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
         if (poraoProf.HasTearsPassive)
-            actor.AutoAttackRangeSqm = Math.Max(actor.AutoAttackRangeSqm, 6 + poraoProf.RangeBonusSqm);
+            actor.AutoAttackRangeSqm = Math.Max(1, (int)MathF.Floor(ComputeEffectivePoraoReachTiles(poraoProf)));
+        else if (IsHumanPlayer(actor) && actor.AutoAttackRangeSqm > 1)
+            actor.AutoAttackRangeSqm = 1;
         actor.MaxPrimaryResource = stats.MaxEnergy + bonuses.MaxEnergyBonus + uzuMp;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
         actor.BaseAttackPower = stats.AttackPower + bonuses.AttackBonus + actor.EquippedBonusAttack + uzuAtk;

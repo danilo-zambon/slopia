@@ -70,6 +70,8 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly WaystoneModalController _waystoneModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private readonly TibiaSidebarWindowManager _sidebarWindows = new();
+    private readonly TibiaLightmapRenderer _lightmapRenderer = new();
+    private readonly List<TibiaWorldLightSource> _frameWorldLights = [];
     private const int SidebarDockTopY = 6;
     private const int SidebarFooterHeight = 68;
     private int SidebarFooterTopY => Math.Max(120, ViewportH - SidebarFooterHeight);
@@ -748,8 +750,14 @@ public sealed class SlopiaRealtimeGame : Game
                 return;
             }
 
-            // Clique em NPC Comerciante ou em sua Bancada de Comércio -> abre a loja da categoria!
+            // Clique em NPC Comerciante, sua cabeça 2.5D ou em sua Bancada de Comércio -> abre a loja da categoria!
             var clickedStall = WorldZonesAndTradeLayout.FindStallAtTile(clickedTile);
+            if (clickedStall is null && clickedActor is not null)
+            {
+                clickedStall = WorldZonesAndTradeLayout.MerchantStalls.FirstOrDefault(s =>
+                    s.NpcPosition == clickedActor.LogicalPos ||
+                    string.Equals(s.DisplayName, clickedActor.RawNameOrKey, StringComparison.Ordinal));
+            }
             if (clickedStall is not null)
             {
                 _ = _net.SendAsync(new NpcShopActionIntentPacket(clickedStall.NpcId, ActionKind: 0, string.Empty, 0));
@@ -1501,9 +1509,21 @@ public sealed class SlopiaRealtimeGame : Game
         // Água, bordas de pântano/lava e cachoeiras animam em sincronia global; somente tiles visíveis são processados!
         Span<AutotileOverlayLayer> overlays = stackalloc AutotileOverlayLayer[4];
         var curZ = self.LogicalPos.Z;
-        var visibleLights = new List<(int ScreenX, int ScreenY, int RadiusSqm, bool WarmFire)>();
-        if (curZ < 0)
-            visibleLights.Add(((int)MathF.Round((self.RenderPos.X * TilePx) - camLeftPx + (TilePx * 0.5f)), (int)MathF.Round((self.RenderPos.Y * TilePx) - camTopPx + (TilePx * 0.5f)), 5, true));
+        var ambientLight = TibiaClassicRenderRules.ComputeAmbientLight(curZ, _hud.WorldDayHour);
+        var needsLightmap = curZ < 0 || ambientLight < 0.99f;
+        _frameWorldLights.Clear();
+        if (needsLightmap)
+        {
+            // Visibilidade pessoal natural estilo Tibia (branco neutro fiel às cores das sprites, zero círculo amarelo!)
+            _frameWorldLights.Add(new TibiaWorldLightSource(
+                self.RenderPos.X + 0.5f,
+                self.RenderPos.Y + 0.5f,
+                RadiusTiles: 4.5f,
+                R: 1.00f,
+                G: 0.99f,
+                B: 0.96f,
+                Intensity: 0.88f));
+        }
 
         for (var ty = minTileY; ty <= maxTileY; ty++)
         {
@@ -1547,12 +1567,10 @@ public sealed class SlopiaRealtimeGame : Game
                     }
                 }
 
-                var lightR = (int)cell.LightRadius;
-                var isFire = cell.Prop is TilePropKind.CampfireLit or TilePropKind.FlameLamppost or TilePropKind.WallTorch || terrain == TerrainTileKind.Lava;
-                if (lightR <= 0 && isFire) lightR = terrain == TerrainTileKind.Lava ? 4 : 5;
-                else if (lightR <= 0 && (cell.Prop is TilePropKind.DungeonShortcutPortal or TilePropKind.Waystone || terrain is TerrainTileKind.TeleportPortal or TerrainTileKind.MagicWall)) lightR = cell.Prop == TilePropKind.Waystone ? 5 : (terrain == TerrainTileKind.MagicWall ? 3 : 4);
-                if (lightR > 0)
-                    visibleLights.Add((sx + (TilePx / 2), sy + (TilePx / 2), lightR, isFire));
+                if (needsLightmap)
+                {
+                    TryCollectTileWorldLight(tx, ty, curZ, cell, terrain, _nowSec, _frameWorldLights);
+                }
             }
         }
 
@@ -1671,22 +1689,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 1C. Iluminação ambiente suave em cavernas (Z < 0) e à noite com brilho quente radial nas fontes de fogo!
-        var ambientLight = TibiaClassicRenderRules.ComputeAmbientLight(curZ, _hud.WorldDayHour);
-        if (ambientLight < 0.99f)
-        {
-            var darknessAlpha = Math.Clamp((1.0f - ambientLight) * 0.72f, 0f, 0.72f);
-            sb.Draw(sprites.WhitePixel, new Rectangle(0, 0, mapW, mapH), new Color(8, 10, 18) * darknessAlpha);
-            foreach (var (lx, ly, lRad, isWarm) in visibleLights)
-            {
-                var diam = lRad * TilePx * 2;
-                var flicker = isWarm ? (0.94f + (0.06f * MathF.Sin((float)(_nowSec * 9.0 + (lx * 0.1))))) : 1.0f;
-                var tint = isWarm ? new Color(255, 195, 115) : new Color(150, 200, 255);
-                sb.Draw(sprites.SoftRadialGlow, new Rectangle(lx - (diam / 2), ly - (diam / 2), diam, diam), tint * (0.34f * flicker));
-            }
-        }
-
-        // 2. Corpos Físicos com Loot e Itens Soltos no Chão
+        // 2. Corpos Físicos com Loot e Itens Soltos no Chão (iluminados junto com o cenário no passe multiplicativo 4B!)
         foreach (var corpse in _hud.Corpses.Values)
         {
             if (corpse.Position.Z != self.LogicalPos.Z)
@@ -1751,8 +1754,14 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 4. Entidades Ordenadas por Y
-        foreach (var ent in _hud.Entities.Values.Where(e => e.LogicalPos.Z == self.LogicalPos.Z).OrderBy(e => e.RenderPos.Y).ThenBy(e => e.RenderPos.X))
+        // 4A. Entidades Ordenadas por Y (sprites de heróis, monstros, NPCs, invocações e familiares — iluminados junto com o mundo!)
+        var visibleFloorEntities = _hud.Entities.Values
+            .Where(e => e.LogicalPos.Z == self.LogicalPos.Z)
+            .OrderBy(e => e.RenderPos.Y)
+            .ThenBy(e => e.RenderPos.X)
+            .ToList();
+
+        foreach (var ent in visibleFloorEntities)
         {
             var sx = (int)MathF.Round(ent.RenderPos.X * TilePx) - camLeftPx;
             var sy = (int)MathF.Round(ent.RenderPos.Y * TilePx) - camTopPx;
@@ -1760,9 +1769,6 @@ public sealed class SlopiaRealtimeGame : Game
             var footH = ent.FootprintH * TilePx;
             if (sx + footW < 0 || sy + footH < 0 || sx >= mapW || sy >= mapH)
                 continue;
-
-            if (ent.EntityId == _hud.LockedTargetId)
-                DrawBorder(sb, sprites, sx, sy, footW, footH, 3, new Color(245, 45, 45));
 
             var isWalkingAnim = ent.StepTotalSec > 0 || ent.WalkAnimHoldRemainingSec > 0;
             var walkPhase = isWalkingAnim ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
@@ -1781,30 +1787,6 @@ public sealed class SlopiaRealtimeGame : Game
                 var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
                 sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
             }
-
-            var hpPct = ent.MaxHp > 0 ? Math.Clamp((float)ent.Hp / ent.MaxHp, 0f, 1f) : 0f;
-            var hpColor = hpPct > 0.6f ? new Color(60, 220, 80) : (hpPct > 0.28f ? new Color(240, 200, 50) : new Color(235, 50, 50));
-            var barW = 40;
-            var barX = sx + (footW / 2) - (barW / 2);
-            var barY = sy - 10;
-
-            sb.Draw(sprites.WhitePixel, new Rectangle(barX - 1, barY - 1, barW + 2, 6), Color.Black);
-            sb.Draw(sprites.WhitePixel, new Rectangle(barX, barY, (int)(barW * hpPct), 4), hpColor);
-
-            var markPrefix = ent.AggressorMark switch
-            {
-                PvpAggressorMark.Aggressor => "[!] ",
-                PvpAggressorMark.SerialAggressor => "[!!] ",
-                _ => string.Empty
-            };
-            var displayName = markPrefix + _hud.ResolveDisplayName(ent.RawNameOrKey);
-            var nameColor = ent.AggressorMark == PvpAggressorMark.SerialAggressor
-                ? new Color(255, 65, 65)
-                : ent.AggressorMark == PvpAggressorMark.Aggressor
-                    ? Color.White
-                    : hpColor;
-            var nameW = font.MeasureWidth(displayName, 1);
-            font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, nameColor, scale: 1);
 
             // Familiares Visuais do Porão (Incubus, Psy Fly, Twisted Pair, Orbitais e Seguidores) + Aura do Manto Sagrado!
             if (ent.EntityId == _hud.SelfEntityId)
@@ -1889,6 +1871,77 @@ public sealed class SlopiaRealtimeGame : Game
                     }
                 }
             }
+        }
+
+        // 4A-LIGHT. Passe de Iluminação Multiplicativa Clássica Estilo Tibia (DstColor * SrcColor + bilinear GPU):
+        // ilumina chão, paredes, objetos e criaturas mantendo 100% das cores originais onde há luz (zero círculo amarelo!),
+        // e deixando barras de vida, nomes, placas e VFX aditivos nítidos por cima!
+        if (needsLightmap)
+        {
+            // Fontes dinâmicas de luz vindas de magias, domínios e projéteis no andar atual!
+            foreach (var dom in _hud.ActiveDomains)
+            {
+                if (dom.Center.Z != curZ) continue;
+                var c = NpcShopModalController.ParseHexColor(dom.PrimaryColorHex, new Color(180, 140, 255));
+                _frameWorldLights.Add(new TibiaWorldLightSource(
+                    dom.Center.X + 0.5f, dom.Center.Y + 0.5f,
+                    Math.Clamp(dom.RadiusSqm + 2.5f, 4f, 12f),
+                    c.R / 255f, c.G / 255f, c.B / 255f, 0.85f));
+            }
+            foreach (var cv in _hud.ActiveCinematicVfx)
+            {
+                if (cv.Packet.OriginTile.Z != curZ) continue;
+                var c = NpcShopModalController.ParseHexColor(cv.Packet.TintHex ?? "#D8EEFF", new Color(216, 238, 255));
+                _frameWorldLights.Add(new TibiaWorldLightSource(
+                    cv.Packet.TargetTile.X + 0.5f, cv.Packet.TargetTile.Y + 0.5f,
+                    3.8f, c.R / 255f, c.G / 255f, c.B / 255f, 0.72f));
+            }
+
+            var lightMinX = minTileX - 1;
+            var lightMinY = minTileY - 1;
+            var lightTilesW = (maxTileX - minTileX) + 3;
+            var lightTilesH = (maxTileY - minTileY) + 3;
+            _lightmapRenderer.DrawMultiplicativeLightmap(
+                sb, GraphicsDevice, lightMinX, lightMinY, lightTilesW, lightTilesH,
+                TilePx, camLeftPx, camTopPx, mapW, mapH, curZ, _hud.WorldDayHour, _frameWorldLights);
+        }
+
+        // 4A-UI. Borda de Alvo Travado, Barras de Vida e Nomes das Entidades (sempre nítidos sobre a iluminação, igual ao Tibia!)
+        foreach (var ent in visibleFloorEntities)
+        {
+            var sx = (int)MathF.Round(ent.RenderPos.X * TilePx) - camLeftPx;
+            var sy = (int)MathF.Round(ent.RenderPos.Y * TilePx) - camTopPx;
+            var footW = ent.FootprintW * TilePx;
+            var footH = ent.FootprintH * TilePx;
+            if (sx + footW < 0 || sy + footH < 0 || sx >= mapW || sy >= mapH)
+                continue;
+
+            if (ent.EntityId == _hud.LockedTargetId)
+                DrawBorder(sb, sprites, sx, sy, footW, footH, 3, new Color(245, 45, 45));
+
+            var hpPct = ent.MaxHp > 0 ? Math.Clamp((float)ent.Hp / ent.MaxHp, 0f, 1f) : 0f;
+            var hpColor = hpPct > 0.6f ? new Color(60, 220, 80) : (hpPct > 0.28f ? new Color(240, 200, 50) : new Color(235, 50, 50));
+            var barW = 40;
+            var barX = sx + (footW / 2) - (barW / 2);
+            var barY = sy - 10;
+
+            sb.Draw(sprites.WhitePixel, new Rectangle(barX - 1, barY - 1, barW + 2, 6), Color.Black);
+            sb.Draw(sprites.WhitePixel, new Rectangle(barX, barY, (int)(barW * hpPct), 4), hpColor);
+
+            var markPrefix = ent.AggressorMark switch
+            {
+                PvpAggressorMark.Aggressor => "[!] ",
+                PvpAggressorMark.SerialAggressor => "[!!] ",
+                _ => string.Empty
+            };
+            var displayName = markPrefix + _hud.ResolveDisplayName(ent.RawNameOrKey);
+            var nameColor = ent.AggressorMark == PvpAggressorMark.SerialAggressor
+                ? new Color(255, 65, 65)
+                : ent.AggressorMark == PvpAggressorMark.Aggressor
+                    ? Color.White
+                    : hpColor;
+            var nameW = font.MeasureWidth(displayName, 1);
+            font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, nameColor, scale: 1);
         }
 
         // 4B. Placas Visuais de Portais de Teleporte ([TP] TREINO / COMERCIO / TEMPLO) e Placas de Categorias das Lojas!
@@ -2033,6 +2086,66 @@ public sealed class SlopiaRealtimeGame : Game
             var sy = (aimY * TilePx) - camTopPx;
             DrawBorder(sb, sprites, sx, sy, TilePx, TilePx, 3, new Color(64, 235, 255));
             font.DrawOutlined(sb, "+", sx + (TilePx / 2) - 4, sy + (TilePx / 2) - 6, new Color(64, 235, 255), scale: 2);
+        }
+    }
+
+    private static void TryCollectTileWorldLight(
+        int tx,
+        int ty,
+        sbyte curZ,
+        RichTileCell cell,
+        TerrainTileKind terrain,
+        double nowSec,
+        List<TibiaWorldLightSource> dst)
+    {
+        var cx = tx + 0.5f;
+        var cy = ty + 0.5f;
+
+        if (cell.Prop is TilePropKind.CampfireLit or TilePropKind.FlameLamppost or TilePropKind.WallTorch)
+        {
+            var flicker = 0.96f + (0.04f * MathF.Sin((float)((nowSec * 7.2) + (tx * 1.7) + (ty * 2.3))));
+            var rad = Math.Max((float)cell.LightRadius, cell.Prop == TilePropKind.CampfireLit ? 5.6f : 5.2f);
+            // Fogo autêntico de tocha estilo Tibia: centro claro/quente sem saturação amarela artificial
+            dst.Add(new TibiaWorldLightSource(cx, cy, rad, 1.00f, 0.91f, 0.74f, 0.96f * flicker));
+            return;
+        }
+
+        if (terrain == TerrainTileKind.Lava)
+        {
+            var flicker = 0.95f + (0.05f * MathF.Sin((float)((nowSec * 4.5) + (tx * 0.9) + (ty * 1.3))));
+            dst.Add(new TibiaWorldLightSource(cx, cy, 4.4f, 1.00f, 0.64f, 0.38f, 0.85f * flicker));
+            return;
+        }
+
+        if (cell.Prop == TilePropKind.Waystone)
+        {
+            var pulse = 0.94f + (0.06f * MathF.Sin((float)((nowSec * 3.1) + tx + ty)));
+            dst.Add(new TibiaWorldLightSource(cx, cy, 5.8f, 0.76f, 0.96f, 1.00f, 0.94f * pulse));
+            return;
+        }
+
+        if (cell.Prop == TilePropKind.DungeonShortcutPortal || terrain is TerrainTileKind.TeleportPortal or TerrainTileKind.MagicWall)
+        {
+            var rad = terrain == TerrainTileKind.MagicWall ? 3.5f : 4.6f;
+            dst.Add(new TibiaWorldLightSource(cx, cy, rad, 0.72f, 0.90f, 1.00f, 0.88f));
+            return;
+        }
+
+        if (cell.Prop == TilePropKind.TreasureChest && curZ < 0)
+        {
+            dst.Add(new TibiaWorldLightSource(cx, cy, 3.2f, 1.00f, 0.93f, 0.76f, 0.65f));
+            return;
+        }
+
+        if (curZ < 0 && terrain is TerrainTileKind.StairsUp or TerrainTileKind.StairsDown)
+        {
+            dst.Add(new TibiaWorldLightSource(cx, cy, 3.4f, 0.88f, 0.92f, 1.00f, 0.72f));
+            return;
+        }
+
+        if (cell.LightRadius > 0)
+        {
+            dst.Add(new TibiaWorldLightSource(cx, cy, Math.Max(2.8f, (float)cell.LightRadius), 0.98f, 0.94f, 0.86f, 0.78f));
         }
     }
 
@@ -2534,6 +2647,7 @@ public sealed class SlopiaRealtimeGame : Game
     {
         if (disposing)
         {
+            _lightmapRenderer.Dispose();
             _font?.Dispose();
             _sprites?.Dispose();
             _sb?.Dispose();

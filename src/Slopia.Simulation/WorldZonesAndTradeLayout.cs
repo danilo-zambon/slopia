@@ -153,7 +153,8 @@ public static class WorldZonesAndTradeLayout
         for (var i = 0; i < MerchantStalls.Count; i++)
         {
             var s = MerchantStalls[i];
-            if (s.NpcPosition == tile)
+            if (s.NpcPosition == tile ||
+                (tile.Z == s.NpcPosition.Z && tile.X == s.NpcPosition.X && tile.Y == s.NpcPosition.Y - 1))
                 return s;
             for (var c = 0; c < s.CounterTiles.Count; c++)
             {

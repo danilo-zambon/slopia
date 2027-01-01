@@ -139,14 +139,31 @@ public sealed record WorldGenV3RulesDefinition(
     double LootFocusBonusMultiplier = 1.70,
     double DualFocusBonusMultiplier = 1.35,
     int HuntBossRespawnSeconds = 3600,
-    int DungeonsPerRegionMin = 1,
+    int DungeonsPerRegionMin = 2,
     int DungeonsPerRegionMax = 2,
     int WaystoneAutoUnlockRadiusSqm = 4,
     int ReturnToCapitalCooldownSeconds = 300,
     int DungeonMinorChestCooldownSeconds = 3600,
     int DungeonBossChestCooldownSeconds = 7200,
     int DungeonBossRespawnSeconds = 1800,
-    int OutOfSightRespawnRadiusSqm = 10)
+    int OutOfSightRespawnRadiusSqm = 10,
+    double DungeonMonsterHpMultiplier = 1.45,
+    double DungeonMonsterAttackMultiplier = 1.28,
+    double DungeonMonsterDefenseMultiplier = 1.25,
+    double DungeonDepthScalingPerFloor = 0.12,
+    double DungeonEliteHpMultiplier = 2.30,
+    double DungeonEliteAttackMultiplier = 1.45,
+    double DungeonEliteDefenseMultiplier = 1.40,
+    double DungeonMiniBossHpMultiplier = 3.80,
+    double DungeonMiniBossAttackMultiplier = 1.65,
+    double DungeonMiniBossDefenseMultiplier = 1.45,
+    double DungeonFinalBossHpMultiplier = 7.50,
+    double DungeonFinalBossAttackMultiplier = 1.95,
+    double DungeonFinalBossDefenseMultiplier = 1.55,
+    double DungeonXpBonusMultiplier = 1.45,
+    double DungeonGoldBonusMultiplier = 1.60,
+    bool DungeonTrapsEnabled = true,
+    double DungeonTrapDamageFraction = 0.12)
 {
     public static WorldGenV3RulesDefinition CreateDefault() => new();
 }

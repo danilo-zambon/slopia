@@ -228,10 +228,17 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         var spawnOut = new List<OutboundEnvelope>();
         Assert.True(world.TrySpawnActor(player, StarterRegionMapBuilder.TempleSpawn, 4, spawnOut));
 
-        // 1. Capital Waystone já começa desbloqueada!
+        // 1. Capital Waystone já começa desbloqueada E o servidor envia RichViewportTilesPacket com os props (Waystone/Lampposts/Depot)!
         Assert.True(player.UnlockedWaystones.ContainsKey(reg0.City.CityWaystone.WaystoneId));
         Assert.Contains(spawnOut, e => e.Packet is WaystoneListSyncPacket);
         Assert.Contains(spawnOut, e => e.Packet is WorldLandmarksSyncPacket);
+        var richVp = Assert.Single(spawnOut.Where(e => e.TargetEntityId == player.EntityId && e.Packet is RichViewportTilesPacket)
+            .Select(e => (RichViewportTilesPacket)e.Packet));
+        var clientHudCheck = new Slopia.Client.UI.TibiaClientHudState(content);
+        clientHudCheck.ApplyServerPacket(richVp, nowSec: 1.0);
+        Assert.True(clientHudCheck.TryLookupClientRichCell(
+            reg0.City.CityWaystone.Position.X, reg0.City.CityWaystone.Position.Y, reg0.City.CityWaystone.Position.Z, out var wsCell));
+        Assert.Equal(TilePropKind.Waystone, wsCell.Prop);
 
         // 2. Aproximar-se <= 4 SQMs da Waystone da Dungeon da Região (0,0) desbloqueia automaticamente!
         var dngWs = reg0.Dungeons[0].EntranceWaystone;
@@ -376,7 +383,7 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         world.StepSingleTick();
         Assert.True(hero.Gold > goldAfterFirst, "Após expirar o cooldown (Opção 3.B), o baú deve poder ser saqueado novamente!");
 
-        // 4. Câmara do Boss Final: Baú Supremo trancado enquanto Boss Final vivo, abre ao derrotar Boss Final!
+        // 4. Câmara do Boss Final: Baú Supremo trancado enquanto Boss Final ou escolta estiverem vivos!
         var adjBossChest = StarterRegionMapBuilder.FindFreeSpawnNear(world.Grid, new TileCoord(bossChest.Tile.X, bossChest.Tile.Y + 1, bossChest.Tile.Z));
         Assert.True(world.Grid.TryTeleportEntity(hero.EntityId, adjBossChest));
         var goldBeforeBossChest = hero.Gold;
@@ -385,8 +392,13 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         Assert.Equal(goldBeforeBossChest, hero.Gold);
         Assert.Contains(blockedBossOut, e => e.TargetEntityId == hero.EntityId && e.Packet is SystemLogMessagePacket log && log.Message.Contains("Boss Final"));
 
-        var finalBoss = world.GetActorsSnapshot().Single(a => a.IsDungeonFinalBoss && a.OwningDungeonId == dng.DungeonId);
-        world.DespawnActor(finalBoss.EntityId);
+        var bossAndEscorts = world.GetActorsSnapshot()
+            .Where(a => a.IsMonster && string.Equals(a.GuardedChestId, bossChest.ChestId, StringComparison.Ordinal))
+            .ToList();
+        Assert.Contains(bossAndEscorts, a => a.IsDungeonFinalBoss);
+        Assert.True(bossAndEscorts.Count >= 3, $"Boss Final deve ter escolta de Elite vinculada ao Baú Supremo (achou {bossAndEscorts.Count}).");
+        foreach (var g in bossAndEscorts)
+            world.DespawnActor(g.EntityId);
 
         world.EnqueueIntent(hero.EntityId, new InteractWorldTileIntentPacket(bossChest.Tile));
         var bossChestOut = world.StepSingleTick();
@@ -438,5 +450,329 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         Assert.Equal(lm.ActiveRegionLevelMin, decLm.ActiveRegionLevelMin);
         Assert.Single(decLm.Banners);
         Assert.Equal(lm.Banners[0], decLm.Banners[0]);
+    }
+
+    [Fact]
+    public void NpcShopClickAndHudHover_NeverWipesActiveNpcShopOrWaystones_AndAllowsBuySell()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+        world.EnableInfiniteWorldV3(GlobalWorldNoiseField.ParseOrHashSeed("shop-and-hud-regression"));
+
+        var hud = new Slopia.Client.UI.TibiaClientHudState(content);
+        var hero = new LiveActorState
+        {
+            EntityId = world.AllocateEntityId(),
+            CharacterId = "chr_shopper",
+            Name = "Shopper",
+            Level = 10,
+            Gold = 5_000,
+            MaxHp = 500,
+            Hp = 500
+        };
+
+        var stall = WorldZonesAndTradeLayout.MerchantStalls[0];
+        var frontOfCounter = new TileCoord(stall.NpcPosition.X, stall.NpcPosition.Y + 2, 0);
+        var spawnOut = new List<OutboundEnvelope>();
+        Assert.True(world.TrySpawnActor(hero, frontOfCounter, 4, spawnOut));
+        foreach (var env in spawnOut.Where(e => e.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(env.Packet, nowSec: 1.0);
+
+        Assert.NotEmpty(hud.UnlockedWaystones);
+        Assert.NotEmpty(hud.WorldBanners);
+
+        // Clique na bancada, no NPC ou no tile visual da cabeça (NpcY - 1) deve localizar a loja!
+        Assert.Equal(stall.NpcId, WorldZonesAndTradeLayout.FindStallAtTile(stall.NpcPosition)?.NpcId);
+        Assert.Equal(stall.NpcId, WorldZonesAndTradeLayout.FindStallAtTile(stall.CounterTiles[0])?.NpcId);
+        Assert.Equal(stall.NpcId, WorldZonesAndTradeLayout.FindStallAtTile(new TileCoord(stall.NpcPosition.X, stall.NpcPosition.Y - 1, 0))?.NpcId);
+
+        // Abrir loja no servidor -> envia NpcShopCatalogSyncPacket ao cliente
+        world.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket(stall.NpcId, ActionKind: 0, string.Empty, 0));
+        var openOut = world.StepSingleTick();
+        foreach (var env in openOut.Where(e => e.TargetEntityId == hero.EntityId))
+            hud.ApplyServerPacket(env.Packet, nowSec: 2.0);
+
+        Assert.NotNull(hud.ActiveNpcShop);
+        Assert.Equal(stall.NpcId, hud.ActiveNpcShop!.NpcId);
+        Assert.NotEmpty(hud.ActiveNpcShop.Offers);
+
+        // Regressão crítica: UpdateOutsideSkillHover(null) a cada frame JAMAIS pode fechar a loja ou limpar Waystones/Placas!
+        hud.UpdateOutsideSkillHover(null, nowSec: 2.1);
+        Assert.NotNull(hud.ActiveNpcShop);
+        Assert.NotEmpty(hud.UnlockedWaystones);
+        Assert.NotEmpty(hud.WorldBanners);
+
+        // Comprar item na loja -> reduz ouro e adiciona item na mochila
+        var firstOffer = hud.ActiveNpcShop.Offers[0];
+        var goldBefore = hero.Gold;
+        world.EnqueueIntent(hero.EntityId, new NpcShopActionIntentPacket(stall.NpcId, ActionKind: 1, firstOffer.ItemTemplateId, Quantity: 1));
+        world.StepSingleTick();
+        Assert.True(hero.Gold < goldBefore);
+        Assert.Contains(hero.CarriedItems, i => i.TemplateId == firstOffer.ItemTemplateId);
+    }
+
+    [Fact]
+    public void TibiaMultiplicativeLightmap_DaylightPureWhite_CaveSmoothNaturalLightNoYellowWash()
+    {
+        const int tilesW = 12;
+        const int tilesH = 12;
+        var texW = tilesW * Slopia.Client.Graphics.TibiaLightmapRenderer.SubSamplesPerTile;
+        var texH = tilesH * Slopia.Client.Graphics.TibiaLightmapRenderer.SubSamplesPerTile;
+        var buf = new Microsoft.Xna.Framework.Color[texW * texH];
+
+        // 1. Superfície de dia (Z=0, 12h): 100% branco (255,255,255) sem escurecimento
+        Slopia.Client.Graphics.TibiaLightmapRenderer.FillLightmapPixels(buf, 0, 0, tilesW, tilesH, floorZ: 0, dayHour0To24: 12.0, []);
+        Assert.All(buf, c => { Assert.Equal(255, c.R); Assert.Equal(255, c.G); Assert.Equal(255, c.B); });
+
+        // 2. Caverna (Z=-2) com luz pessoal neutra em (3.5, 3.5) e Waystone ciano em (9.5, 9.5)
+        var lights = new List<Slopia.Client.Graphics.TibiaWorldLightSource>
+        {
+            new(3.5f, 3.5f, 4.5f, 1.00f, 0.99f, 0.96f, 0.88f),
+            new(9.5f, 9.5f, 5.0f, 0.76f, 0.96f, 1.00f, 0.94f)
+        };
+        Slopia.Client.Graphics.TibiaLightmapRenderer.FillLightmapPixels(buf, 0, 0, tilesW, tilesH, floorZ: -2, dayHour0To24: 12.0, lights);
+
+        // Centro do jogador (px=7, py=7 => wx=3.75, wy=3.75): brilhante e neutro (cores originais preservadas, sem névoa amarela!)
+        var playerCenter = buf[(7 * texW) + 7];
+        Assert.True(playerCenter.R >= 210 && playerCenter.G >= 208 && playerCenter.B >= 202,
+            $"Luz pessoal no centro deve ser clara e natural (foi RGB={playerCenter.R},{playerCenter.G},{playerCenter.B}).");
+        Assert.True(Math.Abs(playerCenter.R - playerCenter.B) <= 20, "Luz pessoal não pode tingir a cena de amarelo!");
+
+        // Canto escuro fora de qualquer fonte (px=0, py=23 => wx=0.25, wy=11.75): sombra atmosférica escura de caverna
+        var darkCorner = buf[(23 * texW) + 0];
+        Assert.True(darkCorner.R < 60 && darkCorner.G < 65 && darkCorner.B < 80,
+            $"Canto sem luz em caverna deve ficar sombrio (foi RGB={darkCorner.R},{darkCorner.G},{darkCorner.B}).");
+
+        // Decaimento radial monotônico do centro do jogador até o escuro
+        var midRing = buf[(11 * texW) + 7];
+        Assert.True(playerCenter.R > midRing.R && midRing.R > darkCorner.R);
+
+        // Centro da Waystone (px=19, py=19): matiz ciano suave (B >= G > R)
+        var wsCenter = buf[(19 * texW) + 19];
+        Assert.True(wsCenter.B > wsCenter.R && wsCenter.B >= 225,
+            $"Waystone deve emitir luz ciano luminosa (foi RGB={wsCenter.R},{wsCenter.G},{wsCenter.B}).");
+    }
+
+    [Fact]
+    public void IsaacRangedChaseAndAutoAttack_ClosesDistanceOnDiagonalOrbitalAndWallCorner()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+
+        // Campo aberto limpo 30x30 em Z=0 fora de PZ
+        for (var y = -15; y <= 15; y++)
+            for (var x = -15; x <= 15; x++)
+                world.Grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.Grass);
+
+        var isaac = new LiveActorState
+        {
+            EntityId = world.AllocateEntityId(),
+            CharacterId = "chr_isaac_chase",
+            Name = "IsaacTest",
+            Level = 40,
+            MaxHp = 5000,
+            Hp = 5000,
+            BaseAttackPower = 120,
+            Chase = ChaseMode.Chase,
+            AutoAttackRangeSqm = 6
+        };
+        isaac.UnlockedTreeSkillIds.Add("porao_lagrimas_base");
+
+        var dummy = new LiveActorState
+        {
+            EntityId = world.AllocateEntityId(),
+            CharacterId = "mon_target_diag",
+            Name = "Alvo",
+            IsMonster = true,
+            IsTrainingDummy = false,
+            Level = 10,
+            MaxHp = 50_000,
+            Hp = 50_000,
+            AggroRadiusSqm = 0, // Fica parado para testar a aproximação real do Isaac!
+            AutoAttackRangeSqm = 0
+        };
+
+        // 1. Alvo na DIAGONAL (6, 6): Chebyshev = 6, mas distância euclidiana = 8.485 > alcance real (~6.0)!
+        // Antes da correção, Isaac parava em (0,0) atirando lágrimas que morriam no ar sem nunca se aproximar!
+        Assert.True(world.TrySpawnActor(isaac, new TileCoord(0, 0, 0)));
+        Assert.True(world.TrySpawnActor(dummy, new TileCoord(6, 6, 0)));
+        world.EnqueueIntent(isaac.EntityId, new SetTargetIntentPacket(dummy.EntityId));
+
+        for (var t = 0; t < 40; t++)
+            world.StepSingleTick();
+
+        var posAfterDiag = world.GetActorPosition(isaac.EntityId)!.Value;
+        var euclidAfterDiag = MathF.Sqrt(MathF.Pow(6 - posAfterDiag.X, 2) + MathF.Pow(6 - posAfterDiag.Y, 2));
+        Assert.True(posAfterDiag != new TileCoord(0, 0, 0), "Isaac em Chase deve se aproximar de alvo diagonal fora do alcance euclidiano!");
+        Assert.True(euclidAfterDiag <= 6.05f, $"Isaac deveria ter fechado distância euclidiana <= 6.05 (ficou em {euclidAfterDiag:F2}).");
+        Assert.True(dummy.Hp < dummy.MaxHp, "Após fechar distância, os projéteis físicos do Isaac devem atingir o alvo!");
+
+        // 2. Com Tiny Planet (lágrimas orbitais de raio ~3 SQMs): Isaac deve se aproximar ainda mais (<= 3.05 SQMs)!
+        var tinyPlanet = content.PoraoRelicCatalog.FirstOrDefault(r => r.OrbitalTears);
+        if (tinyPlanet is not null)
+        {
+            isaac.PoraoRelics.Add(new PoraoRelicSlotEntry(tinyPlanet.Id, 0));
+            for (var t = 0; t < 35; t++)
+                world.StepSingleTick();
+
+            var posOrbital = world.GetActorPosition(isaac.EntityId)!.Value;
+            var euclidOrbital = MathF.Sqrt(MathF.Pow(6 - posOrbital.X, 2) + MathF.Pow(6 - posOrbital.Y, 2));
+            Assert.True(euclidOrbital <= 3.05f, $"Com lágrimas orbitais (Tiny Planet), Isaac deve aproximar para <= 3.05 SQMs (ficou em {euclidOrbital:F2}).");
+        }
+    }
+
+    [Fact]
+    public void DungeonsV2_AllLevelCoverage_MassiveMultiFloorSize_Density_MiniBosses_AndDepthDifficulty()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+        var seed = GlobalWorldNoiseField.ParseOrHashSeed("dungeons-v2-epic-scale");
+
+        var reg0 = world.EnableInfiniteWorldV3(seed);
+        var reg1 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(1, 0));
+        var reg1Diag = world.EnsureMacroRegionLoaded(new MacroRegionCoord(1, 1));
+        var reg2 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(2, 0));
+        var reg3 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(3, 0));
+        var reg5 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(5, 0));
+
+        // 1. Cobertura de Dungeons para TODOS os níveis (2 dungeons em TODA Macro-Região, inclusive Capital!)
+        Assert.Equal(2, reg0.Dungeons.Count);
+        Assert.InRange(reg0.Dungeons[0].RecommendedLevel, 5, 10);   // Dungeon Iniciante (Nv. 7)
+        Assert.InRange(reg0.Dungeons[1].RecommendedLevel, 18, 25);  // Dungeon Transição (Nv. 22)
+
+        Assert.Equal(2, reg1.Dungeons.Count);
+        Assert.InRange(reg1.Dungeons[0].RecommendedLevel, 28, 45);
+        Assert.InRange(reg1.Dungeons[1].RecommendedLevel, 55, 75);
+
+        Assert.Equal(2, reg1Diag.Dungeons.Count);
+        Assert.True(reg1Diag.Dungeons[0].RecommendedLevel > reg1.Dungeons[0].RecommendedLevel);
+
+        Assert.Equal(2, reg2.Dungeons.Count);
+        Assert.InRange(reg2.Dungeons[0].RecommendedLevel, 80, 115);
+        Assert.InRange(reg2.Dungeons[1].RecommendedLevel, 130, 165);
+
+        Assert.Equal(2, reg3.Dungeons.Count);
+        Assert.True(reg3.Dungeons[1].RecommendedLevel >= 240);
+
+        Assert.Equal(2, reg5.Dungeons.Count);
+        Assert.True(reg5.Dungeons[1].RecommendedLevel >= 600);
+
+        // 2. Tamanho, Profundidade (3..6 andares até Z=-6), Densidade (85..250+ inimigos), Baús & Mini-Bosses
+        var beginnerDng = reg0.Dungeons[0];
+        Assert.Equal(3, beginnerDng.FloorCount);
+        Assert.True(beginnerDng.Spawns.Count >= 80, $"Dungeon iniciante deve ter >= 80 inimigos (teve {beginnerDng.Spawns.Count}).");
+        Assert.True(beginnerDng.GuardedChests.Count >= 6, $"Dungeon iniciante deve ter >= 6 baús protegidos (teve {beginnerDng.GuardedChests.Count}).");
+        Assert.True(beginnerDng.Spawns.Count(s => s.IsDungeonMiniBoss) >= 1, "Dungeon iniciante deve ter pelo menos 1 Mini-Boss de andar (Z=-2).");
+        Assert.Equal(1, beginnerDng.Spawns.Count(s => s.IsDungeonFinalBoss));
+
+        var endgameDng = reg2.Dungeons[1]; // Nv. 142 -> 6 andares (Z = -1 .. -6)!
+        Assert.Equal(6, endgameDng.FloorCount);
+        Assert.Equal((sbyte)-6, endgameDng.FinalBossTile.Z);
+        Assert.True(endgameDng.Spawns.Count >= 180, $"Dungeon endgame deve ter >= 180 inimigos (teve {endgameDng.Spawns.Count}).");
+        Assert.True(endgameDng.GuardedChests.Count >= 12, $"Dungeon endgame deve ter >= 12 baús (teve {endgameDng.GuardedChests.Count}).");
+        Assert.True(endgameDng.Spawns.Count(s => s.IsDungeonMiniBoss) >= 2, "Dungeon endgame (6 andares) deve ter >= 2 Mini-Bosses (Z=-2 e Z=-4).");
+
+        // 3. Dificuldade Real de Masmorra: Monstros de Dungeon > Monstros de Hunt do mesmo nível, + profundidade + Mini-Boss/Final Boss!
+        var actors = world.GetActorsSnapshot();
+        var dngF1Normal = actors.First(a => a.OwningDungeonId == beginnerDng.DungeonId && a.DungeonFloorDepth == 1 && !a.IsElite && !a.IsDungeonMiniBoss && !a.IsDungeonFinalBoss);
+        var dngF2Normal = actors.First(a => a.OwningDungeonId == beginnerDng.DungeonId && a.DungeonFloorDepth == 2 && !a.IsElite && !a.IsDungeonMiniBoss && !a.IsDungeonFinalBoss);
+        var dngMiniBoss = actors.First(a => a.OwningDungeonId == beginnerDng.DungeonId && a.IsDungeonMiniBoss);
+        var dngFinalBoss = actors.Single(a => a.OwningDungeonId == beginnerDng.DungeonId && a.IsDungeonFinalBoss);
+
+        // Compara diretamente com um monstro de hunt de nível equivalente ou superior
+        var huntNormal = actors.First(a => !string.IsNullOrEmpty(a.OwningHuntId) && a.OwningRegionKey == "0,0" && !a.IsBoss && !a.IsElite && a.Level >= dngF1Normal.Level);
+        Assert.True(dngF1Normal.BaseAttackPower > huntNormal.BaseAttackPower || dngF1Normal.BaseDefense > huntNormal.BaseDefense,
+            $"Monstro de dungeon (Atk={dngF1Normal.BaseAttackPower}, Def={dngF1Normal.BaseDefense}) deve ser mais forte que hunt normal (Atk={huntNormal.BaseAttackPower}, Def={huntNormal.BaseDefense}).");
+        Assert.True(dngF2Normal.BaseAttackPower > dngF1Normal.BaseAttackPower,
+            "Andar mais fundo (Z=-2) deve escalar dificuldade acima do Z=-1.");
+        Assert.True(dngMiniBoss.MaxHp > dngF2Normal.MaxHp * 2 && !string.IsNullOrWhiteSpace(dngMiniBoss.TelegraphSkillId),
+            "Mini-Boss deve ter muito mais HP e telegraph espacial configurado.");
+        Assert.True(dngFinalBoss.MaxHp > dngMiniBoss.MaxHp && !string.IsNullOrWhiteSpace(dngFinalBoss.TelegraphSkillId),
+            "Boss Final deve ter HP superior ao Mini-Boss e telegraph espacial configurado.");
+    }
+
+    [Fact]
+    public void DungeonsV2_FinalBossEnragePhase2Below45PercentHp_AndSignalizedFloorTrapsCycle()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+        var reg0 = world.EnableInfiniteWorldV3(GlobalWorldNoiseField.ParseOrHashSeed("dungeons-v2-enrage-traps"));
+        var dng = reg0.Dungeons[0];
+
+        var boss = world.GetActorsSnapshot().Single(a => a.OwningDungeonId == dng.DungeonId && a.IsDungeonFinalBoss);
+        var bossPos = world.GetActorPosition(boss.EntityId)!.Value;
+
+        var hero = new LiveActorState
+        {
+            EntityId = world.AllocateEntityId(),
+            CharacterId = "chr_enrage_tester",
+            Name = "Tester",
+            Level = 40,
+            MaxHp = 2_000,
+            Hp = 2_000
+        };
+        var heroSpawn = StarterRegionMapBuilder.FindFreeSpawnNear(world.Grid, new TileCoord(bossPos.X, bossPos.Y + 4, bossPos.Z));
+        Assert.True(world.TrySpawnActor(hero, heroSpawn));
+
+        // 1. Acima de 45% HP (60%): ainda NÃO entra em Enrage!
+        var baseAtkBefore = boss.BaseAttackPower;
+        var baseIntervalBefore = boss.AutoAttackIntervalTicks;
+        boss.Hp = (int)(boss.MaxHp * 0.60);
+        for (var i = 0; i < 10; i++) world.StepSingleTick();
+        Assert.False(boss.HasTriggeredDungeonEnrage);
+        Assert.Equal(0, world.GetActorsSnapshot().Count(a => a.IsTemporaryReinforcement && a.OwningDungeonId == dng.DungeonId));
+
+        // 2. Abaixo de 45% HP (40%): dispara Fase 2 (Enrage) 1 única vez + acelera ataques + invoca 2 reforços de Elite!
+        boss.Hp = (int)(boss.MaxHp * 0.40);
+        var sawEnrageLog = false;
+        for (var i = 0; i < 10; i++)
+        {
+            var tickOut = world.StepSingleTick();
+            if (tickOut.Any(e => e.Packet is SystemLogMessagePacket log && log.Message.Contains("FURIA")))
+                sawEnrageLog = true;
+        }
+        Assert.True(boss.HasTriggeredDungeonEnrage);
+        Assert.True(sawEnrageLog, "Enrage do Boss Final deve anunciar FURIA na arena.");
+        Assert.True(boss.BaseAttackPower > baseAtkBefore, "Enrage deve aumentar poder de ataque do Boss.");
+        Assert.True(boss.AutoAttackIntervalTicks <= baseIntervalBefore, "Enrage deve acelerar velocidade de ataque do Boss.");
+        Assert.Equal(2, world.GetActorsSnapshot().Count(a => a.IsTemporaryReinforcement && a.OwningDungeonId == dng.DungeonId));
+
+        // Avançar mais ticks NÃO dispara um segundo Enrage!
+        for (var i = 0; i < 20; i++) world.StepSingleTick();
+        Assert.Equal(2, world.GetActorsSnapshot().Count(a => a.IsTemporaryReinforcement && a.OwningDungeonId == dng.DungeonId));
+
+        // 3. Armadilhas Sinalizadas Ativas em WorldGen v3 (Opção 2.A): localiza armadilha real no Z=-1 da dungeon!
+        TileCoord? foundTrap = null;
+        for (var y = dng.EntranceTile.Y - 75; y <= dng.EntranceTile.Y + 75 && foundTrap is null; y++)
+        {
+            for (var x = dng.EntranceTile.X - 75; x <= dng.EntranceTile.X + 75; x++)
+            {
+                var c = new TileCoord(x, y, -1);
+                if (world.Grid.TryGetRichCell(c, out var cell) &&
+                    cell.Prop is TilePropKind.SpikeTrapAnimated or TilePropKind.FireVentTrapAnimated)
+                {
+                    foundTrap = c;
+                    break;
+                }
+            }
+        }
+        Assert.NotNull(foundTrap);
+
+        // Teleporta o herói sobre a armadilha e avança até o próximo ciclo ativo (<= 80 ticks = 4s)
+        hero.Hp = hero.MaxHp;
+        Assert.True(world.Grid.TryTeleportEntity(hero.EntityId, foundTrap!.Value));
+        var sawTrapHit = false;
+        for (var i = 0; i < 85 && !sawTrapHit; i++)
+        {
+            var tickOut = world.StepSingleTick();
+            if (tickOut.Any(e => e.TargetEntityId == hero.EntityId && e.Packet is SystemLogMessagePacket log && log.Message.Contains("ARMADILHA")))
+                sawTrapHit = true;
+        }
+        Assert.True(sawTrapHit, "Armadilha sinalizada da dungeon deve ativar no ciclo e causar dano proporcional em WorldGen v3!");
+        Assert.True(hero.Hp < hero.MaxHp && hero.Hp > 0);
     }
 }

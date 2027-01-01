@@ -19,8 +19,13 @@ public sealed partial class LiveActorState
     public HuntRewardFocusKind? OwningHuntFocus { get; set; }
     public string? GuardedChestId { get; set; }
     public string? OwningDungeonId { get; set; }
+    public int DungeonFloorDepth { get; set; }
     public bool IsHuntOneHourBoss { get; set; }
+    public bool IsDungeonMiniBoss { get; set; }
     public bool IsDungeonFinalBoss { get; set; }
+    public bool IsElite { get; set; }
+    public bool HasTriggeredDungeonEnrage { get; set; }
+    public bool IsTemporaryReinforcement { get; set; }
 }
 
 public sealed partial class AuthoritativeWorldLoop
@@ -181,27 +186,77 @@ public sealed partial class AuthoritativeWorldLoop
         InfiniteMonsterSpawnSpec sp,
         string regionKey,
         List<OutboundEnvelope>? outbox,
-        bool isHuntOneHourBoss)
+        bool isHuntOneHourBoss,
+        bool isTemporaryReinforcement = false,
+        ulong initialLockedTargetEntityId = 0)
     {
         var content = _contentStore.Current;
+        var rules = content.WorldGenV3;
         if (!content.Monsters.TryGetValue(sp.MonsterTemplateId, out var tmpl))
             return false;
 
         var targetLv = Math.Max(1, sp.TargetLevel);
-        var isAnyBoss = isHuntOneHourBoss || sp.IsDungeonFinalBoss || tmpl.IsBoss;
+        var isDungeonMob = !string.IsNullOrEmpty(sp.OwningDungeonId);
+        var isAnyBoss = isHuntOneHourBoss || sp.IsDungeonFinalBoss || sp.IsDungeonMiniBoss || tmpl.IsBoss;
         var baseLv = Math.Max(1, tmpl.Level);
         var scaleRatio = targetLv / (double)baseLv;
 
-        // Curva suave de HP/Ataque/Defesa para suportar nível infinito com combate justo e progressivo
+        // Curva suave de HP/Ataque/Defesa + multiplicadores exclusivos de Dungeon (Dungeons v2!)
         var hpScale = Math.Pow(scaleRatio, 1.14);
-        var bossHpMult = isHuntOneHourBoss ? 3.8 : (sp.IsDungeonFinalBoss ? 4.5 : (sp.IsElite ? 1.45 : 1.0));
-        var bossAtkMult = isHuntOneHourBoss ? 1.55 : (sp.IsDungeonFinalBoss ? 1.65 : (sp.IsElite ? 1.20 : 1.0));
-        var maxHp = (int)Math.Clamp(Math.Round(tmpl.MaxHp * hpScale * bossHpMult), 45, 500_000_000);
-        var atk = (int)Math.Clamp(Math.Round((12.0 + (targetLv * 3.15)) * bossAtkMult), 8, 5_000_000);
-        var def = (int)Math.Clamp(Math.Round((2.0 + (targetLv * 1.10)) * (isAnyBoss ? 1.35 : 1.0)), 2, 2_000_000);
+        var depthIndex = isDungeonMob ? Math.Max(0, sp.DungeonFloorDepth - 1) : 0;
+        var depthHpMult = 1.0 + (depthIndex * rules.DungeonDepthScalingPerFloor);
+        var depthCombatMult = 1.0 + (depthIndex * (rules.DungeonDepthScalingPerFloor * 0.50));
+
+        double tierHpMult, tierAtkMult, tierDefMult;
+        if (sp.IsDungeonFinalBoss)
+        {
+            tierHpMult = rules.DungeonFinalBossHpMultiplier * depthHpMult;
+            tierAtkMult = rules.DungeonFinalBossAttackMultiplier * depthCombatMult;
+            tierDefMult = rules.DungeonFinalBossDefenseMultiplier * depthCombatMult;
+        }
+        else if (sp.IsDungeonMiniBoss)
+        {
+            tierHpMult = rules.DungeonMiniBossHpMultiplier * depthHpMult;
+            tierAtkMult = rules.DungeonMiniBossAttackMultiplier * depthCombatMult;
+            tierDefMult = rules.DungeonMiniBossDefenseMultiplier * depthCombatMult;
+        }
+        else if (isHuntOneHourBoss)
+        {
+            tierHpMult = 3.80;
+            tierAtkMult = 1.55;
+            tierDefMult = 1.35;
+        }
+        else if (isDungeonMob && sp.IsElite)
+        {
+            tierHpMult = rules.DungeonEliteHpMultiplier * depthHpMult;
+            tierAtkMult = rules.DungeonEliteAttackMultiplier * depthCombatMult;
+            tierDefMult = rules.DungeonEliteDefenseMultiplier * depthCombatMult;
+        }
+        else if (isDungeonMob)
+        {
+            tierHpMult = rules.DungeonMonsterHpMultiplier * depthHpMult;
+            tierAtkMult = rules.DungeonMonsterAttackMultiplier * depthCombatMult;
+            tierDefMult = rules.DungeonMonsterDefenseMultiplier * depthCombatMult;
+        }
+        else if (sp.IsElite)
+        {
+            tierHpMult = 1.45;
+            tierAtkMult = 1.20;
+            tierDefMult = 1.15;
+        }
+        else
+        {
+            tierHpMult = 1.0;
+            tierAtkMult = 1.0;
+            tierDefMult = 1.0;
+        }
+
+        var maxHp = (int)Math.Clamp(Math.Round(tmpl.MaxHp * hpScale * tierHpMult), 45, 500_000_000);
+        var atk = (int)Math.Clamp(Math.Round((12.0 + (targetLv * 3.15)) * tierAtkMult), 8, 5_000_000);
+        var def = (int)Math.Clamp(Math.Round((2.0 + (targetLv * 1.10)) * tierDefMult), 2, 2_000_000);
 
         var baseName = content.Glossary.Resolve(tmpl.NameKey);
-        var rankPrefix = ResolveMonsterRankPrefix(targetLv, isHuntOneHourBoss, sp.IsDungeonFinalBoss, sp.IsElite);
+        var rankPrefix = ResolveMonsterRankPrefix(targetLv, isHuntOneHourBoss, sp.IsDungeonFinalBoss, sp.IsDungeonMiniBoss, sp.IsElite, isDungeonMob);
         var displayName = string.IsNullOrEmpty(rankPrefix)
             ? $"{baseName} [Nv.{targetLv}]"
             : $"{rankPrefix} {baseName} [Nv.{targetLv}]";
@@ -210,6 +265,23 @@ public sealed partial class AuthoritativeWorldLoop
         var stepTicks = SimClock.MsToTicks(tmpl.StepDurationMs);
         var atkTicks = SimClock.MsToTicks(tmpl.AttackIntervalMs);
 
+        var teleSkillId = tmpl.TelegraphSkillId;
+        var teleLeadTicks = tmpl.TelegraphLeadMs > 0 ? SimClock.MsToTicks(tmpl.TelegraphLeadMs) : (ushort)0;
+        if ((sp.IsDungeonFinalBoss || sp.IsDungeonMiniBoss) && string.IsNullOrWhiteSpace(teleSkillId) &&
+            content.Skills.ContainsKey("lunar_crescent_beam"))
+        {
+            teleSkillId = "lunar_crescent_beam";
+            teleLeadTicks = SimClock.MsToTicks(1300);
+        }
+
+        byte footW = sp.IsDungeonFinalBoss
+            ? Math.Max((byte)2, tmpl.FootprintW)
+            : (sp.IsDungeonMiniBoss ? (byte)2 : (isHuntOneHourBoss ? Math.Max((byte)1, tmpl.FootprintW) : (byte)1));
+        byte footH = sp.IsDungeonFinalBoss
+            ? Math.Max((byte)2, tmpl.FootprintH)
+            : (sp.IsDungeonMiniBoss ? (byte)2 : (isHuntOneHourBoss ? Math.Max((byte)1, tmpl.FootprintH) : (byte)1));
+
+        var spawnTile = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, sp.Position, footW, footH);
         var mon = new LiveActorState
         {
             EntityId = id,
@@ -222,17 +294,22 @@ public sealed partial class AuthoritativeWorldLoop
             OwningRegionKey = regionKey,
             GuardedChestId = sp.GuardedChestId,
             OwningDungeonId = sp.OwningDungeonId,
+            DungeonFloorDepth = sp.DungeonFloorDepth,
             IsHuntOneHourBoss = isHuntOneHourBoss,
+            IsDungeonMiniBoss = sp.IsDungeonMiniBoss,
             IsDungeonFinalBoss = sp.IsDungeonFinalBoss,
+            IsElite = sp.IsElite,
+            IsTemporaryReinforcement = isTemporaryReinforcement,
+            LockedTargetEntityId = initialLockedTargetEntityId,
             CalibratedRespawnTicks = (ulong)Math.Max(200, sp.RespawnTicks),
-            LeashRadiusSqm = Math.Max(8, tmpl.LeashRadiusSqm),
-            TelegraphLeadTicks = tmpl.TelegraphLeadMs > 0 ? SimClock.MsToTicks(tmpl.TelegraphLeadMs) : (ushort)0,
-            TelegraphSkillId = tmpl.TelegraphSkillId,
+            LeashRadiusSqm = isDungeonMob ? Math.Max(14, tmpl.LeashRadiusSqm) : Math.Max(8, tmpl.LeashRadiusSqm),
+            TelegraphLeadTicks = teleLeadTicks,
+            TelegraphSkillId = teleSkillId,
             MonsterTemplateId = tmpl.Id,
-            HomeSpawn = sp.Position,
+            HomeSpawn = spawnTile,
             OutfitId = tmpl.SpriteOutfitId,
-            FootprintW = isAnyBoss ? Math.Max((byte)1, tmpl.FootprintW) : (byte)1,
-            FootprintH = isAnyBoss ? Math.Max((byte)1, tmpl.FootprintH) : (byte)1,
+            FootprintW = footW,
+            FootprintH = footH,
             Level = targetLv,
             Hp = maxHp,
             MaxHp = maxHp,
@@ -241,10 +318,10 @@ public sealed partial class AuthoritativeWorldLoop
             AutoAttackRangeSqm = Math.Max(1, tmpl.PreferredRangeSqm),
             AutoAttackIntervalTicks = atkTicks,
             PreferredAiRangeSqm = Math.Max(1, tmpl.PreferredRangeSqm),
-            AggroRadiusSqm = Math.Max(6, tmpl.AggroRadiusSqm)
+            AggroRadiusSqm = isDungeonMob ? Math.Max(8, tmpl.AggroRadiusSqm) : Math.Max(6, tmpl.AggroRadiusSqm)
         };
 
-        if (!TrySpawnActor(mon, sp.Position, stepTicks, outbox))
+        if (!TrySpawnActor(mon, spawnTile, stepTicks, outbox))
             return false;
 
         if (isHuntOneHourBoss && !string.IsNullOrEmpty(sp.OwningHuntId))
@@ -253,11 +330,18 @@ public sealed partial class AuthoritativeWorldLoop
         return true;
     }
 
-    private static string ResolveMonsterRankPrefix(int level, bool isHuntBoss, bool isDungeonBoss, bool isElite)
+    private static string ResolveMonsterRankPrefix(
+        int level,
+        bool isHuntBoss,
+        bool isDungeonBoss,
+        bool isDungeonMiniBoss,
+        bool isElite,
+        bool isDungeonMob)
     {
         if (isDungeonBoss) return "[BOSS DUNGEON]";
+        if (isDungeonMiniBoss) return "[MINI-BOSS]";
         if (isHuntBoss) return "[BOSS]";
-        if (isElite) return "Guardiao";
+        if (isElite) return isDungeonMob ? "[ELITE]" : "Guardiao";
         return level switch
         {
             <= 8 => string.Empty,
@@ -334,12 +418,16 @@ public sealed partial class AuthoritativeWorldLoop
                     EmitWorldLandmarksSyncLocked(actor, pos, outbox);
                 }
             }
+
+            // Fase 2 (Enrage < 45% HP) de Bosses Finais de Dungeon (verificado a cada 0.25s!)
+            StepInfiniteDungeonBossEnrageLocked(content, outbox);
         }
 
-        // 2. A cada 20 ticks (1.0s): Bosses das Hunts em exatamente 1 hora (3600s = 72.000 ticks)!
+        // 2. A cada 20 ticks (1.0s): Bosses das Hunts em 1h + Armadilhas Sinalizadas em Dungeons!
         if (CurrentTick % 20 == 0)
         {
             StepInfiniteHuntOneHourBossesLocked(content, outbox);
+            StepInfiniteDungeonSignalizedTrapsLocked(content, outbox);
         }
 
         // 3. A cada 200 ticks (10.0s): Descarrega Macro-Regiões ociosas (> 180s sem jogadores) liberando memória!
@@ -497,11 +585,30 @@ public sealed partial class AuthoritativeWorldLoop
         if (goldDrop < minScaledGold)
             goldDrop = minScaledGold + _rng.NextInt(0, Math.Max(4, victim.Level * 2));
 
-        // Bônus de Boss 1h / Boss Final de Dungeon
+        // Bônus exclusivo de Masmorra (+45% XP / +60% Ouro compensando a maior dificuldade!)
+        if (!string.IsNullOrEmpty(victim.OwningDungeonId))
+        {
+            xpGain = (int)Math.Round(xpGain * rules.DungeonXpBonusMultiplier);
+            goldDrop = (int)Math.Round(goldDrop * rules.DungeonGoldBonusMultiplier);
+        }
+
+        // Bônus de Boss 1h / Boss Final de Dungeon / Mini-Boss de Andar
         if (victim.IsHuntOneHourBoss || victim.IsDungeonFinalBoss)
         {
             xpGain = (int)Math.Round(xpGain * 3.5);
             goldDrop = (int)Math.Round(goldDrop * 4.0);
+        }
+        else if (victim.IsDungeonMiniBoss)
+        {
+            xpGain = (int)Math.Round(xpGain * 2.2);
+            goldDrop = (int)Math.Round(goldDrop * 2.5);
+            var luckMb = xpOwner is not null ? GetEffectiveLuckBonus(xpOwner) : 0.0;
+            var mbEquip = RollEquipmentForLevelLocked(content, victim.Level, minRarity: ItemRarity.Rare, allowBossExclusive: false, luckMb);
+            if (mbEquip is not null)
+                itemsDrop.Add(mbEquip);
+
+            BroadcastToAoiPlayers(deathPos, new SystemLogMessagePacket(
+                1, $"[MINI-BOSS DERROTADO] {victim.Name} foi vencido! O caminho para o andar inferior e o bau do guarda foram liberados!"), outbox);
         }
 
         // 2. Multiplicadores de Especialização da Hunt (Opção A: XP / Ouro / Loot, raro foco duplo!)
@@ -698,7 +805,7 @@ public sealed partial class AuthoritativeWorldLoop
                 }
 
                 var msg = chest.IsBossChest
-                    ? "Bau Supremo trancado! Derrote o Boss Final da dungeon primeiro para abri-lo."
+                    ? $"Bau Supremo trancado! Derrote o Boss Final e sua escolta ({aliveGuardians} restante(s)) para abri-lo."
                     : $"Bau protegido! Derrote os {aliveGuardians} guardiao(oes) restantes ao redor para abri-lo.";
                 outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(2, msg)));
                 return true;
@@ -989,7 +1096,7 @@ public sealed partial class AuthoritativeWorldLoop
                     Kind: 3,
                     d.EntranceTile,
                     $"[DUNGEON Nv.{d.RecommendedLevel}] {d.Title}",
-                    $"{d.FloorCount} andares | Baus Protegidos + Boss Final",
+                    $"{d.FloorCount} andares | Mini-Bosses + Baus + Boss Final",
                     "#D580FF"));
             }
         }
@@ -1028,5 +1135,102 @@ public sealed partial class AuthoritativeWorldLoop
             ? $"[MUNDO] Seed={InfiniteWorldSeed} | Regiao ({rx},{ry}) '{reg.City.Name}' | Bioma={reg.DominantBiome} | Nv.{reg.LevelMin}-{reg.LevelMax} | Waystones={actor.UnlockedWaystones.Count}"
             : $"[MUNDO] Seed={InfiniteWorldSeed} | Pos=({pos.X},{pos.Y},{pos.Z}) | Waystones={actor.UnlockedWaystones.Count}";
         outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, info)));
+    }
+
+    private void StepInfiniteDungeonBossEnrageLocked(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        List<LiveActorState>? enragingBosses = null;
+        foreach (var actor in _actors.Values)
+        {
+            if (actor.IsDungeonFinalBoss &&
+                !actor.HasTriggeredDungeonEnrage &&
+                actor.Hp > 0 &&
+                actor.MaxHp > 0 &&
+                (long)actor.Hp * 100L < (long)actor.MaxHp * 45L)
+            {
+                enragingBosses ??= [];
+                enragingBosses.Add(actor);
+            }
+        }
+
+        if (enragingBosses is null)
+            return;
+
+        // Template confiável para os 2 reforços de Elite da Fase 2
+        var fallbackReinforcementTemplate = content.Monsters.ContainsKey("ruin_sentinel")
+            ? "ruin_sentinel"
+            : content.Monsters.Values.First(m => !m.IsBoss).Id;
+
+        foreach (var boss in enragingBosses)
+        {
+            boss.HasTriggeredDungeonEnrage = true;
+            boss.AutoAttackIntervalTicks = (ushort)Math.Max(6, (int)Math.Round(boss.AutoAttackIntervalTicks * 0.78));
+            boss.BaseAttackPower = (int)Math.Clamp(Math.Round(boss.BaseAttackPower * 1.18), 10, 5_000_000);
+
+            var bossPos = _grid.GetEntity(boss.EntityId)?.Position ?? boss.HomeSpawn;
+            BroadcastToAoiPlayers(bossPos, new SystemLogMessagePacket(
+                2, $"[BOSS DUNGEON] {boss.Name} entrou em FURIA (<45% HP)! Ataques acelerados e 2 reforcos de Elite surgiram!"), outbox);
+
+            BroadcastToAoiPlayers(bossPos, new TileEffectVfxPacket(
+                "dungeon_boss_enrage",
+                new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#FF1744", "#FF9100", "#FFF59D", 99123, FrameCount: 6, Scale: 1.75f),
+                DurationTicks: 24,
+                [bossPos]), outbox);
+
+            // Invoca 2 reforços temporários de Elite (não vão para _pendingRespawns ao morrer)
+            TileCoord[] reinforceOffsets = [new(bossPos.X - 3, bossPos.Y + 1, bossPos.Z), new(bossPos.X + 3, bossPos.Y + 1, bossPos.Z)];
+            for (var ri = 0; ri < reinforceOffsets.Length; ri++)
+            {
+                var rSpec = new InfiniteMonsterSpawnSpec(
+                    $"enrage_{boss.EntityId}_{ri + 1}",
+                    fallbackReinforcementTemplate,
+                    Math.Max(1, boss.Level - 2),
+                    reinforceOffsets[ri],
+                    RespawnTicks: 999_999,
+                    OwningDungeonId: boss.OwningDungeonId,
+                    IsElite: true,
+                    DungeonFloorDepth: Math.Max(1, boss.DungeonFloorDepth));
+                SpawnScaledInfiniteMonsterLocked(
+                    rSpec,
+                    boss.OwningRegionKey ?? "0,0",
+                    outbox,
+                    isHuntOneHourBoss: false,
+                    isTemporaryReinforcement: true,
+                    initialLockedTargetEntityId: boss.LockedTargetEntityId);
+            }
+        }
+    }
+
+    private void StepInfiniteDungeonSignalizedTrapsLocked(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
+    {
+        var rules = content.WorldGenV3;
+        if (!rules.DungeonTrapsEnabled)
+            return;
+
+        // Ciclo previsível: 2s ativa (ticks 0..39), 2s dormente (ticks 40..79), permitindo cruzar no tempo certo ou contornar!
+        var isTrapCycleActive = ((CurrentTick / 40UL) % 2UL) == 0UL;
+        if (!isTrapCycleActive)
+            return;
+
+        var dmgFrac = Math.Clamp(rules.DungeonTrapDamageFraction, 0.05, 0.25);
+        foreach (var player in _actors.Values)
+        {
+            if (!IsHumanPlayer(player) || player.Hp <= 1)
+                continue;
+            if (_grid.GetEntity(player.EntityId) is not { } body)
+                continue;
+
+            var cell = _grid.GetRichCell(body.Position);
+            if (cell.Prop is not (TilePropKind.SpikeTrapAnimated or TilePropKind.FireVentTrapAnimated))
+                continue;
+
+            var trapDmg = Math.Clamp((int)Math.Round(player.MaxHp * dmgFrac), 6, Math.Max(6, player.Hp - 1));
+            player.Hp -= trapDmg;
+            BroadcastToAoiPlayers(body.Position,
+                new CombatHitEventPacket(0, player.EntityId, body.Position, trapDmg, IsHeal: false, IsCritical: false, 0, player.Hp, player.MaxHp), outbox);
+            outbox.Add(new OutboundEnvelope(
+                player.EntityId,
+                new SystemLogMessagePacket(2, $"[ARMADILHA] Armadilha de masmorra ativada! (-{trapDmg} HP)")));
+        }
     }
 }

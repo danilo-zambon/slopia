@@ -160,7 +160,9 @@ public sealed record ScheduledRespawn(
     string? GuardedChestId = null,
     string? OwningDungeonId = null,
     bool IsDungeonFinalBoss = false,
-    bool IsElite = false);
+    bool IsElite = false,
+    int DungeonFloorDepth = 0,
+    bool IsDungeonMiniBoss = false);
 
 public sealed record PendingBossTelegraph(
     ulong BossEntityId,
@@ -1169,12 +1171,100 @@ public sealed partial class AuthoritativeWorldLoop
             if (CurrentTick < pBody.NextStepAllowedTick)
                 continue;
 
-            var dist = pBody.Position.ChebyshevDistance2D(tBody.Position);
-            var desiredRange = Math.Max(1, player.AutoAttackRangeSqm + player.DynamicReachBonusSqm);
-            var needsLos = desiredRange > 1 && !HasEffectiveLineOfSight(player.EntityId, pBody.Position, tBody.Position);
-            if (dist > desiredRange || needsLos)
-                TryStepToward(player, tBody.Position, outbox, stopRangeSqm: desiredRange, requireLosAtStop: desiredRange > 1);
+            if (!CanBasicAttackReachFrom(player, pBody.Position, tBody.Position, out var desiredRange, out var requireLos))
+            {
+                var capturedPlayer = player;
+                var capturedTargetPos = tBody.Position;
+                TryStepToward(
+                    player,
+                    tBody.Position,
+                    outbox,
+                    stopRangeSqm: desiredRange,
+                    requireLosAtStop: requireLos,
+                    goalPredicate: candidatePos => CanBasicAttackReachFrom(capturedPlayer, candidatePos, capturedTargetPos, out _, out _));
+            }
         }
+    }
+
+    /// <summary>
+    /// Verifica se o raio contínuo sub-tile entre dois centros de tiles está livre de paredes que bloqueiam projéteis
+    /// (alinhado exatamente à colisão física de PoraoPhysicsEngine contra _grid.BlocksProjectiles).
+    /// </summary>
+    private bool HasClearContinuousProjectilePath(TileCoord from, TileCoord to)
+    {
+        if (from.Z != to.Z)
+            return false;
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var dist = MathF.Sqrt((dx * dx) + (dy * dy));
+        if (dist <= 1.25f)
+            return true;
+
+        var steps = Math.Max(2, (int)MathF.Ceiling(dist * 3.0f));
+        for (var i = 1; i < steps; i++)
+        {
+            var t = i / (float)steps;
+            var sx = (int)MathF.Round(from.X + (dx * t));
+            var sy = (int)MathF.Round(from.Y + (dy * t));
+            if ((sx == from.X && sy == from.Y) || (sx == to.X && sy == to.Y))
+                continue;
+            if (_grid.BlocksProjectiles(new TileCoord(sx, sy, from.Z)))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Fonte única de verdade para alcance e linha de tiro do ataque básico (usada por Chase E StepAutoAttacks):
+    /// garante que personagens ranged (especialmente a classe do Porão/Isaac) nunca fiquem parados fora do alcance
+    /// euclidiano real das lágrimas/bombas/facas/orbitais, nem atrás de quinas de parede ou dentro de PZ!
+    /// </summary>
+    private bool CanBasicAttackReachFrom(
+        LiveActorState attacker,
+        TileCoord fromPos,
+        TileCoord targetPos,
+        out int chaseStopRangeSqm,
+        out bool requireLos)
+    {
+        chaseStopRangeSqm = Math.Max(1, attacker.AutoAttackRangeSqm + attacker.DynamicReachBonusSqm);
+        requireLos = chaseStopRangeSqm > 1;
+
+        if (!fromPos.IsSameFloor(targetPos))
+            return false;
+
+        // Se o jogador estiver em Protection Zone e o alvo fora, precisa sair da PZ para atacar!
+        if (_grid.IsProtectionZone(fromPos) && !_grid.IsProtectionZone(targetPos))
+            return false;
+
+        if (IsHumanPlayer(attacker) && HasPoraoTearsPassive(attacker))
+        {
+            var prof = ComputePoraoSynergyProfile(attacker, _contentStore.Current);
+            var effectiveReach = ComputeEffectivePoraoReachTiles(prof) + attacker.DynamicReachBonusSqm;
+            chaseStopRangeSqm = Math.Max(1, (int)MathF.Floor(effectiveReach));
+            requireLos = !prof.Spectral;
+
+            var dx = targetPos.X - fromPos.X;
+            var dy = targetPos.Y - fromPos.Y;
+            var euclidDist = MathF.Sqrt((dx * dx) + (dy * dy));
+            if (euclidDist > effectiveReach + 0.05f)
+                return false;
+
+            if (!prof.Spectral)
+            {
+                if (!HasEffectiveLineOfSight(attacker.EntityId, fromPos, targetPos))
+                    return false;
+                if (!HasClearContinuousProjectilePath(fromPos, targetPos))
+                    return false;
+            }
+            return true;
+        }
+
+        var cheb = fromPos.ChebyshevDistance2D(targetPos);
+        if (cheb > chaseStopRangeSqm)
+            return false;
+        if (requireLos && !HasEffectiveLineOfSight(attacker.EntityId, fromPos, targetPos))
+            return false;
+        return true;
     }
 
     private bool TryStepToward(
@@ -1182,7 +1272,8 @@ public sealed partial class AuthoritativeWorldLoop
         TileCoord targetPos,
         List<OutboundEnvelope> outbox,
         int stopRangeSqm = 1,
-        bool requireLosAtStop = false)
+        bool requireLosAtStop = false,
+        Func<TileCoord, bool>? goalPredicate = null)
     {
         var body = _grid.GetEntity(actor.EntityId);
         if (body is null || !body.Position.IsSameFloor(targetPos))
@@ -1190,8 +1281,17 @@ public sealed partial class AuthoritativeWorldLoop
 
         var start = body.Position;
         var initialDist = FootprintChebyshevDistance(start, body.FootprintW, body.FootprintH, targetPos);
-        if (initialDist == 0 || (stopRangeSqm > 0 && initialDist <= stopRangeSqm && (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, start, targetPos))))
+        if (initialDist == 0)
             return false;
+        if (goalPredicate is not null)
+        {
+            if (goalPredicate(start))
+                return false;
+        }
+        else if (stopRangeSqm > 0 && initialDist <= stopRangeSqm && (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, start, targetPos)))
+        {
+            return false;
+        }
 
         // 0. Fast-path O(1) em campo aberto (sem parede na Linha de Visão): tenta o passo direto ótimo primeiro!
         // Se houver qualquer obstáculo, parede, quina, sala em U ou criatura bloqueando o passo, cai automaticamente no A* completo.
@@ -1255,7 +1355,7 @@ public sealed partial class AuthoritativeWorldLoop
         // 2. A* Determinístico limitado com custo real do Tibia (ortogonal = 10*terreno, diagonal = 20*terreno)
         var maxExpansions = IsHumanPlayer(actor) ? 260 : 64;
         var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : 16);
-        if (TryComputeBoundedAStarPath(actor, body, start, targetPos, stopRangeSqm, requireLosAtStop, maxExpansions, maxSearchRadius, actor.CachedChasePath))
+        if (TryComputeBoundedAStarPath(actor, body, start, targetPos, stopRangeSqm, requireLosAtStop, maxExpansions, maxSearchRadius, actor.CachedChasePath, goalPredicate))
         {
             actor.CachedChaseTargetPos = targetPos;
             actor.CachedChasePathComputedTick = CurrentTick;
@@ -1362,7 +1462,8 @@ public sealed partial class AuthoritativeWorldLoop
         bool requireLosAtStop,
         int maxExpansions,
         int maxSearchRadius,
-        List<TileCoord> outputSteps)
+        List<TileCoord> outputSteps,
+        Func<TileCoord, bool>? goalPredicate = null)
     {
         _astarOpen.Clear();
         _astarGScore.Clear();
@@ -1387,8 +1488,10 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var curCheb = FootprintChebyshevDistance(current, body.FootprintW, body.FootprintH, targetPos);
-            if (current != start && curCheb <= safeStop &&
-                (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, current, targetPos)))
+            var reached = goalPredicate is not null
+                ? (current != start && goalPredicate(current))
+                : (current != start && curCheb <= safeStop && (!requireLosAtStop || HasEffectiveLineOfSight(actor.EntityId, current, targetPos)));
+            if (reached)
             {
                 reachedGoal = current;
                 break;
@@ -3393,8 +3496,8 @@ public sealed partial class AuthoritativeWorldLoop
         if (body is null || !body.Position.IsSameFloor(stall.NpcPosition))
             return;
 
-        var nearNpcOrCounter = body.Position.ChebyshevDistance2D(stall.NpcPosition) <= 3 ||
-            stall.CounterTiles.Any(ct => body.Position.IsSameFloor(ct) && body.Position.ChebyshevDistance2D(ct) <= 2);
+        var nearNpcOrCounter = body.Position.ChebyshevDistance2D(stall.NpcPosition) <= 4 ||
+            stall.CounterTiles.Any(ct => body.Position.IsSameFloor(ct) && body.Position.ChebyshevDistance2D(ct) <= 3);
         if (!nearNpcOrCounter)
         {
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Chegue mais perto da bancada para negociar com este vendedor.")));
@@ -3671,11 +3774,7 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
 
             var dist = aBody.Position.ChebyshevDistance2D(tBody.Position);
-            if (dist > attacker.AutoAttackRangeSqm + attacker.DynamicReachBonusSqm)
-                continue;
-
-            var hasPoraoSpectral = HasPoraoTearsPassive(attacker) && ComputePoraoSynergyProfile(attacker, _contentStore.Current).Spectral;
-            if (!hasPoraoSpectral && !HasEffectiveLineOfSight(attacker.EntityId, aBody.Position, tBody.Position))
+            if (!CanBasicAttackReachFrom(attacker, aBody.Position, tBody.Position, out _, out _))
                 continue;
 
             aBody.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - aBody.Position.X, tBody.Position.Y - aBody.Position.Y, aBody.Facing);
@@ -4161,8 +4260,9 @@ public sealed partial class AuthoritativeWorldLoop
                     }
                 }
 
-                // Boss de Hunt 1h tem seu próprio cronômetro exato de 3600s em _huntBossNextSpawnTick (não vai para _pendingRespawns!)
-                if (!victim.IsHuntOneHourBoss)
+                // Boss de Hunt 1h tem seu próprio cronômetro exato de 3600s em _huntBossNextSpawnTick;
+                // Reforços temporários de Enrage de Boss Final não entram em _pendingRespawns!
+                if (!victim.IsHuntOneHourBoss && !victim.IsTemporaryReinforcement)
                 {
                     var respTicks = victim.CalibratedRespawnTicks > 0 ? victim.CalibratedRespawnTicks : 200UL;
                     _pendingRespawns.Add(new ScheduledRespawn(
@@ -4176,7 +4276,10 @@ public sealed partial class AuthoritativeWorldLoop
                         OwningRegionKey: victim.OwningRegionKey,
                         GuardedChestId: victim.GuardedChestId,
                         OwningDungeonId: victim.OwningDungeonId,
-                        IsDungeonFinalBoss: victim.IsDungeonFinalBoss));
+                        IsDungeonFinalBoss: victim.IsDungeonFinalBoss,
+                        IsElite: victim.IsElite,
+                        DungeonFloorDepth: victim.DungeonFloorDepth,
+                        IsDungeonMiniBoss: victim.IsDungeonMiniBoss));
                 }
             }
 
@@ -4452,9 +4555,19 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    private readonly List<TileCoord> _activeHumanPositionsBuffer = [];
+
     private void StepMonstersAndSummonsRealtimeAi(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         SnapshotActorsToBuffer();
+        _activeHumanPositionsBuffer.Clear();
+        for (var i = 0; i < _tickActorBuffer.Count; i++)
+        {
+            var a = _tickActorBuffer[i];
+            if ((IsHumanPlayer(a) || a.IsSummon) && a.Hp > 0 && _grid.GetEntity(a.EntityId) is { } hb)
+                _activeHumanPositionsBuffer.Add(hb.Position);
+        }
+
         for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
             var aiActor = _tickActorBuffer[idx];
@@ -4471,6 +4584,26 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 StepSummonAi(aiActor, mBody, content, outbox);
                 continue;
+            }
+
+            // Otimização O(1) para mundo infinito com centenas de salas/andares de dungeons:
+            // Monstros ociosos em seu posto sem nenhum jogador no mesmo andar a <= 24 SQMs permanecem dormentes!
+            if (aiActor.LockedTargetEntityId == 0 &&
+                mBody.Position.IsSameFloor(aiActor.HomeSpawn) &&
+                mBody.Position.ChebyshevDistance2D(aiActor.HomeSpawn) <= 2)
+            {
+                var anyPlayerNear = false;
+                for (var hi = 0; hi < _activeHumanPositionsBuffer.Count; hi++)
+                {
+                    var hp = _activeHumanPositionsBuffer[hi];
+                    if (hp.Z == mBody.Position.Z && hp.ChebyshevDistance2D(mBody.Position) <= 24)
+                    {
+                        anyPlayerNear = true;
+                        break;
+                    }
+                }
+                if (!anyPlayerNear)
+                    continue;
             }
 
             MonsterTemplateDefinition? tmpl = null;
@@ -5021,7 +5154,7 @@ public sealed partial class AuthoritativeWorldLoop
         var tiles = _grid.ExtractViewportTerrainBytes(topLeft, ViewportWidth, ViewportHeight);
         outbox.Add(new OutboundEnvelope(player.EntityId, new ViewportTilesPacket(topLeft, ViewportWidth, ViewportHeight, tiles)));
 
-        if (ActiveBakedWorld is not null)
+        if (ActiveBakedWorld is not null || IsInfiniteWorldV3Enabled)
         {
             var richCells = _grid.ExtractRichViewportBytes(topLeft, ViewportWidth, ViewportHeight, out var anyRich);
             if (anyRich)

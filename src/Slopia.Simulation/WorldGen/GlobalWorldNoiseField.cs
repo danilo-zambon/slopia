@@ -230,28 +230,29 @@ public static class GlobalWorldNoiseField
 
     /// <summary>
     /// Curva de progressão infinita por Anel radial (distância a partir da Capital (0, 0)):
-    /// Anel 0: Nv 2–25 | Anel 1: Nv 25–75 | Anel 2: Nv 75–155 | Anel 3: Nv 155–270 | Anel 4+: escalonamento infinito.
+    /// Retorna (MinLevel, MaxLevel, LowDungeonLevel, HighDungeonLevel) garantindo 2 dungeons
+    /// em níveis distintos em TODA Macro-Região — cobrindo Nv. 6-10 (iniciantes) até Nv. 1000+ sem lacunas!
     /// </summary>
-    public static (int MinLevel, int MaxLevel, int DungeonLevel) ComputeRegionLevelBand(int rx, int ry)
+    public static (int MinLevel, int MaxLevel, int LowDungeonLevel, int HighDungeonLevel) ComputeRegionLevelBand(int rx, int ry)
     {
         var ring = Math.Max(Math.Abs(rx), Math.Abs(ry));
         var radial = Math.Sqrt(((double)rx * rx) + ((double)ry * ry));
         if (ring == 0)
-            return (2, 25, 22);
+            return (2, 25, 7, 22);
         if (ring == 1)
         {
             var bonus = radial > 1.2 ? 12 : 0; // Diagonais do Anel 1 ligeiramente mais fortes
-            return (25 + bonus, 65 + bonus, 60 + bonus);
+            return (25 + bonus, 65 + bonus, 32 + bonus, 62 + bonus);
         }
         if (ring == 2)
         {
             var bonus = (int)Math.Round((radial - 2.0) * 24.0);
-            return (75 + bonus, 145 + bonus, 138 + bonus);
+            return (75 + bonus, 145 + bonus, 88 + bonus, 142 + bonus);
         }
         if (ring == 3)
         {
             var bonus = (int)Math.Round((radial - 3.0) * 35.0);
-            return (155 + bonus, 255 + bonus, 245 + bonus);
+            return (155 + bonus, 255 + bonus, 175 + bonus, 255 + bonus);
         }
 
         // Progressão infinita para Anéis 4..∞
@@ -260,6 +261,6 @@ public static class GlobalWorldNoiseField
         var diagBonus = (int)Math.Round(Math.Max(0.0, radial - ring) * (50.0 + (extra * 18.0)));
         var minLv = baseMin + diagBonus;
         var span = 100 + (extra * 25);
-        return (minLv, minLv + span, minLv + (int)(span * 0.85));
+        return (minLv, minLv + span, minLv + (int)(span * 0.25), minLv + (int)(span * 0.90));
     }
 }

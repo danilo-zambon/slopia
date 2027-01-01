@@ -232,6 +232,52 @@ public sealed partial class AuthoritativeWorldLoop
         });
     }
 
+    /// <summary>
+    /// Calcula o alcance euclidiano real (em SQMs) em que o ataque atual da classe do Porão (Isaac)
+    /// consegue atingir efetivamente o alvo considerando substituições de arma (Tiny Planet, Dr. Fetus,
+    /// Mom's Knife, Spirit Sword, C Section, Tech X, Brimstone, Ludovico, Epic Fetus) e RangeBonusSqm.
+    /// Usado de forma unificada por StepPlayerChaseMovement, StepAutoAttacks e RecalculateCharacterTreeStats.
+    /// </summary>
+    public static float ComputeEffectivePoraoReachTiles(PoraoTearSynergyProfile prof)
+    {
+        if (!prof.HasTearsPassive)
+            return 1.0f;
+
+        var isCSection = prof.HasCSection || prof.TearMode == PoraoTearModeOverride.CSection;
+        if (isCSection || prof.HasLudovico || prof.HasEpicFetus)
+            return Math.Clamp(7.5f + (prof.RangeBonusSqm * 0.85f), 6.0f, 11.5f);
+
+        var isTechX = prof.HasTechX || prof.TearMode == PoraoTearModeOverride.TechX;
+        if (isTechX)
+            return Math.Clamp(7.0f + (prof.RangeBonusSqm * 0.85f), 5.5f, 11.0f);
+
+        if (!prof.HasHaemolacria && prof.TearMode is PoraoTearModeOverride.Brimstone or PoraoTearModeOverride.Revelation or PoraoTearModeOverride.Technology)
+        {
+            if (prof.HasMomsKnife)
+                return Math.Clamp(4.5f + (prof.RangeBonusSqm * 0.55f), 3.5f, 7.5f);
+            return Math.Clamp(6.5f + prof.RangeBonusSqm, 6.0f, 11.0f);
+        }
+
+        // Tiny Planet / Saturnus: lágrimas orbitam em raio máximo ~3.4 SQMs ao redor do jogador -> precisa se aproximar!
+        if (prof.OrbitalTears)
+            return 2.9f;
+
+        // Dr. Fetus: bombas deslizam com atrito até ~4.2 SQMs antes do pavio detonar!
+        if (prof.HasDrFetus || prof.TearMode == PoraoTearModeOverride.DrFetus)
+            return Math.Clamp(4.0f + (prof.RangeBonusSqm * 0.35f), 3.5f, 6.0f);
+
+        // Mom's Knife / My Reflection: bumerangue desacelera e retorna na metade do alcance!
+        if (prof.HasMomsKnife || prof.TearMode == PoraoTearModeOverride.MomsKnife || prof.Boomerang)
+            return Math.Clamp(4.2f + (prof.RangeBonusSqm * 0.55f), 3.4f, 7.5f);
+
+        // Spirit Sword: ataque corpo a corpo luminoso!
+        if (prof.HasSpiritSword)
+            return 2.8f;
+
+        // Lágrimas normais, Ipecac, Haemolacria, Pop!, etc.: alcance euclidiano garantido dentro do voo físico real!
+        return Math.Clamp(6.0f + (prof.RangeBonusSqm * 0.90f), 4.8f, 11.5f);
+    }
+
     private SimulatedPoraoProjectile CreatePoraoProjectileFromProfile(
         LiveActorState attacker,
         PoraoTearSynergyProfile prof,
@@ -289,12 +335,19 @@ public sealed partial class AuthoritativeWorldLoop
         var speed = Math.Clamp(baseSpeed * (float)prof.ShotSpeedMultiplier, 3.2f, 18.0f);
         if (splitGen > 0) speed *= 0.86f;
 
-        var rangeTiles = Math.Clamp(6.8f + (prof.RangeBonusSqm * 1.15f) + (isCSection ? 5.0f : 0f) + (isTechX ? 4.0f : 0f), 5.0f, 16.0f);
+        var effectiveReach = ComputeEffectivePoraoReachTiles(prof);
+        var minFlightForReach = (prof.HasMomsKnife || prof.Boomerang)
+            ? (effectiveReach / 0.56f) + 1.2f
+            : effectiveReach + 1.6f;
+        var rangeTiles = Math.Clamp(
+            Math.Max(minFlightForReach, 6.8f + (prof.RangeBonusSqm * 1.15f) + (isCSection ? 5.0f : 0f) + (isTechX ? 4.0f : 0f)),
+            5.5f,
+            17.5f);
         var lifeTicks = isCSection ? 85UL
-            : isDrFetus ? 22UL // pavio de 1.1s
+            : isDrFetus ? 24UL // pavio de 1.2s
             : isPop ? 56UL
-            : isTechX ? 52UL
-            : (prof.OrbitalTears ? 56UL : (ulong)Math.Clamp((rangeTiles / Math.Max(2.5f, speed)) * 20f + 8f, 12f, 70f));
+            : isTechX ? 56UL
+            : (prof.OrbitalTears ? 56UL : (ulong)Math.Clamp((rangeTiles / Math.Max(2.5f, speed)) * 20f + 12f, 16f, 80f));
 
         byte splitPat = isHaemo ? (byte)0
             : prof.TearMode == PoraoTearModeOverride.BoneFracture ? (byte)3

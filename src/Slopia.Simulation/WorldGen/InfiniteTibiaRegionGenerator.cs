@@ -29,7 +29,9 @@ public sealed record InfiniteMonsterSpawnSpec(
     string? GuardedChestId = null,
     string? OwningDungeonId = null,
     bool IsDungeonFinalBoss = false,
-    bool IsElite = false);
+    bool IsElite = false,
+    int DungeonFloorDepth = 0,
+    bool IsDungeonMiniBoss = false);
 
 public sealed record InfiniteHuntSpec(
     string HuntId,
@@ -169,7 +171,7 @@ public static class InfiniteTibiaRegionGenerator
         var rng = new DeterministicRng(regionSeed == 0 ? 1337UL : regionSeed);
         var biomeMap = content.WorldGenV2.Biomes.ToDictionary(b => b.Biome);
         var dominantBiome = isCapital ? BiomeKind.Fields : GlobalWorldNoiseField.ResolveBiomeAt(worldSeed, cx, cy);
-        var (lvlMin, lvlMax, dungeonBaseLevel) = GlobalWorldNoiseField.ComputeRegionLevelBand(coord.RegionX, coord.RegionY);
+        var (lvlMin, lvlMax, lowDungeonLevel, highDungeonLevel) = GlobalWorldNoiseField.ComputeRegionLevelBand(coord.RegionX, coord.RegionY);
 
         // 1. Terreno base contínuo Z=0 + Rios sem costura em toda a Macro-Região 256×256
         PaintBaseTerrainAndRivers(grid, worldSeed, bounds, biomeMap);
@@ -182,7 +184,7 @@ public static class InfiniteTibiaRegionGenerator
         // 3. Rodovias 3 SQMs sem costura conectando os 4 Portões da Cidade às 4 Âncoras Compartilhadas de Borda!
         var roadMask = PaintSeamlessHighways(grid, worldSeed, coord, bounds, city, isCapital);
 
-        // 4. Define setores disjuntos (74×74 cada) no perímetro da região (ZERO sobreposição em Z=0..±4!)
+        // 4. Define setores disjuntos (76×76 cada) no perímetro da região (ZERO sobreposição em Z=0..-6!)
         var sectors = BuildDisjointPerimeterSectors(bounds, isCapital);
         // Embaralha deterministicamente os setores para variar onde caem hunts e dungeons por seed
         for (var i = sectors.Count - 1; i > 0; i--)
@@ -191,10 +193,11 @@ public static class InfiniteTibiaRegionGenerator
             (sectors[i], sectors[j]) = (sectors[j], sectors[i]);
         }
 
-        // Reserva 1..2 setores para Dungeons e 4..6 setores para Hunts grandes!
-        var maxDungeons = isCapital ? 1 : Math.Clamp(rules.DungeonsPerRegionMax, 1, 2);
+        // Reserva 2 setores para Dungeons (faixa baixa + faixa alta em TODA região, inclusive Capital!)
+        // e 4..6 setores para Hunts grandes!
+        var maxDungeons = Math.Clamp(rules.DungeonsPerRegionMax, 1, 2);
         var minDungeons = Math.Clamp(rules.DungeonsPerRegionMin, 1, maxDungeons);
-        var dungeonCount = isCapital ? 1 : rng.NextInt(minDungeons, maxDungeons + 1);
+        var dungeonCount = isCapital ? Math.Min(2, maxDungeons) : rng.NextInt(minDungeons, maxDungeons + 1);
         var availableForHunts = Math.Max(1, sectors.Count - dungeonCount);
         var targetHunts = Math.Clamp(
             rng.NextInt(Math.Max(1, rules.HuntsPerRegionMin), Math.Max(rules.HuntsPerRegionMin, rules.HuntsPerRegionMax) + 1),
@@ -222,11 +225,11 @@ public static class InfiniteTibiaRegionGenerator
             hunts.Add(hunt);
         }
 
-        // 6. Gera as 1 a 2 Dungeons Multi-Andar (Z=-1..-4) com Waystone na Entrada, Baús Protegidos por Guardiões e Boss Final
+        // 6. Gera as 2 Dungeons Épicas Multi-Andar (Z=-1..-6) por Macro-Região cobrindo todos os níveis!
         for (var di = 0; di < dungeonCount && sectorCursor < sectors.Count; di++)
         {
             var sector = sectors[sectorCursor++];
-            var dngLvl = dungeonBaseLevel + (di * Math.Max(6, (lvlMax - lvlMin) / 4));
+            var dngLvl = di == 0 ? lowDungeonLevel : highDungeonLevel;
             var dungeon = BuildMultiFloorDungeon(
                 grid, content, rules, worldSeed, coord, di, sector,
                 dngLvl, biomeMap, rng, roadMask, protectedRects);
@@ -975,99 +978,200 @@ public static class InfiniteTibiaRegionGenerator
             waystonePos,
             waystoneArrival);
 
-        // 3 andares subterrâneos (Z=-1..-3) ou 4 andares (Z=-1..-4) nos anéis externos!
-        var floorCount = coord.Ring >= 2 ? 4 : 3;
-        var dungeonMonsterPool = PickBiomeHuntMonsters(content, bSpec, speciesCount: 2, rng);
+        // Dungeons v2: profundidade dinâmica aproveitando todo o WorldGrid3D (Z = -1 .. -6)!
+        // Iniciante (<=20): 3 andares | Médio (21..65): 4 andares | Alto (66..130): 5 andares | Endgame (>130): 6 andares!
+        var floorCount = recommendedLevel <= 20 ? 3
+                       : recommendedLevel <= 65 ? 4
+                       : recommendedLevel <= 130 ? 5
+                       : 6;
+        var targetRoomsPerFloor = recommendedLevel <= 20 ? 7
+                                : recommendedLevel <= 130 ? 8
+                                : 9;
+
+        // 3 a 4 espécies táticas (melee, ranged/caster, flanqueador, tanque) para encontros desafiadores!
+        var dungeonMonsterPool = PickDungeonMonsterRoster(content, bSpec, desiredCount: 4, rng);
         var guardianMonster = dungeonMonsterPool[0];
+        var eliteMonster = dungeonMonsterPool.Count > 1 ? dungeonMonsterPool[^1] : dungeonMonsterPool[0];
+        var miniBossTemplate = PickBossTemplateForBiome(content, bSpec, rng);
+
         var guardedChests = new List<GuardedDungeonChestSpec>();
         var allSpawns = new List<InfiniteMonsterSpawnSpec>();
 
         var prevStairX = entX;
         var prevStairY = entY;
-        var dngBounds = new WorldRect2D(sector.MinX + 8, sector.MinY + 8, sector.MaxX - 8, sector.MaxY - 8);
+        var dngBounds = new WorldRect2D(sector.MinX + 1, sector.MinY + 1, sector.MaxX - 1, sector.MaxY - 1);
 
         for (var f = 1; f <= floorCount; f++)
         {
             var z = (sbyte)(-f);
             var isFinalBossFloor = f == floorCount;
+            var floorLevel = recommendedLevel + ((f - 1) * Math.Max(2, recommendedLevel / 14));
 
             if (!isFinalBossFloor)
             {
-                var nextStairX = (f % 2 == 1) ? dngBounds.MaxX - 10 : dngBounds.MinX + 10;
-                var nextStairY = dngBounds.MaxY - 10;
-                var chestPos = new TileCoord((dngBounds.MinX + dngBounds.MaxX) / 2, dngBounds.MinY + 8, z);
+                var hasFloorMiniBoss = (f % 2 == 0); // Mini-Bosses em Z = -2 e Z = -4!
+                var vaultCount = targetRoomsPerFloor >= 8 ? 3 : 2;
 
-                CarveDungeonIntermediateFloor(
-                    grid, worldSeed, dngBounds, z, biome,
+                CarveEpicDungeonFloor(
+                    grid,
+                    worldSeed,
+                    dngBounds,
+                    z,
+                    biome,
+                    targetRoomsPerFloor,
+                    vaultCount,
+                    hasFloorMiniBoss,
+                    rules.DungeonTrapsEnabled,
                     stairUpTile: new TileCoord(prevStairX, prevStairY, z),
-                    stairDownTile: new TileCoord(nextStairX, nextStairY, z),
-                    treasureChestTile: chestPos,
-                    out var combatHallTiles,
-                    out var guardianTiles);
+                    rng,
+                    out var stairDownTile,
+                    out var vaultSpecs,
+                    out var combatHallPacks,
+                    out var miniBossTile,
+                    out var miniBossChestTile,
+                    out var miniBossGuardTiles);
 
-                var chestId = $"{dngId}_chest_f{f}";
-                var floorLevel = recommendedLevel + ((f - 1) * 3);
-                guardedChests.Add(new GuardedDungeonChestSpec(
-                    chestId,
-                    dngId,
-                    chestPos,
-                    IsBossChest: false,
-                    floorLevel,
-                    rules.DungeonMinorChestCooldownSeconds,
-                    guardianTiles,
-                    guardianMonster));
-
-                // Guardiões exclusivos vinculados ao baú (o baú só abre quando TODOS morrerem!)
-                for (var gi = 0; gi < guardianTiles.Count; gi++)
+                // 1. Câmaras de Tesouro Protegido (2 a 3 por andar, 5 a 7 guardiões incluindo Elites cada!)
+                for (var vi = 0; vi < vaultSpecs.Count; vi++)
                 {
-                    allSpawns.Add(new InfiniteMonsterSpawnSpec(
-                        $"{chestId}_guard_{gi + 1}",
-                        guardianMonster,
+                    var (chestTile, guardTiles) = vaultSpecs[vi];
+                    var chestId = $"{dngId}_chest_f{f}_v{vi + 1}";
+                    guardedChests.Add(new GuardedDungeonChestSpec(
+                        chestId,
+                        dngId,
+                        chestTile,
+                        IsBossChest: false,
                         floorLevel + 2,
-                        guardianTiles[gi],
-                        RespawnTicks: SimClock.MsToTicks(180_000),
-                        GuardedChestId: chestId,
-                        OwningDungeonId: dngId,
-                        IsElite: gi == 0));
+                        rules.DungeonMinorChestCooldownSeconds,
+                        guardTiles,
+                        guardianMonster));
+
+                    for (var gi = 0; gi < guardTiles.Count; gi++)
+                    {
+                        var isEliteGuard = gi < 2;
+                        var tmpl = isEliteGuard ? eliteMonster : dungeonMonsterPool[gi % dungeonMonsterPool.Count];
+                        allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                            $"{chestId}_guard_{gi + 1}",
+                            tmpl,
+                            floorLevel + (isEliteGuard ? 3 : 1),
+                            guardTiles[gi],
+                            RespawnTicks: SimClock.MsToTicks(180_000),
+                            GuardedChestId: chestId,
+                            OwningDungeonId: dngId,
+                            IsElite: isEliteGuard,
+                            DungeonFloorDepth: f));
+                    }
                 }
 
-                // Inimigos patrulhando os corredores e salões da dungeon
-                var trashCount = Math.Min(16, Math.Max(8, combatHallTiles.Count / 3));
-                for (var ti = 0; ti < trashCount && combatHallTiles.Count > 0; ti++)
+                // 2. Mini-Boss de Andar (nos andares pares Z=-2, Z=-4) + Escolta + Baú do Mini-Boss!
+                if (hasFloorMiniBoss && miniBossTile is { } mbTile && miniBossChestTile is { } mbChestTile)
                 {
-                    var tp = combatHallTiles[(ti * 5) % combatHallTiles.Count];
-                    var tmpl = dungeonMonsterPool[ti % dungeonMonsterPool.Count];
+                    var mbChestId = $"{dngId}_miniboss_chest_f{f}";
+                    var mbGuardsAll = new List<TileCoord> { mbTile };
+                    mbGuardsAll.AddRange(miniBossGuardTiles);
+
+                    guardedChests.Add(new GuardedDungeonChestSpec(
+                        mbChestId,
+                        dngId,
+                        mbChestTile,
+                        IsBossChest: false,
+                        floorLevel + 5,
+                        rules.DungeonMinorChestCooldownSeconds,
+                        mbGuardsAll,
+                        miniBossTemplate));
+
                     allSpawns.Add(new InfiniteMonsterSpawnSpec(
-                        $"{dngId}_f{f}_m_{ti + 1}",
-                        tmpl,
-                        floorLevel,
-                        tp,
-                        RespawnTicks: SimClock.MsToTicks(120_000),
-                        OwningDungeonId: dngId));
+                        $"{dngId}_miniboss_f{f}",
+                        miniBossTemplate,
+                        floorLevel + 4,
+                        mbTile,
+                        RespawnTicks: SimClock.MsToTicks(420_000),
+                        GuardedChestId: mbChestId,
+                        OwningDungeonId: dngId,
+                        IsElite: true,
+                        DungeonFloorDepth: f,
+                        IsDungeonMiniBoss: true));
+
+                    for (var gi = 0; gi < miniBossGuardTiles.Count; gi++)
+                    {
+                        allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                            $"{dngId}_miniboss_f{f}_escort_{gi + 1}",
+                            eliteMonster,
+                            floorLevel + 2,
+                            miniBossGuardTiles[gi],
+                            RespawnTicks: SimClock.MsToTicks(240_000),
+                            GuardedChestId: mbChestId,
+                            OwningDungeonId: dngId,
+                            IsElite: true,
+                            DungeonFloorDepth: f));
+                    }
                 }
 
-                prevStairX = nextStairX;
-                prevStairY = nextStairY;
+                // 3. Packs Densos de Combate & Emboscada nos Salões e Corredores (6 a 9 inimigos por sala + Elites!)
+                var mobSeq = 0;
+                for (var pi = 0; pi < combatHallPacks.Count; pi++)
+                {
+                    var pack = combatHallPacks[pi];
+                    for (var mi = 0; mi < pack.Count; mi++)
+                    {
+                        mobSeq++;
+                        var isChampion = mi == 0 || (pack.Count >= 7 && mi == 1);
+                        var tmpl = isChampion
+                            ? eliteMonster
+                            : dungeonMonsterPool[(mobSeq + pi) % dungeonMonsterPool.Count];
+                        allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                            $"{dngId}_f{f}_m_{mobSeq:D2}",
+                            tmpl,
+                            floorLevel + (isChampion ? 2 : 0),
+                            pack[mi],
+                            RespawnTicks: SimClock.MsToTicks(150_000),
+                            OwningDungeonId: dngId,
+                            IsElite: isChampion,
+                            DungeonFloorDepth: f));
+                    }
+                }
+
+                prevStairX = stairDownTile.X;
+                prevStairY = stairDownTile.Y;
             }
             else
             {
-                // Último Andar: Câmara do Boss Final + Baú Supremo da Dungeon + Portal de Retorno à Waystone!
+                // Último Andar: Antessala + Gauntlet + Grande Arena do Boss Final (27×25) + Escolta de Elite +
+                // Baú Supremo + 2 Baús Laterais de Tributos + Portal de Retorno à Waystone!
                 var arenaCenterX = (dngBounds.MinX + dngBounds.MaxX) / 2;
                 var arenaCenterY = (dngBounds.MinY + dngBounds.MaxY) / 2;
                 var bossTile = new TileCoord(arenaCenterX, arenaCenterY, z);
-                var bossChestTile = new TileCoord(arenaCenterX - 2, arenaCenterY - 8, z);
-                var exitPortalTile = new TileCoord(arenaCenterX + 2, arenaCenterY - 8, z);
+                var bossChestTile = new TileCoord(arenaCenterX, arenaCenterY - 10, z);
+                var exitPortalTile = new TileCoord(arenaCenterX + 4, arenaCenterY - 10, z);
+                var leftTributeTile = new TileCoord(arenaCenterX - 11, arenaCenterY - 9, z);
+                var rightTributeTile = new TileCoord(arenaCenterX + 11, arenaCenterY - 9, z);
 
                 CarveDungeonBossSanctumFloor(
                     grid, worldSeed, dngBounds, z, biome,
                     stairUpTile: new TileCoord(prevStairX, prevStairY, z),
                     bossCenter: bossTile,
                     bossChestTile: bossChestTile,
-                    exitPortalTile: exitPortalTile);
+                    exitPortalTile: exitPortalTile,
+                    leftTributeChestTile: leftTributeTile,
+                    rightTributeChestTile: rightTributeTile,
+                    out var gauntletTiles);
 
                 var finalBossTemplate = PickBossTemplateForBiome(content, bSpec, rng);
-                var finalBossLevel = recommendedLevel + Math.Max(10, floorCount * 4);
+                var finalBossLevel = recommendedLevel + Math.Max(8, floorCount * 3);
                 var bossChestId = $"{dngId}_boss_chest";
+
+                // Escolta de Elite do Boss Final (2 iniciante, 3 intermediário, 4 endgame)
+                var escortCount = recommendedLevel <= 20 ? 2 : (recommendedLevel <= 110 ? 3 : 4);
+                TileCoord[] escortCandidates =
+                [
+                    new(bossTile.X - 4, bossTile.Y + 2, z),
+                    new(bossTile.X + 4, bossTile.Y + 2, z),
+                    new(bossTile.X - 4, bossTile.Y - 2, z),
+                    new(bossTile.X + 4, bossTile.Y - 2, z)
+                ];
+                var bossGuardianTiles = new List<TileCoord> { bossTile };
+                for (var ei = 0; ei < escortCount; ei++)
+                    bossGuardianTiles.Add(escortCandidates[ei]);
 
                 guardedChests.Add(new GuardedDungeonChestSpec(
                     bossChestId,
@@ -1076,10 +1180,10 @@ public static class InfiniteTibiaRegionGenerator
                     IsBossChest: true,
                     finalBossLevel,
                     rules.DungeonBossChestCooldownSeconds,
-                    [bossTile],
+                    bossGuardianTiles,
                     finalBossTemplate));
 
-                // Boss Final (vinculado ao Baú Supremo — o Baú Supremo só destranca quando o Boss morrer!)
+                // Boss Final (vinculado ao Baú Supremo — exige derrotar o Boss Final + Escolta!)
                 allSpawns.Add(new InfiniteMonsterSpawnSpec(
                     $"{dngId}_final_boss",
                     finalBossTemplate,
@@ -1089,7 +1193,58 @@ public static class InfiniteTibiaRegionGenerator
                     GuardedChestId: bossChestId,
                     OwningDungeonId: dngId,
                     IsDungeonFinalBoss: true,
-                    IsElite: true));
+                    IsElite: true,
+                    DungeonFloorDepth: f));
+
+                for (var ei = 0; ei < escortCount; ei++)
+                {
+                    allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                        $"{dngId}_boss_escort_{ei + 1}",
+                        eliteMonster,
+                        floorLevel + 2,
+                        escortCandidates[ei],
+                        RespawnTicks: Math.Max(300, rules.DungeonBossRespawnSeconds) * SimClock.TickRateHz,
+                        GuardedChestId: bossChestId,
+                        OwningDungeonId: dngId,
+                        IsElite: true,
+                        DungeonFloorDepth: f));
+                }
+
+                // 2 Baús Laterais de Tributos na Arena (cada um com 2 Guardas de Elite próprios)
+                var leftTribId = $"{dngId}_tribute_left";
+                TileCoord[] leftGuards = [new(leftTributeTile.X + 1, leftTributeTile.Y + 3, z), new(leftTributeTile.X + 3, leftTributeTile.Y + 2, z)];
+                guardedChests.Add(new GuardedDungeonChestSpec(leftTribId, dngId, leftTributeTile, IsBossChest: false, floorLevel + 3, rules.DungeonMinorChestCooldownSeconds, leftGuards, eliteMonster));
+                for (var i = 0; i < leftGuards.Length; i++)
+                {
+                    allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                        $"{leftTribId}_g_{i + 1}", eliteMonster, floorLevel + 2, leftGuards[i],
+                        SimClock.MsToTicks(300_000), GuardedChestId: leftTribId, OwningDungeonId: dngId, IsElite: true, DungeonFloorDepth: f));
+                }
+
+                var rightTribId = $"{dngId}_tribute_right";
+                TileCoord[] rightGuards = [new(rightTributeTile.X - 1, rightTributeTile.Y + 3, z), new(rightTributeTile.X - 3, rightTributeTile.Y + 2, z)];
+                guardedChests.Add(new GuardedDungeonChestSpec(rightTribId, dngId, rightTributeTile, IsBossChest: false, floorLevel + 3, rules.DungeonMinorChestCooldownSeconds, rightGuards, eliteMonster));
+                for (var i = 0; i < rightGuards.Length; i++)
+                {
+                    allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                        $"{rightTribId}_g_{i + 1}", eliteMonster, floorLevel + 2, rightGuards[i],
+                        SimClock.MsToTicks(300_000), GuardedChestId: rightTribId, OwningDungeonId: dngId, IsElite: true, DungeonFloorDepth: f));
+                }
+
+                // Gauntlet Pré-Boss na Antessala e corredor de acesso
+                for (var gi = 0; gi < gauntletTiles.Count; gi++)
+                {
+                    var isChamp = gi < 2;
+                    allSpawns.Add(new InfiniteMonsterSpawnSpec(
+                        $"{dngId}_gauntlet_{gi + 1}",
+                        isChamp ? eliteMonster : dungeonMonsterPool[gi % dungeonMonsterPool.Count],
+                        floorLevel + (isChamp ? 2 : 0),
+                        gauntletTiles[gi],
+                        RespawnTicks: SimClock.MsToTicks(180_000),
+                        OwningDungeonId: dngId,
+                        IsElite: isChamp,
+                        DungeonFloorDepth: f));
+                }
 
                 return new InfiniteDungeonSpec(
                     dngId,
@@ -1386,64 +1541,305 @@ public static class InfiniteTibiaRegionGenerator
         SetCityProp(grid, worldSeed, new TileCoord(stairDownPos.X + 2, stairDownPos.Y + 3, 0), TerrainTileKind.CobbleRoad, TilePropKind.Signpost, biome, light: 3);
     }
 
-    private static void CarveDungeonIntermediateFloor(
+    private static void CarveEpicDungeonFloor(
         WorldGrid3D grid,
         ulong worldSeed,
         WorldRect2D b,
         sbyte z,
         BiomeKind biome,
+        int targetRooms,
+        int vaultCount,
+        bool hasFloorMiniBoss,
+        bool trapsEnabled,
         TileCoord stairUpTile,
-        TileCoord stairDownTile,
-        TileCoord treasureChestTile,
-        out List<TileCoord> combatHallTiles,
-        out List<TileCoord> guardianTiles)
+        DeterministicRng rng,
+        out TileCoord stairDownTile,
+        out List<(TileCoord ChestTile, List<TileCoord> GuardTiles)> vaultSpecs,
+        out List<List<TileCoord>> combatHallPacks,
+        out TileCoord? miniBossTile,
+        out TileCoord? miniBossChestTile,
+        out List<TileCoord> miniBossGuardTiles)
     {
-        combatHallTiles = [];
-        guardianTiles = [];
+        vaultSpecs = [];
+        combatHallPacks = [];
+        miniBossTile = null;
+        miniBossChestTile = null;
+        miniBossGuardTiles = [];
 
+        // 1. Bloco subterrâneo sólido
         for (var y = b.MinY; y <= b.MaxY; y++)
             for (var x = b.MinX; x <= b.MaxX; x++)
                 SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), TerrainTileKind.StoneWall, biome);
 
-        var cx = (b.MinX + b.MaxX) / 2;
-        var cy = (b.MinY + b.MaxY) / 2;
+        // 2. Grade 3×3 de câmaras dentro do setor 74×74 (espaçamento ~24 SQMs entre centros!)
+        int[] cellX = [b.MinX + 12, (b.MinX + b.MaxX) / 2, b.MaxX - 12];
+        int[] cellY = [b.MinY + 12, (b.MinY + b.MaxY) / 2, b.MaxY - 12];
 
-        // Salão Central de Combate (21×17)
-        CarveCorridorRect(grid, worldSeed, cx - 10, cy - 8, cx + 10, cy + 8, z, biome, TerrainTileKind.DungeonFloor);
-        SetCityFloor(grid, worldSeed, new TileCoord(cx - 4, cy - 3, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(cx + 4, cy - 3, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(cx - 4, cy + 3, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(cx + 4, cy + 3, z), TerrainTileKind.StoneWall, biome);
-        SetCityProp(grid, worldSeed, new TileCoord(cx - 9, cy - 7, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
-        SetCityProp(grid, worldSeed, new TileCoord(cx + 9, cy + 7, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        // Célula de chegada (mais próxima de stairUpTile) e célula de descida (canto oposto mais distante!)
+        var upCol = 0;
+        var upRow = 0;
+        var bestUpDist = int.MaxValue;
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var d = Math.Abs(cellX[c] - stairUpTile.X) + Math.Abs(cellY[r] - stairUpTile.Y);
+                if (d < bestUpDist)
+                {
+                    bestUpDist = d;
+                    upCol = c;
+                    upRow = r;
+                }
+            }
+        }
 
-        for (var oy = -6; oy <= 6; oy += 3)
-            for (var ox = -8; ox <= 8; ox += 4)
-                if (grid.IsWalkableTerrain(new TileCoord(cx + ox, cy + oy, z)))
-                    combatHallTiles.Add(new TileCoord(cx + ox, cy + oy, z));
+        // Descida sempre num dos 4 cantos no extremo oposto à chegada (garante percurso longo e fora da arena central no Boss floor!)
+        (int C, int R)[] corners = [(0, 0), (2, 0), (0, 2), (2, 2)];
+        var (downCol, downRow) = corners
+            .OrderByDescending(cr => Math.Abs(cr.C - upCol) + Math.Abs(cr.R - upRow))
+            .ThenBy(cr => rng.NextInt(0, 100))
+            .First();
 
-        // Sala do Tesouro Protegido (13×11) ao Norte do Salão Central!
-        CarveCorridorRect(grid, worldSeed, treasureChestTile.X - 6, treasureChestTile.Y - 3, treasureChestTile.X + 6, treasureChestTile.Y + 6, z, biome, TerrainTileKind.DungeonFloor);
-        CarveLCorridor(grid, worldSeed, treasureChestTile.X, treasureChestTile.Y + 5, cx, cy, z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
+        // Seleciona 7..9 salas ativas sempre incluindo Chegada, Descida e Centro (1, 1)
+        var active = new bool[3, 3];
+        active[upCol, upRow] = true;
+        active[downCol, downRow] = true;
+        active[1, 1] = true;
 
-        SetCityProp(grid, worldSeed, treasureChestTile, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 4);
-        SetCityProp(grid, worldSeed, new TileCoord(treasureChestTile.X - 3, treasureChestTile.Y, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
-        SetCityProp(grid, worldSeed, new TileCoord(treasureChestTile.X + 3, treasureChestTile.Y, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        var candidates = new List<(int C, int R)>();
+        for (var r = 0; r < 3; r++)
+            for (var c = 0; c < 3; c++)
+                if (!active[c, r])
+                    candidates.Add((c, r));
+        for (var i = candidates.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+        }
 
-        // 4 Guardiões posicionados em formação defensiva protegendo o baú!
-        guardianTiles.Add(new TileCoord(treasureChestTile.X - 2, treasureChestTile.Y + 2, z));
-        guardianTiles.Add(new TileCoord(treasureChestTile.X + 2, treasureChestTile.Y + 2, z));
-        guardianTiles.Add(new TileCoord(treasureChestTile.X, treasureChestTile.Y + 3, z));
-        guardianTiles.Add(new TileCoord(treasureChestTile.X - 3, treasureChestTile.Y + 4, z));
+        var activeCount = 3;
+        var desired = Math.Clamp(targetRooms, 6, 9);
+        foreach (var (c, r) in candidates)
+        {
+            if (activeCount >= desired) break;
+            active[c, r] = true;
+            activeCount++;
+        }
 
-        // Conecta escadas de subida e descida
+        // Escolhe 2..3 salas não-iniciais/não-finais para Câmaras de Tesouro Protegido
+        var interiorActive = new List<(int C, int R)>();
+        for (var r = 0; r < 3; r++)
+            for (var c = 0; c < 3; c++)
+                if (active[c, r] && !(c == upCol && r == upRow) && !(c == downCol && r == downRow))
+                    interiorActive.Add((c, r));
+        for (var i = interiorActive.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (interiorActive[i], interiorActive[j]) = (interiorActive[j], interiorActive[i]);
+        }
+
+        var vaultSet = new HashSet<(int C, int R)>();
+        for (var i = 0; i < Math.Min(vaultCount, Math.Max(1, interiorActive.Count - 2)); i++)
+            vaultSet.Add(interiorActive[i]);
+
+        // 3. Conecta todas as salas ativas formando malha com loops e rotas alternativas (corredores largos 5 SQMs!)
+        var trapCorridorSpots = new List<(TileCoord Center, bool Horizontal)>();
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                if (!active[c, r]) continue;
+
+                // Conexão horizontal à direita
+                if (c + 1 < 3 && active[c + 1, r])
+                {
+                    CarveCorridorRect(grid, worldSeed, cellX[c], cellY[r] - 2, cellX[c + 1], cellY[r] + 2, z, biome, TerrainTileKind.DungeonFloor);
+                    trapCorridorSpots.Add((new TileCoord((cellX[c] + cellX[c + 1]) / 2, cellY[r], z), true));
+                }
+                // Conexão vertical abaixo
+                if (r + 1 < 3 && active[c, r + 1])
+                {
+                    CarveCorridorRect(grid, worldSeed, cellX[c] - 2, cellY[r], cellX[c] + 2, cellY[r + 1], z, biome, TerrainTileKind.DungeonFloor);
+                    trapCorridorSpots.Add((new TileCoord(cellX[c], (cellY[r] + cellY[r + 1]) / 2, z), false));
+                }
+            }
+        }
+
+        // Garante conectividade absoluta via (1, 1) caso alguma quina tenha ficado sem vizinho ortogonal ativo
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                if (!active[c, r] || (c == 1 && r == 1)) continue;
+                var hasOrthNeighbor =
+                    (c > 0 && active[c - 1, r]) || (c < 2 && active[c + 1, r]) ||
+                    (r > 0 && active[c, r - 1]) || (r < 2 && active[c, r + 1]);
+                if (!hasOrthNeighbor)
+                    CarveLCorridor(grid, worldSeed, cellX[c], cellY[r], cellX[1], cellY[1], z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
+            }
+        }
+
+        // 4. Esculpe cada câmara ativa conforme seu papel tático
+        stairDownTile = new TileCoord(cellX[downCol], cellY[downRow] - 5, z);
+
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                if (!active[c, r]) continue;
+
+                var rx = cellX[c];
+                var ry = cellY[r];
+                var isUpRoom = (c == upCol && r == upRow);
+                var isDownRoom = (c == downCol && r == downRow);
+                var isVault = vaultSet.Contains((c, r));
+                var isNexus = (c == 1 && r == 1);
+
+                var halfW = (isNexus || isDownRoom) ? 9 : 8;
+                var halfH = (isNexus || isDownRoom) ? 8 : 7;
+                CarveCorridorRect(grid, worldSeed, rx - halfW, ry - halfH, rx + halfW, ry + halfH, z, biome, TerrainTileKind.DungeonFloor);
+
+                // Tochas de canto para leitura cinematográfica no lightmap multiplicativo Tibia
+                SetCityProp(grid, worldSeed, new TileCoord(rx - halfW + 1, ry - halfH + 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+                SetCityProp(grid, worldSeed, new TileCoord(rx + halfW - 1, ry + halfH - 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+
+                if (isUpRoom)
+                {
+                    // Vestíbulo seguro de entrada (sem packs colados na escada)
+                    SetCityProp(grid, worldSeed, new TileCoord(rx + halfW - 1, ry - halfH + 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+                    continue;
+                }
+
+                if (isVault)
+                {
+                    // Câmara de Tesouro Protegido: Baú ao norte + braseiros + 5 a 7 guardiões em formação defensiva!
+                    var chestTile = new TileCoord(rx, ry - halfH + 2, z);
+                    SetCityProp(grid, worldSeed, chestTile, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 5);
+                    SetCityProp(grid, worldSeed, new TileCoord(chestTile.X - 3, chestTile.Y, z), TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 4);
+                    SetCityProp(grid, worldSeed, new TileCoord(chestTile.X + 3, chestTile.Y, z), TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 4);
+                    SetCityProp(grid, worldSeed, new TileCoord(rx - halfW + 2, ry + halfH - 2, z), TerrainTileKind.DungeonFloor, TilePropKind.BonePile, biome, light: 0);
+
+                    var guardTiles = new List<TileCoord>
+                    {
+                        new(rx - 2, ry - 2, z),
+                        new(rx + 2, ry - 2, z),
+                        new(rx,     ry,     z),
+                        new(rx - 4, ry + 1, z),
+                        new(rx + 4, ry + 1, z),
+                        new(rx - 2, ry + 3, z)
+                    };
+                    if (targetRooms >= 8)
+                        guardTiles.Add(new TileCoord(rx + 2, ry + 3, z));
+
+                    vaultSpecs.Add((chestTile, guardTiles));
+                    continue;
+                }
+
+                if (isDownRoom)
+                {
+                    // Câmara da Escada de Descida: Mini-Boss nos andares pares ou Vanguarda pesada nos ímpares!
+                    SetCityProp(grid, worldSeed, new TileCoord(rx - halfW + 1, ry + halfH - 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+                    SetCityProp(grid, worldSeed, new TileCoord(rx + halfW - 1, ry - halfH + 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+                    SetCityProp(grid, worldSeed, new TileCoord(rx + halfW - 2, ry + halfH - 2, z), TerrainTileKind.DungeonFloor, TilePropKind.SkullTotem, biome, light: 2);
+
+                    if (hasFloorMiniBoss)
+                    {
+                        // Centro 7×7 totalmente livre para o Mini-Boss (2×2)!
+                        miniBossTile = new TileCoord(rx, ry + 1, z);
+                        miniBossChestTile = new TileCoord(rx - 5, ry - 5, z);
+                        SetCityProp(grid, worldSeed, miniBossChestTile.Value, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 5);
+
+                        miniBossGuardTiles.Add(new TileCoord(rx - 4, ry + 2, z));
+                        miniBossGuardTiles.Add(new TileCoord(rx + 4, ry + 2, z));
+
+                        combatHallPacks.Add(
+                        [
+                            new(rx - 5, ry + 5, z),
+                            new(rx + 5, ry + 5, z),
+                            new(rx - 6, ry - 1, z),
+                            new(rx + 6, ry - 1, z)
+                        ]);
+                    }
+                    else
+                    {
+                        // Pilares táticos nas laterais + Vanguarda pesada (7 inimigos, 2 Elites!)
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx - 4, ry, z), TerrainTileKind.StoneWall, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx + 4, ry, z), TerrainTileKind.StoneWall, biome);
+                        combatHallPacks.Add(
+                        [
+                            new(rx,     ry,     z),
+                            new(rx - 2, ry + 2, z),
+                            new(rx + 2, ry + 2, z),
+                            new(rx - 5, ry + 4, z),
+                            new(rx + 5, ry + 4, z),
+                            new(rx - 3, ry - 2, z),
+                            new(rx + 3, ry - 2, z)
+                        ]);
+                    }
+                    continue;
+                }
+
+                // Salões de Combate & Emboscada: 4 pilares táticos + pack denso (6 a 8 inimigos incluindo Campeões Elite!)
+                SetCityFloor(grid, worldSeed, new TileCoord(rx - 4, ry - 3, z), TerrainTileKind.StoneWall, biome);
+                SetCityFloor(grid, worldSeed, new TileCoord(rx + 4, ry - 3, z), TerrainTileKind.StoneWall, biome);
+                SetCityFloor(grid, worldSeed, new TileCoord(rx - 4, ry + 3, z), TerrainTileKind.StoneWall, biome);
+                SetCityFloor(grid, worldSeed, new TileCoord(rx + 4, ry + 3, z), TerrainTileKind.StoneWall, biome);
+                SetCityProp(grid, worldSeed, new TileCoord(rx - halfW + 2, ry + halfH - 2, z), TerrainTileKind.DungeonFloor, TilePropKind.BonePile, biome, light: 0);
+                if (isNexus)
+                    SetCityProp(grid, worldSeed, new TileCoord(rx, ry, z), TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 5);
+
+                var hallPack = new List<TileCoord>
+                {
+                    new(rx - 2, ry,     z),
+                    new(rx + 2, ry,     z),
+                    new(rx,     ry - 4, z),
+                    new(rx,     ry + 4, z),
+                    new(rx - 6, ry - 1, z),
+                    new(rx + 6, ry + 1, z)
+                };
+                if (isNexus || targetRooms >= 8)
+                {
+                    hallPack.Add(new TileCoord(rx - 2, ry - 5, z));
+                    hallPack.Add(new TileCoord(rx + 2, ry + 5, z));
+                }
+                combatHallPacks.Add(hallPack);
+            }
+        }
+
+        // 5. Armadilhas Sinalizadas nos corredores (Opção 2.A — sempre em faixas visíveis e evitáveis!)
+        if (trapsEnabled && trapCorridorSpots.Count > 0)
+        {
+            for (var i = trapCorridorSpots.Count - 1; i > 0; i--)
+            {
+                var j = rng.NextInt(0, i + 1);
+                (trapCorridorSpots[i], trapCorridorSpots[j]) = (trapCorridorSpots[j], trapCorridorSpots[i]);
+            }
+
+            var trapBands = Math.Min(4, trapCorridorSpots.Count);
+            for (var ti = 0; ti < trapBands; ti++)
+            {
+                var (tc, horiz) = trapCorridorSpots[ti];
+                if (tc.ChebyshevDistance2D(stairUpTile) <= 6 || tc.ChebyshevDistance2D(stairDownTile) <= 6)
+                    continue;
+                var trapProp = (ti % 2 == 0) ? TilePropKind.SpikeTrapAnimated : TilePropKind.FireVentTrapAnimated;
+                var trapLight = trapProp == TilePropKind.FireVentTrapAnimated ? (byte)3 : (byte)0;
+                // Faixa central de 3 tiles no corredor de 5 SQMs (permite desviar pelas laterais ou cronometrar o ciclo!)
+                for (var off = -1; off <= 1; off++)
+                {
+                    var p = horiz ? new TileCoord(tc.X, tc.Y + off, z) : new TileCoord(tc.X + off, tc.Y, z);
+                    if (grid.GetRichCell(p).Prop == TilePropKind.None && grid.IsWalkableTerrain(p))
+                        SetCityProp(grid, worldSeed, p, TerrainTileKind.DungeonFloor, trapProp, biome, light: trapLight);
+                }
+            }
+        }
+
+        // 6. Conecta escada de chegada (stairUpTile) ao centro da sala de chegada com bolso seguro!
         CarveCorridorRect(grid, worldSeed, stairUpTile.X - 3, stairUpTile.Y - 3, stairUpTile.X + 3, stairUpTile.Y + 3, z, biome, TerrainTileKind.DungeonFloor);
-        CarveLCorridor(grid, worldSeed, stairUpTile.X, stairUpTile.Y, cx, cy, z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
+        CarveLCorridor(grid, worldSeed, stairUpTile.X, stairUpTile.Y, cellX[upCol], cellY[upRow], z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
         SetCityFloor(grid, worldSeed, stairUpTile, TerrainTileKind.StairsUp, biome, light: 4, flags: TileSemanticFlags.SafeRestPocket);
         SetCityFloor(grid, worldSeed, new TileCoord(stairUpTile.X, stairUpTile.Y + 1, z), TerrainTileKind.DungeonFloor, biome, light: 3, flags: TileSemanticFlags.SafeRestPocket);
 
-        CarveCorridorRect(grid, worldSeed, stairDownTile.X - 3, stairDownTile.Y - 3, stairDownTile.X + 3, stairDownTile.Y + 3, z, biome, TerrainTileKind.DungeonFloor);
-        CarveLCorridor(grid, worldSeed, stairDownTile.X, stairDownTile.Y, cx, cy, z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
+        // 7. Estampa escada de descida (stairDownTile) com tile (x, y+1) 100% livre!
         SetCityFloor(grid, worldSeed, stairDownTile, TerrainTileKind.StairsDown, biome, light: 4);
         SetCityFloor(grid, worldSeed, new TileCoord(stairDownTile.X, stairDownTile.Y + 1, z), TerrainTileKind.DungeonFloor, biome, light: 3);
     }
@@ -1457,34 +1853,64 @@ public static class InfiniteTibiaRegionGenerator
         TileCoord stairUpTile,
         TileCoord bossCenter,
         TileCoord bossChestTile,
-        TileCoord exitPortalTile)
+        TileCoord exitPortalTile,
+        TileCoord leftTributeChestTile,
+        TileCoord rightTributeChestTile,
+        out List<TileCoord> gauntletTiles)
     {
+        gauntletTiles = [];
+
         for (var y = b.MinY; y <= b.MaxY; y++)
             for (var x = b.MinX; x <= b.MaxX; x++)
                 SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), TerrainTileKind.StoneWall, biome);
 
-        // Grande Câmara do Boss Final (23×21)
-        CarveCorridorRect(grid, worldSeed, bossCenter.X - 11, bossCenter.Y - 10, bossCenter.X + 11, bossCenter.Y + 10, z, biome, TerrainTileKind.DungeonFloor);
+        // 1. Grande Arena Épica do Boss Final (27×25)
+        CarveCorridorRect(grid, worldSeed, bossCenter.X - 13, bossCenter.Y - 12, bossCenter.X + 13, bossCenter.Y + 12, z, biome, TerrainTileKind.DungeonFloor);
 
-        // 4 Pilares táticos simétricos
-        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X - 5, bossCenter.Y - 4, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X + 5, bossCenter.Y - 4, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X - 5, bossCenter.Y + 4, z), TerrainTileKind.StoneWall, biome);
-        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X + 5, bossCenter.Y + 4, z), TerrainTileKind.StoneWall, biome);
+        // 4 Pilares Táticos de Cobertura contra Telegrafias do Boss (deixando centro 11×9 totalmente livre para 3×3 + escolta!)
+        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X - 6, bossCenter.Y - 5, z), TerrainTileKind.StoneWall, biome);
+        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X + 6, bossCenter.Y - 5, z), TerrainTileKind.StoneWall, biome);
+        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X - 6, bossCenter.Y + 5, z), TerrainTileKind.StoneWall, biome);
+        SetCityFloor(grid, worldSeed, new TileCoord(bossCenter.X + 6, bossCenter.Y + 5, z), TerrainTileKind.StoneWall, biome);
 
-        // Iluminação dramática da arena
-        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X - 9, bossCenter.Y - 8, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 6);
-        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X + 9, bossCenter.Y - 8, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 6);
-        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X - 9, bossCenter.Y + 8, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 6);
-        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X + 9, bossCenter.Y + 8, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 6);
+        // 6 Braseiros dramáticos iluminando a arena no lightmap multiplicativo Tibia
+        TileCoord[] arenaBraziers =
+        [
+            new(bossCenter.X - 11, bossCenter.Y - 11, z),
+            new(bossCenter.X + 11, bossCenter.Y - 11, z),
+            new(bossCenter.X - 11, bossCenter.Y + 11, z),
+            new(bossCenter.X + 11, bossCenter.Y + 11, z),
+            new(bossCenter.X - 3,  bossCenter.Y - 10, z),
+            new(bossCenter.X + 7,  bossCenter.Y - 10, z)
+        ];
+        foreach (var br in arenaBraziers)
+            SetCityProp(grid, worldSeed, br, TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 6);
 
-        // Baú Supremo da Dungeon + Portal de Retorno Pós-Boss!
+        // Baú Supremo da Dungeon + Portal de Retorno Pós-Boss + 2 Baús Laterais de Tributos!
         SetCityProp(grid, worldSeed, bossChestTile, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 5);
         SetCityProp(grid, worldSeed, exitPortalTile, TerrainTileKind.DungeonFloor, TilePropKind.DungeonShortcutPortal, biome, light: 6);
+        SetCityProp(grid, worldSeed, leftTributeChestTile, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 4);
+        SetCityProp(grid, worldSeed, rightTributeChestTile, TerrainTileKind.DungeonFloor, TilePropKind.TreasureChest, biome, light: 4);
 
-        // Conecta escada de volta
-        CarveCorridorRect(grid, worldSeed, stairUpTile.X - 3, stairUpTile.Y - 3, stairUpTile.X + 3, stairUpTile.Y + 3, z, biome, TerrainTileKind.DungeonFloor);
-        CarveLCorridor(grid, worldSeed, stairUpTile.X, stairUpTile.Y, bossCenter.X, bossCenter.Y + 8, z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
+        // 2. Antessala de Preparação ao Sul da Arena (15×9) com aviso e braseiros!
+        var anteCenterY = Math.Min(b.MaxY - 6, bossCenter.Y + 19);
+        CarveCorridorRect(grid, worldSeed, bossCenter.X - 7, anteCenterY - 4, bossCenter.X + 7, anteCenterY + 4, z, biome, TerrainTileKind.DungeonFloor);
+        CarveCorridorRect(grid, worldSeed, bossCenter.X - 2, bossCenter.Y + 11, bossCenter.X + 2, anteCenterY - 3, z, biome, TerrainTileKind.DungeonFloor);
+        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X - 5, anteCenterY - 3, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X + 5, anteCenterY - 3, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        SetCityProp(grid, worldSeed, new TileCoord(bossCenter.X - 3, anteCenterY - 1, z), TerrainTileKind.DungeonFloor, TilePropKind.Signpost, biome, light: 3);
+
+        // Pack de Gauntlet protegendo a Antessala Pré-Boss (6 inimigos!)
+        gauntletTiles.Add(new TileCoord(bossCenter.X - 3, anteCenterY + 2, z));
+        gauntletTiles.Add(new TileCoord(bossCenter.X + 3, anteCenterY + 2, z));
+        gauntletTiles.Add(new TileCoord(bossCenter.X,     anteCenterY + 1, z));
+        gauntletTiles.Add(new TileCoord(bossCenter.X - 5, anteCenterY + 1, z));
+        gauntletTiles.Add(new TileCoord(bossCenter.X + 5, anteCenterY + 1, z));
+        gauntletTiles.Add(new TileCoord(bossCenter.X + 2, anteCenterY - 2, z));
+
+        // 3. Vestíbulo seguro da escada de chegada + corredor largo até a Antessala!
+        CarveCorridorRect(grid, worldSeed, stairUpTile.X - 4, stairUpTile.Y - 4, stairUpTile.X + 4, stairUpTile.Y + 4, z, biome, TerrainTileKind.DungeonFloor);
+        CarveLCorridor(grid, worldSeed, stairUpTile.X, stairUpTile.Y, bossCenter.X, anteCenterY, z, biome, TerrainTileKind.DungeonFloor, halfWidth: 2);
         SetCityFloor(grid, worldSeed, stairUpTile, TerrainTileKind.StairsUp, biome, light: 4, flags: TileSemanticFlags.SafeRestPocket);
         SetCityFloor(grid, worldSeed, new TileCoord(stairUpTile.X, stairUpTile.Y + 1, z), TerrainTileKind.DungeonFloor, biome, light: 3, flags: TileSemanticFlags.SafeRestPocket);
     }
@@ -1671,6 +2097,51 @@ public static class InfiniteTibiaRegionGenerator
 
         var count = Math.Clamp(speciesCount, 1, Math.Min(3, Math.Max(1, candidates.Count)));
         return candidates.Take(count).ToList();
+    }
+
+    private static List<string> PickDungeonMonsterRoster(
+        ImmutableWorldContent content,
+        BiomeSpecDefinition biomeSpec,
+        int desiredCount,
+        DeterministicRng rng)
+    {
+        var roster = new List<string>();
+        var native = biomeSpec.NativeMonsterIds
+            .Where(id => content.Monsters.TryGetValue(id, out var m) && !m.IsBoss)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        for (var i = native.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (native[i], native[j]) = (native[j], native[i]);
+        }
+        roster.AddRange(native.Take(desiredCount));
+
+        // Complementa com criaturas clássicas de masmorra (arqueiros/casters/esqueletos/sentinelas) até 3-4 variedades
+        string[] dungeonStaples =
+        [
+            "ashen_skeleton", "cinder_acolyte", "stone_gargoyle", "ruin_sentinel",
+            "grave_necromancer", "sand_wraith", "umbral_broodmother", "iron_golem"
+        ];
+        foreach (var staple in dungeonStaples)
+        {
+            if (roster.Count >= desiredCount)
+                break;
+            if (content.Monsters.TryGetValue(staple, out var m) && !m.IsBoss && !roster.Contains(staple, StringComparer.Ordinal))
+                roster.Add(staple);
+        }
+
+        if (roster.Count == 0)
+        {
+            roster.AddRange(content.Monsters.Values
+                .Where(m => !m.IsBoss)
+                .OrderBy(m => m.Id, StringComparer.Ordinal)
+                .Take(Math.Max(1, desiredCount))
+                .Select(m => m.Id));
+        }
+
+        return roster;
     }
 
     private static string PickBossTemplateForBiome(
