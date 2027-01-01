@@ -120,7 +120,29 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly List<SimulatedPoraoProjectile> _poraoProjectiles = [];
     private readonly List<PoraoSwarmMinion> _poraoSwarm = [];
     private readonly List<PoraoGroundCreep> _poraoCreeps = [];
+    private readonly Dictionary<ulong, PoraoTearSynergyProfile> _tickPoraoProfileCache = [];
+    private readonly Dictionary<ulong, int> _tickPoraoImpactVfxBudget = [];
+    private readonly List<int> _lachryphagyIndicesBuffer = [];
+    private readonly List<int> _techZeroIndicesBuffer = [];
     private uint _nextPhysicsProjId = 1;
+
+    private PoraoTearSynergyProfile GetTickCachedPoraoProfile(LiveActorState actor, ImmutableWorldContent content)
+    {
+        if (_tickPoraoProfileCache.TryGetValue(actor.EntityId, out var cached))
+            return cached;
+        var prof = ComputePoraoSynergyProfile(actor, content);
+        _tickPoraoProfileCache[actor.EntityId] = prof;
+        return prof;
+    }
+
+    private bool TryConsumeTickPoraoImpactVfxBudget(ulong ownerEntityId, int maxPerTick = 16)
+    {
+        var used = _tickPoraoImpactVfxBudget.GetValueOrDefault(ownerEntityId);
+        if (used >= maxPerTick)
+            return false;
+        _tickPoraoImpactVfxBudget[ownerEntityId] = used + 1;
+        return true;
+    }
 
     public IReadOnlyList<SimulatedPoraoProjectile> DebugPoraoProjectiles => _poraoProjectiles;
     public IReadOnlyList<PoraoSwarmMinion> DebugPoraoSwarm => _poraoSwarm;
@@ -466,6 +488,8 @@ public sealed partial class AuthoritativeWorldLoop
     private void StepPoraoPhysicsAndEntities(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         const float dt = 0.05f; // 20 Hz
+        _tickPoraoProfileCache.Clear();
+        _tickPoraoImpactVfxBudget.Clear();
 
         // 1. Sub-sistemas passivos/periódicos por jogador (Orbitais de contato, Creep ao andar, Maw of the Void, Ativos Periódicos, Vidas Extras)
         foreach (var actor in _actors.Values)
@@ -475,7 +499,7 @@ public sealed partial class AuthoritativeWorldLoop
             if (_grid.GetEntity(actor.EntityId) is not { } aBody)
                 continue;
 
-            var prof = ComputePoraoSynergyProfile(actor, content);
+            var prof = GetTickCachedPoraoProfile(actor, content);
             SyncPoraoExtraLivesFromRelics(actor, content);
 
             // Creep ao caminhar (Aquarius / Ball of Tar / Headless Baby — somente enquanto o jogador está se movendo; Ipecac só deixa creep no impacto!)
@@ -834,15 +858,18 @@ public sealed partial class AuthoritativeWorldLoop
                 var hpBefore = tgt.Hp;
                 ApplyDamage(owner, tgt, hitDmg, p.Element, outbox, allowParry: false);
 
-                // VFX compacto e limpo no impacto (sem luz amarela estourada cobrindo os inimigos!)
-                var impactAsset = (p.FetusHasKnife || p.VisualKind == PoraoPhysicsVisualKind.MomsKnife)
-                    ? "vfx_porao_moms_knife"
-                    : "vfx_porao_tear_splash";
-                var impactScale = Math.Clamp(p.Scale * 0.92f, 0.80f, 1.35f);
-                BroadcastToAoiPlayers(
-                    tb.Position,
-                    new SkillCinematicVfxPacket("porao_lagrimas_base", impactAsset, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, pTile, tb.Position, 0, impactScale, 4, 0f, p.ColorHex),
-                    outbox);
+                // VFX compacto e limpo no impacto (com orçamento por tick evitando tempestade TCP/VFX sob dezenas de projéteis!)
+                if (TryConsumeTickPoraoImpactVfxBudget(owner.EntityId))
+                {
+                    var impactAsset = (p.FetusHasKnife || p.VisualKind == PoraoPhysicsVisualKind.MomsKnife)
+                        ? "vfx_porao_moms_knife"
+                        : "vfx_porao_tear_splash";
+                    var impactScale = Math.Clamp(p.Scale * 0.92f, 0.80f, 1.35f);
+                    BroadcastToAoiPlayers(
+                        tb.Position,
+                        new SkillCinematicVfxPacket("porao_lagrimas_base", impactAsset, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, pTile, tb.Position, 0, impactScale, 4, 0f, p.ColorHex),
+                        outbox);
+                }
 
                 OnPoraoProjectileImpactPoint(owner, p, tb.Position, tgt, outbox);
 
@@ -873,54 +900,90 @@ public sealed partial class AuthoritativeWorldLoop
                 _poraoProjectiles.RemoveAt(i);
         }
 
-        // 2G. Interações entre projéteis em voo: Lachryphagy (fusão + estouro 8x), Pop! (colisão) e Technology Zero (arcos elétricos entre lágrimas!)
+        // 2G. Interações entre projéteis em voo: Lachryphagy e Technology Zero (filtrados em O(N) + limite seguro sem O(N²)!)
         if (_poraoProjectiles.Count >= 2)
         {
-            var lachBursts = new List<(LiveActorState Owner, SimulatedPoraoProjectile Source)>();
-            for (var i = _poraoProjectiles.Count - 1; i >= 0; i--)
+            _lachryphagyIndicesBuffer.Clear();
+            _techZeroIndicesBuffer.Clear();
+            for (var i = 0; i < _poraoProjectiles.Count; i++)
             {
-                var a = _poraoProjectiles[i];
-                for (var j = i - 1; j >= 0; j--)
+                var pr = _poraoProjectiles[i];
+                if (pr.IsLachryphagy) _lachryphagyIndicesBuffer.Add(i);
+                if (pr.HasTechZeroLink && _techZeroIndicesBuffer.Count < 40) _techZeroIndicesBuffer.Add(i);
+            }
+
+            if (_techZeroIndicesBuffer.Count >= 2 && (CurrentTick % 4UL == 0))
+            {
+                var zapsEmitted = 0;
+                for (var ii = 0; ii < _techZeroIndicesBuffer.Count && zapsEmitted < 16; ii++)
                 {
-                    var b = _poraoProjectiles[j];
-                    if (a.OwnerEntityId != b.OwnerEntityId || a.Z != b.Z) continue;
-                    var dx = a.X - b.X;
-                    var dy = a.Y - b.Y;
-                    var d2 = (dx * dx) + (dy * dy);
-
-                    // Lachryphagy: lágrimas se fundem crescendo e estouram em 8 lágrimas radiais!
-                    if (a.IsLachryphagy && b.IsLachryphagy && d2 < 0.55f)
+                    var a = _poraoProjectiles[_techZeroIndicesBuffer[ii]];
+                    for (var jj = ii + 1; jj < _techZeroIndicesBuffer.Count && zapsEmitted < 16; jj++)
                     {
-                        b.BaseDamage += (int)(a.BaseDamage * 0.65);
-                        b.Scale = Math.Min(2.3f, b.Scale + 0.30f);
-                        b.LachryphagyStacks += 1 + a.LachryphagyStacks;
-                        _poraoProjectiles.RemoveAt(i);
-                        if (b.LachryphagyStacks >= 2 && _actors.TryGetValue(b.OwnerEntityId, out var lOwner))
-                        {
-                            lachBursts.Add((lOwner, b));
-                            _poraoProjectiles.RemoveAt(j);
-                            i--;
-                        }
-                        break;
-                    }
-
-                    // Technology Zero: arcos elétricos entre pares de lágrimas próximas a cada 4 ticks!
-                    if (a.HasTechZeroLink && b.HasTechZeroLink && (CurrentTick % 4UL == 0) && d2 > 0.35f && d2 <= 13.0f)
-                    {
-                        if (_actors.TryGetValue(a.OwnerEntityId, out var tzOwner))
+                        var b = _poraoProjectiles[_techZeroIndicesBuffer[jj]];
+                        if (a.OwnerEntityId != b.OwnerEntityId || a.Z != b.Z) continue;
+                        var dx = a.X - b.X;
+                        var dy = a.Y - b.Y;
+                        var d2 = (dx * dx) + (dy * dy);
+                        if (d2 > 0.35f && d2 <= 13.0f && _actors.TryGetValue(a.OwnerEntityId, out var tzOwner))
                         {
                             var mid = new TileCoord((int)MathF.Round((a.X + b.X) * 0.5f), (int)MathF.Round((a.Y + b.Y) * 0.5f), a.Z);
                             if (!_grid.IsProtectionZone(mid))
                             {
                                 var zapDmg = Math.Max(4, (int)Math.Round(a.BaseDamage * 0.32));
                                 ApplyRadialSplashDamage(tzOwner, mid, 1, zapDmg, DamageElement.Voltaic, outbox);
+                                zapsEmitted++;
                             }
                         }
                     }
                 }
             }
-            foreach (var (lOwner, src) in lachBursts)
-                SpawnRadialSplitProjectiles(lOwner, src, new TileCoord((int)MathF.Round(src.X), (int)MathF.Round(src.Y), src.Z), 8, 0, outbox);
+
+            if (_lachryphagyIndicesBuffer.Count >= 2)
+            {
+                var lachBursts = new List<(LiveActorState Owner, SimulatedPoraoProjectile Source)>();
+                var toRemove = new HashSet<int>();
+                var maxChecks = Math.Min(_lachryphagyIndicesBuffer.Count, 48);
+                for (var ii = maxChecks - 1; ii >= 0; ii--)
+                {
+                    var idxA = _lachryphagyIndicesBuffer[ii];
+                    if (toRemove.Contains(idxA)) continue;
+                    var a = _poraoProjectiles[idxA];
+                    for (var jj = ii - 1; jj >= 0; jj--)
+                    {
+                        var idxB = _lachryphagyIndicesBuffer[jj];
+                        if (toRemove.Contains(idxB)) continue;
+                        var b = _poraoProjectiles[idxB];
+                        if (a.OwnerEntityId != b.OwnerEntityId || a.Z != b.Z) continue;
+                        var dx = a.X - b.X;
+                        var dy = a.Y - b.Y;
+                        if ((dx * dx) + (dy * dy) < 0.55f)
+                        {
+                            b.BaseDamage += (int)(a.BaseDamage * 0.65);
+                            b.Scale = Math.Min(2.3f, b.Scale + 0.30f);
+                            b.LachryphagyStacks += 1 + a.LachryphagyStacks;
+                            toRemove.Add(idxA);
+                            if (b.LachryphagyStacks >= 2 && _actors.TryGetValue(b.OwnerEntityId, out var lOwner))
+                            {
+                                lachBursts.Add((lOwner, b));
+                                toRemove.Add(idxB);
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (toRemove.Count > 0)
+                {
+                    for (var i = _poraoProjectiles.Count - 1; i >= 0; i--)
+                    {
+                        if (toRemove.Contains(i))
+                            _poraoProjectiles.RemoveAt(i);
+                    }
+                }
+                foreach (var (lOwner, src) in lachBursts)
+                    SpawnRadialSplitProjectiles(lOwner, src, new TileCoord((int)MathF.Round(src.X), (int)MathF.Round(src.Y), src.Z), 8, 0, outbox);
+            }
         }
 
         // 3. Simulação 20 Hz das Moscas Azuis (Guppy) e Aranhas Azuis (até 30 por jogador!)
@@ -1094,7 +1157,7 @@ public sealed partial class AuthoritativeWorldLoop
         List<OutboundEnvelope> outbox)
     {
         var content = _contentStore.Current;
-        var prof = ComputePoraoSynergyProfile(owner, content);
+        var prof = GetTickCachedPoraoProfile(owner, content);
 
         // 1. Creep no impacto (Mysterious Liquid, Ipecac, Holy Water, etc.)
         if (p.CreepOnHit != PoraoCreepKind.None)
@@ -1116,10 +1179,15 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         // 3. Explosão (Ipecac / Fire Mind / Explosivo / Mucormycosis) + sinergias de bomba!
-        if (p.ExplosiveRadiusSqm > 0 && !p.IsDrFetusBomb)
+        // Somente projéteis primários (SplitGeneration == 0) detonam e limpam ExplosiveRadius/BombSynergy
+        // após a explosão, impedindo reação em cadeia exponencial com Piercing + SadBombs!
+        if (p.ExplosiveRadiusSqm > 0 && p.SplitGeneration == 0 && !p.IsDrFetusBomb)
         {
-            DetonatePoraoBomb(owner, tile, Math.Max(8, (int)Math.Round(p.BaseDamage * 0.60)), p.ExplosiveRadiusSqm, p.BombSynergy, outbox);
-            if (p.IsCSectionFetus) p.ExplosiveRadiusSqm = 0;
+            var bombRadius = p.ExplosiveRadiusSqm;
+            var bombSynergy = p.BombSynergy;
+            p.ExplosiveRadiusSqm = 0;
+            p.BombSynergy = PoraoBombSynergy.None;
+            DetonatePoraoBomb(owner, tile, Math.Max(8, (int)Math.Round(p.BaseDamage * 0.60)), bombRadius, bombSynergy, outbox);
         }
 
         // 4. Sinergias on-hit (Jacob's Ladder, Holy Light, Freeze/Poison/Burn/Fear/Midas, Guppy Flies & Spiders REAIS, TMTRAINER Procedural)!
@@ -1142,7 +1210,7 @@ public sealed partial class AuthoritativeWorldLoop
                 explosiveRadiusSqm: 0, // já tratado acima via DetonatePoraoBomb!
                 p.ChainLightning, p.HolyLightChance, p.PoisonOnHit, p.BurnOnHit, p.FreezeOnHit, p.FearOnHit,
                 blueFlies: false, spiders: false, // agora são moscas/aranhas físicas vivas acima!
-                p.HasTmTrainerGlitch, outbox);
+                p.SplitGeneration == 0 && p.HasTmTrainerGlitch, outbox);
         }
     }
 
@@ -1155,7 +1223,7 @@ public sealed partial class AuthoritativeWorldLoop
         List<OutboundEnvelope> outbox)
     {
         var content = _contentStore.Current;
-        var prof = ComputePoraoSynergyProfile(owner, content);
+        var prof = GetTickCachedPoraoProfile(owner, content);
         var baseAng = MathF.Atan2(parent.Vy, parent.Vx);
         var subDmg = Math.Max(5, (int)Math.Round(parent.BaseDamage * 0.52));
 
@@ -1183,6 +1251,9 @@ public sealed partial class AuthoritativeWorldLoop
             child.IsCSectionFetus = false;
             child.IsDrFetusBomb = false;
             child.IsTechXRing = false;
+            child.ExplosiveRadiusSqm = 0;
+            child.BombSynergy = PoraoBombSynergy.None;
+            child.SplitCount = 0;
             child.VisualKind = pattern == 3 ? PoraoPhysicsVisualKind.BoneShard : PoraoPhysicsVisualKind.Tear;
             child.MaxRangeTiles = 4.2f;
             child.ExpiresAtTick = CurrentTick + 14UL;
@@ -1202,14 +1273,17 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var content = _contentStore.Current;
-        var prof = ComputePoraoSynergyProfile(owner, content);
+        var prof = GetTickCachedPoraoProfile(owner, content);
         var r = ScaleAreaRadius(owner, radiusSqm, maxRadius: 4);
         var tiles = ActiveSpatialDomain.GetCircularAreaTiles(center, r);
 
-        BroadcastToAoiPlayers(
-            center,
-            new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_ipecac_explosion", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, center, center, 0, Math.Clamp((r * 2.2f) + 0.8f, 2.4f, 6.2f), 10),
-            outbox);
+        if (TryConsumeTickPoraoImpactVfxBudget(owner.EntityId, maxPerTick: 20))
+        {
+            BroadcastToAoiPlayers(
+                center,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_ipecac_explosion", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, center, center, 0, Math.Clamp((r * 2.2f) + 0.8f, 2.4f, 6.2f), 10),
+                outbox);
+        }
 
         var victims = new List<LiveActorState>();
         CollectTargetsInTiles(owner, tiles, isOffensive: true, victims);
@@ -1232,7 +1306,7 @@ public sealed partial class AuthoritativeWorldLoop
             BroadcastToAoiPlayers(ob.Position, new CombatHitEventPacket(owner.EntityId, owner.EntityId, ob.Position, heal, IsHeal: true, IsCritical: false, (byte)DamageElement.Thermal, owner.Hp, owner.MaxHp), outbox);
         }
 
-        // Sinergias icônicas de bombas!
+        // Sinergias icônicas de bombas! (Filhos SEMPRE limpam ExplosiveRadius/BombSynergy/SplitCount para evitar reação exponencial!)
         if (synergy == PoraoBombSynergy.SadBombs)
         {
             for (var k = 0; k < 8; k++)
@@ -1240,8 +1314,14 @@ public sealed partial class AuthoritativeWorldLoop
                 var ang = k * (MathF.PI * 0.25f);
                 var tear = CreatePoraoProjectileFromProfile(owner, prof, center.X, center.Y, center.Z, MathF.Cos(ang), MathF.Sin(ang), Math.Max(6, (int)(blastDmg * 0.55)), DamageElement.Astral, prof.TearColorHex, isPrimaryTear: false, splitGen: 1);
                 tear.IsDrFetusBomb = false;
+                tear.IsCSectionFetus = false;
+                tear.IsTechXRing = false;
+                tear.ExplosiveRadiusSqm = 0;
+                tear.BombSynergy = PoraoBombSynergy.None;
+                tear.SplitCount = 0;
                 tear.VisualKind = PoraoPhysicsVisualKind.Tear;
                 tear.MaxRangeTiles = 4.5f;
+                tear.ExpiresAtTick = CurrentTick + 14UL;
                 AddPoraoProjectileWithCap(tear);
             }
         }
@@ -1258,6 +1338,7 @@ public sealed partial class AuthoritativeWorldLoop
                 mini.IsDrFetusBomb = true;
                 mini.VisualKind = PoraoPhysicsVisualKind.DrFetusBomb;
                 mini.BombSynergy = PoraoBombSynergy.None; // evita loop infinito
+                mini.SplitCount = 0;
                 mini.Scale = 0.78f;
                 mini.ExpiresAtTick = CurrentTick + 14UL;
                 AddPoraoProjectileWithCap(mini);

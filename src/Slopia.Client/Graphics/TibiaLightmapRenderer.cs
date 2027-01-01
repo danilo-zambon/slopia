@@ -89,61 +89,92 @@ public sealed class TibiaLightmapRenderer : IDisposable
     {
         var texW = tilesW * SubSamplesPerTile;
         var texH = tilesH * SubSamplesPerTile;
-        if (buffer.Length < texW * texH)
+        var totalPixels = texW * texH;
+        if (buffer.Length < totalPixels)
             return;
 
         var (ambR, ambG, ambB) = ComputeAmbientRgb(floorZ, dayHour0To24);
-        var invSub = 1.0f / SubSamplesPerTile;
-        var halfStep = invSub * 0.5f;
         var lightCount = lights.Count;
 
-        for (var py = 0; py < texH; py++)
+        // Caminho rápido quando não há fontes dinâmicas (ex.: superfície diurna)
+        if (lightCount == 0 || (ambR >= 0.999f && ambG >= 0.999f && ambB >= 0.999f))
         {
-            var wy = gridMinTileY + (py * invSub) + halfStep;
-            var rowOff = py * texW;
+            var fillCol = new Color(
+                (byte)Math.Clamp((int)MathF.Round(ambR * 255f), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(ambG * 255f), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(ambB * 255f), 0, 255),
+                (byte)255);
+            Array.Fill(buffer, fillCol, 0, totalPixels);
+            return;
+        }
 
-            for (var px = 0; px < texW; px++)
+        // Loop invertido O(pixels + soma(area_da_luz)): acumula apenas na bounding box de cada fonte de luz!
+        // Elimina gargalo O(pixels * luzes) em cavernas/dungeons com muitas magias e tochas simultâneas!
+        Span<float> accR = totalPixels <= 8192 ? stackalloc float[totalPixels] : new float[totalPixels];
+        Span<float> accG = totalPixels <= 8192 ? stackalloc float[totalPixels] : new float[totalPixels];
+        Span<float> accB = totalPixels <= 8192 ? stackalloc float[totalPixels] : new float[totalPixels];
+        accR.Fill(ambR);
+        accG.Fill(ambG);
+        accB.Fill(ambB);
+
+        var invSub = 1.0f / SubSamplesPerTile;
+        var halfStep = invSub * 0.5f;
+
+        for (var i = 0; i < lightCount; i++)
+        {
+            var src = lights[i];
+            var rad = src.RadiusTiles;
+            if (rad <= 0.05f || src.Intensity <= 0.001f)
+                continue;
+
+            var minPx = Math.Clamp((int)MathF.Floor((src.WorldX - rad - gridMinTileX) * SubSamplesPerTile), 0, texW - 1);
+            var maxPx = Math.Clamp((int)MathF.Ceiling((src.WorldX + rad - gridMinTileX) * SubSamplesPerTile), 0, texW - 1);
+            var minPy = Math.Clamp((int)MathF.Floor((src.WorldY - rad - gridMinTileY) * SubSamplesPerTile), 0, texH - 1);
+            var maxPy = Math.Clamp((int)MathF.Ceiling((src.WorldY + rad - gridMinTileY) * SubSamplesPerTile), 0, texH - 1);
+            var radSq = rad * rad;
+            var invRad = 1.0f / rad;
+
+            for (var py = minPy; py <= maxPy; py++)
             {
-                var wx = gridMinTileX + (px * invSub) + halfStep;
-                var lr = ambR;
-                var lg = ambG;
-                var lb = ambB;
+                var wy = gridMinTileY + (py * invSub) + halfStep;
+                var dy = wy - src.WorldY;
+                var dySq = dy * dy;
+                if (dySq >= radSq)
+                    continue;
+                var rowOff = py * texW;
 
-                for (var i = 0; i < lightCount; i++)
+                for (var px = minPx; px <= maxPx; px++)
                 {
-                    var src = lights[i];
+                    var wx = gridMinTileX + (px * invSub) + halfStep;
                     var dx = wx - src.WorldX;
-                    var dy = wy - src.WorldY;
-                    var rad = src.RadiusTiles;
-                    if (MathF.Abs(dx) >= rad || MathF.Abs(dy) >= rad)
-                        continue;
-
-                    var distSq = (dx * dx) + (dy * dy);
-                    var radSq = rad * rad;
+                    var distSq = (dx * dx) + dySq;
                     if (distSq >= radSq)
                         continue;
 
                     // Atenuação suave estilo Tibia: núcleo nítido de cor fiel + borda aveludada sem anel duro!
                     var dist = MathF.Sqrt(distSq);
-                    var u = 1.0f - (dist / rad);
+                    var u = 1.0f - (dist * invRad);
                     var smooth = u * u * (2.2f - (1.2f * u));
                     var strength = Math.Clamp(smooth * src.Intensity, 0f, 1f);
 
-                    // Acumulação Screen por canal: preserva detalhes das sprites e converge suavemente para luz clara!
+                    var idx = rowOff + px;
                     var addR = Math.Clamp(src.R * strength, 0f, 1f);
                     var addG = Math.Clamp(src.G * strength, 0f, 1f);
                     var addB = Math.Clamp(src.B * strength, 0f, 1f);
-                    lr = 1.0f - ((1.0f - lr) * (1.0f - addR));
-                    lg = 1.0f - ((1.0f - lg) * (1.0f - addG));
-                    lb = 1.0f - ((1.0f - lb) * (1.0f - addB));
+                    accR[idx] = 1.0f - ((1.0f - accR[idx]) * (1.0f - addR));
+                    accG[idx] = 1.0f - ((1.0f - accG[idx]) * (1.0f - addG));
+                    accB[idx] = 1.0f - ((1.0f - accB[idx]) * (1.0f - addB));
                 }
-
-                buffer[rowOff + px] = new Color(
-                    (byte)Math.Clamp((int)MathF.Round(lr * 255f), 0, 255),
-                    (byte)Math.Clamp((int)MathF.Round(lg * 255f), 0, 255),
-                    (byte)Math.Clamp((int)MathF.Round(lb * 255f), 0, 255),
-                    (byte)255);
             }
+        }
+
+        for (var idx = 0; idx < totalPixels; idx++)
+        {
+            buffer[idx] = new Color(
+                (byte)Math.Clamp((int)MathF.Round(accR[idx] * 255f), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(accG[idx] * 255f), 0, 255),
+                (byte)Math.Clamp((int)MathF.Round(accB[idx] * 255f), 0, 255),
+                (byte)255);
         }
     }
 

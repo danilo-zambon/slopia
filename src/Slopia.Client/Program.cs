@@ -1888,13 +1888,20 @@ public sealed class SlopiaRealtimeGame : Game
                     Math.Clamp(dom.RadiusSqm + 2.5f, 4f, 12f),
                     c.R / 255f, c.G / 255f, c.B / 255f, 0.85f));
             }
+            var vfxLightsAdded = 0;
             foreach (var cv in _hud.ActiveCinematicVfx)
             {
+                if (vfxLightsAdded >= 12) break;
                 if (cv.Packet.OriginTile.Z != curZ) continue;
+                var tx = cv.Packet.TargetTile.X + 0.5f;
+                var ty = cv.Packet.TargetTile.Y + 0.5f;
+                if (tx < minTileX - 4 || tx > maxTileX + 4 || ty < minTileY - 4 || ty > maxTileY + 4)
+                    continue;
                 var c = NpcShopModalController.ParseHexColor(cv.Packet.TintHex ?? "#D8EEFF", new Color(216, 238, 255));
                 _frameWorldLights.Add(new TibiaWorldLightSource(
-                    cv.Packet.TargetTile.X + 0.5f, cv.Packet.TargetTile.Y + 0.5f,
+                    tx, ty,
                     3.8f, c.R / 255f, c.G / 255f, c.B / 255f, 0.72f));
+                vfxLightsAdded++;
             }
 
             var lightMinX = minTileX - 1;

@@ -1065,6 +1065,8 @@ public sealed class TibiaClientHudState
                 break;
 
             case SkillCinematicVfxPacket cv:
+                if (ActiveCinematicVfx.Count >= 96)
+                    ActiveCinematicVfx.RemoveAt(0);
                 ActiveCinematicVfx.Add(new ActiveCinematicVfxView(cv, nowSec, Math.Max(0.16, cv.DurationTicks * 0.05)));
                 break;
 

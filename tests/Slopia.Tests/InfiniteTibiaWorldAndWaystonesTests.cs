@@ -775,4 +775,104 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         Assert.True(sawTrapHit, "Armadilha sinalizada da dungeon deve ativar no ciclo e causar dano proporcional em WorldGen v3!");
         Assert.True(hero.Hp < hero.MaxHp && hero.Hp > 0);
     }
+
+    [Fact]
+    public void PoraoPiercingExplosiveSadBombs_NeverCausesExponentialFreeze_AndLightmapStaysFastUnderHeavyVfx()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+
+        // Arena limpa 24x24 fora de PZ
+        for (var y = -12; y <= 12; y++)
+            for (var x = -12; x <= 12; x++)
+                world.Grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.DungeonFloor);
+
+        // Reproduz exatamente a combinação que causava explosão exponencial (Piercing + Explosive + SadBombs + TMTRAINER)!
+        var hero = new LiveActorState
+        {
+            EntityId = world.AllocateEntityId(),
+            CharacterId = "chr_sadbombs_regression",
+            Name = "IsaacRegression",
+            Level = 60,
+            MaxHp = 10_000,
+            Hp = 10_000,
+            BaseAttackPower = 150,
+            AutoAttackRangeSqm = 6,
+            AutoAttackIntervalTicks = 6,
+            Chase = ChaseMode.Stand
+        };
+        hero.UnlockedTreeSkillIds.Add("porao_lagrimas_base");
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_039", 0)); // piercing + extraProjectiles
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_520", 0)); // piercing
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_083", 0)); // explosiveRadiusSqm=1
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_432", 0)); // explosiveRadiusSqm=1 + SadBombs!
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_448", 0)); // spiders
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_471", 0)); // blue flies
+
+        Assert.True(world.TrySpawnActor(hero, new TileCoord(0, 0, 0)));
+
+        // Pack denso de 6 monstros de dungeon empilhados na linha de tiro!
+        ulong primaryTargetId = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            var mon = new LiveActorState
+            {
+                EntityId = world.AllocateEntityId(),
+                CharacterId = $"mon_pack_{i}",
+                Name = $"Alvo {i}",
+                IsMonster = true,
+                Level = 50,
+                MaxHp = 500_000,
+                Hp = 500_000,
+                AggroRadiusSqm = 0,
+                AutoAttackRangeSqm = 0
+            };
+            Assert.True(world.TrySpawnActor(mon, new TileCoord(2 + (i % 3), (i / 3) - 1, 0)));
+            if (i == 0) primaryTargetId = mon.EntityId;
+        }
+
+        world.EnqueueIntent(hero.EntityId, new SetTargetIntentPacket(primaryTargetId));
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var peakProjectiles = 0;
+        var peakVfxPacketsPerTick = 0;
+        for (var t = 0; t < 40; t++)
+        {
+            var outbox = world.StepSingleTick();
+            if (world.DebugPoraoProjectiles.Count > peakProjectiles)
+                peakProjectiles = world.DebugPoraoProjectiles.Count;
+            var vfxCount = outbox.Count(e => e.TargetEntityId == hero.EntityId && e.Packet is SkillCinematicVfxPacket);
+            if (vfxCount > peakVfxPacketsPerTick)
+                peakVfxPacketsPerTick = vfxCount;
+        }
+        sw.Stop();
+
+        // Antes da correção, 1 único tiro virava 1 -> 8 -> 64 -> 512 -> 1000 projéteis/tick travando servidor e cliente!
+        Assert.True(peakProjectiles < 120, $"SadBombs + Piercing não pode explodir em reação em cadeia (pico={peakProjectiles}).");
+        Assert.True(peakVfxPacketsPerTick <= 36, $"Pacotes VFX por tick devem permanecer limitados (pico={peakVfxPacketsPerTick}).");
+        Assert.True(sw.ElapsedMilliseconds < 400, $"40 ticks de combate intenso devem rodar suave sem travar (levou {sw.ElapsedMilliseconds}ms).");
+
+        // Cliente: ActiveCinematicVfx respeita teto seguro (<= 96) e Lightmap invertido com 40 luzes roda em < 5ms!
+        var hud = new Slopia.Client.UI.TibiaClientHudState(content);
+        for (var i = 0; i < 250; i++)
+        {
+            hud.ApplyServerPacket(new SkillCinematicVfxPacket(
+                "porao_lagrimas_base", "vfx_porao_tear_splash", null, VfxAnchorMode.CenterpieceWorld,
+                VfxBlendMode.Additive, new TileCoord(i % 10, 0, -1), new TileCoord(i % 10, 0, -1), 0, 1.0f, 6), 1.0);
+        }
+        Assert.True(hud.ActiveCinematicVfx.Count <= 96, $"ActiveCinematicVfx deve respeitar teto seguro (teve {hud.ActiveCinematicVfx.Count}).");
+
+        const int tilesW = 36;
+        const int tilesH = 24;
+        var buf = new Microsoft.Xna.Framework.Color[tilesW * tilesH * 4];
+        var manyLights = Enumerable.Range(0, 40)
+            .Select(i => new Slopia.Client.Graphics.TibiaWorldLightSource((i % 10) * 3.5f, (i / 10) * 5.0f, 4.5f, 1f, 0.9f, 0.75f, 0.9f))
+            .ToList();
+        var lmSw = System.Diagnostics.Stopwatch.StartNew();
+        for (var f = 0; f < 10; f++)
+            Slopia.Client.Graphics.TibiaLightmapRenderer.FillLightmapPixels(buf, 0, 0, tilesW, tilesH, floorZ: -2, dayHour0To24: 12.0, manyLights);
+        lmSw.Stop();
+        Assert.True(lmSw.ElapsedMilliseconds < 80, $"10 frames de Lightmap com 40 luzes devem ser ultrarrápidos (levou {lmSw.ElapsedMilliseconds}ms).");
+    }
 }

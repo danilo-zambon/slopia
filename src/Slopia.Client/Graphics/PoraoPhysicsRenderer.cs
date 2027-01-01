@@ -273,7 +273,7 @@ public static class PoraoPhysicsRenderer
                 continue;
 
             var flags = (PoraoPhysicsVisualFlags)p.Flags;
-            if ((flags & PoraoPhysicsVisualFlags.HasTechZeroLink) != 0)
+            if ((flags & PoraoPhysicsVisualFlags.HasTechZeroLink) != 0 && techZeroPts.Count < 32)
                 techZeroPts.Add(new Vector2(cx, cy));
 
             // 1. Anéis Tech X / Brimstone Ring / Maw of the Void Ring

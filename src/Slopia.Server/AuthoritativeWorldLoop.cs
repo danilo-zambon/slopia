@@ -1171,17 +1171,21 @@ public sealed partial class AuthoritativeWorldLoop
             if (CurrentTick < pBody.NextStepAllowedTick)
                 continue;
 
-            if (!CanBasicAttackReachFrom(player, pBody.Position, tBody.Position, out var desiredRange, out var requireLos))
+            PoraoTearSynergyProfile? precomputedPoraoProf = IsHumanPlayer(player) && HasPoraoTearsPassive(player)
+                ? ComputePoraoSynergyProfile(player, _contentStore.Current)
+                : null;
+            if (!CanBasicAttackReachFrom(player, pBody.Position, tBody.Position, out var desiredRange, out var requireLos, precomputedPoraoProf))
             {
                 var capturedPlayer = player;
                 var capturedTargetPos = tBody.Position;
+                var capturedProf = precomputedPoraoProf;
                 TryStepToward(
                     player,
                     tBody.Position,
                     outbox,
                     stopRangeSqm: desiredRange,
                     requireLosAtStop: requireLos,
-                    goalPredicate: candidatePos => CanBasicAttackReachFrom(capturedPlayer, candidatePos, capturedTargetPos, out _, out _));
+                    goalPredicate: candidatePos => CanBasicAttackReachFrom(capturedPlayer, candidatePos, capturedTargetPos, out _, out _, capturedProf));
             }
         }
     }
@@ -1224,7 +1228,8 @@ public sealed partial class AuthoritativeWorldLoop
         TileCoord fromPos,
         TileCoord targetPos,
         out int chaseStopRangeSqm,
-        out bool requireLos)
+        out bool requireLos,
+        PoraoTearSynergyProfile? precomputedPoraoProf = null)
     {
         chaseStopRangeSqm = Math.Max(1, attacker.AutoAttackRangeSqm + attacker.DynamicReachBonusSqm);
         requireLos = chaseStopRangeSqm > 1;
@@ -1238,7 +1243,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (IsHumanPlayer(attacker) && HasPoraoTearsPassive(attacker))
         {
-            var prof = ComputePoraoSynergyProfile(attacker, _contentStore.Current);
+            var prof = precomputedPoraoProf ?? ComputePoraoSynergyProfile(attacker, _contentStore.Current);
             var effectiveReach = ComputeEffectivePoraoReachTiles(prof) + attacker.DynamicReachBonusSqm;
             chaseStopRangeSqm = Math.Max(1, (int)MathF.Floor(effectiveReach));
             requireLos = !prof.Spectral;
