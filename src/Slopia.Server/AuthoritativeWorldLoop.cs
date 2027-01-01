@@ -2042,6 +2042,15 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         body.Facing = cast.Facing.ToCardinalFacing(body.Facing);
+        if (primaryTarget is not null && primaryTarget.EntityId != actor.EntityId &&
+            _grid.GetEntity(primaryTarget.EntityId) is { } aimTargetBody &&
+            aimTargetBody.Position.IsSameFloor(body.Position))
+        {
+            body.Facing = GridDirectionExtensions.FromVector(
+                aimTargetBody.Position.X - body.Position.X,
+                aimTargetBody.Position.Y - body.Position.Y,
+                body.Facing);
+        }
 
         List<TileCoord> affectedTiles = [];
         List<LiveActorState> hitTargets = [];

@@ -18,6 +18,19 @@ public enum PoraoTearModeOverride : byte
     DrFetus = 10
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoraoFamiliarKind : byte
+{
+    None = 0,
+    Incubus = 1,
+    TwistedPair = 2,
+    PsyFly = 3,
+    OrbitalShield = 4,
+    FollowerShooter = 5,
+    BrimstoneBuddy = 6,
+    CompanionHelper = 7
+}
+
 public sealed record PoraoRelicDefinition(
     string Id,
     string SpriteFile,
@@ -60,6 +73,7 @@ public sealed record PoraoRelicDefinition(
     bool IsCSection = false,
     bool IsRockBottom = false,
     bool IsSacredOrb = false,
-    bool IsGlitchedCrown = false);
+    bool IsGlitchedCrown = false,
+    PoraoFamiliarKind FamiliarKind = PoraoFamiliarKind.None);
 
 public sealed record PoraoRelicSlotEntry(string RelicId, int GlitchSeed = 0);

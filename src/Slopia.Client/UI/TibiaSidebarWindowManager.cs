@@ -17,7 +17,8 @@ public enum TibiaHudWindowKind : byte
     CapturedSpirits = 4,
     Minimap = 5,
     CharacterStatus = 6,
-    PoraoRelics = 7
+    PoraoRelics = 7,
+    CopiedSkills = 8
 }
 
 public sealed class TibiaHudWindowInstance
@@ -95,9 +96,11 @@ public sealed class TibiaSidebarWindowManager
     private bool _hasTenShadowsSkill;
     private bool _hasGetoCaptureSkill;
     private bool _hasPoraoRelicsSkill;
+    private bool _hasYutaCopySkill;
     private bool _autoOpenedTenShadows;
     private bool _autoOpenedCapturedSpirits;
     private bool _autoOpenedPoraoRelics;
+    private bool _autoOpenedCopiedSkills;
 
     private static readonly (sbyte ShadowIndex, string Label, ushort OutfitId)[] TenShadowSelectorRows =
     [
@@ -123,14 +126,19 @@ public sealed class TibiaSidebarWindowManager
     public void CloseContextMenu() => _contextMenuOpen = false;
 
     /// <summary>
-    /// Garante que abas especiais de skills (10 Sombras do Megumi, Maldições Capturadas do Geto e Relíquias do Porão)
+    /// Garante que abas especiais de skills (10 Sombras, Maldições, Relíquias do Porão e Skills Copiadas)
     /// existam SOMENTE enquanto a skill correspondente estiver desbloqueada.
     /// </summary>
-    public void SyncSpecialKitTabs(bool hasTenShadowsSkill, bool hasGetoCaptureSkill, bool hasPoraoRelicsSkill = false)
+    public void SyncSpecialKitTabs(
+        bool hasTenShadowsSkill,
+        bool hasGetoCaptureSkill,
+        bool hasPoraoRelicsSkill = false,
+        bool hasYutaCopySkill = false)
     {
         _hasTenShadowsSkill = hasTenShadowsSkill;
         _hasGetoCaptureSkill = hasGetoCaptureSkill;
         _hasPoraoRelicsSkill = hasPoraoRelicsSkill;
+        _hasYutaCopySkill = hasYutaCopySkill;
 
         if (!hasTenShadowsSkill)
         {
@@ -167,6 +175,18 @@ public sealed class TibiaSidebarWindowManager
                 SpawnWindow(TibiaHudWindowKind.PoraoRelics, docked: true);
             _autoOpenedPoraoRelics = true;
         }
+
+        if (!hasYutaCopySkill)
+        {
+            _windows.RemoveAll(w => w.Kind == TibiaHudWindowKind.CopiedSkills);
+            _autoOpenedCopiedSkills = false;
+        }
+        else if (!_autoOpenedCopiedSkills)
+        {
+            if (!_windows.Any(w => w.Kind == TibiaHudWindowKind.CopiedSkills))
+                SpawnWindow(TibiaHudWindowKind.CopiedSkills, docked: true);
+            _autoOpenedCopiedSkills = true;
+        }
     }
 
     public TibiaSidebarWindowManager()
@@ -184,9 +204,11 @@ public sealed class TibiaSidebarWindowManager
         _hasTenShadowsSkill = false;
         _hasGetoCaptureSkill = false;
         _hasPoraoRelicsSkill = false;
+        _hasYutaCopySkill = false;
         _autoOpenedTenShadows = false;
         _autoOpenedCapturedSpirits = false;
         _autoOpenedPoraoRelics = false;
+        _autoOpenedCopiedSkills = false;
         _contextMenuOpen = false;
 
         // Ordem padrão: Mapa -> Status -> Equipamentos -> Atributos -> Inventário (Battle removida visualmente)
@@ -207,7 +229,8 @@ public sealed class TibiaSidebarWindowManager
             TibiaHudWindowKind.Attributes => (162, 360),
             TibiaHudWindowKind.TenShadows => (196, 360),
             TibiaHudWindowKind.CapturedSpirits => (196, 360),
-            TibiaHudWindowKind.PoraoRelics => (196, 388),
+            TibiaHudWindowKind.PoraoRelics => (238, 388),
+            TibiaHudWindowKind.CopiedSkills => (166, 220),
             _ => (220, 388)
         };
         var pos = floatingPos ?? new Point(60 + ((_windows.Count % 5) * 26), 80 + ((_windows.Count % 5) * 26));
@@ -294,14 +317,16 @@ public sealed class TibiaSidebarWindowManager
         TibiaHudWindowKind.Attributes => (94, 520, 250),
         TibiaHudWindowKind.TenShadows => (110, 420, 240),
         TibiaHudWindowKind.CapturedSpirits => (110, 460, 240),
-        TibiaHudWindowKind.PoraoRelics => (136, 360, 240),
+        TibiaHudWindowKind.PoraoRelics => (144, 400, 240),
+        TibiaHudWindowKind.CopiedSkills => (112, 380, 180),
         _ => (116, 480, 210)
     };
 
-    public void LayoutWindows(int sideX, int sidebarWidth, int dockTopY, int viewportW, int viewportH)
+    public void LayoutWindows(int sideX, int sidebarWidth, int dockTopY, int viewportW, int viewportH, int dockBottomY = 0)
     {
         var dockW = Math.Max(180, sidebarWidth - 16);
-        var dockAreaH = Math.Max(60, viewportH - dockTopY - 6);
+        var effectiveDockBottomY = dockBottomY > dockTopY ? Math.Min(viewportH, dockBottomY) : viewportH;
+        var dockAreaH = Math.Max(60, effectiveDockBottomY - dockTopY - 6);
 
         var totalDockedH = 0;
         foreach (var w in _windows)
@@ -377,11 +402,13 @@ public sealed class TibiaSidebarWindowManager
         return false;
     }
 
-    public HoveredItemTooltipTarget? GetHoveredItem(Point mousePos, TibiaClientHudState hud, int dockTopY)
+    public HoveredItemTooltipTarget? GetHoveredItem(Point mousePos, TibiaClientHudState hud, int dockTopY, int dockBottomY = int.MaxValue)
     {
         // Percorre de frente para trás (flutuantes primeiro, depois encaixadas visíveis)
-        foreach (var w in EnumerateHitTestOrder(dockTopY))
+        foreach (var w in EnumerateHitTestOrder(dockTopY, dockBottomY))
         {
+            if (w.IsDocked && (mousePos.Y < dockTopY || mousePos.Y >= dockBottomY))
+                continue;
             if (w.IsMinimized || !w.ContentRect.Contains(mousePos))
                 continue;
 
@@ -415,10 +442,12 @@ public sealed class TibiaSidebarWindowManager
         int sidebarWidth,
         int dockTopY,
         int viewportW,
-        int viewportH)
+        int viewportH,
+        int dockBottomY = 0)
     {
-        SyncSpecialKitTabs(hud.HasTenShadowsSummonSkill, hud.HasGetoCaptureSkill, hud.HasPoraoRelicsSkill);
-        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+        var effectiveDockBottomY = dockBottomY > dockTopY ? Math.Min(viewportH, dockBottomY) : viewportH;
+        SyncSpecialKitTabs(hud.HasTenShadowsSummonSkill, hud.HasGetoCaptureSkill, hud.HasPoraoRelicsSkill, hud.HasYutaCopySkill);
+        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
 
         var leftPressed = mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released;
         var leftHeld = mouse.LeftButton == ButtonState.Pressed;
@@ -427,13 +456,13 @@ public sealed class TibiaSidebarWindowManager
         var wheelDelta = mouse.ScrollWheelValue - prevMouse.ScrollWheelValue;
         var mp = mouse.Position;
 
-        // 1. Scroll com a rodinha do mouse sobre janelas roláveis (Atributos / Inventário / 10 Sombras / Maldições) ou pilha da sidebar
+        // 1. Scroll com a rodinha do mouse sobre janelas roláveis (Atributos / Inventário / 10 Sombras / Maldições / Copiadas) ou pilha da sidebar
         if (wheelDelta != 0)
         {
             var step = wheelDelta > 0 ? -1 : 1;
-            var hitWin = FindTopWindowAt(mp, dockTopY);
+            var hitWin = FindTopWindowAt(mp, dockTopY, effectiveDockBottomY);
             if (hitWin is not null && !hitWin.IsMinimized &&
-                hitWin.Kind is TibiaHudWindowKind.Attributes or TibiaHudWindowKind.Inventory or TibiaHudWindowKind.TenShadows or TibiaHudWindowKind.CapturedSpirits)
+                hitWin.Kind is TibiaHudWindowKind.Attributes or TibiaHudWindowKind.Inventory or TibiaHudWindowKind.TenShadows or TibiaHudWindowKind.CapturedSpirits or TibiaHudWindowKind.CopiedSkills)
             {
                 var maxScroll = ComputeMaxWindowScroll(hitWin, hud);
                 if (maxScroll > 0)
@@ -442,10 +471,10 @@ public sealed class TibiaSidebarWindowManager
                     return new SidebarWindowActionResult(true);
                 }
             }
-            if (mp.X >= sideX && mp.Y >= dockTopY)
+            if (mp.X >= sideX && mp.Y >= dockTopY && mp.Y < effectiveDockBottomY)
             {
                 _dockScrollPx = Math.Max(0, _dockScrollPx + (step * 34));
-                LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
                 return new SidebarWindowActionResult(true);
             }
         }
@@ -459,7 +488,7 @@ public sealed class TibiaSidebarWindowManager
                 if (win is not null && _activeDragMode == 1)
                 {
                     // Se soltou dentro da barra lateral direita -> reencaixa na posição vertical exata!
-                    if (mp.X >= sideX - 24 && mp.Y >= dockTopY - 24)
+                    if (mp.X >= sideX - 24 && mp.Y >= dockTopY - 24 && mp.Y < effectiveDockBottomY)
                     {
                         win.IsDocked = true;
                         ReorderDockedWindowByY(win, mp.Y);
@@ -467,7 +496,7 @@ public sealed class TibiaSidebarWindowManager
                 }
                 _activeDragWindowId = 0;
                 _activeDragMode = 0;
-                LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
                 return new SidebarWindowActionResult(true);
             }
 
@@ -519,7 +548,7 @@ public sealed class TibiaSidebarWindowManager
                 win.FloatingBounds = new Rectangle(_dragStartBounds.X, _dragStartBounds.Y, nw, nh);
             }
 
-            LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+            LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
             return new SidebarWindowActionResult(true);
         }
 
@@ -537,12 +566,12 @@ public sealed class TibiaSidebarWindowManager
                     {
                         SpawnWindow(_activeContextMenuOptions[i].Kind, docked: true);
                         _contextMenuOpen = false;
-                        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
+                        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
                         return new SidebarWindowActionResult(true);
                     }
                 }
             }
-            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY && mp.Y < effectiveDockBottomY)
             {
                 OpenContextMenuAt(mp, viewportW, viewportH);
                 return new SidebarWindowActionResult(true);
@@ -552,11 +581,11 @@ public sealed class TibiaSidebarWindowManager
                 return new SidebarWindowActionResult(true);
         }
 
-        var target = FindTopWindowAt(mp, dockTopY);
+        var target = FindTopWindowAt(mp, dockTopY, effectiveDockBottomY);
         if (target is null)
         {
             // Botão direito em espaço vazio na área das abas -> abre menu de criar janelas!
-            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+            if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY && mp.Y < effectiveDockBottomY)
             {
                 OpenContextMenuAt(mp, viewportW, viewportH);
                 return new SidebarWindowActionResult(true);
@@ -619,7 +648,7 @@ public sealed class TibiaSidebarWindowManager
         }
 
         // Botão direito na barra de título (ou em área das abas fora de slots de item) abre o menu de criar novas janelas!
-        if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY)
+        if (rightPressed && mp.X >= sideX && mp.Y >= dockTopY && mp.Y < effectiveDockBottomY)
         {
             var clickedItemSlot = !target.IsMinimized && target.ContentRect.Contains(mp) && (
                 (target.Kind == TibiaHudWindowKind.Equipment && TryGetPaperdollSlotAt(target, mp, out var eqSl) && hud.EquippedSlots.ContainsKey(eqSl)) ||
@@ -702,6 +731,17 @@ public sealed class TibiaSidebarWindowManager
             return new SidebarWindowActionResult(true);
         }
 
+        if (target.Kind == TibiaHudWindowKind.CopiedSkills && leftPressed)
+        {
+            if (TryGetCopiedSkillIndexAt(target, mp, hud.CopiedSkillIds.Count, out var copiedIdx) &&
+                copiedIdx >= 0 && copiedIdx < hud.CopiedSkillIds.Count)
+            {
+                var pkt = hud.TriggerSkillById(hud.CopiedSkillIds[copiedIdx], preferCrosshairOnTileItems: true);
+                return new SidebarWindowActionResult(true, pkt);
+            }
+            return new SidebarWindowActionResult(true);
+        }
+
         return new SidebarWindowActionResult(true);
     }
 
@@ -717,18 +757,21 @@ public sealed class TibiaSidebarWindowManager
         int viewportW,
         int viewportH,
         bool highlightInventoryDropTarget,
-        int draggedBackpackSlotIndex)
+        int draggedBackpackSlotIndex,
+        int dockBottomY = 0,
+        double nowSec = 0)
     {
-        SyncSpecialKitTabs(hud.HasTenShadowsSummonSkill, hud.HasGetoCaptureSkill, hud.HasPoraoRelicsSkill);
-        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH);
-        var dockClip = new Rectangle(sideX, dockTopY, sidebarWidth, Math.Max(1, viewportH - dockTopY));
+        var effectiveDockBottomY = dockBottomY > dockTopY ? Math.Min(viewportH, dockBottomY) : viewportH;
+        SyncSpecialKitTabs(hud.HasTenShadowsSummonSkill, hud.HasGetoCaptureSkill, hud.HasPoraoRelicsSkill, hud.HasYutaCopySkill);
+        LayoutWindows(sideX, sidebarWidth, dockTopY, viewportW, viewportH, effectiveDockBottomY);
+        var dockClip = new Rectangle(sideX, dockTopY, sidebarWidth, Math.Max(1, effectiveDockBottomY - dockTopY));
 
         foreach (var win in _windows)
         {
             if (!win.IsDocked) continue;
-            if (win.LastRenderedBounds.Bottom < dockTopY || win.LastRenderedBounds.Y > viewportH)
+            if (win.LastRenderedBounds.Bottom < dockTopY || win.LastRenderedBounds.Y >= effectiveDockBottomY)
                 continue;
-            DrawSingleWindow(sb, font, sprites, hud, mouse, win, dockClip, highlightInventoryDropTarget, draggedBackpackSlotIndex);
+            DrawSingleWindow(sb, font, sprites, hud, mouse, win, dockClip, highlightInventoryDropTarget, draggedBackpackSlotIndex, nowSec);
         }
     }
 
@@ -741,13 +784,14 @@ public sealed class TibiaSidebarWindowManager
         int viewportW,
         int viewportH,
         bool highlightInventoryDropTarget,
-        int draggedBackpackSlotIndex)
+        int draggedBackpackSlotIndex,
+        double nowSec = 0)
     {
         var screenClip = new Rectangle(0, 0, viewportW, viewportH);
         foreach (var win in _windows)
         {
             if (win.IsDocked) continue;
-            DrawSingleWindow(sb, font, sprites, hud, mouse, win, screenClip, highlightInventoryDropTarget, draggedBackpackSlotIndex);
+            DrawSingleWindow(sb, font, sprites, hud, mouse, win, screenClip, highlightInventoryDropTarget, draggedBackpackSlotIndex, nowSec);
         }
 
         if (_contextMenuOpen)
@@ -769,6 +813,8 @@ public sealed class TibiaSidebarWindowManager
             _activeContextMenuOptions.Add((TibiaHudWindowKind.CapturedSpirits, "Nova aba: Maldicoes Capturadas"));
         if (_hasPoraoRelicsSkill)
             _activeContextMenuOptions.Add((TibiaHudWindowKind.PoraoRelics, "Nova aba: Porao (Reliquias)"));
+        if (_hasYutaCopySkill)
+            _activeContextMenuOptions.Add((TibiaHudWindowKind.CopiedSkills, "Nova aba: Skills Copiadas"));
 
         var (_, drawH, stepX, _, _) = TibiaMiniFont.GetEffectiveMetrics(scale: 1);
         var maxChars = headerTitle.Length;
@@ -817,7 +863,8 @@ public sealed class TibiaSidebarWindowManager
         TibiaHudWindowInstance win,
         Rectangle visibleClip,
         bool highlightInventoryDropTarget,
-        int draggedBackpackSlotIndex)
+        int draggedBackpackSlotIndex,
+        double nowSec)
     {
         var b = win.LastRenderedBounds;
         if (b.Y < visibleClip.Y && win.IsDocked)
@@ -843,7 +890,8 @@ public sealed class TibiaSidebarWindowManager
             TibiaHudWindowKind.Attributes => $"Atributos{suffix}",
             TibiaHudWindowKind.TenShadows => $"10 Sombras{suffix}",
             TibiaHudWindowKind.CapturedSpirits => $"Maldicoes ({hud.CapturedSpirits.Count}){suffix}",
-            TibiaHudWindowKind.PoraoRelics => $"Porao ({hud.PoraoRelics.Count}/15){suffix}",
+            TibiaHudWindowKind.PoraoRelics => $"Porao ({hud.PoraoRelics.Count}/20){suffix}",
+            TibiaHudWindowKind.CopiedSkills => $"Skills Copiadas ({hud.CopiedSkillIds.Count}){suffix}",
             _ => $"Inventario ({hud.BackpackItems.Count}/{BackpackSlotCount}){suffix}"
         };
         var maxTitleW = Math.Max(40, win.LockBtnRect.X - (win.TitleBarRect.X + 8));
@@ -907,7 +955,10 @@ public sealed class TibiaSidebarWindowManager
                 DrawCapturedSpiritsContent(sb, font, sprites, hud, win);
                 break;
             case TibiaHudWindowKind.PoraoRelics:
-                DrawPoraoRelicsContent(sb, font, sprites, hud, mouse, win);
+                DrawPoraoRelicsContent(sb, font, sprites, hud, mouse, win, nowSec);
+                break;
+            case TibiaHudWindowKind.CopiedSkills:
+                DrawCopiedSkillsContent(sb, font, sprites, hud, mouse, win);
                 break;
             case TibiaHudWindowKind.Inventory:
                 DrawInventoryContent(sb, font, sprites, hud, mouse, win, highlightInventoryDropTarget, draggedBackpackSlotIndex);
@@ -1137,14 +1188,45 @@ public sealed class TibiaSidebarWindowManager
         var usableW = c.Width - 10 - scrollW;
         var visibleCount = Math.Min(maxVisible, rows.Count - win.ScrollOffset);
 
-        // Coluna fixa de valores calculada sobre todos os 24 atributos para alinhamento perfeito em tabela sem divisórias (sem tremer ao rolar!)
-        var maxLabelW = 0;
+        // Tabela alinhada em colunas fixas sem divisórias: [Nome] | [Base] | [(+Buff)] | [= Total]
+        // Garante que todos os valores fiquem perfeitamente alinhados e que "= Total" NUNCA seja cortado!
+        var hasAnyBuff = false;
+        var maxBaseW = 0;
+        var maxDeltaW = 0;
+        var maxTotalW = 0;
         for (var i = 0; i < rows.Count; i++)
         {
-            var lw = font.MeasureWidth(GetShortStatDisplayName((StatAttribute)rows[i].StatCode), 1);
-            if (lw > maxLabelW) maxLabelW = lw;
+            var r = rows[i];
+            var bw = font.MeasureWidth(FormatLiveStatValue(r.BaseValue, r.UnitKind), 1);
+            if (bw > maxBaseW) maxBaseW = bw;
+            if (r.BuffDelta != 0)
+            {
+                hasAnyBuff = true;
+                var sign = r.BuffDelta > 0 ? "+" : "-";
+                var dw = font.MeasureWidth($"({sign}{FormatLiveStatValue(Math.Abs(r.BuffDelta), r.UnitKind)})", 1);
+                if (dw > maxDeltaW) maxDeltaW = dw;
+                var tw = font.MeasureWidth($"={FormatLiveStatValue(r.TotalValue, r.UnitKind)}", 1);
+                if (tw > maxTotalW) maxTotalW = tw;
+            }
         }
-        var valueColX = c.X + 6 + Math.Min(maxLabelW + 12, Math.Max(78, usableW - 110));
+
+        var rightEdge = c.X + usableW + 2;
+        var colGap = 5;
+        int baseRightX, deltaRightX, totalRightX, maxLabelW;
+        if (hasAnyBuff)
+        {
+            totalRightX = rightEdge;
+            deltaRightX = totalRightX - maxTotalW - colGap;
+            baseRightX = deltaRightX - maxDeltaW - colGap;
+            maxLabelW = Math.Max(42, (baseRightX - maxBaseW) - (c.X + 6) - 6);
+        }
+        else
+        {
+            totalRightX = rightEdge;
+            deltaRightX = rightEdge;
+            baseRightX = rightEdge;
+            maxLabelW = Math.Max(60, (baseRightX - maxBaseW) - (c.X + 6) - 8);
+        }
 
         for (var v = 0; v < visibleCount; v++)
         {
@@ -1154,30 +1236,25 @@ public sealed class TibiaSidebarWindowManager
                 sb.Draw(sprites.WhitePixel, new Rectangle(c.X + 2, ry - 1, usableW + 4, rowH), new Color(34, 37, 46, 150));
 
             var label = GetShortStatDisplayName((StatAttribute)s.StatCode);
-            var baseStr = FormatLiveStatValue(s.BaseValue, s.UnitKind);
+            while (label.Length > 3 && font.MeasureWidth(label, 1) > maxLabelW)
+                label = label[..^1];
             font.DrawOutlined(sb, label, c.X + 6, ry, new Color(195, 208, 226), scale: 1);
 
-            var rx = valueColX;
-            if (s.BuffDelta == 0)
-            {
-                font.DrawOutlined(sb, baseStr, rx, ry, Color.White, scale: 1);
-            }
-            else
-            {
-                // Formato alinhado em coluna (sem divisórias): "120 (+80) = 200" ou "12.0% (-40.0%) = -28.0%" com cor própria!
-                font.DrawOutlined(sb, $"{baseStr} ", rx, ry, new Color(215, 220, 230), scale: 1);
-                rx += font.MeasureWidth($"{baseStr} ", 1);
+            var baseStr = FormatLiveStatValue(s.BaseValue, s.UnitKind);
+            var baseX = Math.Max(c.X + 6 + maxLabelW + 4, baseRightX - font.MeasureWidth(baseStr, 1));
+            font.DrawOutlined(sb, baseStr, baseX, ry, s.BuffDelta == 0 ? Color.White : new Color(215, 220, 230), scale: 1);
 
+            if (s.BuffDelta != 0)
+            {
                 var sign = s.BuffDelta > 0 ? "+" : "-";
-                var deltaAbs = FormatLiveStatValue(Math.Abs(s.BuffDelta), s.UnitKind);
-                var deltaTxt = $"({sign}{deltaAbs})";
+                var deltaTxt = $"({sign}{FormatLiveStatValue(Math.Abs(s.BuffDelta), s.UnitKind)})";
                 var deltaCol = s.BuffDelta > 0 ? new Color(95, 245, 145) : new Color(255, 105, 105);
-                font.DrawOutlined(sb, deltaTxt, rx, ry, deltaCol, scale: 1);
-                rx += font.MeasureWidth(deltaTxt, 1);
+                var deltaX = deltaRightX - font.MeasureWidth(deltaTxt, 1);
+                font.DrawOutlined(sb, deltaTxt, deltaX, ry, deltaCol, scale: 1);
 
-                var totStr = $" = {FormatLiveStatValue(s.TotalValue, s.UnitKind)}";
-                if (rx + font.MeasureWidth(totStr, 1) <= c.X + usableW + 4)
-                    font.DrawOutlined(sb, totStr, rx, ry, TibiaUiTheme.TextGold, scale: 1);
+                var totStr = $"={FormatLiveStatValue(s.TotalValue, s.UnitKind)}";
+                var totX = totalRightX - font.MeasureWidth(totStr, 1);
+                font.DrawOutlined(sb, totStr, totX, ry, TibiaUiTheme.TextGold, scale: 1);
             }
         }
 
@@ -1440,24 +1517,24 @@ public sealed class TibiaSidebarWindowManager
         _windows.Insert(globalInsert, moving);
     }
 
-    private IEnumerable<TibiaHudWindowInstance> EnumerateHitTestOrder(int dockTopY)
+    private IEnumerable<TibiaHudWindowInstance> EnumerateHitTestOrder(int dockTopY, int dockBottomY = int.MaxValue)
     {
         // Flutuantes de cima para baixo no Z-order
         for (var i = _windows.Count - 1; i >= 0; i--)
             if (!_windows[i].IsDocked)
                 yield return _windows[i];
 
-        // Encaixadas na barra lateral (respeitando recorte abaixo do cabeçalho fixo)
+        // Encaixadas na barra lateral (respeitando recorte entre topo e rodapé fixo)
         for (var i = _windows.Count - 1; i >= 0; i--)
-            if (_windows[i].IsDocked && _windows[i].LastRenderedBounds.Bottom > dockTopY)
+            if (_windows[i].IsDocked && _windows[i].LastRenderedBounds.Bottom > dockTopY && _windows[i].LastRenderedBounds.Y < dockBottomY)
                 yield return _windows[i];
     }
 
-    private TibiaHudWindowInstance? FindTopWindowAt(Point p, int dockTopY)
+    private TibiaHudWindowInstance? FindTopWindowAt(Point p, int dockTopY, int dockBottomY = int.MaxValue)
     {
-        foreach (var w in EnumerateHitTestOrder(dockTopY))
+        foreach (var w in EnumerateHitTestOrder(dockTopY, dockBottomY))
         {
-            if (w.IsDocked && p.Y < dockTopY)
+            if (w.IsDocked && (p.Y < dockTopY || p.Y >= dockBottomY))
                 continue;
             if (w.LastRenderedBounds.Contains(p))
                 return w;
@@ -1630,10 +1707,12 @@ public sealed class TibiaSidebarWindowManager
         }
     }
 
-    public (PoraoRelicWireEntry Entry, int SlotIndex)? GetHoveredPoraoRelic(Point mousePos, TibiaClientHudState hud, int dockTopY)
+    public (PoraoRelicWireEntry Entry, int SlotIndex)? GetHoveredPoraoRelic(Point mousePos, TibiaClientHudState hud, int dockTopY, int dockBottomY = int.MaxValue)
     {
-        foreach (var w in EnumerateHitTestOrder(dockTopY))
+        foreach (var w in EnumerateHitTestOrder(dockTopY, dockBottomY))
         {
+            if (w.IsDocked && (mousePos.Y < dockTopY || mousePos.Y >= dockBottomY))
+                continue;
             if (w.Kind != TibiaHudWindowKind.PoraoRelics || w.IsMinimized || !w.ContentRect.Contains(mousePos))
                 continue;
             if (TryGetPoraoRelicSlotAt(w, mousePos, out var slotIdx) && slotIdx >= 0 && slotIdx < hud.PoraoRelics.Count)
@@ -1655,6 +1734,9 @@ public sealed class TibiaSidebarWindowManager
         return (startX, startY, cellSize, gap, cols);
     }
 
+    public static readonly Color PoraoQuality4Color = new(255, 205, 64);
+    public static readonly Color PoraoSelectionColor = new(35, 245, 255);
+
     private static bool TryGetPoraoRelicSlotAt(TibiaHudWindowInstance win, Point p, out int slotIndex)
     {
         var (startX, startY, cellSize, gap, cols) = ComputePoraoGridLayout(win);
@@ -1665,10 +1747,10 @@ public sealed class TibiaSidebarWindowManager
         {
             var col = rx / step;
             var row = ry / step;
-            if (col >= 0 && col < cols && row >= 0 && row < 3 && (rx % step) < cellSize && (ry % step) < cellSize)
+            if (col >= 0 && col < cols && row >= 0 && row < 4 && (rx % step) < cellSize && (ry % step) < cellSize)
             {
                 slotIndex = (row * cols) + col;
-                return slotIndex is >= 0 and < 15;
+                return slotIndex is >= 0 and < 20;
             }
         }
         slotIndex = -1;
@@ -1681,7 +1763,8 @@ public sealed class TibiaSidebarWindowManager
         GpuSpriteCache sprites,
         TibiaClientHudState hud,
         MouseState mouse,
-        TibiaHudWindowInstance win)
+        TibiaHudWindowInstance win,
+        double nowSec)
     {
         var c = win.ContentRect;
         TibiaUiTheme.DrawSunkenBox(sb, sprites, c, new Color(24, 24, 30));
@@ -1699,10 +1782,12 @@ public sealed class TibiaSidebarWindowManager
             font.DrawOutlined(sb, hud.PoraoActiveTransformations, headerBar.Right - tw - 5, headerBar.Y + 4, TibiaUiTheme.TextGold, scale: 1);
         }
 
-        // Grade 5x3 dos 15 itens imaginários do Porão (sprites originais 32x32!)
+        // Grade 5x4 dos 20 itens imaginários do Porão (sprites originais 32x32!)
         var (startX, startY, cellSize, gap, cols) = ComputePoraoGridLayout(win);
         var step = cellSize + gap;
-        for (var idx = 0; idx < 15; idx++)
+        Rectangle? selectedRect = null;
+
+        for (var idx = 0; idx < 20; idx++)
         {
             var row = idx / cols;
             var col = idx % cols;
@@ -1712,21 +1797,21 @@ public sealed class TibiaSidebarWindowManager
 
             var hovered = rect.Contains(mouse.Position);
             var isSelected = hud.SelectedPoraoSlotIndex == idx && idx < hud.PoraoRelics.Count;
-            var isNextReplace = hud.PoraoRelics.Count >= 15 && hud.PoraoNextReplaceSlotIndex == idx;
+            var isNextReplace = hud.PoraoRelics.Count >= 20 && hud.PoraoNextReplaceSlotIndex == idx;
 
             Color? borderCol = null;
             if (idx < hud.PoraoRelics.Count)
             {
                 var slot = hud.PoraoRelics[idx];
                 if (isSelected)
-                    borderCol = TibiaUiTheme.TextGold;
+                    borderCol = PoraoSelectionColor;
                 else if (slot.GlitchSeed != 0)
                     borderCol = new Color(0, 255, 180);
                 else if (hud.Content.PoraoRelics.TryGetValue(slot.RelicId, out var rDef))
                 {
                     borderCol = rDef.Quality switch
                     {
-                        4 => new Color(255, 205, 64),
+                        4 => PoraoQuality4Color,
                         3 => new Color(192, 118, 255),
                         2 => new Color(96, 185, 255),
                         1 => new Color(110, 215, 130),
@@ -1750,11 +1835,59 @@ public sealed class TibiaSidebarWindowManager
                     font.DrawOutlined(sb, "GL", rect.X + 2, rect.Y + 1, new Color(0, 255, 190), scale: 1);
                 if (isNextReplace)
                     sb.Draw(sprites.WhitePixel, new Rectangle(rect.Right - 6, rect.Y + 2, 4, 4), new Color(255, 145, 55));
+                if (isSelected)
+                    selectedRect = rect;
             }
             else
             {
                 font.DrawOutlined(sb, $"{idx + 1}", rect.X + 4, rect.Y + 4, new Color(85, 90, 102), scale: 1);
             }
+        }
+
+        // Indicador animado de seleção (cor ciano elétrico + 4 setinhas brancas/ciano pulsando ao redor do slot selecionado!)
+        if (selectedRect is { } sel)
+        {
+            var pulse01 = 0.5f + (0.5f * MathF.Sin((float)(nowSec * 8.0)));
+            var shift = (int)MathF.Round((1f - pulse01) * 3.0f);
+            var frameCol = Color.Lerp(PoraoSelectionColor, Color.White, pulse01 * 0.45f);
+            var arrowCol = Color.White;
+
+            // Borda dupla ciano brilhante distinta de Qualidade 4 (ouro)
+            sb.Draw(sprites.WhitePixel, new Rectangle(sel.X, sel.Y, sel.Width, 2), frameCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(sel.X, sel.Bottom - 2, sel.Width, 2), frameCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(sel.X, sel.Y, 2, sel.Height), frameCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(sel.Right - 2, sel.Y, 2, sel.Height), frameCol);
+
+            var midX = sel.X + (sel.Width / 2);
+            var midY = sel.Y + (sel.Height / 2);
+
+            // Setinha superior apontando para baixo (v)
+            var topY = sel.Y - 3 + shift;
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 3, topY, 7, 1), PoraoSelectionColor);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 2, topY + 1, 5, 1), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 1, topY + 2, 3, 1), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX, topY + 3, 1, 1), PoraoSelectionColor);
+
+            // Setinha inferior apontando para cima (^)
+            var botY = sel.Bottom + 2 - shift;
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 3, botY, 7, 1), PoraoSelectionColor);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 2, botY - 1, 5, 1), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX - 1, botY - 2, 3, 1), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(midX, botY - 3, 1, 1), PoraoSelectionColor);
+
+            // Setinha esquerda apontando para direita (>)
+            var leftX = sel.X - 3 + shift;
+            sb.Draw(sprites.WhitePixel, new Rectangle(leftX, midY - 3, 1, 7), PoraoSelectionColor);
+            sb.Draw(sprites.WhitePixel, new Rectangle(leftX + 1, midY - 2, 1, 5), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(leftX + 2, midY - 1, 1, 3), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(leftX + 3, midY, 1, 1), PoraoSelectionColor);
+
+            // Setinha direita apontando para esquerda (<)
+            var rightX = sel.Right + 2 - shift;
+            sb.Draw(sprites.WhitePixel, new Rectangle(rightX, midY - 3, 1, 7), PoraoSelectionColor);
+            sb.Draw(sprites.WhitePixel, new Rectangle(rightX - 1, midY - 2, 1, 5), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(rightX - 2, midY - 1, 1, 3), arrowCol);
+            sb.Draw(sprites.WhitePixel, new Rectangle(rightX - 3, midY, 1, 1), PoraoSelectionColor);
         }
     }
 
@@ -1777,6 +1910,131 @@ public sealed class TibiaSidebarWindowManager
         return false;
     }
 
+    public string? GetHoveredCopiedSkill(Point mousePos, TibiaClientHudState hud, int dockTopY, int dockBottomY = int.MaxValue)
+    {
+        foreach (var w in EnumerateHitTestOrder(dockTopY, dockBottomY))
+        {
+            if (w.IsDocked && (mousePos.Y < dockTopY || mousePos.Y >= dockBottomY))
+                continue;
+            if (w.Kind != TibiaHudWindowKind.CopiedSkills || w.IsMinimized || !w.ContentRect.Contains(mousePos))
+                continue;
+            if (TryGetCopiedSkillIndexAt(w, mousePos, hud.CopiedSkillIds.Count, out var idx) &&
+                idx >= 0 && idx < hud.CopiedSkillIds.Count)
+                return hud.CopiedSkillIds[idx];
+        }
+        return null;
+    }
+
+    private static (int StartX, int StartY, int CellSize, int Gap, int VisibleRows, int TotalRows) ComputeCopiedSkillsGridLayout(TibiaHudWindowInstance win, int count)
+    {
+        const int cols = 3;
+        const int gap = 6;
+        var c = win.ContentRect;
+        var totalRows = Math.Max(1, (count + cols - 1) / cols);
+        var availW = Math.Max(110, c.Width - 18);
+        var cellSize = Math.Clamp((availW - ((cols - 1) * gap)) / cols, 34, 48);
+        var step = cellSize + gap;
+        var visibleRows = Math.Max(1, (c.Height - 8) / step);
+        var gridW = (cols * cellSize) + ((cols - 1) * gap);
+        var startX = c.X + Math.Max(4, (c.Width - 10 - gridW) / 2);
+        var startY = c.Y + 4;
+        return (startX, startY, cellSize, gap, visibleRows, totalRows);
+    }
+
+    private static bool TryGetCopiedSkillIndexAt(TibiaHudWindowInstance win, Point p, int count, out int skillIndex)
+    {
+        const int cols = 3;
+        var (startX, startY, cellSize, gap, visibleRows, _) = ComputeCopiedSkillsGridLayout(win, count);
+        var step = cellSize + gap;
+        var rx = p.X - startX;
+        var ry = p.Y - startY;
+        if (rx >= 0 && ry >= 0)
+        {
+            var col = rx / step;
+            var vr = ry / step;
+            if (col >= 0 && col < cols && vr >= 0 && vr < visibleRows && (rx % step) < cellSize && (ry % step) < cellSize)
+            {
+                var idx = ((win.ScrollOffset + vr) * cols) + col;
+                if (idx >= 0 && idx < count)
+                {
+                    skillIndex = idx;
+                    return true;
+                }
+            }
+        }
+        skillIndex = -1;
+        return false;
+    }
+
+    private static void DrawCopiedSkillsContent(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        TibiaClientHudState hud,
+        MouseState mouse,
+        TibiaHudWindowInstance win)
+    {
+        var c = win.ContentRect;
+        TibiaUiTheme.DrawSunkenBox(sb, sprites, c, new Color(24, 24, 32));
+
+        var count = hud.CopiedSkillIds.Count;
+        if (count == 0)
+        {
+            font.DrawOutlined(sb, "Nenhuma skill copiada.", c.X + 8, c.Y + 10, new Color(160, 168, 185), scale: 1);
+            return;
+        }
+
+        const int cols = 3;
+        var (startX, startY, cellSize, gap, visibleRows, totalRows) = ComputeCopiedSkillsGridLayout(win, count);
+        var maxScroll = Math.Max(0, totalRows - visibleRows);
+        win.ScrollOffset = Math.Clamp(win.ScrollOffset, 0, maxScroll);
+        var step = cellSize + gap;
+
+        for (var vr = 0; vr < visibleRows; vr++)
+        {
+            var row = win.ScrollOffset + vr;
+            for (var col = 0; col < cols; col++)
+            {
+                var idx = (row * cols) + col;
+                if (idx >= count)
+                    break;
+
+                var rect = new Rectangle(startX + (col * step), startY + (vr * step), cellSize, cellSize);
+                if (rect.Bottom > c.Bottom - 2)
+                    continue;
+
+                var sid = hud.CopiedSkillIds[idx];
+                if (!hud.Content.Skills.TryGetValue(sid, out var sk))
+                    continue;
+
+                var hovered = rect.Contains(mouse.Position);
+                var armed = hud.ArmedCrosshairSkillId == sk.Id;
+                var borderCol = armed
+                    ? new Color(64, 235, 255)
+                    : hovered
+                        ? TibiaUiTheme.TextGold
+                        : new Color(185, 120, 255);
+
+                TibiaUiTheme.DrawSlot(sb, sprites, rect, hovered: hovered, highlightBorder: borderCol);
+                var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+                sb.Draw(vfxSheet, new Rectangle(rect.X + 4, rect.Y + 4, rect.Width - 8, rect.Height - 8), vfxSrc0, Color.White);
+
+                var shortcut = idx < 9 ? $"C+{idx + 1}" : idx == 9 ? "C+0" : string.Empty;
+                if (!string.IsNullOrEmpty(shortcut))
+                    font.DrawOutlined(sb, shortcut, rect.X + 3, rect.Y + 2, new Color(255, 224, 140), scale: 1);
+            }
+        }
+
+        if (maxScroll > 0)
+        {
+            var track = new Rectangle(c.Right - 9, c.Y + 3, 6, Math.Max(14, c.Height - 6));
+            sb.Draw(sprites.WhitePixel, track, new Color(16, 18, 22));
+            var thumbH = Math.Max(14, (int)Math.Round(track.Height * (visibleRows / (float)totalRows)));
+            var thumbY = track.Y + (int)Math.Round((track.Height - thumbH) * (win.ScrollOffset / (float)maxScroll));
+            sb.Draw(sprites.WhitePixel, new Rectangle(track.X + 1, thumbY, track.Width - 2, thumbH), new Color(120, 140, 170));
+        }
+    }
+
     private int ComputeMaxWindowScroll(TibiaHudWindowInstance win, TibiaClientHudState hud)
     {
         if (win.Kind == TibiaHudWindowKind.Attributes)
@@ -1794,6 +2052,11 @@ public sealed class TibiaSidebarWindowManager
             var listH = Math.Max(30, win.ContentRect.Height - 27);
             var visible = Math.Max(1, listH / 30);
             return Math.Max(0, hud.CapturedSpirits.Count - visible);
+        }
+        if (win.Kind == TibiaHudWindowKind.CopiedSkills)
+        {
+            var (_, _, _, _, visibleRows, totalRows) = ComputeCopiedSkillsGridLayout(win, hud.CopiedSkillIds.Count);
+            return Math.Max(0, totalRows - visibleRows);
         }
         if (win.Kind == TibiaHudWindowKind.Inventory)
         {

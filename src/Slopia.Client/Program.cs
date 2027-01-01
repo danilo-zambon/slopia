@@ -69,9 +69,11 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly NpcShopModalController _npcShopModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private readonly TibiaSidebarWindowManager _sidebarWindows = new();
-    private const int SidebarButtonsRow1Y = 6;
-    private const int SidebarButtonsRow2Y = SidebarButtonsRow1Y + 30;
-    private const int SidebarDockTopY = SidebarButtonsRow2Y + 32;
+    private const int SidebarDockTopY = 6;
+    private const int SidebarFooterHeight = 68;
+    private int SidebarFooterTopY => Math.Max(120, ViewportH - SidebarFooterHeight);
+    private int SidebarButtonsRow1Y => SidebarFooterTopY + 6;
+    private int SidebarButtonsRow2Y => SidebarFooterTopY + 36;
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
@@ -373,11 +375,7 @@ public sealed class SlopiaRealtimeGame : Game
             else if (!_dragActive)
             {
                 var sideX = CurrentMapWidth;
-                if (TryGetCopiedSkillSlotAt(mouse.Position) is { } hoveredCopiedSkill)
-                {
-                    hoveredOutsideSkill = hoveredCopiedSkill;
-                }
-                else if (mouse.X >= 0 && mouse.X < CurrentMapWidth && mouse.Y >= CurrentMapHeight && mouse.Y < CurrentMapHeight + HotbarHeight)
+                if (mouse.X >= 0 && mouse.X < CurrentMapWidth && mouse.Y >= CurrentMapHeight && mouse.Y < CurrentMapHeight + HotbarHeight)
                 {
                     var slotW = (CurrentMapWidth - 16) / 8;
                     var slotIdx = (mouse.X - 8) / Math.Max(1, slotW);
@@ -390,7 +388,7 @@ public sealed class SlopiaRealtimeGame : Game
                             hoveredItem = new HoveredItemTooltipTarget(hb.TargetId, RolledSkillIds: null, Quantity: 1);
                     }
                 }
-                else if (_sidebarWindows.GetHoveredItem(mouse.Position, _hud, SidebarDockTopY) is { } winHoveredItem)
+                else if (_sidebarWindows.GetHoveredItem(mouse.Position, _hud, SidebarDockTopY, SidebarFooterTopY) is { } winHoveredItem)
                 {
                     hoveredItem = winHoveredItem;
                 }
@@ -573,9 +571,9 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. Barra de Skills Copiadas (Ctrl + 1..9 / Ctrl + 0, ou NumPad com Ctrl) — Yuta
+        // 2. Atalhos Ctrl+1..9 / Ctrl+0 das Skills Copiadas — somente quando a skill que copia skills do Yuta está desbloqueada!
         var ctrlDown = kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
-        if (ctrlDown && _hud.CopiedSkillIds.Count > 0)
+        if (ctrlDown && _hud.HasYutaCopySkill && _hud.CopiedSkillIds.Count > 0)
         {
             Keys[] copiedTopKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0];
             Keys[] copiedPadKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8, Keys.NumPad9, Keys.NumPad0];
@@ -657,7 +655,7 @@ public sealed class SlopiaRealtimeGame : Game
                         _ = _net.SendAsync(new DropItemToGroundIntentPacket(dragId, dropTile));
                     }
                     else if (dragKind == DragSourceKind.GroundItem &&
-                             (_sidebarWindows.IsPointOverInventoryWindow(mouse.Position) || (mouse.X >= sideXForDrag && mouse.Y >= SidebarDockTopY)))
+                             (_sidebarWindows.IsPointOverInventoryWindow(mouse.Position) || (mouse.X >= sideXForDrag && mouse.Y >= SidebarDockTopY && mouse.Y < SidebarFooterTopY)))
                     {
                         _ = _net.SendAsync(new PickupGroundItemIntentPacket(dragId));
                     }
@@ -677,7 +675,7 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         // 4.0B Janelas móveis/redimensionáveis estilo Tibia (encaixadas na sidebar ou flutuantes sobre o mapa)
-        var winAction = _sidebarWindows.HandleInput(mouse, _prevMouse, _hud, mapW, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH);
+        var winAction = _sidebarWindows.HandleInput(mouse, _prevMouse, _hud, mapW, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH, SidebarFooterTopY);
         if (winAction.PacketToSend is not null)
             _ = _net.SendAsync(winAction.PacketToSend);
         if (winAction.StartDragBackpackSlotIndex >= 0 && winAction.StartDragBackpackSlotIndex < _hud.BackpackItems.Count)
@@ -704,22 +702,11 @@ public sealed class SlopiaRealtimeGame : Game
         if (!leftClick && !rightClick)
             return;
 
-        // 4A. Clique no Mapa (ignora cliques sobre Buffs/Passivas ou sobre a barra central de Skills Copiadas)
+        // 4A. Clique no Mapa (ignora cliques sobre Buffs/Passivas no canto superior esquerdo)
         if (self is not null && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
             if (TryGetHoveredActiveEffect(mouse.Position) is not null)
                 return;
-
-            if (TryGetCopiedSkillSlotAt(mouse.Position) is { } clickedCopiedSkill)
-            {
-                if (leftClick)
-                {
-                    var copiedPkt = _hud.TriggerSkillById(clickedCopiedSkill, preferCrosshairOnTileItems: true);
-                    if (copiedPkt is not null)
-                        _ = _net.SendAsync(copiedPkt);
-                }
-                return;
-            }
 
             var clickedTile = ScreenToWorldTile(mouse.X, mouse.Y, self, viewColsF, viewRowsF);
 
@@ -928,14 +915,14 @@ public sealed class SlopiaRealtimeGame : Game
         {
             DrawWorldViewport(_sb, _font, _sprites);
             DrawTopLeftActiveEffectsBar(_sb, _font, _sprites);
-            DrawCopiedSkillsBar(_sb, _font, _sprites);
             DrawHotbarStrip(_sb, _font, _sprites);
             DrawChatAndServerLogConsole(_sb, _font, _sprites);
             DrawTibiaRightSidebar(_sb, _font, _sprites);
             _sidebarWindows.DrawFloatingWindows(
                 _sb, _font, _sprites, _hud, Mouse.GetState(), ViewportW, ViewportH,
                 highlightInventoryDropTarget: _dragActive && _dragKind == DragSourceKind.GroundItem,
-                draggedBackpackSlotIndex: _dragActive && _dragKind == DragSourceKind.InventoryItem ? _dragInventorySlotIndex : -1);
+                draggedBackpackSlotIndex: _dragActive && _dragKind == DragSourceKind.InventoryItem ? _dragInventorySlotIndex : -1,
+                nowSec: _nowSec);
             DrawRedScreenAlertBanner(_sb, _font, _sprites);
             DrawDraggedItemGhost(_sb, _font, _sprites);
 
@@ -948,13 +935,21 @@ public sealed class SlopiaRealtimeGame : Game
             if (_hud.ActiveNpcShop is not null)
                 _npcShopModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
 
+            var hoveredCopiedTabSkill = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
+                ? _sidebarWindows.GetHoveredCopiedSkill(Mouse.GetState().Position, _hud, SidebarDockTopY, SidebarFooterTopY)
+                : null;
             var hoveredPorao = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
-                ? _sidebarWindows.GetHoveredPoraoRelic(Mouse.GetState().Position, _hud, SidebarDockTopY)
+                ? _sidebarWindows.GetHoveredPoraoRelic(Mouse.GetState().Position, _hud, SidebarDockTopY, SidebarFooterTopY)
                 : null;
             var hoveredBuff = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
                 ? TryGetHoveredActiveEffect(Mouse.GetState().Position)
                 : null;
-            if (hoveredPorao is { } hPorao)
+            if (!string.IsNullOrEmpty(hoveredCopiedTabSkill))
+            {
+                SkillTreePresentationHelper.DrawSkillHoverTooltip(
+                    _sb, _font, _sprites, _hud, hoveredCopiedTabSkill, Mouse.GetState().Position, ViewportW, ViewportH);
+            }
+            else if (hoveredPorao is { } hPorao)
             {
                 DrawHoveredPoraoRelicTooltip(_sb, _font, _sprites, hPorao.Entry, hPorao.SlotIndex, Mouse.GetState().Position);
             }
@@ -990,84 +985,29 @@ public sealed class SlopiaRealtimeGame : Game
         int slotIndex,
         Point mousePos)
     {
-        if (!_hud.Content.PoraoRelics.TryGetValue(entry.RelicId, out var def))
+        var layout = TooltipLayoutEngine.BuildPoraoRelicTooltipLayout(
+            entry,
+            slotIndex,
+            _hud.PoraoRelics.Count,
+            _hud.PoraoNextReplaceSlotIndex,
+            _hud.Content,
+            mousePos,
+            ViewportW,
+            ViewportH);
+        if (layout is null)
             return;
 
-        var name = _hud.Content.Glossary.Resolve(def.NameKey);
-        var desc = _hud.Content.Glossary.Resolve(def.DescriptionKey);
-        var stars = new string('*', Math.Clamp(def.Quality, 1, 4));
-        var qualLabel = $"Qualidade {def.Quality}/4 [{stars}] | Slot #{slotIndex + 1}/15";
-        var glitchLine = entry.GlitchSeed != 0
-            ? "CORROMPIDO (TMTRAINER): gera mutacoes caoticas extras!"
-            : null;
-        var nextLine = _hud.PoraoRelics.Count >= 15 && _hud.PoraoNextReplaceSlotIndex == slotIndex
-            ? "Proximo item a ser substituido na fila FIFO (30s)."
-            : "Clique para selecionar como alvo do Dado D6.";
-
-        var maxChars = 40;
-        var descLines = WrapSimpleTooltipLines(desc, maxChars);
-        var lines = new List<(string Text, Color Col)>
-        {
-            (entry.GlitchSeed != 0 ? $"{name} [GLITCH]" : name, entry.GlitchSeed != 0 ? new Color(0, 255, 190) : TibiaUiTheme.TextGold),
-            (qualLabel, new Color(175, 210, 255))
-        };
-        if (glitchLine is not null)
-            lines.Add((glitchLine, new Color(255, 120, 235)));
-        foreach (var dl in descLines)
-            lines.Add((dl, Color.White));
-        lines.Add((nextLine, new Color(250, 195, 110)));
-
-        var (_, drawH, stepX, lineH, _) = TibiaMiniFont.GetEffectiveMetrics(scale: 1);
-        var maxW = 0;
-        foreach (var (t, _) in lines)
-            maxW = Math.Max(maxW, t.Length * stepX);
-        var boxW = Math.Min(360, maxW + 20);
-        var boxH = (lines.Count * (lineH + 2)) + 14;
-        var bx = Math.Clamp(mousePos.X - boxW - 14, 8, Math.Max(8, ViewportW - boxW - 8));
-        var by = Math.Clamp(mousePos.Y - 12, 8, Math.Max(8, ViewportH - boxH - 8));
-        var rect = new Rectangle(bx, by, boxW, boxH);
-
-        TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, new Color(22, 24, 32));
-        TibiaUiTheme.DrawInnerOutline(sb, sprites, rect, entry.GlitchSeed != 0 ? new Color(0, 255, 190) : TibiaUiTheme.TextGold);
-        var y = rect.Y + 7;
-        foreach (var (t, col) in lines)
-        {
-            font.DrawOutlined(sb, t, rect.X + 10, y, col, scale: 1);
-            y += lineH + 2;
-        }
+        var borderCol = entry.GlitchSeed != 0 ? new Color(0, 255, 190) : TibiaUiTheme.TextGold;
+        TooltipLayoutEngine.DrawLayout(sb, font, sprites, layout, borderCol);
     }
 
-    private static List<string> WrapSimpleTooltipLines(string text, int maxChars)
-    {
-        var result = new List<string>();
-        if (string.IsNullOrWhiteSpace(text))
-            return result;
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var cur = string.Empty;
-        foreach (var w in words)
-        {
-            if (cur.Length == 0)
-                cur = w;
-            else if (cur.Length + 1 + w.Length <= maxChars)
-                cur += " " + w;
-            else
-            {
-                result.Add(cur);
-                cur = w;
-            }
-        }
-        if (cur.Length > 0)
-            result.Add(cur);
-        return result;
-    }
-
-    private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow1Y, (SidebarWidth - 22) / 2, 26);
-    private static Rectangle GetAttributesBtnRect(int sideX)
+    private Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow1Y, (SidebarWidth - 22) / 2, 26);
+    private Rectangle GetAttributesBtnRect(int sideX)
     {
         var w = (SidebarWidth - 22) / 2;
         return new Rectangle(sideX + 8 + w + 6, SidebarButtonsRow1Y, (SidebarWidth - 16) - w - 6, 26);
     }
-    private static Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow2Y, SidebarWidth - 16, 26);
+    private Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow2Y, SidebarWidth - 16, 26);
 
     private readonly record struct EscMenuLayout(
         Rectangle Panel,
@@ -1836,6 +1776,90 @@ public sealed class SlopiaRealtimeGame : Game
                     : hpColor;
             var nameW = font.MeasureWidth(displayName, 1);
             font.DrawOutlined(sb, displayName, sx + (footW / 2) - (nameW / 2), barY - 12, nameColor, scale: 1);
+
+            // Familiares Visuais do Porão (Incubus, Psy Fly, Twisted Pair, Orbitais e Seguidores) + Aura do Manto Sagrado!
+            if (ent.EntityId == _hud.SelfEntityId)
+            {
+                var pCenterX = sx + (footW * 0.5f);
+                var pCenterY = sy + (footH * 0.5f);
+
+                if (_hud.HolyMantleShieldUp)
+                {
+                    var mPulse = 0.72f + (0.28f * MathF.Sin((float)(_nowSec * 5.0)));
+                    var mRad = (int)(TilePx * 0.72f);
+                    sb.Draw(sprites.CircleRing, new Rectangle((int)(pCenterX - mRad), (int)(pCenterY - mRad), mRad * 2, mRad * 2), new Color(165, 232, 255) * (0.68f * mPulse));
+                }
+
+                if (_hud.ActivePoraoFamiliars.Count > 0)
+                {
+                    var orbitals = new List<PoraoFamiliarVisualWireEntry>();
+                    var flankers = new List<PoraoFamiliarVisualWireEntry>();
+                    var followers = new List<PoraoFamiliarVisualWireEntry>();
+                    foreach (var fam in _hud.ActivePoraoFamiliars)
+                    {
+                        var kind = (PoraoFamiliarKind)fam.FamiliarKind;
+                        if (kind is PoraoFamiliarKind.PsyFly or PoraoFamiliarKind.OrbitalShield)
+                            orbitals.Add(fam);
+                        else if (kind == PoraoFamiliarKind.TwistedPair)
+                            flankers.Add(fam);
+                        else
+                            followers.Add(fam);
+                    }
+
+                    const int famDrawPx = 28;
+                    // 1. Orbitais (Psy Fly, Halo of Flies, Cube of Meat, Guardian Angel, etc.) orbitando suavemente!
+                    for (var oi = 0; oi < orbitals.Count; oi++)
+                    {
+                        var fam = orbitals[oi];
+                        var ang = (float)(_nowSec * 2.6 + (oi * (Math.PI * 2.0 / Math.Max(1, orbitals.Count))));
+                        var orbRadius = TilePx * 0.88f;
+                        var fx = pCenterX + (MathF.Cos(ang) * orbRadius);
+                        var fy = pCenterY + (MathF.Sin(ang) * orbRadius * 0.78f);
+                        var bob = MathF.Sin((float)(_nowSec * 7.0 + oi)) * 2.0f;
+                        sb.Draw(sprites.CircleFilled, new Rectangle((int)(fx - 9), (int)(fy + 8), 18, 6), new Color(0, 0, 0, 95));
+                        if ((PoraoFamiliarKind)fam.FamiliarKind == PoraoFamiliarKind.PsyFly)
+                            sb.Draw(sprites.SoftRadialGlow, new Rectangle((int)(fx - 18), (int)(fy - 18 + bob), 36, 36), new Color(217, 70, 239) * 0.42f);
+                        var fTex = sprites.GetPoraoRelicTexture(fam.RelicId);
+                        sb.Draw(fTex, new Rectangle((int)(fx - (famDrawPx * 0.5f)), (int)(fy - (famDrawPx * 0.5f) + bob), famDrawPx, famDrawPx), Color.White);
+                    }
+
+                    // 2. Flanqueadores (Twisted Pair) nos lados esquerdo e direito do jogador!
+                    var (fDirX, fDirY) = ent.Facing.ToCardinalFacing() switch
+                    {
+                        GridDirection.North => (0f, -1f),
+                        GridDirection.South => (0f, 1f),
+                        GridDirection.East => (1f, 0f),
+                        GridDirection.West => (-1f, 0f),
+                        _ => (0f, 1f)
+                    };
+                    var sideDirX = -fDirY;
+                    var sideDirY = fDirX;
+                    for (var fli = 0; fli < flankers.Count; fli++)
+                    {
+                        var sign = (fli % 2 == 0) ? -1f : 1f;
+                        var tier = 1 + (fli / 2);
+                        var fx = pCenterX + (sideDirX * TilePx * (0.64f * tier) * sign);
+                        var fy = pCenterY + (sideDirY * TilePx * (0.64f * tier) * sign);
+                        var bob = MathF.Sin((float)(_nowSec * 6.5 + fli * 1.4)) * 2.5f;
+                        sb.Draw(sprites.CircleFilled, new Rectangle((int)(fx - 9), (int)(fy + 9), 18, 6), new Color(0, 0, 0, 95));
+                        var fTex = sprites.GetPoraoRelicTexture(flankers[fli].RelicId);
+                        sb.Draw(fTex, new Rectangle((int)(fx - (famDrawPx * 0.5f)), (int)(fy - (famDrawPx * 0.5f) + bob), famDrawPx, famDrawPx), Color.White);
+                    }
+
+                    // 3. Seguidores (Incubus, Brother Bobby, Lil Brimstone, Seraphim, etc.) em fila atrás do jogador!
+                    for (var fi = 0; fi < followers.Count; fi++)
+                    {
+                        var rowIdx = (fi / 3) + 1;
+                        var lane = (fi % 3) switch { 0 => 0f, 1 => -1f, _ => 1f };
+                        var fx = pCenterX - (fDirX * TilePx * (0.68f * rowIdx)) + (sideDirX * TilePx * 0.52f * lane);
+                        var fy = pCenterY - (fDirY * TilePx * (0.68f * rowIdx)) + (sideDirY * TilePx * 0.52f * lane);
+                        var bob = MathF.Sin((float)(_nowSec * 5.8 + fi * 1.15)) * 2.8f;
+                        sb.Draw(sprites.CircleFilled, new Rectangle((int)(fx - 9), (int)(fy + 9), 18, 6), new Color(0, 0, 0, 95));
+                        var fTex = sprites.GetPoraoRelicTexture(followers[fi].RelicId);
+                        sb.Draw(fTex, new Rectangle((int)(fx - (famDrawPx * 0.5f)), (int)(fy - (famDrawPx * 0.5f) + bob), famDrawPx, famDrawPx), Color.White);
+                    }
+                }
+            }
         }
 
         // 4B. Placas Visuais de Portais de Teleporte ([TP] TREINO / COMERCIO / TEMPLO) e Placas de Categorias das Lojas!
@@ -2155,62 +2179,8 @@ public sealed class SlopiaRealtimeGame : Game
         Point mousePos)
     {
         var accent = NpcShopModalController.ParseHexColor(eff.Wire.AccentColorHex, new Color(56, 189, 248));
-        var catLabel = eff.Wire.Category switch
-        {
-            1 => "PASSIVA PERMANENTE",
-            2 => "ATIVA PASSIVA (LIGADA)",
-            _ => "BUFF ATIVO"
-        };
-
-        var timeLine = eff.IsTimed
-            ? $"Tempo restante: {eff.GetRemainingSec(_nowSec):0.0}s / {eff.TotalDurationSec:0.0}s"
-            : (eff.Wire.Category == 2 ? "Duracao: Ativa enquanto ligada (Ligar/Desligar)" : "Duracao: Permanente (sem custo)");
-
-        const int tipW = 310;
-        const int pad = 10;
-        var textW = tipW - (pad * 2);
-        var charStep = Math.Max(6, font.MeasureWidth("W", 1));
-        var lineH = Math.Max(14, font.LineHeight(1) + 4);
-
-        var detailLines = SkillTreePresentationHelper.WrapLinesByCharWidth(eff.Wire.Details, textW, charStep);
-        List<string>? extraDescLines = null;
-        if (!string.IsNullOrWhiteSpace(eff.Wire.IconSkillId) &&
-            _hud.Content.Skills.TryGetValue(eff.Wire.IconSkillId, out var sk))
-        {
-            var desc = _hud.Content.Glossary.Resolve(sk.DescriptionKey);
-            if (!string.IsNullOrWhiteSpace(desc) && !string.Equals(desc, eff.Wire.Details, StringComparison.OrdinalIgnoreCase))
-                extraDescLines = SkillTreePresentationHelper.WrapLinesByCharWidth(desc, textW, charStep);
-        }
-
-        var tipH = (pad * 2) + 20 + lineH + lineH + 6 + (detailLines.Count * lineH) + (extraDescLines is { Count: > 0 } ? 6 + (extraDescLines.Count * lineH) : 0);
-        var tx = Math.Clamp(mousePos.X + 14, 8, Math.Max(8, ViewportW - tipW - 8));
-        var ty = Math.Clamp(mousePos.Y + 18, 8, Math.Max(8, ViewportH - tipH - 8));
-
-        DrawPanel(sb, sprites, tx, ty, tipW, tipH, new Color(18, 22, 32, 245), accent);
-        var cy = ty + pad;
-        font.DrawOutlined(sb, eff.Wire.Title, tx + pad, cy, accent, scale: 1);
-        cy += lineH + 2;
-        font.DrawOutlined(sb, $"[{catLabel}]", tx + pad, cy, new Color(255, 224, 140), scale: 1);
-        cy += lineH;
-        font.DrawOutlined(sb, timeLine, tx + pad, cy, eff.IsTimed ? new Color(135, 240, 175) : new Color(165, 215, 255), scale: 1);
-        cy += lineH + 4;
-
-        sb.Draw(sprites.WhitePixel, new Rectangle(tx + pad, cy - 2, textW, 1), new Color(accent.R, accent.G, accent.B, (byte)95));
-        foreach (var line in detailLines)
-        {
-            font.DrawOutlined(sb, line, tx + pad, cy, Color.White, scale: 1);
-            cy += lineH;
-        }
-
-        if (extraDescLines is { Count: > 0 })
-        {
-            cy += 4;
-            foreach (var line in extraDescLines)
-            {
-                font.DrawOutlined(sb, line, tx + pad, cy, new Color(180, 195, 218), scale: 1);
-                cy += lineH;
-            }
-        }
+        var layout = TooltipLayoutEngine.BuildActiveEffectTooltipLayout(eff, _hud.Content, _nowSec, mousePos, ViewportW, ViewportH);
+        TooltipLayoutEngine.DrawLayout(sb, font, sprites, layout, accent);
     }
 
     private void DrawRedScreenAlertBanner(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
@@ -2246,95 +2216,6 @@ public sealed class SlopiaRealtimeGame : Game
         sb.Draw(tex, new Rectangle(gx + 2, gy + 2, 32, 32), Color.White);
         if (_dragQuantity > 1)
             font.DrawOutlined(sb, $"x{_dragQuantity}", gx + 16, gy + 22, new Color(255, 234, 150), scale: 1);
-    }
-
-    private (Rectangle FrameRect, List<(Rectangle SlotRect, string SkillId, string ShortcutLabel)> Slots) ComputeCopiedSkillsBarLayout()
-    {
-        var count = _hud.CopiedSkillIds.Count;
-        if (count == 0)
-            return (Rectangle.Empty, []);
-
-        const int cellSize = 44;
-        const int gap = 4;
-        const int pad = 5;
-        var mapW = CurrentMapWidth;
-        var mapH = CurrentMapHeight;
-        var maxPerRow = Math.Max(1, (mapW - 24) / (cellSize + gap));
-        var visibleCount = Math.Min(count, maxPerRow);
-        var contentW = (visibleCount * cellSize) + (Math.Max(0, visibleCount - 1) * gap);
-        var frameW = contentW + (pad * 2);
-        var frameH = cellSize + (pad * 2);
-        var frameX = Math.Max(8, (mapW - frameW) / 2);
-        var frameY = Math.Max(8, mapH - frameH - 6);
-        var frame = new Rectangle(frameX, frameY, frameW, frameH);
-
-        var slots = new List<(Rectangle, string, string)>(visibleCount);
-        for (var i = 0; i < visibleCount; i++)
-        {
-            var sx = frameX + pad + (i * (cellSize + gap));
-            var sy = frameY + pad;
-            var shortcut = i < 9 ? $"C+{i + 1}" : i == 9 ? "C+0" : string.Empty;
-            slots.Add((new Rectangle(sx, sy, cellSize, cellSize), _hud.CopiedSkillIds[i], shortcut));
-        }
-        return (frame, slots);
-    }
-
-    private string? TryGetCopiedSkillSlotAt(Point p)
-    {
-        var (frame, slots) = ComputeCopiedSkillsBarLayout();
-        if (frame.IsEmpty || !frame.Contains(p))
-            return null;
-        for (var i = 0; i < slots.Count; i++)
-        {
-            if (slots[i].SlotRect.Contains(p))
-                return slots[i].SkillId;
-        }
-        return null;
-    }
-
-    private void DrawCopiedSkillsBar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
-    {
-        var (frame, slots) = ComputeCopiedSkillsBarLayout();
-        if (frame.IsEmpty || slots.Count == 0)
-            return;
-
-        var mousePos = Mouse.GetState().Position;
-        var gcdRem = Math.Max(0.0, _hud.GlobalCooldownUntilSec - _nowSec);
-
-        // Moldura compacta centralizada logo acima da Hotbar
-        sb.Draw(sprites.WhitePixel, frame, new Color(18, 20, 28, 215));
-        TibiaUiTheme.DrawInnerOutline(sb, sprites, frame, new Color(165, 110, 235));
-
-        for (var i = 0; i < slots.Count; i++)
-        {
-            var (slotRect, skillId, shortcut) = slots[i];
-            if (!_hud.Content.Skills.TryGetValue(skillId, out var sk))
-                continue;
-
-            var cdRem = Math.Max(0.0, _hud.SkillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
-            var exRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
-            var waitSec = Math.Max(gcdRem, Math.Max(cdRem, exRem));
-            var armed = _hud.ArmedCrosshairSkillId == sk.Id;
-            var hovered = slotRect.Contains(mousePos);
-
-            Color borderCol = armed
-                ? new Color(64, 235, 255)
-                : waitSec > 0.05
-                    ? new Color(185, 70, 70)
-                    : hovered
-                        ? TibiaUiTheme.TextGold
-                        : new Color(185, 120, 255);
-
-            TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: hovered, highlightBorder: borderCol);
-            var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
-            sb.Draw(vfxSheet, new Rectangle(slotRect.X + 4, slotRect.Y + 4, slotRect.Width - 8, slotRect.Height - 8), vfxSrc0, waitSec > 0.05 ? new Color(135, 135, 145) : Color.White);
-
-            if (!string.IsNullOrEmpty(shortcut))
-                font.DrawOutlined(sb, shortcut, slotRect.X + 3, slotRect.Y + 2, new Color(255, 224, 140), scale: 1);
-
-            if (waitSec > 0.05)
-                font.DrawOutlined(sb, $"{waitSec:F1}", slotRect.X + 4, slotRect.Bottom - 15, new Color(255, 120, 120), scale: 1);
-        }
     }
 
     private void DrawHotbarStrip(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
@@ -2470,14 +2351,17 @@ public sealed class SlopiaRealtimeGame : Game
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, ViewportH));
 
         // Janelas encaixadas estilo Tibia (Mapa -> Status -> Equipamentos -> Atributos -> Inventário + abas especiais condicionais)
-        // Desenhadas ANTES do cabeçalho compacto para que, ao rolar a pilha, janelas passando por cima fiquem limpas sob o cabeçalho!
+        // Desenhadas ANTES do rodapé fixo para que, ao rolar a pilha, janelas passando por baixo fiquem limpas atrás dos botões!
         _sidebarWindows.DrawDockedWindows(
             sb, font, sprites, _hud, curMouse, sideX, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH,
             highlightInventoryDropTarget: _dragActive && _dragKind == DragSourceKind.GroundItem,
-            draggedBackpackSlotIndex: _dragActive && _dragKind == DragSourceKind.InventoryItem ? _dragInventorySlotIndex : -1);
+            draggedBackpackSlotIndex: _dragActive && _dragKind == DragSourceKind.InventoryItem ? _dragInventorySlotIndex : -1,
+            dockBottomY: SidebarFooterTopY,
+            nowSec: _nowSec);
 
-        // Cabeçalho compacto fixo no topo da barra lateral (botões SKILLS [K], ATRIB [P] e AUTOMATICO [O])
-        TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, SidebarDockTopY - 2));
+        // Rodapé compacto fixo embaixo da barra lateral (botões SKILLS [K], ATRIB [P] e AUTOMATICO [O])
+        TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, SidebarFooterTopY, SidebarWidth, ViewportH - SidebarFooterTopY));
+        sb.Draw(sprites.WhitePixel, new Rectangle(sideX + 4, SidebarFooterTopY, SidebarWidth - 8, 1), TibiaUiTheme.BevelShadow);
 
         var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
         var availAttrPts = _hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
@@ -2501,8 +2385,6 @@ public sealed class SlopiaRealtimeGame : Game
             active: activeAutoCount > 0, hovered: autoCfgRect.Contains(curMouse.X, curMouse.Y),
             activeFill: new Color(42, 76, 48),
             textColor: activeAutoCount > 0 ? new Color(175, 250, 185) : TibiaUiTheme.TextGold);
-
-        sb.Draw(sprites.WhitePixel, new Rectangle(sideX + 4, SidebarDockTopY - 3, SidebarWidth - 8, 1), TibiaUiTheme.BevelShadow);
     }
 
     private bool IsNewKeyPress(KeyboardState kb, Keys key) => kb.IsKeyDown(key) && !_prevKb.IsKeyDown(key);

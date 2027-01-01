@@ -68,7 +68,7 @@ public readonly record struct PoraoTearSynergyProfile(
 
 public sealed partial class LiveActorState
 {
-    public const int MaxPoraoRelics = 15;
+    public const int MaxPoraoRelics = 20;
 
     public List<PoraoRelicSlotEntry> PoraoRelics { get; } = [];
     public int PoraoFifoCursor { get; set; }
@@ -96,6 +96,43 @@ public sealed partial class AuthoritativeWorldLoop
     public static bool HasPoraoFamiliarsPassive(LiveActorState actor) =>
         actor.UnlockedTreeSkillIds.Contains("porao_familiares") ||
         actor.ActiveEquippedItemSkillIds.Contains("porao_familiares");
+
+    /// <summary>
+    /// Lista ordenada de familiares visuais ativos do Porão (Passiva Familiares + qualquer item familiar nas 20 relíquias).
+    /// Estes familiares acompanham o jogador visualmente no mapa e atacam SOMENTE quando o jogador ataca!
+    /// </summary>
+    public static List<PoraoFamiliarVisualWireEntry> ComputeActivePoraoFamiliars(LiveActorState actor, ImmutableWorldContent content)
+    {
+        var list = new List<PoraoFamiliarVisualWireEntry>(8);
+        var hasFamPassive = HasPoraoFamiliarsPassive(actor);
+        if (hasFamPassive)
+        {
+            list.Add(new PoraoFamiliarVisualWireEntry("relic_022", (byte)PoraoFamiliarKind.Incubus));
+            list.Add(new PoraoFamiliarVisualWireEntry("relic_020", (byte)PoraoFamiliarKind.PsyFly));
+        }
+
+        foreach (var slot in actor.PoraoRelics)
+        {
+            if (list.Count >= 24)
+                break;
+            if (!content.PoraoRelics.TryGetValue(slot.RelicId, out var r) || r.FamiliarKind == PoraoFamiliarKind.None)
+                continue;
+
+            // Twisted Pair sempre gera visualmente o par de 2 mini-demônios nos flancos!
+            if (r.FamiliarKind == PoraoFamiliarKind.TwistedPair)
+            {
+                list.Add(new PoraoFamiliarVisualWireEntry(r.Id, (byte)PoraoFamiliarKind.TwistedPair));
+                if (list.Count < 24)
+                    list.Add(new PoraoFamiliarVisualWireEntry(r.Id, (byte)PoraoFamiliarKind.TwistedPair));
+            }
+            else
+            {
+                list.Add(new PoraoFamiliarVisualWireEntry(r.Id, (byte)r.FamiliarKind));
+            }
+        }
+
+        return list;
+    }
 
     public PoraoTearSynergyProfile ComputePoraoSynergyProfile(LiveActorState actor, ImmutableWorldContent content)
     {
@@ -412,8 +449,8 @@ public sealed partial class AuthoritativeWorldLoop
             var newName = content.Glossary.Resolve(newDef.NameKey);
             var glitchTag = rolled.GlitchSeed != 0 ? " [GLITCH!]" : string.Empty;
             var msg = replacedName is not null
-                ? $"Sala do Tesouro ({actor.PoraoRelics.Count}/15): recebeu [{newName}{glitchTag}] (substituiu {replacedName} na fila FIFO)!"
-                : $"Sala do Tesouro ({actor.PoraoRelics.Count}/15): recebeu [{newName}{glitchTag}]!";
+                ? $"Sala do Tesouro ({actor.PoraoRelics.Count}/{LiveActorState.MaxPoraoRelics}): recebeu [{newName}{glitchTag}] (substituiu {replacedName} na fila FIFO)!"
+                : $"Sala do Tesouro ({actor.PoraoRelics.Count}/{LiveActorState.MaxPoraoRelics}): recebeu [{newName}{glitchTag}]!";
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, msg)));
             EmitCharacterAttributesSync(actor, outbox);
             outbox.Add(new OutboundEnvelope(actor.EntityId, new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
@@ -468,6 +505,14 @@ public sealed partial class AuthoritativeWorldLoop
 
         actor.PoraoRelics[idx] = fresh;
         ApplyAggregatedVocationAndTreeStats(actor, content);
+
+        if (_grid.GetEntity(actor.EntityId) is { } aBody)
+        {
+            BroadcastToAoiPlayers(
+                aBody.Position,
+                new SkillCinematicVfxPacket("porao_dado_d6", "vfx_porao_d6_reroll", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, aBody.Position, aBody.Position, actor.EntityId, 1.9f, 12),
+                outbox);
+        }
 
         if (IsHumanPlayer(actor))
         {
@@ -560,8 +605,18 @@ public sealed partial class AuthoritativeWorldLoop
             f.Position = hostBody.Position;
             ApplyDamage(owner, host, f.PerTickDamage, DamageElement.Astral, outbox, allowParry: false);
 
-            var fetusVfx = new SkillVisualSpec(ProceduralVfxArchetype.AuraPulse, f.ColorHex, "#BE185D", "#FCE7F3", 91020, 4, 0.9f);
-            BroadcastToAoiPlayers(hostBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", fetusVfx, 6, [hostBody.Position]), outbox);
+            // Animação fiel e visível do Feto Espectral do C Section orbitando/mordendo o inimigo a cada pulso!
+            BroadcastToAoiPlayers(
+                hostBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_csection_fetus", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, hostBody.Position, hostBody.Position, host.EntityId, 1.45f, 8, TintHex: f.ColorHex),
+                outbox);
+            if (f.HasBrimstone)
+            {
+                BroadcastToAoiPlayers(
+                    hostBody.Position,
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_brimstone_beam", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, hostBody.Position, hostBody.Position, 0, 1.75f, 6, TintHex: "#E11D48"),
+                    outbox);
+            }
 
             // Herda TODAS as sinergias on-hit a cada pulso do C Section!
             ApplyPoraoOnHitSynergies(
@@ -607,7 +662,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 BroadcastToAoiPlayers(
                     dBody.Position,
-                    new SkillCinematicVfxPacket("porao_manto_transformacoes", "vfx_infinity_dome", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, dBody.Position, dBody.Position, defender.EntityId, 2.6f, 10),
+                    new SkillCinematicVfxPacket("porao_manto_transformacoes", "vfx_porao_holy_mantle", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, dBody.Position, dBody.Position, defender.EntityId, 2.35f, 10),
                     outbox);
                 BroadcastToAoiPlayers(
                     dBody.Position,
@@ -618,7 +673,7 @@ public sealed partial class AuthoritativeWorldLoop
             return true;
         }
 
-        // 2. Psy Fly / The Soul / Ghost Pepper: intercepta ataques à distância periodicamente!
+        // 2. Psy Fly / The Soul / Orbitais Protetores: intercepta ataques à distância com flash psíquico visível!
         if (prof.BlocksProjectiles && CurrentTick >= defender.NextPsyFlyBlockTick)
         {
             var aBody = _grid.GetEntity(attacker.EntityId);
@@ -627,6 +682,10 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 var cdMs = defender.AllocatedTreeNodes.Contains("var_porao_lagrimas_v1_sub_4") ? 2200 : 3500;
                 defender.NextPsyFlyBlockTick = CurrentTick + SimClock.MsToTicks(cdMs);
+                BroadcastToAoiPlayers(
+                    dBody.Position,
+                    new SkillCinematicVfxPacket("porao_familiares", "vfx_porao_holy_mantle", null, VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, dBody.Position, dBody.Position, defender.EntityId, 1.85f, 8, TintHex: "#D946EF"),
+                    outbox);
                 BroadcastToAoiPlayers(
                     dBody.Position,
                     new CombatHitEventPacket(attacker.EntityId, defender.EntityId, dBody.Position, 0, IsHeal: false, IsCritical: false, (byte)DamageElement.Astral, defender.Hp, defender.MaxHp),
@@ -639,7 +698,8 @@ public sealed partial class AuthoritativeWorldLoop
     }
 
     /// <summary>
-    /// Executa o ataque básico transformado em Lágrimas do Porão com TODAS as sinergias das até 15 relíquias!
+    /// Executa o ataque básico transformado em Lágrimas do Porão com TODAS as sinergias das até 20 relíquias
+    /// e dispara os familiares ofensivos em sincronia (familiares NUNCA atacam sozinhos — somente quando o jogador ataca!).
     /// </summary>
     private bool TryExecutePoraoTearBasicAttack(
         LiveActorState attacker,
@@ -673,13 +733,17 @@ public sealed partial class AuthoritativeWorldLoop
             _ => DamageElement.Astral
         };
 
+        var aimRot = MathF.Atan2(tBody.Position.Y - aBody.Position.Y, tBody.Position.X - aBody.Position.X);
+
         // 1. MODO C SECTION: dispara fetos espectrais teleguiados/perfurantes que grudam no inimigo e herdam TODAS as sinergias!
         if (prof.HasCSection || prof.TearMode == PoraoTearModeOverride.CSection)
         {
             var fetusCount = Math.Clamp(totalShots, 1, 3);
             var perPulse = Math.Max(6, (int)Math.Round(tearDmg * 0.42));
-            var fetusSpec = new SkillVisualSpec(ProceduralVfxArchetype.ExpandingWave, "#F472B6", "#BE185D", "#FCE7F3", 91021, 4, (float)prof.TearSizeMultiplier);
-            BroadcastToAoiPlayers(aBody.Position, new ProjectileSpawnPacket(aBody.Position, tBody.Position, 3, fetusSpec), outbox);
+            BroadcastToAoiPlayers(
+                aBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_csection_fetus", null, VfxAnchorMode.MovingEntityOrOrb, VfxBlendMode.Additive, aBody.Position, tBody.Position, 0, Math.Clamp((float)prof.TearSizeMultiplier * 1.35f, 1.25f, 2.2f), 7, aimRot, "#F472B6"),
+                outbox);
 
             for (var fi = 0; fi < fetusCount; fi++)
             {
@@ -706,10 +770,11 @@ public sealed partial class AuthoritativeWorldLoop
                     ExpiresAtTick = CurrentTick + 50UL // 2.5s grudado causando múltiplos acertos!
                 });
             }
+            ExecuteSynchronizedPoraoFamiliarAttacks(attacker, aBody, target, tBody, content, tearDmg, elem, tearColor, outbox);
             return true;
         }
 
-        // 2. MODO BRIMSTONE / REVELATION / TECHNOLOGY: feixe laser perfurante atravessando toda a linha (+ multi-feixe se 20/20 / Mutant Spider!)
+        // 2. MODO BRIMSTONE / REVELATION / TECHNOLOGY: feixe laser perfurante atravessando toda a linha (+ multi-feixe!)
         if (prof.TearMode is PoraoTearModeOverride.Brimstone or PoraoTearModeOverride.Revelation or PoraoTearModeOverride.Technology)
         {
             var dx = Math.Sign(tBody.Position.X - aBody.Position.X);
@@ -717,13 +782,14 @@ public sealed partial class AuthoritativeWorldLoop
             if (dx == 0 && dy == 0) (dx, dy) = (0, 1);
             var len = Math.Clamp(6 + prof.RangeBonusSqm, 6, 11);
             var lineTiles = new List<TileCoord>(len * 2);
+            var endTile = aBody.Position;
             for (var s = 1; s <= len; s++)
             {
                 var p = new TileCoord(aBody.Position.X + (dx * s), aBody.Position.Y + (dy * s), aBody.Position.Z);
+                endTile = p;
                 lineTiles.Add(p);
                 if (totalShots >= 2)
                 {
-                    // Multi-feixes em leque alargam a área do laser!
                     lineTiles.Add(new TileCoord(p.X - dy, p.Y + dx, p.Z));
                     if (totalShots >= 3)
                         lineTiles.Add(new TileCoord(p.X + dy, p.Y - dx, p.Z));
@@ -739,15 +805,31 @@ public sealed partial class AuthoritativeWorldLoop
 
             var beamMult = 1.0 + ((totalShots - 1) * 0.38);
             var beamDmg = Math.Max(10, (int)Math.Round(tearDmg * beamMult));
-            var beamSpec = new SkillVisualSpec(ProceduralVfxArchetype.EnergyBeam, tearColor, "#7F1D1D", "#FFF1F2", 91030, 6, (float)Math.Max(1.1, prof.TearSizeMultiplier));
-            BroadcastToAoiPlayers(aBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", beamSpec, 10, lineTiles.Distinct().ToList()), outbox);
+            var beamTint = prof.TearMode switch
+            {
+                PoraoTearModeOverride.Revelation => "#FEF08A",
+                PoraoTearModeOverride.Technology => "#38BDF8",
+                _ => "#E11D48"
+            };
+            var beamRot = MathF.Atan2(endTile.Y - aBody.Position.Y, endTile.X - aBody.Position.X);
+            BroadcastToAoiPlayers(
+                aBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_brimstone_beam", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, aBody.Position, endTile, 0, Math.Clamp(1.35f + ((totalShots - 1) * 0.25f), 1.35f, 2.5f), 10, beamRot, beamTint),
+                outbox);
 
             foreach (var v in victims.Where(v => v.EntityId != attacker.EntityId && v.Hp > 0))
             {
                 ApplyDamage(attacker, v, beamDmg, elem, outbox);
                 if (_grid.GetEntity(v.EntityId) is { } vb)
+                {
+                    BroadcastToAoiPlayers(
+                        vb.Position,
+                        new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_tear_splash", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, vb.Position, vb.Position, 0, 1.35f, 6, 0f, beamTint),
+                        outbox);
                     ApplyPoraoOnHitSynergies(attacker, v, vb, beamDmg, prof.ExplosiveRadiusSqm, prof.ChainLightning, prof.HolyLightChance, prof.PoisonOnHit, prof.BurnOnHit, prof.FreezeOnHit, prof.FearOnHit, prof.HasBlueFlies, prof.HasSpiders, prof.HasTmTrainer || prof.GlitchRelicCount > 0, outbox);
+                }
             }
+            ExecuteSynchronizedPoraoFamiliarAttacks(attacker, aBody, target, tBody, content, tearDmg, elem, tearColor, outbox);
             return true;
         }
 
@@ -758,9 +840,14 @@ public sealed partial class AuthoritativeWorldLoop
             var tiles = ActiveSpatialDomain.GetCircularAreaTiles(tBody.Position, ringRadius);
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(attacker, tiles, isOffensive: true, victims);
-            var ringSpec = new SkillVisualSpec(ProceduralVfxArchetype.DomainBarrier, tearColor, "#0369A1", "#E0F2FE", 91035, 6, (float)prof.TearSizeMultiplier);
-            BroadcastToAoiPlayers(aBody.Position, new ProjectileSpawnPacket(aBody.Position, tBody.Position, 3, ringSpec), outbox);
-            BroadcastToAoiPlayers(tBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", ringSpec, 10, tiles), outbox);
+            BroadcastToAoiPlayers(
+                aBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_techx_ring", null, VfxAnchorMode.MovingEntityOrOrb, VfxBlendMode.Additive, aBody.Position, tBody.Position, 0, Math.Clamp(ringRadius * 1.45f, 1.8f, 3.8f), 7, aimRot, tearColor),
+                outbox);
+            BroadcastToAoiPlayers(
+                tBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_techx_ring", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, tBody.Position, tBody.Position, 0, Math.Clamp((ringRadius * 2.15f) + 0.6f, 2.4f, 6.2f), 11, 0f, tearColor),
+                outbox);
             var ringDmg = Math.Max(10, (int)Math.Round(tearDmg * (1.0 + ((totalShots - 1) * 0.35))));
             foreach (var v in victims.Where(v => v.EntityId != attacker.EntityId && v.Hp > 0))
             {
@@ -768,6 +855,7 @@ public sealed partial class AuthoritativeWorldLoop
                 if (_grid.GetEntity(v.EntityId) is { } vb)
                     ApplyPoraoOnHitSynergies(attacker, v, vb, ringDmg, prof.ExplosiveRadiusSqm, prof.ChainLightning, prof.HolyLightChance, prof.PoisonOnHit, prof.BurnOnHit, prof.FreezeOnHit, prof.FearOnHit, prof.HasBlueFlies, prof.HasSpiders, prof.HasTmTrainer || prof.GlitchRelicCount > 0, outbox);
             }
+            ExecuteSynchronizedPoraoFamiliarAttacks(attacker, aBody, target, tBody, content, tearDmg, elem, tearColor, outbox);
             return true;
         }
 
@@ -781,13 +869,21 @@ public sealed partial class AuthoritativeWorldLoop
         var tearSpec = new SkillVisualSpec(arch, tearColor, "#1E3A8A", "#FFFFFF", 91010 + (int)prof.TearMode, 5, (float)prof.TearSizeMultiplier);
         BroadcastToAoiPlayers(aBody.Position, new ProjectileSpawnPacket(aBody.Position, tBody.Position, 3, tearSpec), outbox);
 
+        // VFX HD 2D fiel ao impacto principal (nunca invisível!)
+        var primaryImpactVfx = prof.TearMode is PoraoTearModeOverride.MomsKnife or PoraoTearModeOverride.SpiritSword
+            ? "vfx_porao_moms_knife"
+            : (prof.GodheadAura ? "vfx_porao_godhead_aura" : "vfx_porao_tear_splash");
+        BroadcastToAoiPlayers(
+            tBody.Position,
+            new SkillCinematicVfxPacket("porao_lagrimas_base", primaryImpactVfx, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, aBody.Position, tBody.Position, 0, Math.Clamp((float)prof.TearSizeMultiplier * 1.45f, 1.35f, 2.8f), 8, aimRot, tearColor),
+            outbox);
+
         // Multi-tiro (20/20, Mutant Spider, Inner Eye, Twisted Pair, Incubus, Monstro's Lung):
-        // O alvo primário recebe impacto escalado + tiros extras acertam inimigos adjacentes ou teleguiados!
         var primaryHitDmg = Math.Max(8, (int)Math.Round(tearDmg * (1.0 + ((totalShots - 1) * 0.45))));
         ApplyDamage(attacker, target, primaryHitDmg, elem, outbox);
         ApplyPoraoOnHitSynergies(attacker, target, tBody, tearDmg, prof.ExplosiveRadiusSqm, prof.ChainLightning, prof.HolyLightChance, prof.PoisonOnHit, prof.BurnOnHit, prof.FreezeOnHit, prof.FearOnHit, prof.HasBlueFlies, prof.HasSpiders, prof.HasTmTrainer || prof.GlitchRelicCount > 0, outbox);
 
-        // Perfuração (Cupid's Arrow / Death's Touch / Mom's Knife / Polyphemus) + Multi-alvo (Homing / Rubber Cement / Split / Godhead / Tiny Planet)
+        // Perfuração / Ricochete / Split / Godhead Aura / Tiny Planet / Multi-shot secundários — SEMPRE com animação clara!
         var extraTargetsNeeded = (prof.Piercing ? 2 : 0) + (prof.Bouncing ? 1 : 0) + (prof.SplitCount > 0 ? Math.Min(3, prof.SplitCount) : 0) + (prof.GodheadAura ? 2 : 0) + (prof.OrbitalTears ? 2 : 0) + (totalShots > 1 ? Math.Min(3, totalShots - 1) : 0);
         if (extraTargetsNeeded > 0)
         {
@@ -803,15 +899,110 @@ public sealed partial class AuthoritativeWorldLoop
                 .ToList();
 
             var secondaryDmg = Math.Max(6, (int)Math.Round(tearDmg * (prof.Piercing ? 0.85 : 0.60)));
+            var secVfxId = prof.GodheadAura ? "vfx_porao_godhead_aura" : "vfx_porao_tear_splash";
             foreach (var (ex, exBody) in extras)
             {
-                BroadcastToAoiPlayers(tBody.Position, new ProjectileSpawnPacket(tBody.Position, exBody!.Position, 2, tearSpec), outbox);
+                BroadcastToAoiPlayers(tBody.Position, new ProjectileSpawnPacket(tBody.Position, exBody!.Position, 3, tearSpec), outbox);
+                BroadcastToAoiPlayers(
+                    exBody.Position,
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", secVfxId, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, tBody.Position, exBody.Position, 0, prof.GodheadAura ? 1.95f : 1.35f, 7, 0f, tearColor),
+                    outbox);
                 ApplyDamage(attacker, ex, secondaryDmg, elem, outbox);
                 ApplyPoraoOnHitSynergies(attacker, ex, exBody, secondaryDmg, 0, false, prof.HolyLightChance * 0.5, prof.PoisonOnHit, prof.BurnOnHit, prof.FreezeOnHit, prof.FearOnHit, false, false, false, outbox);
             }
         }
 
+        // Familiares ofensivos disparam em sincronia EXCLUSIVAMENTE quando o jogador ataca!
+        ExecuteSynchronizedPoraoFamiliarAttacks(attacker, aBody, target, tBody, content, tearDmg, elem, tearColor, outbox);
         return true;
+    }
+
+    /// <summary>
+    /// Familiares do Porão (Incubus, Twisted Pair, Lil Brimstone, Brother Bobby, Seraphim, etc.) atacam SOMENTE
+    /// em sincronia com o ataque do jogador — nunca de forma autônoma!
+    /// Cada familiar visível dispara seu projétil/feixe a partir da sua posição ao redor do jogador.
+    /// </summary>
+    private void ExecuteSynchronizedPoraoFamiliarAttacks(
+        LiveActorState attacker,
+        SpatialEntityBody aBody,
+        LiveActorState primaryTarget,
+        SpatialEntityBody primaryTargetBody,
+        ImmutableWorldContent content,
+        int playerTearDmg,
+        DamageElement elem,
+        string tearColor,
+        List<OutboundEnvelope> outbox)
+    {
+        if (primaryTarget.Hp <= 0)
+            return;
+
+        var familiars = ComputeActivePoraoFamiliars(attacker, content);
+        var offensiveFamiliars = familiars
+            .Where(f => (PoraoFamiliarKind)f.FamiliarKind is PoraoFamiliarKind.Incubus or PoraoFamiliarKind.TwistedPair or PoraoFamiliarKind.FollowerShooter or PoraoFamiliarKind.BrimstoneBuddy or PoraoFamiliarKind.CompanionHelper)
+            .Take(6)
+            .ToList();
+        if (offensiveFamiliars.Count == 0)
+            return;
+
+        var (fx, fy) = aBody.Facing switch
+        {
+            GridDirection.North => (0, -1),
+            GridDirection.South => (0, 1),
+            GridDirection.East => (1, 0),
+            GridDirection.West => (-1, 0),
+            _ => (0, 1)
+        };
+        var sideX = -fy;
+        var sideY = fx;
+
+        for (var i = 0; i < offensiveFamiliars.Count; i++)
+        {
+            if (primaryTarget.Hp <= 0)
+                break;
+
+            var f = offensiveFamiliars[i];
+            var kind = (PoraoFamiliarKind)f.FamiliarKind;
+            var offsetSign = (i % 2 == 0) ? 1 : -1;
+            var originTile = kind == PoraoFamiliarKind.TwistedPair
+                ? new TileCoord(aBody.Position.X + (sideX * offsetSign), aBody.Position.Y + (sideY * offsetSign), aBody.Position.Z)
+                : new TileCoord(aBody.Position.X - fx + (sideX * (i == 0 ? 0 : offsetSign)), aBody.Position.Y - fy + (sideY * (i == 0 ? 0 : offsetSign)), aBody.Position.Z);
+
+            var dmgMult = kind switch
+            {
+                PoraoFamiliarKind.Incubus => 0.42,
+                PoraoFamiliarKind.BrimstoneBuddy => 0.40,
+                PoraoFamiliarKind.TwistedPair => 0.28,
+                PoraoFamiliarKind.FollowerShooter => 0.25,
+                _ => 0.18
+            };
+            var famDmg = Math.Max(4, (int)Math.Round(playerTearDmg * dmgMult));
+            var rot = MathF.Atan2(primaryTargetBody.Position.Y - originTile.Y, primaryTargetBody.Position.X - originTile.X);
+
+            if (kind == PoraoFamiliarKind.BrimstoneBuddy)
+            {
+                BroadcastToAoiPlayers(
+                    originTile,
+                    new SkillCinematicVfxPacket("porao_familiares", "vfx_porao_brimstone_beam", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, originTile, primaryTargetBody.Position, 0, 1.15f, 8, rot, "#E11D48"),
+                    outbox);
+                ApplyDamage(attacker, primaryTarget, famDmg, DamageElement.Thermal, outbox);
+            }
+            else
+            {
+                var famColor = kind switch
+                {
+                    PoraoFamiliarKind.Incubus or PoraoFamiliarKind.TwistedPair => "#FB7185",
+                    PoraoFamiliarKind.FollowerShooter => "#93C5FD",
+                    _ => tearColor
+                };
+                var famSpec = new SkillVisualSpec(ProceduralVfxArchetype.ExpandingWave, famColor, "#1E3A8A", "#FFFFFF", 91200 + i, 4, 0.85f);
+                BroadcastToAoiPlayers(originTile, new ProjectileSpawnPacket(originTile, primaryTargetBody.Position, 3, famSpec), outbox);
+                BroadcastToAoiPlayers(
+                    primaryTargetBody.Position,
+                    new SkillCinematicVfxPacket("porao_familiares", "vfx_porao_tear_splash", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, originTile, primaryTargetBody.Position, 0, 1.15f, 6, rot, famColor),
+                    outbox);
+                ApplyDamage(attacker, primaryTarget, famDmg, elem, outbox);
+            }
+        }
     }
 
     private void ApplyPoraoOnHitSynergies(
@@ -831,13 +1022,18 @@ public sealed partial class AuthoritativeWorldLoop
         bool tmTrainerGlitch,
         List<OutboundEnvelope> outbox)
     {
-        // Explosivo (Ipecac / Dr. Fetus / Epic Fetus / Fire Mind / Flat Stone)
+        var attackerBody = _grid.GetEntity(attacker.EntityId);
+        var attackerPos = attackerBody?.Position ?? targetBody.Position;
+
+        // Explosivo (Ipecac / Dr. Fetus / Epic Fetus / Fire Mind / Flat Stone): explosão ácida/bomba HD 2D!
         if (explosiveRadiusSqm > 0 && !_grid.IsProtectionZone(targetBody.Position))
         {
             var r = ScaleAreaRadius(attacker, explosiveRadiusSqm, maxRadius: 4);
             var tiles = ActiveSpatialDomain.GetCircularAreaTiles(targetBody.Position, r);
-            var blastSpec = new SkillVisualSpec(ProceduralVfxArchetype.FlameBurst, "#84CC16", "#F97316", "#FEF08A", 91050, 6, Math.Max(1.0f, r));
-            BroadcastToAoiPlayers(targetBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", blastSpec, 8, tiles), outbox);
+            BroadcastToAoiPlayers(
+                targetBody.Position,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_ipecac_explosion", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, targetBody.Position, targetBody.Position, 0, Math.Clamp((r * 2.1f) + 0.7f, 2.2f, 6.0f), 10),
+                outbox);
             var splashDmg = Math.Max(6, (int)Math.Round(baseHitDmg * 0.55));
             var victims = new List<LiveActorState>();
             CollectTargetsInTiles(attacker, tiles, isOffensive: true, victims);
@@ -845,7 +1041,7 @@ public sealed partial class AuthoritativeWorldLoop
                 ApplyDamage(attacker, v, splashDmg, DamageElement.Thermal, outbox);
         }
 
-        // Jacob's Ladder / Technology Zero: arcos elétricos em cadeia
+        // Jacob's Ladder / Technology Zero: arcos elétricos em cadeia HD 2D entre inimigos!
         if (chainLightning)
         {
             var chained = _aoi.QueryViewport(targetBody.Position, 3, 3)
@@ -859,27 +1055,32 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 if (_grid.GetEntity(ch!.EntityId) is { } cb && !_grid.IsProtectionZone(cb.Position))
                 {
-                    var zapSpec = new SkillVisualSpec(ProceduralVfxArchetype.LightningChain, "#22D3EE", "#0284C7", "#FFFFFF", 91060, 4, 0.9f);
-                    BroadcastToAoiPlayers(targetBody.Position, new ProjectileSpawnPacket(targetBody.Position, cb.Position, 2, zapSpec), outbox);
+                    var rot = MathF.Atan2(cb.Position.Y - targetBody.Position.Y, cb.Position.X - targetBody.Position.X);
+                    BroadcastToAoiPlayers(
+                        targetBody.Position,
+                        new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_jacobs_lightning", null, VfxAnchorMode.DirectionalBeam, VfxBlendMode.Additive, targetBody.Position, cb.Position, 0, 1.35f, 8, rot, "#22D3EE"),
+                        outbox);
                     ApplyDamage(attacker, ch, zapDmg, DamageElement.Voltaic, outbox);
                 }
             }
         }
 
-        // Holy Light: pilar de luz sagrada do céu (escalado por Sorte!)
+        // Holy Light: pilar vertical de luz sagrada descendo do céu (SkyToGround, escalado por Sorte!)
         if (holyLightChance > 0 && target.Hp > 0)
         {
             var effChance = Math.Clamp(holyLightChance * (1.0 + GetEffectiveLuckBonus(attacker)), 0.0, 0.70);
             if (_rng.NextDouble01() < effChance)
             {
                 var beamDmg = Math.Max(10, (int)Math.Round(baseHitDmg * 0.90));
-                var beamSpec = new SkillVisualSpec(ProceduralVfxArchetype.AuraPulse, "#FEF08A", "#FACC15", "#FFFFFF", 91070, 6, 1.3f);
-                BroadcastToAoiPlayers(targetBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", beamSpec, 10, [targetBody.Position]), outbox);
+                BroadcastToAoiPlayers(
+                    targetBody.Position,
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_holy_light_beam", null, VfxAnchorMode.SkyToGround, VfxBlendMode.Additive, targetBody.Position, targetBody.Position, 0, 2.35f, 11),
+                    outbox);
                 ApplyDamage(attacker, target, beamDmg, DamageElement.Astral, outbox);
             }
         }
 
-        // Status On-Hit (Uranus Freeze, Scorpio Poison, Fire Mind Burn, Abaddon Fear)
+        // Status On-Hit (Uranus Freeze, Scorpio Poison, Fire Mind Burn, Abaddon Fear) com flash colorido claro!
         if (target.Hp > 0)
         {
             if (freeze)
@@ -887,6 +1088,10 @@ public sealed partial class AuthoritativeWorldLoop
                 var slowTicks = ComputeDebuffTicks(attacker, target, 40UL);
                 target.ActiveSpeedEffectMultiplier = Math.Min(target.ActiveSpeedEffectMultiplier, ApplyDebuffPotencyToSlow(attacker, 0.62));
                 target.ActiveSpeedEffectUntilTick = Math.Max(target.ActiveSpeedEffectUntilTick, CurrentTick + slowTicks);
+                BroadcastToAoiPlayers(
+                    targetBody.Position,
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_tear_splash", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, targetBody.Position, targetBody.Position, 0, 1.3f, 6, 0f, "#67E8F9"),
+                    outbox);
             }
             if (poison || burn)
             {
@@ -898,6 +1103,10 @@ public sealed partial class AuthoritativeWorldLoop
                     20,
                     CurrentTick + 20UL,
                     CurrentTick + ComputeDebuffTicks(attacker, target, 60UL)));
+                BroadcastToAoiPlayers(
+                    targetBody.Position,
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_tear_splash", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, targetBody.Position, targetBody.Position, 0, 1.3f, 6, 0f, poison ? "#84CC16" : "#F97316"),
+                    outbox);
             }
             if (fear && _rng.NextDouble01() < 0.25)
             {
@@ -905,21 +1114,28 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        // Guppy Blue Flies / Infestation Spiders: dano bônus teleguiado imediato de enxame
+        // Guppy Blue Flies / Infestation Spiders: enxame visível voando do jogador até o inimigo!
         if ((blueFlies || spiders) && target.Hp > 0 && _rng.NextDouble01() < 0.45)
         {
             var swarmDmg = Math.Max(6, (int)Math.Round(baseHitDmg * (blueFlies && spiders ? 0.55 : 0.38)));
-            var flySpec = new SkillVisualSpec(ProceduralVfxArchetype.ExpandingWave, blueFlies ? "#60A5FA" : "#94A3B8", "#1E3A8A", "#FFFFFF", 91080, 4, 0.8f);
-            BroadcastToAoiPlayers(targetBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", flySpec, 6, [targetBody.Position]), outbox);
+            var swarmAsset = blueFlies ? "vfx_porao_guppy_fly" : "vfx_porao_spider_swarm";
+            var rot = MathF.Atan2(targetBody.Position.Y - attackerPos.Y, targetBody.Position.X - attackerPos.X);
+            BroadcastToAoiPlayers(
+                attackerPos,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", swarmAsset, null, VfxAnchorMode.MovingEntityOrOrb, VfxBlendMode.Additive, attackerPos, targetBody.Position, 0, 1.55f, 8, rot),
+                outbox);
             ApplyDamage(attacker, target, swarmDmg, DamageElement.Astral, outbox);
         }
 
-        // TMTRAINER: surtos caóticos aleatórios (explosão glitch, cura aleatória, raio, dano caótico!)
+        // TMTRAINER: surtos caóticos aleatórios com explosão glitch RGB inconfundível!
         if (tmTrainerGlitch && _rng.NextDouble01() < 0.32)
         {
             var roll = _rng.NextInt(0, 4);
-            var glitchSpec = new SkillVisualSpec(ProceduralVfxArchetype.RunicSeal, "#00FFAA", "#FF00AA", "#FFFFFF", 91090 + roll, 5, 1.3f);
-            BroadcastToAoiPlayers(targetBody.Position, new TileEffectVfxPacket("porao_lagrimas_base", glitchSpec, 8, [targetBody.Position]), outbox);
+            var glitchAnchor = roll == 1 ? attackerPos : targetBody.Position;
+            BroadcastToAoiPlayers(
+                glitchAnchor,
+                new SkillCinematicVfxPacket("porao_lagrimas_base", "vfx_porao_tmtrainer_glitch", null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, glitchAnchor, glitchAnchor, 0, 2.0f, 9),
+                outbox);
             switch (roll)
             {
                 case 0 when target.Hp > 0:
@@ -928,6 +1144,10 @@ public sealed partial class AuthoritativeWorldLoop
                 case 1:
                     var heal = Math.Max(10, (int)Math.Round(attacker.MaxHp * 0.04));
                     attacker.Hp = Math.Min(attacker.MaxHp, attacker.Hp + heal);
+                    BroadcastToAoiPlayers(
+                        attackerPos,
+                        new CombatHitEventPacket(attacker.EntityId, attacker.EntityId, attackerPos, heal, IsHeal: true, IsCritical: false, (byte)DamageElement.Astral, attacker.Hp, attacker.MaxHp),
+                        outbox);
                     break;
                 case 2 when target.Hp > 0:
                     ApplyAnimeStun(target, 900, attacker);

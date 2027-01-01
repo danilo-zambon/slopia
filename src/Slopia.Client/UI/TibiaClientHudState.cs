@@ -205,6 +205,8 @@ public sealed class TibiaClientHudState
     public sbyte SelectedTenShadowIndex { get; set; } = -1;
     public List<CapturedSpiritWireEntry> CapturedSpirits { get; } = [];
     public List<PoraoRelicWireEntry> PoraoRelics { get; } = [];
+    public List<PoraoFamiliarVisualWireEntry> ActivePoraoFamiliars { get; } = [];
+    public bool HolyMantleShieldUp { get; private set; }
     public sbyte SelectedPoraoSlotIndex { get; set; } = -1;
     public sbyte PoraoNextReplaceSlotIndex { get; private set; }
     public uint NextPoraoRelicMs { get; private set; }
@@ -222,6 +224,10 @@ public sealed class TibiaClientHudState
     public bool HasPoraoRelicsSkill =>
         UnlockedTreeSkillIds.Contains("porao_lagrimas_base") ||
         ActiveEquippedItemSkillIds.Contains("porao_lagrimas_base");
+
+    public bool HasYutaCopySkill =>
+        UnlockedTreeSkillIds.Contains("espelho_lamina_copiada") ||
+        ActiveEquippedItemSkillIds.Contains("espelho_lamina_copiada");
 
     public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> ExhaustUntilSec { get; } = new(StringComparer.Ordinal);
@@ -1295,6 +1301,10 @@ public sealed class TibiaClientHudState
                 PoraoRelics.Clear();
                 if (kitSync.PoraoRelics is not null)
                     PoraoRelics.AddRange(kitSync.PoraoRelics);
+                ActivePoraoFamiliars.Clear();
+                if (kitSync.ActivePoraoFamiliars is not null)
+                    ActivePoraoFamiliars.AddRange(kitSync.ActivePoraoFamiliars);
+                HolyMantleShieldUp = kitSync.HolyMantleShieldUp;
                 SelectedPoraoSlotIndex = kitSync.SelectedPoraoSlotIndex;
                 PoraoNextReplaceSlotIndex = kitSync.PoraoNextReplaceSlotIndex;
                 NextPoraoRelicMs = kitSync.NextPoraoRelicMs;
@@ -1458,9 +1468,13 @@ public sealed class TibiaClientHudState
 
         var self = Entities.GetValueOrDefault(SelfEntityId);
         var facing = self?.Facing ?? GridDirection.South;
-        TileCoord? targetTile = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt)
-            ? tEnt.LogicalPos
-            : self?.LogicalPos;
+        TileCoord? targetTile = self?.LogicalPos;
+        if (LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt))
+        {
+            targetTile = tEnt.LogicalPos;
+            if (self is not null)
+                facing = GridDirectionExtensions.FromVector(tEnt.LogicalPos.X - self.LogicalPos.X, tEnt.LogicalPos.Y - self.LogicalPos.Y, facing);
+        }
 
         if (preferCrosshairOnTileItems && sk.Targeting is SpatialTargetingMode.CrosshairTileMask or SpatialTargetingMode.GroundTrap && LockedTargetId == 0)
         {

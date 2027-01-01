@@ -862,6 +862,33 @@ public sealed partial class AuthoritativeWorldLoop
                 effectiveOrder = expanded;
             }
 
+            // Se a skill do Yuta que copia skills ("espelho_lamina_copiada") estiver na fila do Combate Automático,
+            // também expande e dispara automaticamente as skills copiadas no Grimório!
+            if (actor.CopiedSkillVault.Count > 0 &&
+                effectiveOrder.Contains("espelho_lamina_copiada", StringComparer.Ordinal))
+            {
+                var expandedCopied = new List<string>(effectiveOrder.Count + actor.CopiedSkillVault.Count);
+                var seenCopied = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var sid in effectiveOrder)
+                {
+                    if (seenCopied.Add(sid))
+                        expandedCopied.Add(sid);
+                    if (string.Equals(sid, "espelho_lamina_copiada", StringComparison.Ordinal))
+                    {
+                        foreach (var csid in actor.GetOrderedCopiedSkillIds())
+                        {
+                            if (!string.IsNullOrWhiteSpace(csid) &&
+                                !string.Equals(csid, "espelho_lamina_copiada", StringComparison.Ordinal) &&
+                                seenCopied.Add(csid))
+                            {
+                                expandedCopied.Add(csid);
+                            }
+                        }
+                    }
+                }
+                effectiveOrder = expandedCopied;
+            }
+
             var isStunnedOrRooted = CurrentTick < actor.MovementLockedUntilTick;
             for (var sIdx = 0; sIdx < effectiveOrder.Count; sIdx++)
             {

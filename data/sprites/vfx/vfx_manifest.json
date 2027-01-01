@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-31T13:27:57Z",
+    "generatedAt":  "2026-12-31T22:17:54Z",
     "nanoBananaCount":  33,
-    "hdSynthCount":  27,
+    "hdSynthCount":  41,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -660,6 +660,160 @@
                        "frameHeight":  256,
                        "frameCount":  4,
                        "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_tear_splash",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_tear_splash.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_brimstone_beam",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_brimstone_beam.png",
+                       "frameWidth":  256,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_techx_ring",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_techx_ring.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_csection_fetus",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_csection_fetus.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_ipecac_explosion",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_ipecac_explosion.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_moms_knife",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_moms_knife.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_holy_light_beam",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_holy_light_beam.png",
+                       "frameWidth":  192,
+                       "frameHeight":  384,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_jacobs_lightning",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_jacobs_lightning.png",
+                       "frameWidth":  224,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_godhead_aura",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_godhead_aura.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_guppy_fly",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_guppy_fly.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_spider_swarm",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_spider_swarm.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  16,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_tmtrainer_glitch",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_tmtrainer_glitch.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  18,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_holy_mantle",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_holy_mantle.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  14,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_porao_d6_reroll",
+                       "relativePath":  "data/sprites/vfx/vfx_porao_d6_reroll.png",
+                       "frameWidth":  192,
+                       "frameHeight":  192,
+                       "frameCount":  4,
+                       "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
                        "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"

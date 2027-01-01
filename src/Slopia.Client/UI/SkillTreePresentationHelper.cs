@@ -1114,12 +1114,9 @@ public static class SkillTreePresentationHelper
     }
 
     /// <summary>
-    /// Desenha o tooltip detalhado de skill ao pairar o mouse fora da Skill Tree por >= 1.0s.
+    /// Calcula o layout determinístico do tooltip de skill no hover (Hotbar, Combate Automático, Skills Copiadas).
     /// </summary>
-    public static void DrawSkillHoverTooltip(
-        SpriteBatch sb,
-        TibiaMiniFont font,
-        GpuSpriteCache sprites,
+    public static ComputedTooltipLayout? BuildSkillHoverTooltipLayout(
         TibiaClientHudState hud,
         string skillId,
         Point mousePos,
@@ -1127,7 +1124,7 @@ public static class SkillTreePresentationHelper
         int viewportH)
     {
         if (!hud.Content.Skills.TryGetValue(skillId, out var skill))
-            return;
+            return null;
 
         var cat = ClassifySkill(skill);
         var catCol = GetCategoryColor(cat);
@@ -1153,83 +1150,60 @@ public static class SkillTreePresentationHelper
             }
         }
 
-        var boxW = Math.Clamp(viewportW - 24, 340, 480);
-        var textMaxW = boxW - 24;
-        var headerTextW = Math.Max(120, boxW - 72);
-        var lineH = font.LineHeight(1) + 3;
+        var header = new List<TooltipTextSpan>
+        {
+            new(name, Color.White),
+            new($"[{GetCategoryLabel(cat)}] {TranslateTargeting(skill.Targeting)}", catCol)
+        };
+        var body = new List<TooltipTextSpan>
+        {
+            new(statsLine, new Color(255, 224, 140)),
+            new(richDesc, new Color(215, 225, 240), GapBeforePx: 4)
+        };
+        if (activeUpgrades.Count > 0)
+        {
+            body.Add(new("MELHORIAS ATIVAS NESTA SKILL:", new Color(135, 245, 175), GapBeforePx: 6));
+            foreach (var upName in activeUpgrades.Take(3))
+                body.Add(new($"+ {upName}", new Color(180, 248, 200)));
+        }
 
-        var nameLines = WrapLines(font, name, headerTextW, scale: 1);
-        var catLines = WrapLines(font, $"[{GetCategoryLabel(cat)}] {TranslateTargeting(skill.Targeting)}", headerTextW, scale: 1);
-        var statsLines = WrapLines(font, statsLine, textMaxW, scale: 1);
-        var wrappedDesc = WrapLines(font, richDesc, textMaxW, scale: 1);
+        return TooltipLayoutEngine.ComputeLayout(
+            header,
+            body,
+            mousePos,
+            viewportW,
+            viewportH,
+            preferredWidth: Math.Clamp(viewportW - 24, 340, 480),
+            minWidth: 320,
+            maxWidth: 480,
+            hasLeftIcon: true,
+            preferLeftOfCursor: false,
+            preferAboveCursor: true);
+    }
 
-        var upgradeWrapped = new List<string>();
-        foreach (var upName in activeUpgrades.Take(3))
-            upgradeWrapped.AddRange(WrapLines(font, $"+ {upName}", textMaxW, scale: 1));
+    public static void DrawSkillHoverTooltip(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        TibiaClientHudState hud,
+        string skillId,
+        Point mousePos,
+        int viewportW,
+        int viewportH)
+    {
+        if (!hud.Content.Skills.TryGetValue(skillId, out var skill))
+            return;
 
-        var headerTextH = ((nameLines.Count + catLines.Count) * lineH) + 2;
-        var headerH = Math.Max(46, headerTextH);
-        var bodyH = (statsLines.Count * lineH) + 6 + (wrappedDesc.Count * lineH) +
-            (upgradeWrapped.Count > 0 ? (10 + lineH + (upgradeWrapped.Count * lineH)) : 0);
-        var boxH = Math.Min(viewportH - 20, 22 + headerH + 8 + bodyH + 10);
+        var layout = BuildSkillHoverTooltipLayout(hud, skillId, mousePos, viewportW, viewportH);
+        if (layout is null)
+            return;
 
-        var bx = mousePos.X + 16;
-        var by = mousePos.Y - boxH - 12;
-        if (bx + boxW > viewportW - 10) bx = viewportW - boxW - 10;
-        if (bx < 10) bx = 10;
-        if (by < 10) by = Math.Min(viewportH - boxH - 10, mousePos.Y + 22);
-        if (by < 10) by = 10;
-
-        var maxDrawY = by + boxH - 8;
-        DrawBox(sb, sprites, new Rectangle(bx, by, boxW, boxH), new Color(16, 18, 26, 244), catCol);
-
-        // Ícone + Nome + Categoria (com quebra de linha estrita dentro de headerTextW)
+        var catCol = GetCategoryColor(ClassifySkill(skill));
         var (sheet, sheetSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(skill.Visual);
-        DrawBox(sb, sprites, new Rectangle(bx + 10, by + 10, 42, 42), new Color(24, 28, 40), catCol);
-        sb.Draw(sheet, new Rectangle(bx + 13, by + 13, 36, 36), sheetSrc0, Color.White);
-
-        var hy = by + 10;
-        foreach (var nl in nameLines)
+        TooltipLayoutEngine.DrawLayout(sb, font, sprites, layout, catCol, iconRect =>
         {
-            if (hy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, nl, bx + 60, hy, Color.White, scale: 1);
-            hy += lineH;
-        }
-        foreach (var cl in catLines)
-        {
-            if (hy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, cl, bx + 60, hy, catCol, scale: 1);
-            hy += lineH;
-        }
-
-        var cy = Math.Max(by + 58, hy + 6);
-        foreach (var sl in statsLines)
-        {
-            if (cy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, sl, bx + 12, cy, new Color(255, 224, 140), scale: 1);
-            cy += lineH;
-        }
-        cy += 4;
-
-        foreach (var line in wrappedDesc)
-        {
-            if (cy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, line, bx + 12, cy, new Color(215, 225, 240), scale: 1);
-            cy += lineH;
-        }
-
-        if (upgradeWrapped.Count > 0 && cy + (lineH * 2) <= maxDrawY)
-        {
-            cy += 6;
-            font.DrawOutlined(sb, "MELHORIAS ATIVAS NESTA SKILL:", bx + 12, cy, new Color(135, 245, 175), scale: 1);
-            cy += lineH;
-            foreach (var ul in upgradeWrapped)
-            {
-                if (cy + lineH > maxDrawY) break;
-                font.DrawOutlined(sb, ul, bx + 12, cy, new Color(180, 248, 200), scale: 1);
-                cy += lineH;
-            }
-        }
+            sb.Draw(sheet, new Rectangle(iconRect.X + 3, iconRect.Y + 3, iconRect.Width - 6, iconRect.Height - 6), sheetSrc0, Color.White);
+        });
     }
 
     public static List<string> WrapLines(TibiaMiniFont font, string text, int maxW, int scale)
@@ -1249,41 +1223,47 @@ public static class SkillTreePresentationHelper
             return lines;
 
         var safeStep = Math.Max(1, stepX);
-        var maxCharsPerLine = Math.Max(4, maxW / safeStep);
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var cur = string.Empty;
+        var maxCharsPerLine = Math.Max(4, (maxW - 2) / safeStep);
+        var paragraphs = text.Replace("\r\n", "\n").Split('\n');
 
-        foreach (var rawWord in words)
+        foreach (var para in paragraphs)
         {
-            var word = rawWord;
-            while (word.Length > maxCharsPerLine)
+            var words = para.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var cur = string.Empty;
+
+            foreach (var rawWord in words)
             {
-                if (!string.IsNullOrEmpty(cur))
+                var word = rawWord;
+                while (word.Length > maxCharsPerLine)
+                {
+                    if (!string.IsNullOrEmpty(cur))
+                    {
+                        lines.Add(cur);
+                        cur = string.Empty;
+                    }
+                    lines.Add(word[..maxCharsPerLine]);
+                    word = word[maxCharsPerLine..];
+                }
+
+                if (string.IsNullOrEmpty(word))
+                    continue;
+
+                var cand = string.IsNullOrEmpty(cur) ? word : $"{cur} {word}";
+                if (cand.Length > maxCharsPerLine && !string.IsNullOrEmpty(cur))
                 {
                     lines.Add(cur);
-                    cur = string.Empty;
+                    cur = word;
                 }
-                lines.Add(word[..maxCharsPerLine]);
-                word = word[maxCharsPerLine..];
+                else
+                {
+                    cur = cand;
+                }
             }
 
-            if (string.IsNullOrEmpty(word))
-                continue;
-
-            var cand = string.IsNullOrEmpty(cur) ? word : $"{cur} {word}";
-            if (cand.Length > maxCharsPerLine && !string.IsNullOrEmpty(cur))
-            {
+            if (!string.IsNullOrEmpty(cur))
                 lines.Add(cur);
-                cur = word;
-            }
-            else
-            {
-                cur = cand;
-            }
         }
 
-        if (!string.IsNullOrEmpty(cur))
-            lines.Add(cur);
         return lines;
     }
 

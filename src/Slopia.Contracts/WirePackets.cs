@@ -813,6 +813,8 @@ public sealed record CapturedSpiritWireEntry(
 
 public sealed record PoraoRelicWireEntry(string RelicId, int GlitchSeed);
 
+public sealed record PoraoFamiliarVisualWireEntry(string RelicId, byte FamiliarKind);
+
 public sealed record SelectPoraoRelicSlotIntentPacket(sbyte SlotIndex) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.SelectPoraoRelicSlotIntent;
@@ -820,8 +822,9 @@ public sealed record SelectPoraoRelicSlotIntentPacket(sbyte SlotIndex) : IWirePa
 
 /// <summary>
 /// Sincronização autoritativa dos subsistemas especiais de kit no HUD:
-/// skills copiadas (barra Ctrl+1..0 do Yuta), sombra selecionada (aba 10 Sombras do Megumi),
-/// monstros capturados no Acervo (aba Maldições do Geto) e relíquias imaginárias do Porão (15 slots FIFO).
+/// skills copiadas (aba grid Ctrl+1..0 do Yuta), sombra selecionada (aba 10 Sombras do Megumi),
+/// monstros capturados no Acervo (aba Maldições do Geto), relíquias imaginárias do Porão (20 slots FIFO)
+/// e familiares visuais do Porão (que acompanham o personagem e atacam somente quando ele ataca).
 /// </summary>
 public sealed record ActorSpecialKitSyncPacket(
     IReadOnlyList<string> CopiedSkillIds,
@@ -832,7 +835,9 @@ public sealed record ActorSpecialKitSyncPacket(
     sbyte PoraoNextReplaceSlotIndex = 0,
     uint NextPoraoRelicMs = 0,
     bool PoraoGeneratorActive = false,
-    string? PoraoActiveTransformations = null) : IWirePacket
+    string? PoraoActiveTransformations = null,
+    IReadOnlyList<PoraoFamiliarVisualWireEntry>? ActivePoraoFamiliars = null,
+    bool HolyMantleShieldUp = false) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.ActorSpecialKitSync;
 }

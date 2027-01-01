@@ -715,6 +715,16 @@ public static class PacketCodec
                 WriteUInt32(w, p.NextPoraoRelicMs);
                 WriteByte(w, p.PoraoGeneratorActive ? (byte)1 : (byte)0);
                 WriteString(w, p.PoraoActiveTransformations ?? string.Empty);
+
+                var fams = p.ActivePoraoFamiliars;
+                var fCount = fams is null ? 0 : Math.Min(32, fams.Count);
+                WriteInt32(w, fCount);
+                for (var i = 0; i < fCount; i++)
+                {
+                    WriteString(w, fams![i].RelicId ?? string.Empty);
+                    WriteByte(w, fams[i].FamiliarKind);
+                }
+                WriteByte(w, p.HolyMantleShieldUp ? (byte)1 : (byte)0);
                 break;
             }
 
@@ -1459,6 +1469,15 @@ public static class PacketCodec
                 var nextGenMs = r.ReadUInt32();
                 var genActive = r.ReadByte() != 0;
                 var transStr = r.ReadString();
+
+                var fCount = r.ReadInt32();
+                if (fCount < 0 || fCount > 32)
+                    throw new InvalidDataException($"Quantidade inválida de familiares do Porão: {fCount}");
+                var familiars = new List<PoraoFamiliarVisualWireEntry>(fCount);
+                for (var i = 0; i < fCount; i++)
+                    familiars.Add(new PoraoFamiliarVisualWireEntry(r.ReadString(), r.ReadByte()));
+                var mantleUp = r.ReadByte() != 0;
+
                 return new ActorSpecialKitSyncPacket(
                     copied,
                     selectedShadow,
@@ -1468,7 +1487,9 @@ public static class PacketCodec
                     nextReplaceSlot,
                     nextGenMs,
                     genActive,
-                    string.IsNullOrEmpty(transStr) ? null : transStr);
+                    string.IsNullOrEmpty(transStr) ? null : transStr,
+                    familiars,
+                    mantleUp);
             }
 
             case PacketOpcode.SelectPoraoRelicSlotIntent:

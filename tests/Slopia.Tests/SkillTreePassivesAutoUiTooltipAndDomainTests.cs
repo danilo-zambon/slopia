@@ -325,7 +325,7 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
 
         // Confirma via reflexão que a barra lateral do cliente NÃO possui mais os 4 botões separados fora do modal [O]
         var gameType = typeof(SlopiaRealtimeGame);
-        var methods = gameType.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        var methods = gameType.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
         Assert.Contains(methods, m => m.Name == "GetAutoConfigBtnRect");
         Assert.DoesNotContain(methods, m => m.Name == "GetAutoToggleBtnRect");
         Assert.DoesNotContain(methods, m => m.Name == "GetAutoHpBtnRect");

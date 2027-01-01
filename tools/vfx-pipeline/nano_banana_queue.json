@@ -45,5 +45,21 @@
     "vfx_netero_zero_hand",
     "vfx_zagred_storm_blades",
     "vfx_zagred_word_reflect"
+  ],
+  "poraoIsaacVfxSheets": [
+    { "assetId": "vfx_porao_tear_splash", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful classic glowing light-blue tear droplet splashing into water droplets on #000000" },
+    { "assetId": "vfx_porao_brimstone_beam", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Brimstone thick roaring crimson blood laser beam wave with scarlet rim and white-pink core on #000000" },
+    { "assetId": "vfx_porao_techx_ring", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Tech X glowing neon cyan-white plasma laser ring crackling with energy on #000000" },
+    { "assetId": "vfx_porao_csection_fetus", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful C Section pink glowing spectral homing fetus orbiting with soft magenta aura on #000000" },
+    { "assetId": "vfx_porao_ipecac_explosion", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Ipecac toxic neon-green acid bomb blast explosion and shockwave on #000000" },
+    { "assetId": "vfx_porao_moms_knife", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Mom's Knife spinning silver kitchen knife slash arc with crimson streak on #000000" },
+    { "assetId": "vfx_porao_holy_light_beam", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Holy Light vertical golden-white pillar of heavenly light striking from the sky onto the ground on #000000" },
+    { "assetId": "vfx_porao_jacobs_lightning", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Jacob's Ladder crackling bright cyan electric chain lightning arc on #000000" },
+    { "assetId": "vfx_porao_godhead_aura", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Godhead radiant golden-white damaging halo ring with sacred eye triangle glow on #000000" },
+    { "assetId": "vfx_porao_guppy_fly", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Guppy blue attack flies swarm darting forward with glowing cyan wing trails on #000000" },
+    { "assetId": "vfx_porao_spider_swarm", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful blue-dark attack spiders leaping swarm burst on #000000" },
+    { "assetId": "vfx_porao_tmtrainer_glitch", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful TMTRAINER RGB corrupted glitch pixel blocks and chromatic scanline explosion on #000000" },
+    { "assetId": "vfx_porao_holy_mantle", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Holy Mantle radiant sky-blue and white angelic protective shield halo shattering on #000000" },
+    { "assetId": "vfx_porao_d6_reroll", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful spinning crimson D6 six-sided die reroll flash with golden sparkles on #000000" }
   ]
 }

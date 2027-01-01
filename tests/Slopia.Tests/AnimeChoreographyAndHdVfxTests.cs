@@ -89,7 +89,20 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
             File.ReadAllText(manifestPath),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        Assert.Equal(60, manifest.Assets.Count);
+        Assert.Equal(74, manifest.Assets.Count);
+
+        foreach (var poraoVfx in new[]
+                 {
+                     "vfx_porao_tear_splash", "vfx_porao_brimstone_beam", "vfx_porao_techx_ring",
+                     "vfx_porao_csection_fetus", "vfx_porao_ipecac_explosion", "vfx_porao_moms_knife",
+                     "vfx_porao_holy_light_beam", "vfx_porao_jacobs_lightning", "vfx_porao_godhead_aura",
+                     "vfx_porao_guppy_fly", "vfx_porao_spider_swarm", "vfx_porao_tmtrainer_glitch",
+                     "vfx_porao_holy_mantle", "vfx_porao_d6_reroll"
+                 })
+        {
+            var pPng = Path.Combine(DataDir, "sprites", "vfx", poraoVfx + ".png");
+            Assert.True(File.Exists(pPng) && new FileInfo(pPng).Length > 200, $"Missing Isaac HD VFX PNG: {pPng}");
+        }
 
         for (var oid = 9001; oid <= 9013; oid++)
         {
@@ -2126,9 +2139,36 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(["santuario_desmantelar", "crimson_wave_slash"], kitSync!.CopiedSkillIds);
 
         var mobHpBefore = mob.Hp;
-        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, mob.EntityId, new TileCoord(2, 0, 0)));
+        // Mesmo enviando Facing = South (direção errada!), a skill copiada DEVE mirar automaticamente no inimigo selecionado (East)!
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.South, mob.EntityId, new TileCoord(2, 0, 0)));
         for (var i = 0; i < 4; i++) loop.StepSingleTick();
-        Assert.True(mob.Hp < mobHpBefore, "Skill copiada (mesmo de monstro) deve poder ser conjurada diretamente pela barra de Skills Copiadas (Ctrl+1..0)!");
+        Assert.True(mob.Hp < mobHpBefore, "Skill copiada deve mirar automaticamente no inimigo selecionado!");
+
+        // 2B. Combate Automático utiliza skills copiadas quando "espelho_lamina_copiada" está na fila de prioridade!
+        hero.UnlockedTreeSkillIds.Add("espelho_lamina_copiada");
+        hero.GlobalCooldownUntilTick = 0;
+        hero.ExhaustUntilTick.Clear();
+        hero.SkillCooldownUntilTick.Clear();
+        hero.SkillCooldownUntilTick["espelho_lamina_copiada"] = loop.CurrentTick + 200; // Cópia em CD -> deve disparar skill copiada!
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            new AutoCombatConfigWireData(
+                AutoCombatEnabled: true,
+                SkillPriorityOrder: ["espelho_lamina_copiada"],
+                AutoHpPotionEnabled: false,
+                HpPotionThresholdPercent: 50,
+                AutoMpPotionEnabled: false,
+                MpPotionThresholdPercent: 50)));
+        var mobHpBeforeAutoCopy = mob.Hp;
+        for (var i = 0; i < 8; i++) loop.StepSingleTick();
+        Assert.True(mob.Hp < mobHpBeforeAutoCopy, "Combate automatico com espelho_lamina_copiada na fila deve disparar automaticamente as skills copiadas!");
+        loop.EnqueueIntent(hero.EntityId, new UpdateAutoCombatConfigIntentPacket(hero.AutoCombatConfig with { AutoCombatEnabled = false }));
+        loop.StepSingleTick();
+
+        // 2C. Todos os 24 LiveStats satisfazem exatamente BaseValue + BuffDelta == TotalValue!
+        var liveStatsSnap = loop.BuildLiveStatsSnapshot(hero, content);
+        Assert.Equal(24, liveStatsSnap.Count);
+        Assert.All(liveStatsSnap, row => Assert.Equal(row.TotalValue, row.BaseValue + row.BuffDelta));
 
         // 3. Megumi: seletor das 10 Sombras afeta EXCLUSIVAMENTE sombras_invocar_shikigami (e suporta Aleatório = -1)
         hero.UnlockedTreeSkillIds.Add("sombras_invocar_shikigami");
@@ -2176,41 +2216,51 @@ public sealed class AnimeChoreographyAndHdVfxTests
 
         // 5. Abas especiais no TibiaSidebarWindowManager só existem quando a skill correspondente está desbloqueada!
         var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
-        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false);
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false, hasPoraoRelicsSkill: false, hasYutaCopySkill: false);
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CopiedSkills);
         winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(1000, 700), 1364, 924);
         Assert.DoesNotContain(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
         Assert.DoesNotContain(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        Assert.DoesNotContain(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CopiedSkills);
 
-        // Ao desbloquear as duas skills -> abas surgem automaticamente e aparecem no botão direito!
-        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: true, hasGetoCaptureSkill: true);
+        // Ao desbloquear as skills -> abas surgem automaticamente e aparecem no botão direito!
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: true, hasGetoCaptureSkill: true, hasPoraoRelicsSkill: false, hasYutaCopySkill: true);
         Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
         Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CopiedSkills);
         winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(1000, 700), 1364, 924);
         Assert.Contains(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
         Assert.Contains(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        Assert.Contains(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CopiedSkills);
 
         // Ao perder as skills (ex.: respec) -> abas especiais são removidas automaticamente!
-        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false);
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false, hasPoraoRelicsSkill: false, hasYutaCopySkill: false);
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CopiedSkills);
     }
 
     [Fact]
-    public void PoraoIndividuality_100RelicsFifo30s_TmTrainer_CSection_DeathReroll_D6_AndConditionalTab()
+    public void PoraoIndividuality_AllTboiRelics_Limit20Fifo30s_VisualFamiliarsSyncAttackOnly_HdVfx_TmTrainer_CSection_DeathReroll_D6_AndDistinctSelection()
     {
         var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
 
-        // 1. Catálogo de 100 relíquias + 100 sprites PNG originais em data/sprites/relics/ + TMTRAINER e C Section
-        Assert.Equal(100, content.PoraoRelicCatalog.Count);
+        // 1. Catálogo completo de TODOS os itens do Isaac (720+) + sprites PNG originais em data/sprites/relics/ + TMTRAINER e C Section
+        Assert.True(content.PoraoRelicCatalog.Count >= 700, $"Esperado catalogo completo de Isaac (>= 700 itens), atual: {content.PoraoRelicCatalog.Count}");
+        Assert.Equal(20, LiveActorState.MaxPoraoRelics);
         Assert.True(content.PoraoRelics.TryGetValue("relic_002", out var cSection) && cSection.IsCSection);
         Assert.True(content.PoraoRelics.TryGetValue("relic_003", out var tmTrainer) && tmTrainer.IsTmTrainer);
-        for (var i = 1; i <= 100; i++)
+        Assert.True(content.PoraoRelicCatalog.Count(r => r.FamiliarKind != PoraoFamiliarKind.None) >= 100, "Deve classificar os familiares do Isaac.");
+        foreach (var rel in content.PoraoRelicCatalog)
         {
-            var p = Path.Combine(DataDir, "sprites", "relics", $"relic_{i:D3}.png");
+            var p = Path.Combine(DataDir, "sprites", "relics", rel.SpriteFile);
             Assert.True(File.Exists(p) && new FileInfo(p).Length > 80, $"Sprite original faltando: {p}");
         }
+
+        // Cor de seleção da aba do Porão deve ser completamente distinta da cor de Qualidade 4 (Ouro)!
+        Assert.NotEqual(Slopia.Client.UI.TibiaSidebarWindowManager.PoraoQuality4Color, Slopia.Client.UI.TibiaSidebarWindowManager.PoraoSelectionColor);
 
         // 2. Validação de modo das 5 skills da Individualidade do Porão
         Assert.True(content.Skills["porao_lagrimas_base"].IsPassiveActivation);
@@ -2220,17 +2270,24 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(0, content.Skills["porao_sala_tesouro"].ResourceCost);
         Assert.False(content.Skills["porao_dado_d6"].IsPassiveActivation);
 
-        // 3. Round-trip do pacote SelectPoraoRelicSlotIntentPacket (0xA9) + ActorSpecialKitSyncPacket com PoraoRelics
+        // 3. Round-trip do pacote SelectPoraoRelicSlotIntentPacket (0xA9) + ActorSpecialKitSyncPacket com PoraoRelics + Familiares + Manto
         var selSlot = new SelectPoraoRelicSlotIntentPacket(4);
         Assert.Equal((sbyte)4, Assert.IsType<SelectPoraoRelicSlotIntentPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(selSlot))).SlotIndex);
-        var syncPkt = new ActorSpecialKitSyncPacket([], -1, [], [new PoraoRelicWireEntry("relic_002", 0), new PoraoRelicWireEntry("relic_003", 777)], 1, 2, 15000, true, "FELINO");
+        var syncPkt = new ActorSpecialKitSyncPacket(
+            [], -1, [],
+            [new PoraoRelicWireEntry("relic_002", 0), new PoraoRelicWireEntry("relic_003", 777)],
+            1, 2, 15000, true, "FELINO",
+            [new PoraoFamiliarVisualWireEntry("relic_022", (byte)PoraoFamiliarKind.Incubus), new PoraoFamiliarVisualWireEntry("relic_020", (byte)PoraoFamiliarKind.PsyFly)],
+            HolyMantleShieldUp: true);
         var decodedSync = Assert.IsType<ActorSpecialKitSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(syncPkt)));
         Assert.Equal(2, decodedSync.PoraoRelics!.Count);
         Assert.Equal(777, decodedSync.PoraoRelics[1].GlitchSeed);
         Assert.True(decodedSync.PoraoGeneratorActive);
         Assert.Equal("FELINO", decodedSync.PoraoActiveTransformations);
+        Assert.Equal(2, decodedSync.ActivePoraoFamiliars!.Count);
+        Assert.True(decodedSync.HolyMantleShieldUp);
 
-        // 4. Loop 20 Hz: Gerador 30s (Toggle 0 Mana) + Fila FIFO de 15 itens + TMTRAINER glitchando novos itens
+        // 4. Loop 20 Hz: Gerador 30s (Toggle 0 Mana) + Fila FIFO de 20 itens + TMTRAINER glitchando novos itens
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
         var inds = content.Individualities.Keys.Where(k => k != "ind_porao_lagrimas").Take(5).Append("ind_porao_lagrimas").ToArray();
         var hero = new LiveActorState
@@ -2263,24 +2320,28 @@ public sealed class AnimeChoreographyAndHdVfxTests
         for (var t = 0; t < 605; t++) loop.StepSingleTick();
         Assert.Single(hero.PoraoRelics);
 
-        // Preenche até 15 itens com TMTRAINER no slot 2 -> próximo item (16º) substitui o slot 0 (FIFO) e recebe GlitchSeed!
+        // Preenche até 20 itens com TMTRAINER no slot 2 -> próximo item (21º) substitui o slot 0 (FIFO) e recebe GlitchSeed!
         hero.PoraoRelics.Clear();
         hero.PoraoFifoCursor = 0;
-        for (var i = 0; i < 15; i++)
+        for (var i = 0; i < 20; i++)
             hero.PoraoRelics.Add(new PoraoRelicSlotEntry($"relic_{(i + 1):D3}", 0));
         hero.PoraoFifoCursor = 0;
-        var firstBefore = hero.PoraoRelics[0];
         var secondBefore = hero.PoraoRelics[1];
         var outbox = new List<OutboundEnvelope>();
-        var granted16 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
-        Assert.Equal(15, hero.PoraoRelics.Count);
-        Assert.Equal(granted16, hero.PoraoRelics[0]);
+        var granted21 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
+        Assert.Equal(20, hero.PoraoRelics.Count);
+        Assert.Equal(granted21, hero.PoraoRelics[0]);
         Assert.Equal(secondBefore, hero.PoraoRelics[1]);
-        Assert.True(granted16.GlitchSeed != 0, "Com TMTRAINER ativo, novas reliquias devem nascer com GlitchSeed > 0!");
-        var granted17 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
-        Assert.Equal(granted17, hero.PoraoRelics[1]);
+        Assert.True(granted21.GlitchSeed != 0, "Com TMTRAINER ativo, novas reliquias devem nascer com GlitchSeed > 0!");
+        var granted22 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
+        Assert.Equal(granted22, hero.PoraoRelics[1]);
 
-        // 5. Ataque básico à distância (C Section + sinergias) acerta inimigo a 5 SQMs e feto espectral causa múltiplos golpes!
+        // Familiares visuais presentes na sincronização do kit (Incubus + Psy Fly + Twisted Pair + itens familiares)
+        var kitPacket = loop.BuildSpecialKitSyncPacket(hero, content);
+        Assert.NotNull(kitPacket.ActivePoraoFamiliars);
+        Assert.True(kitPacket.ActivePoraoFamiliars!.Count >= 3, "Familiares visuais devem ser sincronizados para o cliente.");
+
+        // 5. REGRA DOS FAMILIARES: enquanto o jogador NAO esta atacando, familiares NAO atacam sozinhos!
         var mob = new LiveActorState
         {
             EntityId = loop.AllocateEntityId(),
@@ -2291,18 +2352,35 @@ public sealed class AnimeChoreographyAndHdVfxTests
             Hp = 5000,
             MaxHp = 5000,
             BaseAttackPower = 50,
-            HomeSpawn = new TileCoord(5, 0, 0)
+            NextAutoAttackTick = ulong.MaxValue,
+            HomeSpawn = new TileCoord(4, 0, 0)
         };
-        Assert.True(loop.TrySpawnActor(mob, new TileCoord(5, 0, 0)));
+        Assert.True(loop.TrySpawnActor(mob, new TileCoord(4, 0, 0)));
         hero.PoraoRelics[0] = new PoraoRelicSlotEntry("relic_002", 0); // C Section!
         hero.PoraoRelics[1] = new PoraoRelicSlotEntry("relic_001", 0); // Brimstone!
         hero.PoraoRelics[2] = new PoraoRelicSlotEntry("relic_003", 0); // TMTRAINER!
+        hero.PoraoRelics[3] = new PoraoRelicSlotEntry("relic_021", 0); // Twisted Pair!
+        hero.LockedTargetEntityId = 0;
+        for (var t = 0; t < 40; t++) loop.StepSingleTick();
+        Assert.Equal(5000, mob.Hp);
+
+        // Agora o jogador ataca -> lágrimas + C Section + familiares sincronizados disparam e emitem VFX HD vfx_porao_* (zero dano invisível)!
         hero.AutoAttackRangeSqm = 6;
         hero.LockedTargetEntityId = mob.EntityId;
         hero.NextAutoAttackTick = 0;
+        var seenPoraoVfx = new List<string>();
         var mobHpBefore = mob.Hp;
-        for (var t = 0; t < 25; t++) loop.StepSingleTick();
-        Assert.True(mob.Hp < mobHpBefore, "Ataque basico passivo Lagrimas do Porao + C Section deve atingir inimigos a distancia (5 SQMs)!");
+        for (var t = 0; t < 25; t++)
+        {
+            var tickOut = loop.StepSingleTick();
+            foreach (var env in tickOut)
+            {
+                if (env.Packet is SkillCinematicVfxPacket cv && cv.VfxAssetId.StartsWith("vfx_porao_", StringComparison.Ordinal))
+                    seenPoraoVfx.Add(cv.VfxAssetId);
+            }
+        }
+        Assert.True(mob.Hp < mobHpBefore, "Ataque basico passivo Lagrimas do Porao + C Section + Familiares deve atingir inimigos a distancia!");
+        Assert.NotEmpty(seenPoraoVfx);
 
         // 6. Manto Sagrado (Holy Mantle) bloqueia completamente 1 golpe inteiro!
         var mantleAttacker = new LiveActorState
@@ -2338,11 +2416,11 @@ public sealed class AnimeChoreographyAndHdVfxTests
         for (var t = 0; t < 4; t++) loop.StepSingleTick();
         Assert.NotEqual(beforeD6, hero.PoraoRelics[4].RelicId);
 
-        // 8. Morte roleta TODAS as 15 relíquias mantendo a contagem de 15!
+        // 8. Morte roleta TODAS as 20 relíquias mantendo a contagem de 20!
         var snapshotBeforeDeath = hero.PoraoRelics.Select(r => r.RelicId).ToList();
         loop.RerollAllPoraoRelicsOnDeath(hero, content, outbox);
-        Assert.Equal(15, hero.PoraoRelics.Count);
-        Assert.False(snapshotBeforeDeath.SequenceEqual(hero.PoraoRelics.Select(r => r.RelicId)), "Ao morrer, todas as 15 reliquias devem ser roletadas!");
+        Assert.Equal(20, hero.PoraoRelics.Count);
+        Assert.False(snapshotBeforeDeath.SequenceEqual(hero.PoraoRelics.Select(r => r.RelicId)), "Ao morrer, todas as 20 reliquias devem ser roletadas!");
 
         // 9. Aba condicional PoraoRelics só existe quando porao_lagrimas_base está desbloqueada!
         var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
@@ -2350,5 +2428,103 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
         winMgr.SyncSpecialKitTabs(false, false, hasPoraoRelicsSkill: true);
         Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
+    }
+
+    [Fact]
+    public void AllHoverTooltips_NeverOverflowBoxBounds_AcrossAllFontSizes_AllSkills_AllItems_AllRelics_AndLongBuffs()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var hud = new Slopia.Client.UI.TibiaClientHudState(content);
+        var prevPreset = Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset;
+
+        static void AssertLayoutStrictlyContained(Slopia.Client.UI.ComputedTooltipLayout layout, int vpW, int vpH, string context)
+        {
+            Assert.True(layout.Box.Left >= 0, $"[{context}] Box vazou a esquerda: {layout.Box}");
+            Assert.True(layout.Box.Top >= 0, $"[{context}] Box vazou no topo: {layout.Box}");
+            Assert.True(layout.Box.Right <= vpW, $"[{context}] Box vazou a direita ({layout.Box.Right} > {vpW})");
+            Assert.True(layout.Box.Bottom <= vpH, $"[{context}] Box vazou embaixo ({layout.Box.Bottom} > {vpH})");
+
+            foreach (var ln in layout.HeaderLines.Concat(layout.BodyLines))
+            {
+                Assert.True(ln.X >= layout.Box.X + layout.InnerPaddingPx,
+                    $"[{context}] Linha '{ln.Text}' vazou a esquerda ({ln.X} < {layout.Box.X + layout.InnerPaddingPx}).");
+                Assert.True(ln.X + ln.PixelWidth <= layout.Box.Right - layout.InnerPaddingPx,
+                    $"[{context}] Linha '{ln.Text}' estourou a caixa a direita ({ln.X + ln.PixelWidth} > {layout.Box.Right - layout.InnerPaddingPx}).");
+                Assert.True(ln.Y >= layout.Box.Y + layout.InnerPaddingPx,
+                    $"[{context}] Linha '{ln.Text}' vazou no topo ({ln.Y} < {layout.Box.Y + layout.InnerPaddingPx}).");
+                Assert.True(ln.Y + ln.PixelHeight <= layout.Box.Bottom - layout.InnerPaddingPx,
+                    $"[{context}] Linha '{ln.Text}' estourou a caixa embaixo ({ln.Y + ln.PixelHeight} > {layout.Box.Bottom - layout.InnerPaddingPx}).");
+            }
+        }
+
+        Microsoft.Xna.Framework.Point[] testCursors =
+        [
+            new(0, 0),
+            new(1364, 924),
+            new(1250, 120),
+            new(80, 880),
+            new(680, 460)
+        ];
+
+        try
+        {
+            foreach (byte preset in new byte[] { 0, 1, 2 })
+            {
+                Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset = preset;
+
+                // 1. Todas as 59 skills do jogo (inclusive descrições longas) em 1364x924 e 800x600
+                foreach (var sk in content.Skills.Values)
+                {
+                    var lay = Slopia.Client.UI.SkillTreePresentationHelper.BuildSkillHoverTooltipLayout(hud, sk.Id, new Microsoft.Xna.Framework.Point(1300, 850), 1364, 924);
+                    Assert.NotNull(lay);
+                    AssertLayoutStrictlyContained(lay!, 1364, 924, $"Skill:{sk.Id}:Preset{preset}");
+                }
+
+                // 2. Todas as 100 relíquias do Porão (normais e corrompidas pelo TMTRAINER!)
+                for (var i = 0; i < content.PoraoRelicCatalog.Count; i++)
+                {
+                    var r = content.PoraoRelicCatalog[i];
+                    var entry = new PoraoRelicWireEntry(r.Id, i % 3 == 0 ? 12345 : 0);
+                    var lay = Slopia.Client.UI.TooltipLayoutEngine.BuildPoraoRelicTooltipLayout(
+                        entry, i % 15, 15, (sbyte)(i % 15), content, new Microsoft.Xna.Framework.Point(1340, 420), 1364, 924);
+                    Assert.NotNull(lay);
+                    AssertLayoutStrictlyContained(lay!, 1364, 924, $"PoraoRelic:{r.Id}:Preset{preset}");
+                }
+
+                // 3. Todos os itens do catálogo (incluindo itens com skills roladas e descrições extensas)
+                foreach (var item in content.Items.Values)
+                {
+                    var target = new Slopia.Client.UI.HoveredItemTooltipTarget(item.Id, ["santuario_desmantelar"], Quantity: 5, IsEquipped: false);
+                    var lay = Slopia.Client.UI.ItemTooltipHelper.BuildItemHoverTooltipLayout(target, content, new Microsoft.Xna.Framework.Point(1320, 760), 1364, 924);
+                    Assert.NotNull(lay);
+                    AssertLayoutStrictlyContained(lay!, 1364, 924, $"Item:{item.Id}:Preset{preset}");
+                }
+
+                // 4. Buffs, Passivas e Ativas Passivas (incluindo títulos gigantes, palavras sem espaço e textos longos de toggle!)
+                var stressBuffs = new[]
+                {
+                    new Slopia.Client.UI.ClientActiveEffectView(
+                        new ActiveEffectWireEntry("toggle_emperor", 2, "Expansao de Dominio Suprema: Santuario Malevolente Absoluto",
+                            "+45% Correntes, +25% Dano, +35% Tempo/Efeito Buff-Debuff, +25% Arm./RM/Tenacidade | Custo: 32 HP/s, -150 HP Max",
+                            "escarlate_tempo_imperador", "#2DD4BF", 0, 0), 0.0, 0.0),
+                    new Slopia.Client.UI.ClientActiveEffectView(
+                        new ActiveEffectWireEntry("buff_longword", 0, "SUPERCALIFRAGILISTICEXPIALIDOCIOUS_TITULO_SEM_ESPACO_LONGO",
+                            "PALAVRA_GIGANTE_SEM_ESPACOS_PARA_GARANTIR_QUEBRA_FORCA_BRUTA_123456789012345678901234567890",
+                            null, "#FACC15", 4500, 10000), 0.0, 4.5)
+                };
+                foreach (var eff in stressBuffs)
+                {
+                    foreach (var cur in testCursors)
+                    {
+                        var lay = Slopia.Client.UI.TooltipLayoutEngine.BuildActiveEffectTooltipLayout(eff, content, 1.0, cur, 1364, 924);
+                        AssertLayoutStrictlyContained(lay, 1364, 924, $"Buff:{eff.Wire.EffectId}:Cursor{cur.X}x{cur.Y}:Preset{preset}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset = prevPreset;
+        }
     }
 }

@@ -125,7 +125,7 @@ public sealed partial class AuthoritativeWorldLoop
                 "escarlate_tempo_imperador" => "+45% Correntes, +25% Dano, +35% Tempo/Efeito Buff-Debuff, +25% Arm./RM/Tenacidade",
                 "sombras_roda_adaptacao" => $"Roda Dourada ativa ({actor.WheelAdaptationBySignature.Count} adaptacao(oes) registrada(s), +12% HP por giro)",
                 "abissal_massa_devoradora" => "Miasma em area drenando HP e Mana dos inimigos proximos",
-                "porao_sala_tesouro" => $"Gerador automatico de reliquias ligado (0 Mana | {actor.PoraoRelics.Count}/15 no Porao)",
+                "porao_sala_tesouro" => $"Gerador automatico de reliquias ligado (0 Mana | {actor.PoraoRelics.Count}/{LiveActorState.MaxPoraoRelics} no Porao)",
                 _ => sk is not null ? content.Glossary.Resolve(sk.DescriptionKey) : "Habilidade sustentada ligada"
             };
             var details = upkeepParts.Count > 0
@@ -385,35 +385,40 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         static int PctTenth(double ratio) => (int)Math.Round(ratio * 1000.0);
+        static LiveStatSnapshotWireEntry MakeRow(StatAttribute attr, int baseVal, int totVal, byte unitKind)
+        {
+            var delta = totVal - baseVal;
+            return new((byte)attr, baseVal, delta, baseVal + delta, unitKind);
+        }
 
         var list = new List<LiveStatSnapshotWireEntry>(24);
 
         // 0. Ataque (Might)
         var baseAtk = Math.Max(0, actor.BaseAttackPower - uzuAtk);
-        var totAtk = actor.BaseAttackPower;
-        list.Add(new((byte)StatAttribute.Might, baseAtk, totAtk - baseAtk, totAtk, 0));
+        var totAtk = Math.Max(0, actor.BaseAttackPower + actor.EnergyArmorCoAttackBonus);
+        list.Add(MakeRow(StatAttribute.Might, baseAtk, totAtk, 0));
 
         // 1. Vida Máxima (Fortitude)
         var baseHp = Math.Max(1, actor.MaxHp - uzuHp + reservedHp);
         var totHp = actor.MaxHp;
-        list.Add(new((byte)StatAttribute.Fortitude, baseHp, totHp - baseHp, totHp, 0));
+        list.Add(MakeRow(StatAttribute.Fortitude, baseHp, totHp, 0));
 
         // 10. Regen. de Vida (VitalRegen)
         var baseHpRegen = 2 + Math.Max(0, bonuses.HpRegenPerSecBonus);
         var totHpRegen = 2 + Math.Max(0, actor.AttributeHpRegenBonus);
-        list.Add(new((byte)StatAttribute.VitalRegen, baseHpRegen, totHpRegen - baseHpRegen, totHpRegen, 2));
+        list.Add(MakeRow(StatAttribute.VitalRegen, baseHpRegen, totHpRegen, 2));
 
         // 7. Energia Máxima (MaxEnergy)
         var baseMp = Math.Max(1, actor.MaxPrimaryResource - uzuMp + reservedMp);
         var totMp = actor.MaxPrimaryResource;
-        list.Add(new((byte)StatAttribute.MaxEnergy, baseMp, totMp - baseMp, totMp, 0));
+        list.Add(MakeRow(StatAttribute.MaxEnergy, baseMp, totMp, 0));
 
         // 3. Regen. de Energia (Willpower)
         var baseMpRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + Math.Max(0, bonuses.EnergyRegenPerSecBonus);
         var totMpRegen = Math.Max(5, actor.TreeEnergyRegenPerSecond) + Math.Max(0, actor.AttributeEnergyRegenBonus);
         if (CurrentTick < actor.AnimeZoneUntilTick)
             totMpRegen = (int)Math.Round(totMpRegen * 1.20);
-        list.Add(new((byte)StatAttribute.Willpower, baseMpRegen, totMpRegen - baseMpRegen, totMpRegen, 2));
+        list.Add(MakeRow(StatAttribute.Willpower, baseMpRegen, totMpRegen, 2));
 
         // 2. Poder de Skill (Focus)
         var baseSkillPow = PctTenth(bonuses.SkillPowerBonus);
@@ -422,39 +427,42 @@ public sealed partial class AuthoritativeWorldLoop
             : 0.0;
         var empDmg = HasEmperorTimeActive(actor) ? 0.25 : 0.0;
         var totSkillPow = PctTenth(actor.AttributeDamageMultiplierBonus + extraFormDmg + empDmg);
-        list.Add(new((byte)StatAttribute.Focus, baseSkillPow, totSkillPow - baseSkillPow, totSkillPow, 1));
+        list.Add(MakeRow(StatAttribute.Focus, baseSkillPow, totSkillPow, 1));
 
         // 9. Vel. de Ataque (AttackSpeed)
         var baseAs = PctTenth(bonuses.AttackSpeedBonus);
         var totAs = PctTenth(GetEffectiveAttackSpeedBonus(actor));
-        list.Add(new((byte)StatAttribute.AttackSpeed, baseAs, totAs - baseAs, totAs, 1));
+        list.Add(MakeRow(StatAttribute.AttackSpeed, baseAs, totAs, 1));
 
         // 6. Armadura Física (Defense)
         var defMult = GetEffectiveDefenseMultiplier(actor);
         var baseArm = Math.Max(0, actor.BaseDefense - uzuDef);
         var totArm = (int)Math.Round(actor.BaseDefense * defMult);
-        list.Add(new((byte)StatAttribute.Defense, baseArm, totArm - baseArm, totArm, 0));
+        list.Add(MakeRow(StatAttribute.Defense, baseArm, totArm, 0));
 
         // 12. Resistência Mágica (MagicResist)
         var rawMr = actor.BaseMagicDefense > 0 ? actor.BaseMagicDefense : actor.BaseDefense;
         var baseMr = Math.Max(0, rawMr - uzuMagicDef);
         var totMr = (int)Math.Round(rawMr * defMult);
-        list.Add(new((byte)StatAttribute.MagicResist, baseMr, totMr - baseMr, totMr, 0));
+        list.Add(MakeRow(StatAttribute.MagicResist, baseMr, totMr, 0));
 
-        // 5. Chance Crítica (Precision)
-        var baseCrit = PctTenth(Math.Clamp(0.10 + bonuses.CritChanceBonus + actor.TreeEffects.CritChanceBonus, 0.05, 0.90));
+        // 5. Chance Crítica (Precision — inclui a Sorte permanente no valor base, deixando apenas buffs/debuffs temporários no delta!)
+        var baseCritRaw = 0.10 + bonuses.CritChanceBonus + actor.TreeEffects.CritChanceBonus;
+        if (bonuses.LuckBonus > 0.0)
+            baseCritRaw = (baseCritRaw * (1.0 + (bonuses.LuckBonus * 0.25))) + (bonuses.LuckBonus * 0.12);
+        var baseCrit = PctTenth(Math.Clamp(baseCritRaw, 0.05, 0.90));
         var totCrit = PctTenth(GetEffectiveCritChance(actor));
-        list.Add(new((byte)StatAttribute.Precision, baseCrit, totCrit - baseCrit, totCrit, 1));
+        list.Add(MakeRow(StatAttribute.Precision, baseCrit, totCrit, 1));
 
         // 11. Dano Crítico (CritDamage)
         var baseCritDmg = PctTenth(1.50 + bonuses.CritDamageBonus);
         var totCritDmg = PctTenth(1.50 + GetEffectiveCritDamageBonus(actor));
-        list.Add(new((byte)StatAttribute.CritDamage, baseCritDmg, totCritDmg - baseCritDmg, totCritDmg, 1));
+        list.Add(MakeRow(StatAttribute.CritDamage, baseCritDmg, totCritDmg, 1));
 
         // 8. Redução de Recarga (CooldownHaste)
         var baseCdr = PctTenth(Math.Clamp(bonuses.CooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78));
         var totCdr = PctTenth(Math.Clamp(actor.AttributeCooldownReductionRatio + actor.ItemSynergyCooldownReductionRatio, 0.0, 0.78));
-        list.Add(new((byte)StatAttribute.CooldownHaste, baseCdr, totCdr - baseCdr, totCdr, 1));
+        list.Add(MakeRow(StatAttribute.CooldownHaste, baseCdr, totCdr, 1));
 
         // 4. Vel. de Movimento (Agility — inclui buffs Haste (+) e debuffs Slow (-)!)
         var baseAgiRaw = Math.Max(0, actor.Agility - uzuAgi) * rules.MoveSpeedRawPerPoint;
@@ -467,62 +475,68 @@ public sealed partial class AuthoritativeWorldLoop
         var empSpeed = HasEmperorTimeActive(actor) ? 0.20 : 0.0;
         var baseMoveTenth = PctTenth(baseMoveBonus);
         var totMoveTenth = PctTenth(curMoveBonus + speedMultEffect + empSpeed);
-        list.Add(new((byte)StatAttribute.Agility, baseMoveTenth, totMoveTenth - baseMoveTenth, totMoveTenth, 1));
+        list.Add(MakeRow(StatAttribute.Agility, baseMoveTenth, totMoveTenth, 1));
 
         // 13. Roubo de Vida (Lifesteal)
         var baseLs = PctTenth(Math.Clamp(bonuses.LifestealRatio + actor.TreeEffects.LifestealRatio, 0.0, 0.50));
         var totLs = PctTenth(Math.Clamp(actor.AttributeLifestealRatio + actor.TreeEffects.LifestealRatio, 0.0, 0.50));
-        list.Add(new((byte)StatAttribute.Lifesteal, baseLs, totLs - baseLs, totLs, 1));
+        list.Add(MakeRow(StatAttribute.Lifesteal, baseLs, totLs, 1));
 
         // 14. Tenacidade (Tenacity)
         var baseTen = PctTenth(bonuses.TenacityRatio);
         var totTen = PctTenth(GetEffectiveTenacityRatio(actor));
-        list.Add(new((byte)StatAttribute.Tenacity, baseTen, totTen - baseTen, totTen, 1));
+        list.Add(MakeRow(StatAttribute.Tenacity, baseTen, totTen, 1));
 
         // 15. Penetração de Defesa (DefensePenetration)
         var basePen = PctTenth(bonuses.DefensePenetrationRatio);
         var totPen = PctTenth(GetEffectiveDefensePenetration(actor));
-        list.Add(new((byte)StatAttribute.DefensePenetration, basePen, totPen - basePen, totPen, 1));
+        list.Add(MakeRow(StatAttribute.DefensePenetration, basePen, totPen, 1));
 
         // 16. Poder de Invocação (SummonPower)
         var baseSumPow = PctTenth(bonuses.SummonPowerBonus);
         var totSumPow = PctTenth(actor.AttributeSummonPowerBonus);
-        list.Add(new((byte)StatAttribute.SummonPower, baseSumPow, totSumPow - baseSumPow, totSumPow, 1));
+        list.Add(MakeRow(StatAttribute.SummonPower, baseSumPow, totSumPow, 1));
 
         // 20. Tempo de Invocação (SummonDuration)
         var baseSumDur = PctTenth(bonuses.SummonDurationBonus);
         var totSumDur = PctTenth(actor.AttributeSummonDurationBonus);
-        list.Add(new((byte)StatAttribute.SummonDuration, baseSumDur, totSumDur - baseSumDur, totSumDur, 1));
+        list.Add(MakeRow(StatAttribute.SummonDuration, baseSumDur, totSumDur, 1));
 
-        // 17. Esquiva (Evasion)
-        var baseEva = PctTenth(bonuses.EvasionChance);
+        // 17. Esquiva (Evasion — inclui Sorte permanente no base!)
+        var baseEvaRaw = Math.Max(0.0, bonuses.EvasionChance);
+        if (bonuses.LuckBonus > 0.0)
+            baseEvaRaw = (baseEvaRaw * (1.0 + (bonuses.LuckBonus * 0.20))) + (bonuses.LuckBonus * 0.10);
+        var baseEva = PctTenth(Math.Clamp(baseEvaRaw, 0.0, 0.65));
         var totEva = PctTenth(GetEffectiveEvasionChance(actor));
-        list.Add(new((byte)StatAttribute.Evasion, baseEva, totEva - baseEva, totEva, 1));
+        list.Add(MakeRow(StatAttribute.Evasion, baseEva, totEva, 1));
 
         // 18. Tempo Buff/Debuff (StatusDuration)
         var baseStDur = PctTenth(bonuses.StatusDurationBonus);
         var totStDur = PctTenth(GetEffectiveStatusDurationBonus(actor));
-        list.Add(new((byte)StatAttribute.StatusDuration, baseStDur, totStDur - baseStDur, totStDur, 1));
+        list.Add(MakeRow(StatAttribute.StatusDuration, baseStDur, totStDur, 1));
 
         // 19. Efeito Buff/Debuff (StatusPotency)
         var baseStPot = PctTenth(bonuses.StatusPotencyBonus);
         var totStPot = PctTenth(GetEffectiveStatusPotencyBonus(actor));
-        list.Add(new((byte)StatAttribute.StatusPotency, baseStPot, totStPot - baseStPot, totStPot, 1));
+        list.Add(MakeRow(StatAttribute.StatusPotency, baseStPot, totStPot, 1));
 
         // 21. Área de Efeito (AreaSize)
         var baseArea = PctTenth(bonuses.AreaSizeBonus);
         var totArea = PctTenth(GetEffectiveAreaSizeBonus(actor));
-        list.Add(new((byte)StatAttribute.AreaSize, baseArea, totArea - baseArea, totArea, 1));
+        list.Add(MakeRow(StatAttribute.AreaSize, baseArea, totArea, 1));
 
-        // 22. Reset de Skill (SkillResetChance)
-        var baseReset = PctTenth(bonuses.SkillResetChance);
+        // 22. Reset de Skill (SkillResetChance — inclui Sorte permanente no base!)
+        var baseResetRaw = Math.Max(0.0, bonuses.SkillResetChance);
+        if (bonuses.LuckBonus > 0.0)
+            baseResetRaw = (baseResetRaw * (1.0 + (bonuses.LuckBonus * 0.35))) + (bonuses.LuckBonus * 0.08);
+        var baseReset = PctTenth(Math.Clamp(baseResetRaw, 0.0, 0.35));
         var totReset = PctTenth(GetEffectiveSkillResetChance(actor));
-        list.Add(new((byte)StatAttribute.SkillResetChance, baseReset, totReset - baseReset, totReset, 1));
+        list.Add(MakeRow(StatAttribute.SkillResetChance, baseReset, totReset, 1));
 
         // 23. Sorte (Luck)
         var baseLuck = PctTenth(bonuses.LuckBonus);
         var totLuck = PctTenth(GetEffectiveLuckBonus(actor));
-        list.Add(new((byte)StatAttribute.Luck, baseLuck, totLuck - baseLuck, totLuck, 1));
+        list.Add(MakeRow(StatAttribute.Luck, baseLuck, totLuck, 1));
 
         return list;
     }
@@ -563,7 +577,9 @@ public sealed partial class AuthoritativeWorldLoop
         if (genActive && actor.NextPoraoRelicGenTick > CurrentTick)
             nextGenMs = (uint)Math.Min(uint.MaxValue, (actor.NextPoraoRelicGenTick - CurrentTick) * SimClock.TickDurationMs);
 
-        var prof = ComputePoraoSynergyProfile(actor, content ?? _contentStore.Current);
+        var effContent = content ?? _contentStore.Current;
+        var prof = ComputePoraoSynergyProfile(actor, effContent);
+        var activeFamiliars = ComputeActivePoraoFamiliars(actor, effContent);
         var nextRep = (sbyte)(actor.PoraoRelics.Count < LiveActorState.MaxPoraoRelics
             ? actor.PoraoRelics.Count
             : Math.Clamp(actor.PoraoFifoCursor, 0, LiveActorState.MaxPoraoRelics - 1));
@@ -577,7 +593,9 @@ public sealed partial class AuthoritativeWorldLoop
             nextRep,
             nextGenMs,
             genActive,
-            string.IsNullOrEmpty(prof.ActiveTransformationsText) ? null : prof.ActiveTransformationsText);
+            string.IsNullOrEmpty(prof.ActiveTransformationsText) ? null : prof.ActiveTransformationsText,
+            activeFamiliars,
+            prof.HasHolyMantle && actor.HolyMantleShieldUp);
     }
 
     private void StepSyncPlayerActiveEffectsHud(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
@@ -639,6 +657,12 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 for (var i = 0; i < kitPkt.PoraoRelics.Count; i++)
                     ksb.Append(kitPkt.PoraoRelics[i].RelicId).Append('#').Append(kitPkt.PoraoRelics[i].GlitchSeed).Append(',');
+            }
+            ksb.Append('|').Append(kitPkt.HolyMantleShieldUp ? '1' : '0').Append('|');
+            if (kitPkt.ActivePoraoFamiliars is not null)
+            {
+                for (var i = 0; i < kitPkt.ActivePoraoFamiliars.Count; i++)
+                    ksb.Append(kitPkt.ActivePoraoFamiliars[i].RelicId).Append(':').Append(kitPkt.ActivePoraoFamiliars[i].FamiliarKind).Append(',');
             }
             var kitSig = ksb.ToString();
             if (!string.Equals(kitSig, actor.LastSyncedSpecialKitSignature, StringComparison.Ordinal))

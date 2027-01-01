@@ -76,6 +76,21 @@ $copyMap = @{
     "vfx_shadow_tiger_funeral_claws_raw"      = "vfx_shadow_tiger_funeral_claws_raw*.jpg"
     "vfx_shadow_mahoraga_extermination_slash_raw" = "vfx_shadow_mahoraga_extermination_slash_raw*.jpg"
     "vfx_yuta_rika_claw_slam_raw"             = "vfx_yuta_rika_claw_slam_raw*.jpg"
+    # The Binding of Isaac (Porao) HD 2D VFX
+    "vfx_porao_tear_splash_raw"               = "vfx_porao_tear_splash_raw*.jpg"
+    "vfx_porao_brimstone_beam_raw"            = "vfx_porao_brimstone_beam_raw*.jpg"
+    "vfx_porao_techx_ring_raw"                = "vfx_porao_techx_ring_raw*.jpg"
+    "vfx_porao_csection_fetus_raw"            = "vfx_porao_csection_fetus_raw*.jpg"
+    "vfx_porao_ipecac_explosion_raw"          = "vfx_porao_ipecac_explosion_raw*.jpg"
+    "vfx_porao_moms_knife_raw"                = "vfx_porao_moms_knife_raw*.jpg"
+    "vfx_porao_holy_light_beam_raw"           = "vfx_porao_holy_light_beam_raw*.jpg"
+    "vfx_porao_jacobs_lightning_raw"          = "vfx_porao_jacobs_lightning_raw*.jpg"
+    "vfx_porao_godhead_aura_raw"              = "vfx_porao_godhead_aura_raw*.jpg"
+    "vfx_porao_guppy_fly_raw"                 = "vfx_porao_guppy_fly_raw*.jpg"
+    "vfx_porao_spider_swarm_raw"              = "vfx_porao_spider_swarm_raw*.jpg"
+    "vfx_porao_tmtrainer_glitch_raw"          = "vfx_porao_tmtrainer_glitch_raw*.jpg"
+    "vfx_porao_holy_mantle_raw"               = "vfx_porao_holy_mantle_raw*.jpg"
+    "vfx_porao_d6_reroll_raw"                 = "vfx_porao_d6_reroll_raw*.jpg"
 }
 
 if (Test-Path $ArtifactDir) {
@@ -368,6 +383,21 @@ public static class VfxSheetProcessor
                     case "vfx_shadow_tiger_funeral_claws": DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(240, 147, 51, 234), Color.FromArgb(255, 250, 204, 21)); break;
                     case "vfx_shadow_mahoraga_extermination_slash": DrawWave2BladeArc(g, ox, cy, fw, fh, t, Color.FromArgb(245, 250, 204, 21), Color.White); break;
                     case "vfx_yuta_rika_claw_slam": DrawWave2ClawSlash(g, cx, cy, fw, t, Color.FromArgb(240, 192, 38, 211), Color.FromArgb(255, 103, 232, 249)); break;
+                    // The Binding of Isaac (Porao) faithful HD 2D VFX synthesizers (auto-upgraded when Nano Banana raw JPGs drop in)
+                    case "vfx_porao_tear_splash": DrawPoraoTearSplash(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_brimstone_beam": DrawPoraoBrimstoneBeam(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_porao_techx_ring": DrawPoraoTechXRing(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_csection_fetus": DrawPoraoCSectionFetus(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_ipecac_explosion": DrawPoraoIpecacExplosion(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_moms_knife": DrawPoraoMomsKnife(g, ox, cy, fw, fh, t); break;
+                    case "vfx_porao_holy_light_beam": DrawPoraoHolyLightBeam(g, cx, fw, fh, t, rng); break;
+                    case "vfx_porao_jacobs_lightning": DrawPoraoJacobsLightning(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_porao_godhead_aura": DrawPoraoGodheadAura(g, cx, cy, fw, t); break;
+                    case "vfx_porao_guppy_fly": DrawPoraoGuppyFly(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_spider_swarm": DrawPoraoSpiderSwarm(g, cx, cy, fw, t, rng); break;
+                    case "vfx_porao_tmtrainer_glitch": DrawPoraoTmTrainerGlitch(g, ox, cy, fw, fh, t, rng); break;
+                    case "vfx_porao_holy_mantle": DrawPoraoHolyMantle(g, cx, cy, fw, t); break;
+                    case "vfx_porao_d6_reroll": DrawPoraoD6Reroll(g, cx, cy, fw, t); break;
                     default: DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(200, 120, 220, 255)); break;
                 }
                 g.ResetClip();
@@ -1024,6 +1054,304 @@ public static class VfxSheetProcessor
             }
         }
     }
+
+    // === THE BINDING OF ISAAC (PORAO) FAITHFUL HD 2D VFX ===
+    private static void DrawPoraoTearSplash(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * (0.18f + 0.22f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.45f, Color.FromArgb(190, 96, 200, 255));
+        using (var ring = new Pen(Color.FromArgb((int)(240 * (1f - t * 0.4f)), 186, 230, 253), 5.5f))
+            g.DrawEllipse(ring, cx - r, cy - r, r * 2f, r * 2f);
+        using (var dropBr = new SolidBrush(Color.FromArgb(245, 224, 242, 254)))
+        using (var coreBr = new SolidBrush(Color.White))
+        {
+            if (t < 0.45f)
+            {
+                float dr = size * 0.14f;
+                g.FillEllipse(dropBr, cx - dr, cy - dr, dr * 2f, dr * 2f);
+                g.FillEllipse(coreBr, cx - dr * 0.45f, cy - dr * 0.55f, dr * 0.5f, dr * 0.5f);
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (float)(i * Math.PI * 2.0 / 8.0) + t * 0.35f;
+                float dist = size * (0.14f + t * 0.28f);
+                float px = cx + (float)Math.Cos(a) * dist;
+                float py = cy + (float)Math.Sin(a) * dist;
+                float sz = (1f - t * 0.45f) * 11f;
+                g.FillEllipse(dropBr, px - sz * 0.5f, py - sz * 0.5f, sz, sz);
+            }
+        }
+    }
+
+    private static void DrawPoraoBrimstoneBeam(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        float pulse = 0.85f + 0.22f * (float)Math.Sin(t * Math.PI);
+        float beamH = fh * 0.30f * pulse;
+        DrawGlowCircle(g, ox + fw * 0.16f, cy, beamH * 0.95f, Color.FromArgb(230, 225, 29, 72));
+        DrawGlowCircle(g, ox + fw * 0.86f, cy, beamH * 0.85f, Color.FromArgb(220, 225, 29, 72));
+        using (var pDark = new Pen(Color.FromArgb(215, 159, 18, 57), beamH * 1.15f))
+        using (var pRed = new Pen(Color.FromArgb(245, 239, 68, 68), beamH * 0.72f))
+        using (var pCore = new Pen(Color.FromArgb(255, 255, 228, 230), beamH * 0.32f))
+        {
+            pDark.StartCap = LineCap.Round; pDark.EndCap = LineCap.Round;
+            pRed.StartCap = LineCap.Round; pRed.EndCap = LineCap.Round;
+            pCore.StartCap = LineCap.Round; pCore.EndCap = LineCap.Round;
+            g.DrawLine(pDark, ox + fw * 0.08f, cy, ox + fw * 0.92f, cy);
+            g.DrawLine(pRed, ox + fw * 0.08f, cy, ox + fw * 0.92f, cy);
+            g.DrawLine(pCore, ox + fw * 0.08f, cy, ox + fw * 0.92f, cy);
+        }
+        using (var wavePen = new Pen(Color.FromArgb(220, 255, 241, 242), 3.2f))
+        {
+            var pts = new PointF[10];
+            for (int i = 0; i < 10; i++)
+            {
+                float frac = i / 9f;
+                float x = ox + fw * (0.10f + frac * 0.80f);
+                float y = cy + (float)Math.Sin(frac * 14.0 + t * 8.0) * (beamH * 0.28f);
+                pts[i] = new PointF(x, y);
+            }
+            g.DrawCurve(wavePen, pts);
+        }
+    }
+
+    private static void DrawPoraoTechXRing(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * (0.24f + 0.16f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.32f, Color.FromArgb(140, 56, 189, 248));
+        using (var pGlow = new Pen(Color.FromArgb(215, 14, 165, 233), 16f))
+        using (var pMid = new Pen(Color.FromArgb(245, 125, 211, 252), 8f))
+        using (var pCore = new Pen(Color.White, 3.2f))
+        {
+            g.DrawEllipse(pGlow, cx - r, cy - r, r * 2f, r * 2f);
+            g.DrawEllipse(pMid, cx - r, cy - r, r * 2f, r * 2f);
+            g.DrawEllipse(pCore, cx - r, cy - r, r * 2f, r * 2f);
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            float a = (float)(i * Math.PI / 3.0) + t * 2.1f;
+            var p0 = new PointF(cx + (float)Math.Cos(a) * (r * 0.86f), cy + (float)Math.Sin(a) * (r * 0.86f));
+            var p1 = new PointF(cx + (float)Math.Cos(a + 0.55f) * (r * 1.05f), cy + (float)Math.Sin(a + 0.55f) * (r * 1.05f));
+            DrawBolt(g, p0, p1, 3, 7f, Color.FromArgb(255, 56, 189, 248), Color.White, 2.0f, rng);
+        }
+    }
+
+    private static void DrawPoraoCSectionFetus(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float bob = (float)Math.Sin(t * Math.PI * 2.0) * 8f;
+        float r = size * 0.24f;
+        DrawGlowCircle(g, cx, cy + bob, r * 1.85f, Color.FromArgb(200, 244, 114, 182));
+        using (var trailPen = new Pen(Color.FromArgb(190, 236, 72, 153), 10f))
+        using (var headBr = new SolidBrush(Color.FromArgb(245, 253, 214, 232)))
+        using (var bodyBr = new SolidBrush(Color.FromArgb(235, 249, 168, 212)))
+        using (var rimPen = new Pen(Color.FromArgb(245, 190, 24, 93), 4f))
+        using (var eyeBr = new SolidBrush(Color.FromArgb(255, 30, 18, 40)))
+        {
+            g.DrawArc(trailPen, cx - r * 1.35f, cy - r * 1.35f + bob, r * 2.7f, r * 2.7f, t * 180f, 140f);
+            // Curled spectral fetus silhouette (head + curled body)
+            g.FillEllipse(bodyBr, cx - r * 0.65f, cy + bob + r * 0.05f, r * 1.25f, r * 0.95f);
+            g.DrawEllipse(rimPen, cx - r * 0.65f, cy + bob + r * 0.05f, r * 1.25f, r * 0.95f);
+            g.FillEllipse(headBr, cx - r * 0.72f, cy + bob - r * 0.78f, r * 1.44f, r * 1.22f);
+            g.DrawEllipse(rimPen, cx - r * 0.72f, cy + bob - r * 0.78f, r * 1.44f, r * 1.22f);
+            // Classic closed/cute eyes + pink glow shine
+            g.FillEllipse(eyeBr, cx - r * 0.36f, cy + bob - r * 0.25f, r * 0.24f, r * 0.28f);
+            g.FillEllipse(eyeBr, cx + r * 0.14f, cy + bob - r * 0.25f, r * 0.24f, r * 0.28f);
+        }
+    }
+
+    private static void DrawPoraoIpecacExplosion(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        float r = size * (0.24f + 0.22f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.38f, Color.FromArgb(215, 132, 204, 22));
+        DrawGlowCircle(g, cx, cy, r * 0.78f, Color.FromArgb(245, 250, 204, 21));
+        DrawGlowCircle(g, cx, cy, r * 0.42f, Color.FromArgb(255, 255, 255, 240));
+        using (var shock = new Pen(Color.FromArgb(220, 163, 230, 53), 7f))
+            g.DrawEllipse(shock, cx - r, cy - r, r * 2f, r * 2f);
+        using (var acidBr = new SolidBrush(Color.FromArgb(225, 132, 204, 22)))
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                float a = (float)(i * Math.PI * 2.0 / 12.0) + t * 0.4f;
+                float dist = r * (0.55f + (float)rng.NextDouble() * 0.55f);
+                float px = cx + (float)Math.Cos(a) * dist;
+                float py = cy + (float)Math.Sin(a) * dist;
+                float sz = 10f + (float)rng.NextDouble() * 12f;
+                g.FillEllipse(acidBr, px - sz * 0.5f, py - sz * 0.5f, sz, sz);
+            }
+        }
+    }
+
+    private static void DrawPoraoMomsKnife(Graphics g, float ox, float cy, float fw, float fh, float t)
+    {
+        float cx = ox + fw * 0.50f;
+        DrawGlowCircle(g, cx, cy, fw * 0.35f, Color.FromArgb(165, 225, 29, 72));
+        using (var slashGlow = new Pen(Color.FromArgb(215, 239, 68, 68), 14f))
+        using (var bladeFill = new SolidBrush(Color.FromArgb(250, 241, 245, 249)))
+        using (var bladeRim = new Pen(Color.FromArgb(245, 225, 29, 72), 3f))
+        using (var handleBr = new SolidBrush(Color.FromArgb(245, 120, 53, 15)))
+        {
+            float r = fw * 0.36f;
+            g.DrawArc(slashGlow, cx - r, cy - r, r * 2f, r * 2f, -70f + t * 55f, 155f);
+            var st = g.Save();
+            g.TranslateTransform(cx, cy);
+            g.RotateTransform(-25f + t * 75f);
+            var blade = new[] { new PointF(-12, -10), new PointF(68, 0), new PointF(-12, 16) };
+            g.FillPolygon(bladeFill, blade);
+            g.DrawPolygon(bladeRim, blade);
+            g.FillRectangle(handleBr, -42, -7, 30, 14);
+            g.Restore(st);
+        }
+    }
+
+    private static void DrawPoraoHolyLightBeam(Graphics g, float cx, float fw, float fh, float t, Random rng)
+    {
+        float groundY = fh * 0.86f;
+        float colW = fw * (0.28f + 0.12f * (float)Math.Sin(t * Math.PI));
+        DrawGlowCircle(g, cx, groundY, fw * 0.45f, Color.FromArgb(235, 250, 204, 21));
+        DrawGlowCircle(g, cx, groundY, fw * 0.22f, Color.White);
+        using (var outer = new Pen(Color.FromArgb(195, 250, 204, 21), colW * 1.45f))
+        using (var mid = new Pen(Color.FromArgb(235, 254, 249, 195), colW * 0.85f))
+        using (var core = new Pen(Color.White, colW * 0.38f))
+        {
+            g.DrawLine(outer, cx, 4f, cx, groundY);
+            g.DrawLine(mid, cx, 4f, cx, groundY);
+            g.DrawLine(core, cx, 4f, cx, groundY);
+        }
+        using (var halo = new Pen(Color.FromArgb(240, 254, 240, 138), 5f))
+        {
+            float rw = fw * (0.30f + t * 0.15f);
+            g.DrawEllipse(halo, cx - rw, groundY - rw * 0.32f, rw * 2f, rw * 0.64f);
+        }
+    }
+
+    private static void DrawPoraoJacobsLightning(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        DrawGlowCircle(g, ox + fw * 0.5f, cy, fh * 0.34f, Color.FromArgb(150, 34, 211, 238));
+        DrawBolt(g, new PointF(ox + fw * 0.08f, cy), new PointF(ox + fw * 0.92f, cy), 5, 22f, Color.FromArgb(255, 34, 211, 238), Color.White, 4.5f, rng);
+        DrawBolt(g, new PointF(ox + fw * 0.12f, cy - 16f), new PointF(ox + fw * 0.88f, cy + 16f), 4, 16f, Color.FromArgb(255, 125, 211, 252), Color.White, 2.2f, rng);
+    }
+
+    private static void DrawPoraoGodheadAura(Graphics g, float cx, float cy, float size, float t)
+    {
+        float r = size * (0.30f + 0.10f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.38f, Color.FromArgb(195, 254, 240, 138));
+        DrawGlowCircle(g, cx, cy, r * 0.62f, Color.FromArgb(230, 255, 255, 245));
+        using (var outer = new Pen(Color.FromArgb(230, 250, 204, 21), 8f))
+        using (var inner = new Pen(Color.White, 3f))
+        {
+            g.DrawEllipse(outer, cx - r, cy - r, r * 2f, r * 2f);
+            // Iconic Godhead sacred triangle inside the golden halo!
+            var tri = new[] {
+                new PointF(cx, cy - r * 0.72f),
+                new PointF(cx + r * 0.64f, cy + r * 0.44f),
+                new PointF(cx - r * 0.64f, cy + r * 0.44f)
+            };
+            g.DrawPolygon(inner, tri);
+            g.DrawEllipse(inner, cx - r * 0.18f, cy - r * 0.08f, r * 0.36f, r * 0.24f);
+        }
+    }
+
+    private static void DrawPoraoGuppyFly(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        DrawGlowCircle(g, cx, cy, size * 0.36f, Color.FromArgb(175, 59, 130, 246));
+        using (var body = new SolidBrush(Color.FromArgb(255, 96, 165, 250)))
+        using (var wing = new SolidBrush(Color.FromArgb(215, 224, 242, 254)))
+        using (var rim = new Pen(Color.FromArgb(245, 30, 58, 138), 2.5f))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (float)(i * Math.PI * 0.5) + t * 3.5f;
+                float dist = size * (0.12f + (i % 2) * 0.10f);
+                float fx = cx + (float)Math.Cos(a) * dist;
+                float fy = cy + (float)Math.Sin(a) * dist;
+                float flap = (float)Math.Sin(t * 16.0 + i * 2.0) * 6f;
+                g.FillEllipse(wing, fx - 16f, fy - 12f + flap * 0.5f, 14f, 9f);
+                g.FillEllipse(wing, fx + 2f, fy - 12f - flap * 0.5f, 14f, 9f);
+                g.FillEllipse(body, fx - 9f, fy - 8f, 18f, 16f);
+                g.DrawEllipse(rim, fx - 9f, fy - 8f, 18f, 16f);
+            }
+        }
+    }
+
+    private static void DrawPoraoSpiderSwarm(Graphics g, float cx, float cy, float size, float t, Random rng)
+    {
+        DrawGlowCircle(g, cx, cy, size * 0.34f, Color.FromArgb(165, 148, 163, 184));
+        using (var body = new SolidBrush(Color.FromArgb(255, 96, 165, 250)))
+        using (var leg = new Pen(Color.FromArgb(245, 226, 232, 240), 3f))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                float a = (float)(i * Math.PI * 2.0 / 3.0) + t * 2.4f;
+                float sx = cx + (float)Math.Cos(a) * size * 0.16f;
+                float sy = cy + (float)Math.Sin(a) * size * 0.16f;
+                for (int l = -1; l <= 1; l++)
+                {
+                    g.DrawLine(leg, sx - 16f, sy + l * 7f, sx + 16f, sy - l * 7f);
+                }
+                g.FillEllipse(body, sx - 9f, sy - 7f, 18f, 14f);
+            }
+        }
+    }
+
+    private static void DrawPoraoTmTrainerGlitch(Graphics g, float ox, float cy, float fw, float fh, float t, Random rng)
+    {
+        Color[] cols = {
+            Color.FromArgb(235, 0, 255, 170),
+            Color.FromArgb(235, 255, 0, 170),
+            Color.FromArgb(235, 250, 204, 21),
+            Color.FromArgb(235, 56, 189, 248),
+            Color.FromArgb(245, 255, 255, 255)
+        };
+        DrawGlowCircle(g, ox + fw * 0.5f, cy, fw * 0.38f, Color.FromArgb(150, 0, 255, 170));
+        for (int i = 0; i < 22; i++)
+        {
+            float rx = ox + fw * (0.14f + (float)rng.NextDouble() * 0.64f);
+            float ry = fh * (0.14f + (float)rng.NextDouble() * 0.64f);
+            float rw = 10f + (float)rng.NextDouble() * 44f;
+            float rh = 5f + (float)rng.NextDouble() * 18f;
+            using (var br = new SolidBrush(cols[rng.Next(cols.Length)]))
+                g.FillRectangle(br, rx, ry, rw, rh);
+        }
+    }
+
+    private static void DrawPoraoHolyMantle(Graphics g, float cx, float cy, float size, float t)
+    {
+        float r = size * (0.30f + 0.14f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.35f, Color.FromArgb(190, 125, 211, 252));
+        using (var p1 = new Pen(Color.FromArgb(240, 186, 230, 253), 10f))
+        using (var p2 = new Pen(Color.White, 4f))
+        {
+            g.DrawEllipse(p1, cx - r, cy - r, r * 2f, r * 2f);
+            g.DrawEllipse(p2, cx - r * 0.86f, cy - r * 0.86f, r * 1.72f, r * 1.72f);
+            // Sacred cross sheen inside mantle shatter
+            g.DrawLine(p2, cx, cy - r * 0.65f, cx, cy + r * 0.65f);
+            g.DrawLine(p2, cx - r * 0.45f, cy - r * 0.12f, cx + r * 0.45f, cy - r * 0.12f);
+        }
+    }
+
+    private static void DrawPoraoD6Reroll(Graphics g, float cx, float cy, float size, float t)
+    {
+        float r = size * 0.24f;
+        DrawGlowCircle(g, cx, cy, size * 0.42f, Color.FromArgb(215, 239, 68, 68));
+        var st = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.RotateTransform(t * 270f);
+        using (var fill = new SolidBrush(Color.FromArgb(245, 220, 38, 38)))
+        using (var rim = new Pen(Color.FromArgb(255, 254, 240, 138), 5f))
+        using (var pip = new SolidBrush(Color.White))
+        {
+            g.FillRectangle(fill, -r, -r, r * 2f, r * 2f);
+            g.DrawRectangle(rim, -r, -r, r * 2f, r * 2f);
+            float o = r * 0.48f;
+            float ps = r * 0.26f;
+            g.FillEllipse(pip, -o - ps * 0.5f, -o - ps * 0.5f, ps, ps);
+            g.FillEllipse(pip, o - ps * 0.5f, -o - ps * 0.5f, ps, ps);
+            g.FillEllipse(pip, -o - ps * 0.5f, -ps * 0.5f, ps, ps);
+            g.FillEllipse(pip, o - ps * 0.5f, -ps * 0.5f, ps, ps);
+            g.FillEllipse(pip, -o - ps * 0.5f, o - ps * 0.5f, ps, ps);
+            g.FillEllipse(pip, o - ps * 0.5f, o - ps * 0.5f, ps, ps);
+        }
+        g.Restore(st);
+    }
 }
 "@
 
@@ -1103,7 +1431,23 @@ $specs = @(
     @{ id="vfx_shadow_piercing_ox_charge";            raw="vfx_shadow_piercing_ox_charge_raw.jpg";            cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
     @{ id="vfx_shadow_tiger_funeral_claws";           raw="vfx_shadow_tiger_funeral_claws_raw.jpg";           cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
     @{ id="vfx_shadow_mahoraga_extermination_slash";  raw="vfx_shadow_mahoraga_extermination_slash_raw.jpg";  cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
-    @{ id="vfx_yuta_rika_claw_slam";                  raw="vfx_yuta_rika_claw_slam_raw.jpg";                  cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" }
+    @{ id="vfx_yuta_rika_claw_slam";                  raw="vfx_yuta_rika_claw_slam_raw.jpg";                  cols=2; rows=2; fw=256; fh=256; fps=16; mode="additive_black";  blend="Additive" },
+
+    # The Binding of Isaac (Porao) faithful HD 2D VFX sheets
+    @{ id="vfx_porao_tear_splash";                    raw="vfx_porao_tear_splash_raw.jpg";                    cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_brimstone_beam";                 raw="vfx_porao_brimstone_beam_raw.jpg";                 cols=2; rows=2; fw=256; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_techx_ring";                     raw="vfx_porao_techx_ring_raw.jpg";                     cols=2; rows=2; fw=224; fh=224; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_csection_fetus";                 raw="vfx_porao_csection_fetus_raw.jpg";                 cols=2; rows=2; fw=192; fh=192; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_ipecac_explosion";               raw="vfx_porao_ipecac_explosion_raw.jpg";               cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_moms_knife";                     raw="vfx_porao_moms_knife_raw.jpg";                     cols=2; rows=2; fw=224; fh=224; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_holy_light_beam";                raw="vfx_porao_holy_light_beam_raw.jpg";                cols=2; rows=2; fw=192; fh=384; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_jacobs_lightning";               raw="vfx_porao_jacobs_lightning_raw.jpg";               cols=2; rows=2; fw=224; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_godhead_aura";                   raw="vfx_porao_godhead_aura_raw.jpg";                   cols=2; rows=2; fw=224; fh=224; fps=12; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_guppy_fly";                      raw="vfx_porao_guppy_fly_raw.jpg";                      cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_spider_swarm";                   raw="vfx_porao_spider_swarm_raw.jpg";                   cols=2; rows=2; fw=192; fh=192; fps=16; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_tmtrainer_glitch";               raw="vfx_porao_tmtrainer_glitch_raw.jpg";               cols=2; rows=2; fw=224; fh=224; fps=18; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_holy_mantle";                    raw="vfx_porao_holy_mantle_raw.jpg";                    cols=2; rows=2; fw=192; fh=192; fps=14; mode="additive_black";  blend="Additive" },
+    @{ id="vfx_porao_d6_reroll";                      raw="vfx_porao_d6_reroll_raw.jpg";                      cols=2; rows=2; fw=192; fh=192; fps=14; mode="additive_black";  blend="Additive" }
 )
 
 $manifestEntries = @()

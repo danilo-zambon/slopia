@@ -179,6 +179,59 @@ public static class ItemTooltipHelper
             desc);
     }
 
+    public static ComputedTooltipLayout? BuildItemHoverTooltipLayout(
+        HoveredItemTooltipTarget target,
+        ImmutableWorldContent content,
+        Point mousePos,
+        int viewportW,
+        int viewportH)
+    {
+        var summary = BuildSummary(target, content);
+        if (summary is null)
+            return null;
+
+        var header = new List<TooltipTextSpan>
+        {
+            new(summary.DisplayName, summary.RarityColor),
+            new(summary.HeaderMetaLine, new Color(210, 220, 238))
+        };
+
+        var body = new List<TooltipTextSpan>
+        {
+            new(summary.RequirementsLine, new Color(255, 224, 140))
+        };
+        if (summary.AttributeLines.Count > 0)
+        {
+            body.Add(new("ATRIBUTOS & EFEITOS:", new Color(130, 245, 165), GapBeforePx: 5));
+            foreach (var a in summary.AttributeLines)
+                body.Add(new($"* {a}", new Color(185, 250, 200)));
+        }
+        if (summary.SkillEntries.Count > 0)
+        {
+            body.Add(new(summary.SkillsHeader, new Color(130, 220, 255), GapBeforePx: 5));
+            foreach (var (sName, sStat) in summary.SkillEntries)
+            {
+                body.Add(new($"+ {sName}", new Color(255, 224, 130)));
+                body.Add(new($"  {sStat}", new Color(195, 210, 232)));
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(summary.Description))
+            body.Add(new(summary.Description, new Color(185, 198, 220), GapBeforePx: 5));
+
+        return TooltipLayoutEngine.ComputeLayout(
+            header,
+            body,
+            mousePos,
+            viewportW,
+            viewportH,
+            preferredWidth: Math.Clamp(viewportW - 24, 340, 470),
+            minWidth: 320,
+            maxWidth: 470,
+            hasLeftIcon: true,
+            preferLeftOfCursor: false,
+            preferAboveCursor: true);
+    }
+
     public static void DrawItemHoverTooltip(
         SpriteBatch sb,
         TibiaMiniFont font,
@@ -193,111 +246,14 @@ public static class ItemTooltipHelper
         if (summary is null || !hud.Content.Items.TryGetValue(target.TemplateId, out var tmpl))
             return;
 
-        var boxW = Math.Clamp(viewportW - 24, 340, 470);
-        var textMaxW = boxW - 24;
-        var headerTextW = Math.Max(120, boxW - 72);
-        var lineH = font.LineHeight(1) + 3;
+        var layout = BuildItemHoverTooltipLayout(target, hud.Content, mousePos, viewportW, viewportH);
+        if (layout is null)
+            return;
 
-        var nameLines = SkillTreePresentationHelper.WrapLines(font, summary.DisplayName, headerTextW, scale: 1);
-        var metaLines = SkillTreePresentationHelper.WrapLines(font, summary.HeaderMetaLine, headerTextW, scale: 1);
-        var reqLines = SkillTreePresentationHelper.WrapLines(font, summary.RequirementsLine, textMaxW, scale: 1);
-        var descLines = string.IsNullOrWhiteSpace(summary.Description)
-            ? []
-            : SkillTreePresentationHelper.WrapLines(font, summary.Description, textMaxW, scale: 1);
-
-        var attrWrapped = new List<string>();
-        foreach (var a in summary.AttributeLines)
-            attrWrapped.AddRange(SkillTreePresentationHelper.WrapLines(font, $"* {a}", textMaxW, scale: 1));
-
-        var skillWrapped = new List<(string Text, bool IsTitle)>();
-        foreach (var (sName, sStat) in summary.SkillEntries)
+        TooltipLayoutEngine.DrawLayout(sb, font, sprites, layout, summary.RarityColor, iconRect =>
         {
-            foreach (var l in SkillTreePresentationHelper.WrapLines(font, $"+ {sName}", textMaxW, scale: 1))
-                skillWrapped.Add((l, true));
-            foreach (var l in SkillTreePresentationHelper.WrapLines(font, $"  {sStat}", textMaxW, scale: 1))
-                skillWrapped.Add((l, false));
-        }
-
-        var headerH = Math.Max(46, ((nameLines.Count + metaLines.Count) * lineH) + 2);
-        var bodyH = (reqLines.Count * lineH) + 6;
-        if (attrWrapped.Count > 0)
-            bodyH += lineH + (attrWrapped.Count * lineH) + 8;
-        if (skillWrapped.Count > 0)
-            bodyH += lineH + (skillWrapped.Count * lineH) + 8;
-        if (descLines.Count > 0)
-            bodyH += (descLines.Count * lineH) + 6;
-
-        var boxH = Math.Min(viewportH - 20, 22 + headerH + 8 + bodyH + 10);
-
-        var bx = mousePos.X + 16;
-        var by = mousePos.Y - boxH - 12;
-        if (bx + boxW > viewportW - 10) bx = mousePos.X - boxW - 14;
-        if (bx < 10) bx = 10;
-        if (by < 10) by = Math.Min(viewportH - boxH - 10, mousePos.Y + 20);
-        if (by < 10) by = 10;
-
-        var maxDrawY = by + boxH - 8;
-        DrawBox(sb, sprites, new Rectangle(bx, by, boxW, boxH), new Color(15, 18, 26, 246), summary.RarityColor);
-
-        // Ícone + Nome + Raridade/Grau/Slot
-        DrawBox(sb, sprites, new Rectangle(bx + 10, by + 10, 42, 42), new Color(26, 30, 42), summary.RarityColor);
-        sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(bx + 13, by + 13, 36, 36), Color.White);
-
-        var hy = by + 10;
-        foreach (var nl in nameLines)
-        {
-            if (hy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, nl, bx + 60, hy, summary.RarityColor, scale: 1);
-            hy += lineH;
-        }
-        foreach (var ml in metaLines)
-        {
-            if (hy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, ml, bx + 60, hy, new Color(210, 220, 238), scale: 1);
-            hy += lineH;
-        }
-
-        var cy = Math.Max(by + 58, hy + 6);
-        foreach (var rl in reqLines)
-        {
-            if (cy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, rl, bx + 12, cy, new Color(255, 224, 140), scale: 1);
-            cy += lineH;
-        }
-        cy += 4;
-
-        if (attrWrapped.Count > 0 && cy + (lineH * 2) <= maxDrawY)
-        {
-            font.DrawOutlined(sb, "ATRIBUTOS & EFEITOS:", bx + 12, cy, new Color(130, 245, 165), scale: 1);
-            cy += lineH;
-            foreach (var al in attrWrapped)
-            {
-                if (cy + lineH > maxDrawY) break;
-                font.DrawOutlined(sb, al, bx + 12, cy, new Color(185, 250, 200), scale: 1);
-                cy += lineH;
-            }
-            cy += 4;
-        }
-
-        if (skillWrapped.Count > 0 && cy + (lineH * 2) <= maxDrawY)
-        {
-            font.DrawOutlined(sb, summary.SkillsHeader, bx + 12, cy, new Color(130, 220, 255), scale: 1);
-            cy += lineH;
-            foreach (var (sTxt, isTitle) in skillWrapped)
-            {
-                if (cy + lineH > maxDrawY) break;
-                font.DrawOutlined(sb, sTxt, bx + 12, cy, isTitle ? new Color(255, 224, 130) : new Color(195, 210, 232), scale: 1);
-                cy += lineH;
-            }
-            cy += 4;
-        }
-
-        foreach (var dl in descLines)
-        {
-            if (cy + lineH > maxDrawY) break;
-            font.DrawOutlined(sb, dl, bx + 12, cy, new Color(185, 198, 220), scale: 1);
-            cy += lineH;
-        }
+            sb.Draw(sprites.GetItemTexture(tmpl.SpriteItemId), new Rectangle(iconRect.X + 3, iconRect.Y + 3, iconRect.Width - 6, iconRect.Height - 6), Color.White);
+        });
     }
 
     private static void DrawBox(SpriteBatch sb, GpuSpriteCache sprites, Rectangle rect, Color fill, Color border)
