@@ -50,6 +50,8 @@ public sealed class ImmutableWorldContent
     public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
     public WorldGenV2CatalogDefinition WorldGenV2 { get; }
     public AttributeScalingRulesDefinition AttributeRules { get; }
+    public IReadOnlyDictionary<string, PoraoRelicDefinition> PoraoRelics { get; }
+    public IReadOnlyList<PoraoRelicDefinition> PoraoRelicCatalog { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -89,7 +91,8 @@ public sealed class ImmutableWorldContent
         GradesAndMissionsCatalogDefinition? gradesAndMissions = null,
         CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null,
         WorldGenV2CatalogDefinition? worldGenV2 = null,
-        AttributeScalingRulesDefinition? attributeRules = null)
+        AttributeScalingRulesDefinition? attributeRules = null,
+        IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -129,6 +132,8 @@ public sealed class ImmutableWorldContent
         CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
         WorldGenV2 = worldGenV2 ?? WorldGenV2CatalogDefinition.CreateDefault();
         AttributeRules = attributeRules ?? new AttributeScalingRulesDefinition();
+        PoraoRelicCatalog = poraoRelics ?? [];
+        PoraoRelics = PoraoRelicCatalog.ToDictionary(r => r.Id, StringComparer.Ordinal);
     }
 }
 
@@ -169,7 +174,8 @@ public sealed record PackedBundlePayload(
     GradesAndMissionsCatalogDefinition? GradesAndMissions = null,
     CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null,
     WorldGenV2CatalogDefinition? WorldGenV2 = null,
-    AttributeScalingRulesDefinition? AttributeRules = null);
+    AttributeScalingRulesDefinition? AttributeRules = null,
+    List<PoraoRelicDefinition>? PoraoRelics = null);
 
 public static class ContentBundleCompiler
 {
@@ -254,6 +260,7 @@ public static class ContentBundleCompiler
         var attributeRules = File.Exists(attributeRulesPath)
             ? ReadJsonRequired<AttributeScalingRulesDefinition>(attributeRulesPath)
             : new AttributeScalingRulesDefinition();
+        var poraoRelics = ReadOptionalJsonList<PoraoRelicDefinition>(Path.Combine(dataRootDir, "balance", "porao_relics.json"));
         var itemSkillRulesPath = Path.Combine(dataRootDir, "balance", "item_skill_rules.json");
         var itemSkillRules = File.Exists(itemSkillRulesPath)
             ? ReadJsonRequired<ItemSkillRulesDefinition>(itemSkillRulesPath)
@@ -329,7 +336,8 @@ public static class ContentBundleCompiler
             gradesAndMissions,
             cursesAndBestiary,
             worldGenV2,
-            attributeRules);
+            attributeRules,
+            poraoRelics);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -502,7 +510,8 @@ public static class ContentBundleCompiler
             payload.GradesAndMissions,
             payload.CursesAndBestiary,
             payload.WorldGenV2,
-            payload.AttributeRules);
+            payload.AttributeRules,
+            payload.PoraoRelics);
     }
 
     private static T ReadJsonRequired<T>(string path)

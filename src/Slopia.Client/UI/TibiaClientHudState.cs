@@ -200,6 +200,29 @@ public sealed class TibiaClientHudState
     public List<string> ActiveEquippedItemSkillIds { get; } = [];
     public List<HotbarSlotBinding> Hotbar { get; } = [];
 
+    // Subsistemas especiais de kit sincronizados pelo servidor (Yuta, Megumi, Geto, Porão/TBoI)
+    public List<string> CopiedSkillIds { get; } = [];
+    public sbyte SelectedTenShadowIndex { get; set; } = -1;
+    public List<CapturedSpiritWireEntry> CapturedSpirits { get; } = [];
+    public List<PoraoRelicWireEntry> PoraoRelics { get; } = [];
+    public sbyte SelectedPoraoSlotIndex { get; set; } = -1;
+    public sbyte PoraoNextReplaceSlotIndex { get; private set; }
+    public uint NextPoraoRelicMs { get; private set; }
+    public bool PoraoGeneratorActive { get; private set; }
+    public string PoraoActiveTransformations { get; private set; } = string.Empty;
+
+    public bool HasTenShadowsSummonSkill =>
+        UnlockedTreeSkillIds.Contains("sombras_invocar_shikigami") ||
+        ActiveEquippedItemSkillIds.Contains("sombras_invocar_shikigami");
+
+    public bool HasGetoCaptureSkill =>
+        UnlockedTreeSkillIds.Contains("acervo_esfera_absorcao") ||
+        ActiveEquippedItemSkillIds.Contains("acervo_esfera_absorcao");
+
+    public bool HasPoraoRelicsSkill =>
+        UnlockedTreeSkillIds.Contains("porao_lagrimas_base") ||
+        ActiveEquippedItemSkillIds.Contains("porao_lagrimas_base");
+
     public Dictionary<string, double> SkillCooldownUntilSec { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> ExhaustUntilSec { get; } = new(StringComparer.Ordinal);
     public HudEnergyAuraView EnergyAura { get; private set; } = new(true, new Color(80, 180, 255), 0.35f, false, false);
@@ -1263,6 +1286,22 @@ public sealed class TibiaClientHudState
                 }
                 break;
 
+            case ActorSpecialKitSyncPacket kitSync:
+                CopiedSkillIds.Clear();
+                CopiedSkillIds.AddRange(kitSync.CopiedSkillIds);
+                SelectedTenShadowIndex = kitSync.SelectedTenShadowIndex;
+                CapturedSpirits.Clear();
+                CapturedSpirits.AddRange(kitSync.CapturedSpirits);
+                PoraoRelics.Clear();
+                if (kitSync.PoraoRelics is not null)
+                    PoraoRelics.AddRange(kitSync.PoraoRelics);
+                SelectedPoraoSlotIndex = kitSync.SelectedPoraoSlotIndex;
+                PoraoNextReplaceSlotIndex = kitSync.PoraoNextReplaceSlotIndex;
+                NextPoraoRelicMs = kitSync.NextPoraoRelicMs;
+                PoraoGeneratorActive = kitSync.PoraoGeneratorActive;
+                PoraoActiveTransformations = kitSync.PoraoActiveTransformations ?? string.Empty;
+                break;
+
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:
                 foreach (var m in smd.Meters)
                     SecondaryMeters[m.MeterId] = m;
@@ -1412,6 +1451,27 @@ public sealed class TibiaClientHudState
         return new MoveStepIntentPacket(dir, ++_moveSeq);
     }
 
+    public IWirePacket? TriggerSkillById(string skillId, bool preferCrosshairOnTileItems)
+    {
+        if (string.IsNullOrWhiteSpace(skillId) || !Content.Skills.TryGetValue(skillId, out var sk))
+            return null;
+
+        var self = Entities.GetValueOrDefault(SelfEntityId);
+        var facing = self?.Facing ?? GridDirection.South;
+        TileCoord? targetTile = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt)
+            ? tEnt.LogicalPos
+            : self?.LogicalPos;
+
+        if (preferCrosshairOnTileItems && sk.Targeting is SpatialTargetingMode.CrosshairTileMask or SpatialTargetingMode.GroundTrap && LockedTargetId == 0)
+        {
+            ArmCrosshairForSkill(sk.Id);
+            return null;
+        }
+
+        CancelCrosshair();
+        return new UseSkillIntentPacket(sk.Id, facing, LockedTargetId, targetTile);
+    }
+
     /// <summary>
     /// Aciona um slot da Hotbar (por tecla 1..8/F1..F8 ou por clique).
     /// Se exigir mira em tile e não houver alvo travado (ou clique explícito de mira), pode armar Crosshair ou disparar no alvo atual.
@@ -1425,26 +1485,13 @@ public sealed class TibiaClientHudState
         if (binding.Kind == HotbarSlotKind.Empty || string.IsNullOrWhiteSpace(binding.TargetId))
             return null;
 
+        if (binding.Kind == HotbarSlotKind.Skill)
+            return TriggerSkillById(binding.TargetId, preferCrosshairOnTileItems);
+
         var self = Entities.GetValueOrDefault(SelfEntityId);
-        var facing = self?.Facing ?? GridDirection.South;
         TileCoord? targetTile = LockedTargetId != 0 && Entities.TryGetValue(LockedTargetId, out var tEnt)
             ? tEnt.LogicalPos
             : self?.LogicalPos;
-
-        if (binding.Kind == HotbarSlotKind.Skill)
-        {
-            if (!Content.Skills.TryGetValue(binding.TargetId, out var sk))
-                return null;
-
-            if (preferCrosshairOnTileItems && sk.Targeting is SpatialTargetingMode.CrosshairTileMask or SpatialTargetingMode.GroundTrap && LockedTargetId == 0)
-            {
-                ArmCrosshairForSkill(sk.Id);
-                return null;
-            }
-
-            CancelCrosshair();
-            return new UseSkillIntentPacket(sk.Id, facing, LockedTargetId, targetTile);
-        }
 
         if (!Content.Items.TryGetValue(binding.TargetId, out var tmpl))
             return null;

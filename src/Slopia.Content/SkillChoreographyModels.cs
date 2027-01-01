@@ -41,7 +41,8 @@ public enum ChoreographyStepKind : byte
     TenShadowsSummonChimera = 32,
     TenShadowsBorrowAbility = 33,
     StationaryBladeStormZone = 34,
-    RapidPalmBarrageWithKnockback = 35
+    RapidPalmBarrageWithKnockback = 35,
+    PoraoRerollRelicD6 = 36
 }
 
 public sealed record ChoreographyStepSpec(

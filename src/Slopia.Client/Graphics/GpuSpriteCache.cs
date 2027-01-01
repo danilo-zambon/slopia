@@ -59,6 +59,7 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<StairsVisualPiece, Texture2D> _stairsCache = [];
     private readonly Dictionary<(ushort OutfitId, int Dir, int Phase), Texture2D> _outfitCache = [];
     private readonly Dictionary<ushort, Texture2D> _itemCache = [];
+    private readonly Dictionary<string, Texture2D?> _poraoRelicCache = new(StringComparer.Ordinal);
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
     private readonly Dictionary<string, LoadedAnimeVfxSheet?> _animeVfxCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VfxManifestAssetEntry> _vfxManifestById = new(StringComparer.Ordinal);
@@ -754,6 +755,38 @@ public sealed class GpuSpriteCache : IDisposable
         return loaded;
     }
 
+    public Texture2D GetPoraoRelicTexture(string relicId)
+    {
+        if (string.IsNullOrWhiteSpace(relicId))
+            return _whitePixel;
+        if (_poraoRelicCache.TryGetValue(relicId, out var existing))
+            return existing ?? _whitePixel;
+
+        Texture2D? loaded = null;
+        if (!string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        {
+            var spritesDir = Directory.GetParent(_vfxDataRootDir)?.FullName;
+            if (!string.IsNullOrWhiteSpace(spritesDir))
+            {
+                var pngPath = Path.Combine(spritesDir, "relics", $"{relicId}.png");
+                if (File.Exists(pngPath))
+                {
+                    try
+                    {
+                        using var fs = File.OpenRead(pngPath);
+                        loaded = Texture2D.FromStream(_device, fs);
+                    }
+                    catch
+                    {
+                        loaded = null;
+                    }
+                }
+            }
+        }
+        _poraoRelicCache[relicId] = loaded;
+        return loaded ?? _whitePixel;
+    }
+
     public Texture2D GetItemTexture(ushort spriteItemId)
     {
         if (_itemCache.TryGetValue(spriteItemId, out var cached))
@@ -927,6 +960,7 @@ public sealed class GpuSpriteCache : IDisposable
         foreach (var t in _customSummonTextures.Values) t?.Dispose();
         foreach (var t in _customSummonWalkSheets.Values) t?.Dispose();
         foreach (var t in _itemCache.Values) t.Dispose();
+        foreach (var t in _poraoRelicCache.Values) t?.Dispose();
         foreach (var t in _vfxCache.Values) t.Dispose();
         foreach (var t in _animeVfxCache.Values) t?.Texture.Dispose();
         _softRadialGlow.Dispose();

@@ -118,5 +118,15 @@
         "variantIds":  [
                            "var_verbo_abissal_v1"
                        ]
+    },
+    {
+        "id":  "ind_porao_lagrimas",
+        "nameKey":  "ind.porao_lagrimas.name",
+        "fantasySummaryKey":  "ind.porao_lagrimas.desc",
+        "powerSourceId":  "astral_lexicon",
+        "rollWeight":  1,
+        "variantIds":  [
+                           "var_porao_lagrimas_v1"
+                       ]
     }
 ]

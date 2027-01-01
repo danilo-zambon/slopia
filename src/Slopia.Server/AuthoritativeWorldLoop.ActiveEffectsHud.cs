@@ -125,6 +125,7 @@ public sealed partial class AuthoritativeWorldLoop
                 "escarlate_tempo_imperador" => "+45% Correntes, +25% Dano, +35% Tempo/Efeito Buff-Debuff, +25% Arm./RM/Tenacidade",
                 "sombras_roda_adaptacao" => $"Roda Dourada ativa ({actor.WheelAdaptationBySignature.Count} adaptacao(oes) registrada(s), +12% HP por giro)",
                 "abissal_massa_devoradora" => "Miasma em area drenando HP e Mana dos inimigos proximos",
+                "porao_sala_tesouro" => $"Gerador automatico de reliquias ligado (0 Mana | {actor.PoraoRelics.Count}/15 no Porao)",
                 _ => sk is not null ? content.Glossary.Resolve(sk.DescriptionKey) : "Habilidade sustentada ligada"
             };
             var details = upkeepParts.Count > 0
@@ -526,6 +527,59 @@ public sealed partial class AuthoritativeWorldLoop
         return list;
     }
 
+    public ActorSpecialKitSyncPacket BuildSpecialKitSyncPacket(LiveActorState actor, ImmutableWorldContent? content = null)
+    {
+        var copiedIds = actor.GetOrderedCopiedSkillIds();
+        var deployedBySpiritId = new Dictionary<string, LiveActorState>(StringComparer.Ordinal);
+        foreach (var sum in _actors.Values)
+        {
+            if (sum.IsSummon && sum.OwnerEntityId == actor.EntityId && sum.Hp > 0 && !string.IsNullOrEmpty(sum.CapturedSpiritId))
+                deployedBySpiritId[sum.CapturedSpiritId] = sum;
+        }
+
+        var spirits = new List<CapturedSpiritWireEntry>(actor.CapturedSpirits.Count);
+        foreach (var sp in actor.CapturedSpirits)
+        {
+            var isDeployed = deployedBySpiritId.TryGetValue(sp.SpiritId, out var liveSum);
+            var curHp = isDeployed && liveSum is not null ? Math.Clamp(liveSum.Hp, 0, Math.Max(1, liveSum.MaxHp)) : sp.CurrentHp;
+            var maxHp = isDeployed && liveSum is not null ? Math.Max(1, liveSum.MaxHp) : Math.Max(1, sp.MaxHp);
+            spirits.Add(new CapturedSpiritWireEntry(
+                sp.SpiritId,
+                sp.DisplayName,
+                sp.Level,
+                sp.OutfitId,
+                curHp,
+                maxHp,
+                isDeployed,
+                sp.SkillIds?.Count ?? 0));
+        }
+
+        var poraoList = new List<PoraoRelicWireEntry>(actor.PoraoRelics.Count);
+        foreach (var r in actor.PoraoRelics)
+            poraoList.Add(new PoraoRelicWireEntry(r.RelicId, r.GlitchSeed));
+
+        var genActive = actor.ActiveSustainedToggles.ContainsKey("porao_sala_tesouro");
+        uint nextGenMs = 0;
+        if (genActive && actor.NextPoraoRelicGenTick > CurrentTick)
+            nextGenMs = (uint)Math.Min(uint.MaxValue, (actor.NextPoraoRelicGenTick - CurrentTick) * SimClock.TickDurationMs);
+
+        var prof = ComputePoraoSynergyProfile(actor, content ?? _contentStore.Current);
+        var nextRep = (sbyte)(actor.PoraoRelics.Count < LiveActorState.MaxPoraoRelics
+            ? actor.PoraoRelics.Count
+            : Math.Clamp(actor.PoraoFifoCursor, 0, LiveActorState.MaxPoraoRelics - 1));
+
+        return new ActorSpecialKitSyncPacket(
+            copiedIds,
+            actor.SelectedTenShadowIndex,
+            spirits,
+            poraoList,
+            actor.SelectedPoraoSlotIndex,
+            nextRep,
+            nextGenMs,
+            genActive,
+            string.IsNullOrEmpty(prof.ActiveTransformationsText) ? null : prof.ActiveTransformationsText);
+    }
+
     private void StepSyncPlayerActiveEffectsHud(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         foreach (var actor in _actors.Values)
@@ -561,6 +615,36 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.LastSyncedActiveEffectsSignature = sig;
                 actor.LastSyncedActiveEffectsTick = CurrentTick;
                 outbox.Add(new OutboundEnvelope(actor.EntityId, pkt));
+            }
+
+            // Sincroniza também os subsistemas especiais de kit (Skills Copiadas do Yuta, Sombra Selecionada do Megumi, Acervo do Geto e Relíquias do Porão)
+            var kitPkt = BuildSpecialKitSyncPacket(actor, content);
+            var ksb = new StringBuilder(128);
+            ksb.Append(kitPkt.SelectedTenShadowIndex).Append('|')
+               .Append(kitPkt.SelectedPoraoSlotIndex).Append('|')
+               .Append(kitPkt.PoraoNextReplaceSlotIndex).Append('|')
+               .Append(kitPkt.PoraoGeneratorActive ? '1' : '0').Append('|')
+               .Append(kitPkt.NextPoraoRelicMs / 1000u).Append('|')
+               .Append(kitPkt.PoraoActiveTransformations ?? string.Empty).Append('|');
+            for (var i = 0; i < kitPkt.CopiedSkillIds.Count; i++)
+                ksb.Append(kitPkt.CopiedSkillIds[i]).Append(',');
+            ksb.Append('|');
+            for (var i = 0; i < kitPkt.CapturedSpirits.Count; i++)
+            {
+                var sp = kitPkt.CapturedSpirits[i];
+                ksb.Append(sp.SpiritId).Append(':').Append(sp.CurrentHp).Append('/').Append(sp.MaxHp).Append(':').Append(sp.IsDeployed ? '1' : '0').Append(';');
+            }
+            ksb.Append('|');
+            if (kitPkt.PoraoRelics is not null)
+            {
+                for (var i = 0; i < kitPkt.PoraoRelics.Count; i++)
+                    ksb.Append(kitPkt.PoraoRelics[i].RelicId).Append('#').Append(kitPkt.PoraoRelics[i].GlitchSeed).Append(',');
+            }
+            var kitSig = ksb.ToString();
+            if (!string.Equals(kitSig, actor.LastSyncedSpecialKitSignature, StringComparison.Ordinal))
+            {
+                actor.LastSyncedSpecialKitSignature = kitSig;
+                outbox.Add(new OutboundEnvelope(actor.EntityId, kitPkt));
             }
         }
     }

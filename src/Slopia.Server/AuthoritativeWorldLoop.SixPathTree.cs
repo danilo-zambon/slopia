@@ -119,8 +119,11 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AssembledTree,
             actor.AllocatedTreeNodes);
 
-        actor.MaxHp = stats.MaxHp + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp;
+        var poraoProf = ComputePoraoSynergyProfile(actor, content);
+        actor.MaxHp = stats.MaxHp + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp + poraoProf.MaxHpBonus;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
+        if (poraoProf.HasTearsPassive)
+            actor.AutoAttackRangeSqm = Math.Max(actor.AutoAttackRangeSqm, 6 + poraoProf.RangeBonusSqm);
         actor.MaxPrimaryResource = stats.MaxEnergy + bonuses.MaxEnergyBonus + uzuMp;
         actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
         actor.BaseAttackPower = stats.AttackPower + bonuses.AttackBonus + actor.EquippedBonusAttack + uzuAtk;
@@ -415,10 +418,13 @@ public sealed partial class AuthoritativeWorldLoop
     private ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
     {
         var asBonus = GetEffectiveAttackSpeedBonus(actor);
-        if (asBonus <= 0.0)
-            return Math.Max((ushort)6, actor.AutoAttackIntervalTicks);
-        var scaled = (int)Math.Round(actor.AutoAttackIntervalTicks / (1.0 + asBonus));
-        return (ushort)Math.Clamp(scaled, 6, ushort.MaxValue);
+        var mult = 1.0 + Math.Max(0.0, asBonus);
+        if (IsHumanPlayer(actor) && HasPoraoTearsPassive(actor))
+            mult *= ComputePoraoSynergyProfile(actor, _contentStore.Current).FireRateMultiplier;
+        if (mult <= 0.05)
+            mult = 0.05;
+        var scaled = (int)Math.Round(actor.AutoAttackIntervalTicks / mult);
+        return (ushort)Math.Clamp(scaled, 4, ushort.MaxValue);
     }
 
     private ulong ComputeBuffTicks(LiveActorState? caster, ulong rawTicks)
@@ -1040,6 +1046,8 @@ public sealed partial class AuthoritativeWorldLoop
             return true;
 
         if (actor.UnlockedTreeSkillIds.Contains(skill.Id))
+            return true;
+        if (actor.CopiedSkillVault.Contains(skill.Id))
             return true;
         if (actor.ActiveOverrideSkillIds.Contains(skill.Id))
             return true;

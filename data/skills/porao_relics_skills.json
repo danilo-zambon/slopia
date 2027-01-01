@@ -1,0 +1,340 @@
+﻿[
+    {
+        "id":  "porao_lagrimas_base",
+        "nameKey":  "skill.porao_lagrimas_base.name",
+        "descriptionKey":  "skill.porao_lagrimas_base.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade4",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  6,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  1000,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Might",
+                            "potencyMultiplier":  1,
+                            "element":  "Astral"
+                        }
+                    ],
+        "composablePieces":  [
+                                 {
+                                     "kind":  "P01_TriggerAndGate",
+                                     "triggerGate":  {
+                                                         "trigger":  "OnHitDealt",
+                                                         "maxRecursionDepth":  1
+                                                     }
+                                 }
+                             ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#60C8FF",
+                       "secondaryColorHex":  "#1D4ED8",
+                       "accentColorHex":  "#E0F2FE",
+                       "seed":  91001,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#0F172A",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  2,
+                                     "seed":  91001
+                                 },
+                       "vfxAssetId":  "vfx_blue_vortex",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+
+                                       ]
+                         }
+    },
+    {
+        "id":  "porao_sala_tesouro",
+        "nameKey":  "skill.porao_sala_tesouro.name",
+        "descriptionKey":  "skill.porao_sala_tesouro.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade4",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  1000,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "SpeedModifier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.02,
+                            "element":  "Astral",
+                            "durationMs":  1000
+                        }
+                    ],
+        "composablePieces":  [
+
+                             ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#FACC15",
+                       "secondaryColorHex":  "#A16207",
+                       "accentColorHex":  "#FEF9C3",
+                       "seed":  91002,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1C1917",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  4,
+                                     "seed":  91002
+                                 },
+                       "vfxAssetId":  "vfx_jajanken_charge_aura",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "resourceDrainRampPerSecond":  0,
+                                                     "maxResourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "hpDrainRampPerSecond":  0,
+                                                     "maxHpDrainPerSecond":  0,
+                                                     "maxHpReserveRatio":  0,
+                                                     "maxResourceReserveRatio":  0,
+                                                     "resourceCostPerProc":  0,
+                                                     "auraAssetId":  "vfx_jajanken_charge_aura",
+                                                     "auraColorHex":  "#FACC15",
+                                                     "minResourceToKeepActive":  0,
+                                                     "minHpToKeepActive":  1
+                                                 }
+                         }
+    },
+    {
+        "id":  "porao_manto_transformacoes",
+        "nameKey":  "skill.porao_manto_transformacoes.name",
+        "descriptionKey":  "skill.porao_manto_transformacoes.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade4",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  18000,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ShieldBarrier",
+                            "scalingStat":  "Fortitude",
+                            "potencyMultiplier":  1,
+                            "element":  "Astral",
+                            "durationMs":  4000
+                        }
+                    ],
+        "composablePieces":  [
+                                 {
+                                     "kind":  "P01_TriggerAndGate",
+                                     "triggerGate":  {
+                                                         "trigger":  "OnDamageTaken",
+                                                         "maxRecursionDepth":  1
+                                                     }
+                                 }
+                             ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#E0F2FE",
+                       "secondaryColorHex":  "#38BDF8",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91003,
+                       "frameCount":  4,
+                       "scale":  1.1,
+                       "outlineColorHex":  "#0C4A6E",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "ParryClang",
+                                     "pitchSemitones":  3,
+                                     "seed":  91003
+                                 },
+                       "vfxAssetId":  "vfx_infinity_dome",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+
+                                       ]
+                         }
+    },
+    {
+        "id":  "porao_familiares",
+        "nameKey":  "skill.porao_familiares.name",
+        "descriptionKey":  "skill.porao_familiares.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade4",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  6,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  1000,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  0.8,
+                            "element":  "Astral"
+                        }
+                    ],
+        "composablePieces":  [
+                                 {
+                                     "kind":  "P01_TriggerAndGate",
+                                     "triggerGate":  {
+                                                         "trigger":  "OnHitDealt",
+                                                         "maxRecursionDepth":  1
+                                                     }
+                                 }
+                             ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#E879F9",
+                       "secondaryColorHex":  "#7E22CE",
+                       "accentColorHex":  "#FAE8FF",
+                       "seed":  91004,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1E1B4B",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  -2,
+                                     "seed":  91004
+                                 },
+                       "vfxAssetId":  "vfx_yuta_rika_aura",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+
+                                       ]
+                         }
+    },
+    {
+        "id":  "porao_dado_d6",
+        "nameKey":  "skill.porao_dado_d6.name",
+        "descriptionKey":  "skill.porao_dado_d6.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Grade4",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  25000,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "SpeedModifier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.05,
+                            "element":  "Astral",
+                            "durationMs":  1500
+                        }
+                    ],
+        "composablePieces":  [
+
+                             ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#EF4444",
+                       "secondaryColorHex":  "#991B1B",
+                       "accentColorHex":  "#FFFFFF",
+                       "seed":  91005,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1C1917",
+                       "frameDurationMs":  75,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  5,
+                                     "seed":  91005
+                                 },
+                       "vfxAssetId":  "vfx_shu_cards_fan",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "PoraoRerollRelicD6",
+                                               "durationMs":  450,
+                                               "vfxAssetId":  "vfx_shu_cards_fan",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.4
+                                           }
+                                       ]
+                         }
+    }
+]

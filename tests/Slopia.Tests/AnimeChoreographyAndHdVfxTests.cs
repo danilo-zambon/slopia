@@ -79,10 +79,10 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var playerSkills = payload.Skills.Where(s => s.Scope == SkillScope.Tree).ToList();
         var monsterSkills = payload.Skills.Where(s => s.Scope == SkillScope.Monster).ToList();
 
-        Assert.Equal(48, playerSkills.Count);
+        Assert.Equal(53, playerSkills.Count);
         Assert.Equal(6, monsterSkills.Count);
-        Assert.Equal(12, payload.Individualities!.Count);
-        Assert.Equal(12, payload.TreeVariants!.Count);
+        Assert.Equal(13, payload.Individualities!.Count);
+        Assert.Equal(13, payload.TreeVariants!.Count);
 
         var manifestPath = Path.Combine(DataDir, "sprites", "vfx", "vfx_manifest.json");
         Assert.True(File.Exists(manifestPath));
@@ -582,6 +582,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         caster.SkillCooldownUntilTick.Clear();
         caster.PrimaryResource = 500;
         // 1ª invocação: Cães Divinos (2 lobos com sprites 9001 & 9002 por 30s)
+        caster.SelectedTenShadowIndex = 0;
         loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket("sombras_invocar_shikigami", GridDirection.East, 0, new TileCoord(1, 0, 0)));
         for (var i = 0; i < 8; i++) loop.StepSingleTick();
         var dogs = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.IsTenShadowSingleSlot && a.OwnerEntityId == caster.EntityId).ToList();
@@ -590,6 +591,7 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Contains(dogs, d => d.OutfitId == 9002);
 
         // 2ª invocação substitui os Cães por Nue (1 entidade, outfit 9003)
+        caster.SelectedTenShadowIndex = 1;
         caster.GlobalCooldownUntilTick = 0;
         caster.ExhaustUntilTick.Clear();
         caster.SkillCooldownUntilTick.Clear();
@@ -1992,15 +1994,17 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(24, rtPkt.LiveStats!.Count);
         Assert.Equal(moveRow.BuffDelta, rtPkt.LiveStats.Single(s => s.StatCode == (byte)StatAttribute.Agility).BuffDelta);
 
-        // 4. Janelas modulares estilo Tibia: ordem padrão [Equipment, Attributes, Inventory], duplicar, travar com cadeado, minimizar/maximizar, fechar e reabrir!
+        // 4. Janelas modulares estilo Tibia: ordem padrão [Minimap, CharacterStatus, Equipment, Attributes, Inventory], duplicar, travar com cadeado, minimizar/maximizar, fechar e reabrir!
         var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
-        Assert.Equal(3, winMgr.Windows.Count);
-        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Equipment, winMgr.Windows[0].Kind);
-        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Attributes, winMgr.Windows[1].Kind);
-        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Inventory, winMgr.Windows[2].Kind);
+        Assert.Equal(5, winMgr.Windows.Count);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Minimap, winMgr.Windows[0].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.CharacterStatus, winMgr.Windows[1].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Equipment, winMgr.Windows[2].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Attributes, winMgr.Windows[3].Kind);
+        Assert.Equal(Slopia.Client.UI.TibiaHudWindowKind.Inventory, winMgr.Windows[4].Kind);
 
-        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
-        var attrWin = winMgr.Windows[1];
+        winMgr.LayoutWindows(960, 404, 68, 1364, 924);
+        var attrWin = winMgr.Windows[3];
         // Ordem exata da barra de título: [Cadeado] -> [Minimizar/Maximizar (-/+)] -> [Fechar (X)]
         Assert.True(attrWin.LockBtnRect.X < attrWin.MinimizeBtnRect.X);
         Assert.True(attrWin.MinimizeBtnRect.X < attrWin.CloseBtnRect.X);
@@ -2016,31 +2020,335 @@ public sealed class AnimeChoreographyAndHdVfxTests
         // Quando travada com o cadeado: não pode fechar, não pode minimizar/maximizar e não pode redimensionar!
         Assert.True(winMgr.ToggleLock(attrWin.WindowId));
         Assert.True(attrWin.IsLocked);
-        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
+        winMgr.LayoutWindows(960, 404, 68, 1364, 924);
         Assert.True(attrWin.ResizeBottomRect.IsEmpty, "Janela travada nao pode ter alca inferior de redimensionamento.");
         Assert.True(attrWin.ResizeCornerRect.IsEmpty, "Janela travada nao pode ter canto de redimensionamento.");
         Assert.False(winMgr.ToggleMinimize(attrWin.WindowId), "Janela travada nao pode minimizar/maximizar.");
         Assert.False(attrWin.IsMinimized);
         Assert.False(winMgr.CloseWindow(attrWin.WindowId), "Janela travada nao pode ser fechada.");
-        Assert.Equal(3, winMgr.Windows.Count);
+        Assert.Equal(5, winMgr.Windows.Count);
 
         // Destrancando o cadeado restaura redimensionamento, minimizar e fechar
         Assert.False(winMgr.ToggleLock(attrWin.WindowId));
-        winMgr.LayoutWindows(960, 404, 590, 1364, 924);
+        winMgr.LayoutWindows(960, 404, 68, 1364, 924);
         Assert.False(attrWin.ResizeBottomRect.IsEmpty);
 
-        var dup = winMgr.DuplicateWindow(winMgr.Windows[1].WindowId);
+        var dup = winMgr.DuplicateWindow(winMgr.Windows[3].WindowId);
         Assert.NotNull(dup);
-        Assert.Equal(4, winMgr.Windows.Count);
+        Assert.Equal(6, winMgr.Windows.Count);
         Assert.Equal(2, winMgr.Windows.Count(w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.Attributes));
 
         Assert.True(winMgr.CloseWindow(dup!.WindowId));
-        Assert.Equal(3, winMgr.Windows.Count);
+        Assert.Equal(5, winMgr.Windows.Count);
 
-        // Menu de contexto via botão direito na área das abas cria novas janelas
-        winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(980, 660), 1364, 924);
-        Assert.True(winMgr.IsContextMenuOpen);
+        // Menu de contexto via botão direito na área das abas dimensiona largura/altura sem cortar texto em Pequeno, Médio e Grande
+        var prevPreset = Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset;
+        try
+        {
+            foreach (byte preset in new byte[] { 0, 1, 2 })
+            {
+                Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset = preset;
+                var (_, _, stepX, _, _) = Slopia.Client.Graphics.TibiaMiniFont.GetEffectiveMetrics(scale: 1);
+                winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(1350, 660), 1364, 924);
+                Assert.True(winMgr.IsContextMenuOpen);
+                var widestLabelPx = "Nova aba: Equipamentos".Length * stepX;
+                Assert.True(winMgr.ContextMenuBounds.Width >= widestLabelPx + 24,
+                    $"Menu de botao direito deve comportar o texto inteiro no preset {preset} sem cortar.");
+                Assert.True(winMgr.ContextMenuBounds.Right <= 1364 - 6);
+            }
+        }
+        finally
+        {
+            Slopia.Client.Graphics.TibiaMiniFont.FontSizePreset = prevPreset;
+        }
         winMgr.CloseContextMenu();
         Assert.False(winMgr.IsContextMenuOpen);
+    }
+
+    [Fact]
+    public void SpecialKitHud_CopiedSkillsBar_MegumiTenShadowsSelector_AndGetoCapturedSpiritsTabWorkAuthoritatively()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = true };
+        var inds = content.Individualities.Keys.Take(6).ToArray();
+
+        // 1. Round-trip binário dos pacotes SelectTenShadowIntentPacket (0xA7) e ActorSpecialKitSyncPacket (0xA8)
+        var selPkt = new SelectTenShadowIntentPacket(9);
+        var decodedSel = Assert.IsType<SelectTenShadowIntentPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(selPkt)));
+        Assert.Equal((sbyte)9, decodedSel.ShadowIndex);
+
+        var kitWire = new ActorSpecialKitSyncPacket(
+            ["santuario_desmantelar", "crimson_wave_slash"],
+            SelectedTenShadowIndex: 9,
+            [new CapturedSpiritWireEntry("sp_1", "Espectro", 14, 67, 250, 300, IsDeployed: true, SkillCount: 2)]);
+        var decodedKit = Assert.IsType<ActorSpecialKitSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(kitWire)));
+        Assert.Equal(2, decodedKit.CopiedSkillIds.Count);
+        Assert.Equal("crimson_wave_slash", decodedKit.CopiedSkillIds[1]);
+        Assert.Equal((sbyte)9, decodedKit.SelectedTenShadowIndex);
+        var decodedSp = Assert.Single(decodedKit.CapturedSpirits);
+        Assert.Equal("Espectro", decodedSp.DisplayName);
+        Assert.True(decodedSp.IsDeployed);
+
+        // 2. Yuta: skills copiadas (inclusive SkillScope.Monster e Tree de outra individualidade) sincronizam em ordem e podem ser conjuradas diretamente (Ctrl+1..0)!
+        var hero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "special_kit_hero",
+            Name = "SpecialKitHero",
+            Level = 80,
+            HighestLevelReached = 80
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 811UL));
+        hero.Hp = hero.MaxHp;
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(0, 0, 0)));
+
+        var mob = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "special_kit_mob",
+            Name = "Alvo Kit",
+            Level = 10,
+            IsMonster = true,
+            Hp = 3000,
+            MaxHp = 3000,
+            BaseAttackPower = 10,
+            HomeSpawn = new TileCoord(2, 0, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mob, new TileCoord(2, 0, 0)));
+
+        hero.AddCopiedSkill("santuario_desmantelar");
+        hero.AddCopiedSkill("crimson_wave_slash"); // SkillScope.Monster!
+        hero.LockedTargetEntityId = mob.EntityId;
+        var evsSync = loop.StepSingleTick();
+        var kitSync = evsSync.Select(e => e.Packet).OfType<ActorSpecialKitSyncPacket>().LastOrDefault();
+        Assert.NotNull(kitSync);
+        Assert.Equal(["santuario_desmantelar", "crimson_wave_slash"], kitSync!.CopiedSkillIds);
+
+        var mobHpBefore = mob.Hp;
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("crimson_wave_slash", GridDirection.East, mob.EntityId, new TileCoord(2, 0, 0)));
+        for (var i = 0; i < 4; i++) loop.StepSingleTick();
+        Assert.True(mob.Hp < mobHpBefore, "Skill copiada (mesmo de monstro) deve poder ser conjurada diretamente pela barra de Skills Copiadas (Ctrl+1..0)!");
+
+        // 3. Megumi: seletor das 10 Sombras afeta EXCLUSIVAMENTE sombras_invocar_shikigami (e suporta Aleatório = -1)
+        hero.UnlockedTreeSkillIds.Add("sombras_invocar_shikigami");
+        hero.UnlockedTreeSkillIds.Add("sombras_quimera_fusao");
+        loop.EnqueueIntent(hero.EntityId, new SelectTenShadowIntentPacket(9)); // 9 = General Mahoraga
+        loop.StepSingleTick();
+        Assert.Equal((sbyte)9, hero.SelectedTenShadowIndex);
+
+        hero.GlobalCooldownUntilTick = 0;
+        hero.ExhaustUntilTick.Clear();
+        hero.SkillCooldownUntilTick.Clear();
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("sombras_invocar_shikigami", GridDirection.East, 0, new TileCoord(1, 1, 0)));
+        for (var i = 0; i < 12; i++) loop.StepSingleTick();
+        var summonedSingle = loop.GetActorsSnapshot().FirstOrDefault(a => a.IsSummon && a.OwnerEntityId == hero.EntityId && a.IsTenShadowSingleSlot);
+        Assert.NotNull(summonedSingle);
+        Assert.Equal((ushort)9011, summonedSingle!.OutfitId); // Mahoraga!
+
+        // Seleciona 5 (Fuga dos Coelhos: 5x entidades outfit 9007)
+        loop.EnqueueIntent(hero.EntityId, new SelectTenShadowIntentPacket(5));
+        hero.GlobalCooldownUntilTick = 0;
+        hero.ExhaustUntilTick.Clear();
+        hero.SkillCooldownUntilTick.Clear();
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("sombras_invocar_shikigami", GridDirection.East, 0, new TileCoord(1, 1, 0)));
+        for (var i = 0; i < 12; i++) loop.StepSingleTick();
+        var rabbits = loop.GetActorsSnapshot().Where(a => a.IsSummon && a.OwnerEntityId == hero.EntityId && a.IsTenShadowSingleSlot).ToList();
+        Assert.Equal(5, rabbits.Count);
+        Assert.All(rabbits, r => Assert.Equal((ushort)9007, r.OutfitId));
+
+        // Volta para Aleatório (-1)
+        loop.EnqueueIntent(hero.EntityId, new SelectTenShadowIntentPacket(-1));
+        loop.StepSingleTick();
+        Assert.Equal((sbyte)-1, hero.SelectedTenShadowIndex);
+
+        // 4. Geto: monstros capturados sincronizam contagem, nome, nível e status Em Campo / Acervo
+        hero.CapturedSpirits.Add(new CapturedSpiritEntry("sp_test_1", "slime_echo", "Espectro Capturado", 18, 420, 420, 35, 12, 67, 1, ["crimson_wave_slash"]));
+        var getoSyncEvs = loop.StepSingleTick();
+        var getoKit = getoSyncEvs.Select(e => e.Packet).OfType<ActorSpecialKitSyncPacket>().LastOrDefault();
+        Assert.NotNull(getoKit);
+        var syncedSp = Assert.Single(getoKit!.CapturedSpirits);
+        Assert.Equal("Espectro Capturado", syncedSp.DisplayName);
+        Assert.Equal(18, syncedSp.Level);
+        Assert.False(syncedSp.IsDeployed);
+
+        // 5. Abas especiais no TibiaSidebarWindowManager só existem quando a skill correspondente está desbloqueada!
+        var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(1000, 700), 1364, 924);
+        Assert.DoesNotContain(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
+        Assert.DoesNotContain(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+
+        // Ao desbloquear as duas skills -> abas surgem automaticamente e aparecem no botão direito!
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: true, hasGetoCaptureSkill: true);
+        Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
+        Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+        winMgr.OpenContextMenuAt(new Microsoft.Xna.Framework.Point(1000, 700), 1364, 924);
+        Assert.Contains(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
+        Assert.Contains(winMgr.ActiveContextMenuOptions, o => o.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+
+        // Ao perder as skills (ex.: respec) -> abas especiais são removidas automaticamente!
+        winMgr.SyncSpecialKitTabs(hasTenShadowsSkill: false, hasGetoCaptureSkill: false);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.TenShadows);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.CapturedSpirits);
+    }
+
+    [Fact]
+    public void PoraoIndividuality_100RelicsFifo30s_TmTrainer_CSection_DeathReroll_D6_AndConditionalTab()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+
+        // 1. Catálogo de 100 relíquias + 100 sprites PNG originais em data/sprites/relics/ + TMTRAINER e C Section
+        Assert.Equal(100, content.PoraoRelicCatalog.Count);
+        Assert.True(content.PoraoRelics.TryGetValue("relic_002", out var cSection) && cSection.IsCSection);
+        Assert.True(content.PoraoRelics.TryGetValue("relic_003", out var tmTrainer) && tmTrainer.IsTmTrainer);
+        for (var i = 1; i <= 100; i++)
+        {
+            var p = Path.Combine(DataDir, "sprites", "relics", $"relic_{i:D3}.png");
+            Assert.True(File.Exists(p) && new FileInfo(p).Length > 80, $"Sprite original faltando: {p}");
+        }
+
+        // 2. Validação de modo das 5 skills da Individualidade do Porão
+        Assert.True(content.Skills["porao_lagrimas_base"].IsPassiveActivation);
+        Assert.True(content.Skills["porao_manto_transformacoes"].IsPassiveActivation);
+        Assert.True(content.Skills["porao_familiares"].IsPassiveActivation);
+        Assert.True(content.Skills["porao_sala_tesouro"].IsSustainedToggle);
+        Assert.Equal(0, content.Skills["porao_sala_tesouro"].ResourceCost);
+        Assert.False(content.Skills["porao_dado_d6"].IsPassiveActivation);
+
+        // 3. Round-trip do pacote SelectPoraoRelicSlotIntentPacket (0xA9) + ActorSpecialKitSyncPacket com PoraoRelics
+        var selSlot = new SelectPoraoRelicSlotIntentPacket(4);
+        Assert.Equal((sbyte)4, Assert.IsType<SelectPoraoRelicSlotIntentPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(selSlot))).SlotIndex);
+        var syncPkt = new ActorSpecialKitSyncPacket([], -1, [], [new PoraoRelicWireEntry("relic_002", 0), new PoraoRelicWireEntry("relic_003", 777)], 1, 2, 15000, true, "FELINO");
+        var decodedSync = Assert.IsType<ActorSpecialKitSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(syncPkt)));
+        Assert.Equal(2, decodedSync.PoraoRelics!.Count);
+        Assert.Equal(777, decodedSync.PoraoRelics[1].GlitchSeed);
+        Assert.True(decodedSync.PoraoGeneratorActive);
+        Assert.Equal("FELINO", decodedSync.PoraoActiveTransformations);
+
+        // 4. Loop 20 Hz: Gerador 30s (Toggle 0 Mana) + Fila FIFO de 15 itens + TMTRAINER glitchando novos itens
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
+        var inds = content.Individualities.Keys.Where(k => k != "ind_porao_lagrimas").Take(5).Append("ind_porao_lagrimas").ToArray();
+        var hero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "porao_hero_test",
+            Name = "IsaacTest",
+            Level = 50,
+            HighestLevelReached = 50
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 909UL));
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(0, 0, 0)));
+        foreach (var nodeId in new[]
+                 {
+                     "var_porao_lagrimas_v1_sk_1",
+                     "var_porao_lagrimas_v1_sk_2",
+                     "var_porao_lagrimas_v1_sk_3",
+                     "var_porao_lagrimas_v1_sk_4",
+                     "var_porao_lagrimas_v1_sk_5"
+                 })
+        {
+            loop.EnqueueIntent(hero.EntityId, new AllocateTreeNodeIntentPacket(nodeId));
+            loop.StepSingleTick();
+        }
+        hero.Hp = hero.MaxHp;
+        hero.PrimaryResource = hero.MaxPrimaryResource;
+
+        // Liga Toggle da Sala do Tesouro (0 Mana) e avança 30s (605 ticks) -> ganha 1º item!
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("porao_sala_tesouro", GridDirection.South, 0, null));
+        for (var t = 0; t < 605; t++) loop.StepSingleTick();
+        Assert.Single(hero.PoraoRelics);
+
+        // Preenche até 15 itens com TMTRAINER no slot 2 -> próximo item (16º) substitui o slot 0 (FIFO) e recebe GlitchSeed!
+        hero.PoraoRelics.Clear();
+        hero.PoraoFifoCursor = 0;
+        for (var i = 0; i < 15; i++)
+            hero.PoraoRelics.Add(new PoraoRelicSlotEntry($"relic_{(i + 1):D3}", 0));
+        hero.PoraoFifoCursor = 0;
+        var firstBefore = hero.PoraoRelics[0];
+        var secondBefore = hero.PoraoRelics[1];
+        var outbox = new List<OutboundEnvelope>();
+        var granted16 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
+        Assert.Equal(15, hero.PoraoRelics.Count);
+        Assert.Equal(granted16, hero.PoraoRelics[0]);
+        Assert.Equal(secondBefore, hero.PoraoRelics[1]);
+        Assert.True(granted16.GlitchSeed != 0, "Com TMTRAINER ativo, novas reliquias devem nascer com GlitchSeed > 0!");
+        var granted17 = loop.GrantNextPoraoRelicFifo(hero, content, outbox);
+        Assert.Equal(granted17, hero.PoraoRelics[1]);
+
+        // 5. Ataque básico à distância (C Section + sinergias) acerta inimigo a 5 SQMs e feto espectral causa múltiplos golpes!
+        var mob = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "porao_mob_test",
+            Name = "Alvo Porao",
+            Level = 10,
+            IsMonster = true,
+            Hp = 5000,
+            MaxHp = 5000,
+            BaseAttackPower = 50,
+            HomeSpawn = new TileCoord(5, 0, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mob, new TileCoord(5, 0, 0)));
+        hero.PoraoRelics[0] = new PoraoRelicSlotEntry("relic_002", 0); // C Section!
+        hero.PoraoRelics[1] = new PoraoRelicSlotEntry("relic_001", 0); // Brimstone!
+        hero.PoraoRelics[2] = new PoraoRelicSlotEntry("relic_003", 0); // TMTRAINER!
+        hero.AutoAttackRangeSqm = 6;
+        hero.LockedTargetEntityId = mob.EntityId;
+        hero.NextAutoAttackTick = 0;
+        var mobHpBefore = mob.Hp;
+        for (var t = 0; t < 25; t++) loop.StepSingleTick();
+        Assert.True(mob.Hp < mobHpBefore, "Ataque basico passivo Lagrimas do Porao + C Section deve atingir inimigos a distancia (5 SQMs)!");
+
+        // 6. Manto Sagrado (Holy Mantle) bloqueia completamente 1 golpe inteiro!
+        var mantleAttacker = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "porao_mantle_mob",
+            Name = "Batedor Manto",
+            Level = 20,
+            IsMonster = true,
+            Hp = 5000,
+            MaxHp = 5000,
+            BaseAttackPower = 120,
+            AutoAttackRangeSqm = 1,
+            HomeSpawn = new TileCoord(1, 0, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mantleAttacker, new TileCoord(1, 0, 0)));
+        hero.HolyMantleShieldUp = true;
+        var heroHpBeforeHit = hero.Hp;
+        mantleAttacker.LockedTargetEntityId = hero.EntityId;
+        mantleAttacker.NextAutoAttackTick = 0;
+        loop.StepSingleTick();
+        Assert.Equal(heroHpBeforeHit, hero.Hp);
+        Assert.False(hero.HolyMantleShieldUp, "Manto Sagrado deve ter sido consumido ao anular o golpe.");
+
+        // 7. Dado D6 roleta o slot selecionado!
+        loop.EnqueueIntent(hero.EntityId, new SelectPoraoRelicSlotIntentPacket(4));
+        loop.StepSingleTick();
+        var beforeD6 = hero.PoraoRelics[4].RelicId;
+        hero.GlobalCooldownUntilTick = 0;
+        hero.ExhaustUntilTick.Clear();
+        hero.SkillCooldownUntilTick.Clear();
+        loop.EnqueueIntent(hero.EntityId, new UseSkillIntentPacket("porao_dado_d6", GridDirection.South, 0, null));
+        for (var t = 0; t < 4; t++) loop.StepSingleTick();
+        Assert.NotEqual(beforeD6, hero.PoraoRelics[4].RelicId);
+
+        // 8. Morte roleta TODAS as 15 relíquias mantendo a contagem de 15!
+        var snapshotBeforeDeath = hero.PoraoRelics.Select(r => r.RelicId).ToList();
+        loop.RerollAllPoraoRelicsOnDeath(hero, content, outbox);
+        Assert.Equal(15, hero.PoraoRelics.Count);
+        Assert.False(snapshotBeforeDeath.SequenceEqual(hero.PoraoRelics.Select(r => r.RelicId)), "Ao morrer, todas as 15 reliquias devem ser roletadas!");
+
+        // 9. Aba condicional PoraoRelics só existe quando porao_lagrimas_base está desbloqueada!
+        var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
+        winMgr.SyncSpecialKitTabs(false, false, hasPoraoRelicsSkill: false);
+        Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
+        winMgr.SyncSpecialKitTabs(false, false, hasPoraoRelicsSkill: true);
+        Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
     }
 }

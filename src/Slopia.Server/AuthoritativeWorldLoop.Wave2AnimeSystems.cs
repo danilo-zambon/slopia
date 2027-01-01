@@ -46,23 +46,55 @@ public sealed partial class LiveActorState
 {
     // Yuta Okkotsu: Grimório permanente de skills copiadas (sobrevive à morte e a logouts via SQLite v10!)
     public HashSet<string> CopiedSkillVault { get; } = new(StringComparer.Ordinal);
+    public List<string> CopiedSkillOrder { get; } = [];
     public string? ActiveMimicCopiedSkillId { get; set; }
     public ulong ActiveMimicCopiedSkillUntilTick { get; set; }
     public bool IsRikaToggleGuardian { get; set; }
     public string? RikaToggleSkillId { get; set; }
 
+    public bool AddCopiedSkill(string skillId)
+    {
+        if (string.IsNullOrWhiteSpace(skillId))
+            return false;
+        if (!CopiedSkillVault.Add(skillId))
+            return false;
+        CopiedSkillOrder.Add(skillId);
+        return true;
+    }
+
+    public List<string> GetOrderedCopiedSkillIds()
+    {
+        if (CopiedSkillVault.Count == 0)
+            return [];
+        var list = new List<string>(CopiedSkillVault.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in CopiedSkillOrder)
+        {
+            if (CopiedSkillVault.Contains(id) && seen.Add(id))
+                list.Add(id);
+        }
+        foreach (var id in CopiedSkillVault.OrderBy(s => s, StringComparer.Ordinal))
+        {
+            if (seen.Add(id))
+                list.Add(id);
+        }
+        return list;
+    }
+
     // Kurapika: Zetsu Forçado (Chain Jail) e Sentença Condicional (Judgment Chain)
     public ulong ZetsuSilencedUntilTick { get; set; }
     public ActiveJudgmentSentence? ActiveJudgmentSentence { get; set; }
 
-    // Megumi Fushiguro: Dez Sombras canônicas + Roda Dourada de Adaptação por elemento/skill
+    // Megumi Fushiguro: Dez Sombras canônicas + seletor da Skill 1 (-1 = Aleatório, 0..9 = sombra específica) + Roda Dourada
     public bool IsTenShadowSummon { get; set; }
     public bool IsTenShadowSingleSlot { get; set; }
     public List<TenShadowKind> TenShadowAbilities { get; } = [];
     public ulong NextTenShadowAbilityTick { get; set; }
     public int NextTenShadowRotationIndex { get; set; }
+    public sbyte SelectedTenShadowIndex { get; set; } = -1;
     public bool HasActiveAdaptationWheel { get; set; }
     public Dictionary<string, int> WheelAdaptationBySignature { get; } = new(StringComparer.Ordinal);
+    public string? LastSyncedSpecialKitSignature { get; set; }
 
     // Boneco de treino: timestamp do último golpe recebido para retorno em 10s
     public ulong LastDamagedAtTick { get; set; }
@@ -944,13 +976,13 @@ public sealed partial class AuthoritativeWorldLoop
 
             if (!string.IsNullOrWhiteSpace(foundSkillId) && content.Skills.TryGetValue(foundSkillId, out var cSk))
             {
-                actor.CopiedSkillVault.Add(foundSkillId);
+                actor.AddCopiedSkill(foundSkillId);
                 actor.ActiveMimicCopiedSkillId = foundSkillId;
                 actor.ActiveMimicCopiedSkillUntilTick = CurrentTick + SimClock.MsToTicks(30_000);
                 if (IsHumanPlayer(actor))
                 {
                     var cName = content.Glossary.Resolve(cSk.NameKey);
-                    outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"COPIADA: {cName}! (Salva permanentemente no Grimorio: {actor.CopiedSkillVault.Count} skill(s). Proximo uso dispara {cName}!)")));
+                    outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"COPIADA: {cName}! (Salva permanentemente no Grimorio: {actor.CopiedSkillVault.Count} skill(s). Disponivel na barra de Skills Copiadas Ctrl+1..0!)")));
                 }
             }
         }

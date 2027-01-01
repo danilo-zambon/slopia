@@ -674,6 +674,54 @@ public static class PacketCodec
                 break;
             }
 
+            case SelectTenShadowIntentPacket p:
+                WriteByte(w, unchecked((byte)p.ShadowIndex));
+                break;
+
+            case ActorSpecialKitSyncPacket p:
+            {
+                var cCount = Math.Min(128, p.CopiedSkillIds.Count);
+                WriteInt32(w, cCount);
+                for (var i = 0; i < cCount; i++)
+                    WriteString(w, p.CopiedSkillIds[i] ?? string.Empty);
+
+                WriteByte(w, unchecked((byte)p.SelectedTenShadowIndex));
+
+                var spCount = Math.Min(256, p.CapturedSpirits.Count);
+                WriteInt32(w, spCount);
+                for (var i = 0; i < spCount; i++)
+                {
+                    var sp = p.CapturedSpirits[i];
+                    WriteString(w, sp.SpiritId ?? string.Empty);
+                    WriteString(w, sp.DisplayName ?? string.Empty);
+                    WriteInt32(w, sp.Level);
+                    WriteUInt16(w, sp.OutfitId);
+                    WriteInt32(w, sp.CurrentHp);
+                    WriteInt32(w, sp.MaxHp);
+                    WriteByte(w, sp.IsDeployed ? (byte)1 : (byte)0);
+                    WriteInt32(w, sp.SkillCount);
+                }
+
+                var relics = p.PoraoRelics;
+                var rCount = relics is null ? 0 : Math.Min(32, relics.Count);
+                WriteInt32(w, rCount);
+                for (var i = 0; i < rCount; i++)
+                {
+                    WriteString(w, relics![i].RelicId ?? string.Empty);
+                    WriteInt32(w, relics[i].GlitchSeed);
+                }
+                WriteByte(w, unchecked((byte)p.SelectedPoraoSlotIndex));
+                WriteByte(w, unchecked((byte)p.PoraoNextReplaceSlotIndex));
+                WriteUInt32(w, p.NextPoraoRelicMs);
+                WriteByte(w, p.PoraoGeneratorActive ? (byte)1 : (byte)0);
+                WriteString(w, p.PoraoActiveTransformations ?? string.Empty);
+                break;
+            }
+
+            case SelectPoraoRelicSlotIntentPacket p:
+                WriteByte(w, unchecked((byte)p.SlotIndex));
+                break;
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -1367,6 +1415,64 @@ public static class PacketCodec
                 }
                 return new ActorActiveEffectsSyncPacket(list, stats);
             }
+
+            case PacketOpcode.SelectTenShadowIntent:
+                return new SelectTenShadowIntentPacket(unchecked((sbyte)r.ReadByte()));
+
+            case PacketOpcode.ActorSpecialKitSync:
+            {
+                var cCount = r.ReadInt32();
+                if (cCount < 0 || cCount > 128)
+                    throw new InvalidDataException($"Quantidade inválida de skills copiadas no HUD: {cCount}");
+                var copied = new List<string>(cCount);
+                for (var i = 0; i < cCount; i++)
+                    copied.Add(r.ReadString());
+
+                var selectedShadow = unchecked((sbyte)r.ReadByte());
+
+                var spCount = r.ReadInt32();
+                if (spCount < 0 || spCount > 256)
+                    throw new InvalidDataException($"Quantidade inválida de monstros capturados no HUD: {spCount}");
+                var spirits = new List<CapturedSpiritWireEntry>(spCount);
+                for (var i = 0; i < spCount; i++)
+                {
+                    spirits.Add(new CapturedSpiritWireEntry(
+                        r.ReadString(),
+                        r.ReadString(),
+                        r.ReadInt32(),
+                        r.ReadUInt16(),
+                        r.ReadInt32(),
+                        r.ReadInt32(),
+                        r.ReadByte() != 0,
+                        r.ReadInt32()));
+                }
+
+                var rCount = r.ReadInt32();
+                if (rCount < 0 || rCount > 32)
+                    throw new InvalidDataException($"Quantidade inválida de relíquias do Porão no HUD: {rCount}");
+                var relics = new List<PoraoRelicWireEntry>(rCount);
+                for (var i = 0; i < rCount; i++)
+                    relics.Add(new PoraoRelicWireEntry(r.ReadString(), r.ReadInt32()));
+
+                var selRelicSlot = unchecked((sbyte)r.ReadByte());
+                var nextReplaceSlot = unchecked((sbyte)r.ReadByte());
+                var nextGenMs = r.ReadUInt32();
+                var genActive = r.ReadByte() != 0;
+                var transStr = r.ReadString();
+                return new ActorSpecialKitSyncPacket(
+                    copied,
+                    selectedShadow,
+                    spirits,
+                    relics,
+                    selRelicSlot,
+                    nextReplaceSlot,
+                    nextGenMs,
+                    genActive,
+                    string.IsNullOrEmpty(transStr) ? null : transStr);
+            }
+
+            case PacketOpcode.SelectPoraoRelicSlotIntent:
+                return new SelectPoraoRelicSlotIntentPacket(unchecked((sbyte)r.ReadByte()));
 
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");

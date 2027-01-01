@@ -72,7 +72,10 @@ public enum PacketOpcode : byte
     ActorAuraAndChannelSync = 0xA3,
     CinematicImpactEvent = 0xA4,
     TargetLockSync = 0xA5,
-    ActorActiveEffectsSync = 0xA6
+    ActorActiveEffectsSync = 0xA6,
+    SelectTenShadowIntent = 0xA7,
+    ActorSpecialKitSync = 0xA8,
+    SelectPoraoRelicSlotIntent = 0xA9
 }
 
 public interface IWirePacket
@@ -787,4 +790,49 @@ public sealed record ActorActiveEffectsSyncPacket(
     IReadOnlyList<LiveStatSnapshotWireEntry>? LiveStats = null) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.ActorActiveEffectsSync;
+}
+
+/// <summary>
+/// Intenção do jogador para selecionar qual das 10 Sombras será invocada pela skill "Invocar Sombra" do Megumi
+/// (-1 = Aleatório, 0..9 = TenShadowKind específico). Afeta exclusivamente essa skill.
+/// </summary>
+public sealed record SelectTenShadowIntentPacket(sbyte ShadowIndex) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SelectTenShadowIntent;
+}
+
+public sealed record CapturedSpiritWireEntry(
+    string SpiritId,
+    string DisplayName,
+    int Level,
+    ushort OutfitId,
+    int CurrentHp,
+    int MaxHp,
+    bool IsDeployed,
+    int SkillCount);
+
+public sealed record PoraoRelicWireEntry(string RelicId, int GlitchSeed);
+
+public sealed record SelectPoraoRelicSlotIntentPacket(sbyte SlotIndex) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.SelectPoraoRelicSlotIntent;
+}
+
+/// <summary>
+/// Sincronização autoritativa dos subsistemas especiais de kit no HUD:
+/// skills copiadas (barra Ctrl+1..0 do Yuta), sombra selecionada (aba 10 Sombras do Megumi),
+/// monstros capturados no Acervo (aba Maldições do Geto) e relíquias imaginárias do Porão (15 slots FIFO).
+/// </summary>
+public sealed record ActorSpecialKitSyncPacket(
+    IReadOnlyList<string> CopiedSkillIds,
+    sbyte SelectedTenShadowIndex,
+    IReadOnlyList<CapturedSpiritWireEntry> CapturedSpirits,
+    IReadOnlyList<PoraoRelicWireEntry>? PoraoRelics = null,
+    sbyte SelectedPoraoSlotIndex = -1,
+    sbyte PoraoNextReplaceSlotIndex = 0,
+    uint NextPoraoRelicMs = 0,
+    bool PoraoGeneratorActive = false,
+    string? PoraoActiveTransformations = null) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ActorSpecialKitSync;
 }

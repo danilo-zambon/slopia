@@ -509,8 +509,17 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             foreach (var csid in chosen.CopiedSkillIds)
             {
                 if (!string.IsNullOrWhiteSpace(csid))
-                    actor.CopiedSkillVault.Add(csid);
+                    actor.AddCopiedSkill(csid);
             }
+        }
+        if (chosen.PoraoRelics is { Count: > 0 })
+        {
+            foreach (var pr in chosen.PoraoRelics.Take(LiveActorState.MaxPoraoRelics))
+            {
+                if (!string.IsNullOrWhiteSpace(pr.RelicId))
+                    actor.PoraoRelics.Add(pr);
+            }
+            actor.PoraoFifoCursor = actor.PoraoRelics.Count % LiveActorState.MaxPoraoRelics;
         }
 
         if (_accountStore is not null)

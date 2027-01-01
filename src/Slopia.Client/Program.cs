@@ -69,12 +69,9 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly NpcShopModalController _npcShopModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private readonly TibiaSidebarWindowManager _sidebarWindows = new();
-    private const int MinimapSquareSize = SidebarWidth - 16; // 388x388 (100% quadrado ocupando toda a largura da sidebar!)
-    private const int SidebarInfoTopY = 6 + MinimapSquareSize + 4;
-    private const int SidebarInfoHeight = 144; // Área generosa para Nome, Nível, HP, MP, XP, Gold e Cap sem apertar!
-    private const int SidebarButtonsRow1Y = SidebarInfoTopY + SidebarInfoHeight + 6;
+    private const int SidebarButtonsRow1Y = 6;
     private const int SidebarButtonsRow2Y = SidebarButtonsRow1Y + 30;
-    private const int SidebarDockTopY = SidebarButtonsRow2Y + 30;
+    private const int SidebarDockTopY = SidebarButtonsRow2Y + 32;
     private SpriteBatch? _sb;
     private TibiaMiniFont? _font;
     private GpuSpriteCache? _sprites;
@@ -376,7 +373,11 @@ public sealed class SlopiaRealtimeGame : Game
             else if (!_dragActive)
             {
                 var sideX = CurrentMapWidth;
-                if (mouse.X >= 0 && mouse.X < CurrentMapWidth && mouse.Y >= CurrentMapHeight && mouse.Y < CurrentMapHeight + HotbarHeight)
+                if (TryGetCopiedSkillSlotAt(mouse.Position) is { } hoveredCopiedSkill)
+                {
+                    hoveredOutsideSkill = hoveredCopiedSkill;
+                }
+                else if (mouse.X >= 0 && mouse.X < CurrentMapWidth && mouse.Y >= CurrentMapHeight && mouse.Y < CurrentMapHeight + HotbarHeight)
                 {
                     var slotW = (CurrentMapWidth - 16) / 8;
                     var slotIdx = (mouse.X - 8) / Math.Max(1, slotW);
@@ -572,23 +573,44 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 / NumPad1..8 quando não remapeado)
+        // 2. Barra de Skills Copiadas (Ctrl + 1..9 / Ctrl + 0, ou NumPad com Ctrl) — Yuta
+        var ctrlDown = kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
+        if (ctrlDown && _hud.CopiedSkillIds.Count > 0)
+        {
+            Keys[] copiedTopKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0];
+            Keys[] copiedPadKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8, Keys.NumPad9, Keys.NumPad0];
+            var maxBind = Math.Min(10, _hud.CopiedSkillIds.Count);
+            for (var ci = 0; ci < maxBind; ci++)
+            {
+                if (IsNewKeyPress(kb, copiedTopKeys[ci]) || IsNewKeyPress(kb, copiedPadKeys[ci]))
+                {
+                    var copiedPkt = _hud.TriggerSkillById(_hud.CopiedSkillIds[ci], preferCrosshairOnTileItems: false);
+                    if (copiedPkt is not null)
+                        _ = _net.SendAsync(copiedPkt);
+                }
+            }
+        }
+
+        // 2B. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 / NumPad1..8 quando não remapeado; ignoradas quando Ctrl está pressionado)
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
         Keys[] padKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8];
         var explicitlyBoundKeys = new HashSet<Keys>(_hud.Hotbar.Where(h => h.BoundKey != Keys.None).Select(h => h.BoundKey));
-        for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
+        if (!ctrlDown)
         {
-            var slot = _hud.Hotbar[i];
-            var primaryKey = slot.BoundKey != Keys.None ? slot.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
-            var isDefaultFn = primaryKey == TibiaClientHudState.GetDefaultHotbarKey(i);
-            var secondaryNumPressed = isDefaultFn &&
-                ((!explicitlyBoundKeys.Contains(numKeys[i]) && IsNewKeyPress(kb, numKeys[i])) ||
-                 (!explicitlyBoundKeys.Contains(padKeys[i]) && IsNewKeyPress(kb, padKeys[i])));
-            if ((primaryKey != Keys.None && IsNewKeyPress(kb, primaryKey)) || secondaryNumPressed)
+            for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
             {
-                var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
-                if (hotPkt is not null)
-                    _ = _net.SendAsync(hotPkt);
+                var slot = _hud.Hotbar[i];
+                var primaryKey = slot.BoundKey != Keys.None ? slot.BoundKey : TibiaClientHudState.GetDefaultHotbarKey(i);
+                var isDefaultFn = primaryKey == TibiaClientHudState.GetDefaultHotbarKey(i);
+                var secondaryNumPressed = isDefaultFn &&
+                    ((!explicitlyBoundKeys.Contains(numKeys[i]) && IsNewKeyPress(kb, numKeys[i])) ||
+                     (!explicitlyBoundKeys.Contains(padKeys[i]) && IsNewKeyPress(kb, padKeys[i])));
+                if ((primaryKey != Keys.None && IsNewKeyPress(kb, primaryKey)) || secondaryNumPressed)
+                {
+                    var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
+                    if (hotPkt is not null)
+                        _ = _net.SendAsync(hotPkt);
+                }
             }
         }
 
@@ -682,11 +704,22 @@ public sealed class SlopiaRealtimeGame : Game
         if (!leftClick && !rightClick)
             return;
 
-        // 4A. Clique no Mapa (ignora cliques sobre os quadradinhos de Buffs/Passivas no canto superior esquerdo)
+        // 4A. Clique no Mapa (ignora cliques sobre Buffs/Passivas ou sobre a barra central de Skills Copiadas)
         if (self is not null && mouse.X >= 0 && mouse.X < mapW && mouse.Y >= 0 && mouse.Y < mapH)
         {
             if (TryGetHoveredActiveEffect(mouse.Position) is not null)
                 return;
+
+            if (TryGetCopiedSkillSlotAt(mouse.Position) is { } clickedCopiedSkill)
+            {
+                if (leftClick)
+                {
+                    var copiedPkt = _hud.TriggerSkillById(clickedCopiedSkill, preferCrosshairOnTileItems: true);
+                    if (copiedPkt is not null)
+                        _ = _net.SendAsync(copiedPkt);
+                }
+                return;
+            }
 
             var clickedTile = ScreenToWorldTile(mouse.X, mouse.Y, self, viewColsF, viewRowsF);
 
@@ -895,6 +928,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             DrawWorldViewport(_sb, _font, _sprites);
             DrawTopLeftActiveEffectsBar(_sb, _font, _sprites);
+            DrawCopiedSkillsBar(_sb, _font, _sprites);
             DrawHotbarStrip(_sb, _font, _sprites);
             DrawChatAndServerLogConsole(_sb, _font, _sprites);
             DrawTibiaRightSidebar(_sb, _font, _sprites);
@@ -914,10 +948,17 @@ public sealed class SlopiaRealtimeGame : Game
             if (_hud.ActiveNpcShop is not null)
                 _npcShopModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
 
+            var hoveredPorao = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
+                ? _sidebarWindows.GetHoveredPoraoRelic(Mouse.GetState().Position, _hud, SidebarDockTopY)
+                : null;
             var hoveredBuff = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
                 ? TryGetHoveredActiveEffect(Mouse.GetState().Position)
                 : null;
-            if (hoveredBuff is not null)
+            if (hoveredPorao is { } hPorao)
+            {
+                DrawHoveredPoraoRelicTooltip(_sb, _font, _sprites, hPorao.Entry, hPorao.SlotIndex, Mouse.GetState().Position);
+            }
+            else if (hoveredBuff is not null)
             {
                 DrawHoveredActiveEffectTooltip(_sb, _font, _sprites, hoveredBuff, Mouse.GetState().Position);
             }
@@ -939,6 +980,85 @@ public sealed class SlopiaRealtimeGame : Game
         _sb.End();
 
         base.Draw(gameTime);
+    }
+
+    private void DrawHoveredPoraoRelicTooltip(
+        SpriteBatch sb,
+        TibiaMiniFont font,
+        GpuSpriteCache sprites,
+        PoraoRelicWireEntry entry,
+        int slotIndex,
+        Point mousePos)
+    {
+        if (!_hud.Content.PoraoRelics.TryGetValue(entry.RelicId, out var def))
+            return;
+
+        var name = _hud.Content.Glossary.Resolve(def.NameKey);
+        var desc = _hud.Content.Glossary.Resolve(def.DescriptionKey);
+        var stars = new string('*', Math.Clamp(def.Quality, 1, 4));
+        var qualLabel = $"Qualidade {def.Quality}/4 [{stars}] | Slot #{slotIndex + 1}/15";
+        var glitchLine = entry.GlitchSeed != 0
+            ? "CORROMPIDO (TMTRAINER): gera mutacoes caoticas extras!"
+            : null;
+        var nextLine = _hud.PoraoRelics.Count >= 15 && _hud.PoraoNextReplaceSlotIndex == slotIndex
+            ? "Proximo item a ser substituido na fila FIFO (30s)."
+            : "Clique para selecionar como alvo do Dado D6.";
+
+        var maxChars = 40;
+        var descLines = WrapSimpleTooltipLines(desc, maxChars);
+        var lines = new List<(string Text, Color Col)>
+        {
+            (entry.GlitchSeed != 0 ? $"{name} [GLITCH]" : name, entry.GlitchSeed != 0 ? new Color(0, 255, 190) : TibiaUiTheme.TextGold),
+            (qualLabel, new Color(175, 210, 255))
+        };
+        if (glitchLine is not null)
+            lines.Add((glitchLine, new Color(255, 120, 235)));
+        foreach (var dl in descLines)
+            lines.Add((dl, Color.White));
+        lines.Add((nextLine, new Color(250, 195, 110)));
+
+        var (_, drawH, stepX, lineH, _) = TibiaMiniFont.GetEffectiveMetrics(scale: 1);
+        var maxW = 0;
+        foreach (var (t, _) in lines)
+            maxW = Math.Max(maxW, t.Length * stepX);
+        var boxW = Math.Min(360, maxW + 20);
+        var boxH = (lines.Count * (lineH + 2)) + 14;
+        var bx = Math.Clamp(mousePos.X - boxW - 14, 8, Math.Max(8, ViewportW - boxW - 8));
+        var by = Math.Clamp(mousePos.Y - 12, 8, Math.Max(8, ViewportH - boxH - 8));
+        var rect = new Rectangle(bx, by, boxW, boxH);
+
+        TibiaUiTheme.DrawRaisedPanel(sb, sprites, rect, new Color(22, 24, 32));
+        TibiaUiTheme.DrawInnerOutline(sb, sprites, rect, entry.GlitchSeed != 0 ? new Color(0, 255, 190) : TibiaUiTheme.TextGold);
+        var y = rect.Y + 7;
+        foreach (var (t, col) in lines)
+        {
+            font.DrawOutlined(sb, t, rect.X + 10, y, col, scale: 1);
+            y += lineH + 2;
+        }
+    }
+
+    private static List<string> WrapSimpleTooltipLines(string text, int maxChars)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(text))
+            return result;
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var cur = string.Empty;
+        foreach (var w in words)
+        {
+            if (cur.Length == 0)
+                cur = w;
+            else if (cur.Length + 1 + w.Length <= maxChars)
+                cur += " " + w;
+            else
+            {
+                result.Add(cur);
+                cur = w;
+            }
+        }
+        if (cur.Length > 0)
+            result.Add(cur);
+        return result;
     }
 
     private static Rectangle GetSkillTreeBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow1Y, (SidebarWidth - 22) / 2, 26);
@@ -2128,6 +2248,95 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, $"x{_dragQuantity}", gx + 16, gy + 22, new Color(255, 234, 150), scale: 1);
     }
 
+    private (Rectangle FrameRect, List<(Rectangle SlotRect, string SkillId, string ShortcutLabel)> Slots) ComputeCopiedSkillsBarLayout()
+    {
+        var count = _hud.CopiedSkillIds.Count;
+        if (count == 0)
+            return (Rectangle.Empty, []);
+
+        const int cellSize = 44;
+        const int gap = 4;
+        const int pad = 5;
+        var mapW = CurrentMapWidth;
+        var mapH = CurrentMapHeight;
+        var maxPerRow = Math.Max(1, (mapW - 24) / (cellSize + gap));
+        var visibleCount = Math.Min(count, maxPerRow);
+        var contentW = (visibleCount * cellSize) + (Math.Max(0, visibleCount - 1) * gap);
+        var frameW = contentW + (pad * 2);
+        var frameH = cellSize + (pad * 2);
+        var frameX = Math.Max(8, (mapW - frameW) / 2);
+        var frameY = Math.Max(8, mapH - frameH - 6);
+        var frame = new Rectangle(frameX, frameY, frameW, frameH);
+
+        var slots = new List<(Rectangle, string, string)>(visibleCount);
+        for (var i = 0; i < visibleCount; i++)
+        {
+            var sx = frameX + pad + (i * (cellSize + gap));
+            var sy = frameY + pad;
+            var shortcut = i < 9 ? $"C+{i + 1}" : i == 9 ? "C+0" : string.Empty;
+            slots.Add((new Rectangle(sx, sy, cellSize, cellSize), _hud.CopiedSkillIds[i], shortcut));
+        }
+        return (frame, slots);
+    }
+
+    private string? TryGetCopiedSkillSlotAt(Point p)
+    {
+        var (frame, slots) = ComputeCopiedSkillsBarLayout();
+        if (frame.IsEmpty || !frame.Contains(p))
+            return null;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if (slots[i].SlotRect.Contains(p))
+                return slots[i].SkillId;
+        }
+        return null;
+    }
+
+    private void DrawCopiedSkillsBar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
+    {
+        var (frame, slots) = ComputeCopiedSkillsBarLayout();
+        if (frame.IsEmpty || slots.Count == 0)
+            return;
+
+        var mousePos = Mouse.GetState().Position;
+        var gcdRem = Math.Max(0.0, _hud.GlobalCooldownUntilSec - _nowSec);
+
+        // Moldura compacta centralizada logo acima da Hotbar
+        sb.Draw(sprites.WhitePixel, frame, new Color(18, 20, 28, 215));
+        TibiaUiTheme.DrawInnerOutline(sb, sprites, frame, new Color(165, 110, 235));
+
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var (slotRect, skillId, shortcut) = slots[i];
+            if (!_hud.Content.Skills.TryGetValue(skillId, out var sk))
+                continue;
+
+            var cdRem = Math.Max(0.0, _hud.SkillCooldownUntilSec.GetValueOrDefault(sk.Id) - _nowSec);
+            var exRem = Math.Max(0.0, _hud.ExhaustUntilSec.GetValueOrDefault(sk.ExhaustGroupId) - _nowSec);
+            var waitSec = Math.Max(gcdRem, Math.Max(cdRem, exRem));
+            var armed = _hud.ArmedCrosshairSkillId == sk.Id;
+            var hovered = slotRect.Contains(mousePos);
+
+            Color borderCol = armed
+                ? new Color(64, 235, 255)
+                : waitSec > 0.05
+                    ? new Color(185, 70, 70)
+                    : hovered
+                        ? TibiaUiTheme.TextGold
+                        : new Color(185, 120, 255);
+
+            TibiaUiTheme.DrawSlot(sb, sprites, slotRect, hovered: hovered, highlightBorder: borderCol);
+            var (vfxSheet, vfxSrc0, _, _, _) = sprites.GetSkillVisualSheetAndFrame0(sk.Visual);
+            sb.Draw(vfxSheet, new Rectangle(slotRect.X + 4, slotRect.Y + 4, slotRect.Width - 8, slotRect.Height - 8), vfxSrc0, waitSec > 0.05 ? new Color(135, 135, 145) : Color.White);
+
+            if (!string.IsNullOrEmpty(shortcut))
+                font.DrawOutlined(sb, shortcut, slotRect.X + 3, slotRect.Y + 2, new Color(255, 224, 140), scale: 1);
+
+            if (waitSec > 0.05)
+                font.DrawOutlined(sb, $"{waitSec:F1}", slotRect.X + 4, slotRect.Bottom - 15, new Color(255, 120, 120), scale: 1);
+        }
+    }
+
     private void DrawHotbarStrip(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         var mapW = CurrentMapWidth;
@@ -2255,60 +2464,21 @@ public sealed class SlopiaRealtimeGame : Game
     private void DrawTibiaRightSidebar(SpriteBatch sb, TibiaMiniFont font, GpuSpriteCache sprites)
     {
         var sideX = CurrentMapWidth;
-        var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
         var curMouse = Mouse.GetState();
 
         // Fundo da barra lateral direita inteira
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, ViewportH));
 
-        // 4. Janelas encaixadas estilo Tibia (Equipamentos -> Atributos -> Inventário; Battle removida visualmente!)
-        // Desenhadas ANTES do cabeçalho fixo para que, ao rolar a pilha, janelas passando por cima fiquem limpas sob o cabeçalho!
+        // Janelas encaixadas estilo Tibia (Mapa -> Status -> Equipamentos -> Atributos -> Inventário + abas especiais condicionais)
+        // Desenhadas ANTES do cabeçalho compacto para que, ao rolar a pilha, janelas passando por cima fiquem limpas sob o cabeçalho!
         _sidebarWindows.DrawDockedWindows(
             sb, font, sprites, _hud, curMouse, sideX, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH,
             highlightInventoryDropTarget: _dragActive && _dragKind == DragSourceKind.GroundItem,
             draggedBackpackSlotIndex: _dragActive && _dragKind == DragSourceKind.InventoryItem ? _dragInventorySlotIndex : -1);
 
-        // Cabeçalho fixo (recobre qualquer sobra de scroll das janelas encaixadas abaixo)
+        // Cabeçalho compacto fixo no topo da barra lateral (botões SKILLS [K], ATRIB [P] e AUTOMATICO [O])
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, SidebarDockTopY - 2));
 
-        // 1. MINIMAPA QUADRADO GRANDE (PRIMEIRO elemento no topo, 388x388 ocupando toda a largura horizontal!)
-        DrawMinimap(sb, sprites, self, sideX + 8, 6, MinimapSquareSize, MinimapSquareSize);
-
-        // 2. INFORMAÇÕES DO PERSONAGEM EMBAIXO DO MINIMAPA (área ampliada de 144px, sem apertar textos/barras!)
-        var infoRect = new Rectangle(sideX + 8, SidebarInfoTopY, MinimapSquareSize, SidebarInfoHeight);
-        TibiaUiTheme.DrawSunkenBox(sb, sprites, infoRect, new Color(30, 32, 38));
-
-        var heroName = self?.RawNameOrKey ?? "Heroi";
-        if (heroName.Length > 15) heroName = heroName[..15];
-        font.DrawOutlined(sb, heroName, infoRect.X + 10, infoRect.Y + 7, TibiaUiTheme.TextGold, scale: 2);
-        var lvlTxt = $"Lv.{_hud.SelfLevel}";
-        var lvlW = font.MeasureWidth(lvlTxt, 2);
-        font.DrawOutlined(sb, lvlTxt, infoRect.Right - lvlW - 10, infoRect.Y + 7, Color.White, scale: 2);
-
-        // Barras grandes de Vida (HP) e Mana (MP) com espaçamento confortável
-        var hp = self?.Hp ?? 0;
-        var maxHp = Math.Max(1, self?.MaxHp ?? 1);
-        var mp = _hud.SelfResource;
-        var maxMp = Math.Max(1, _hud.SelfMaxResource);
-        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 8, infoRect.Y + 34, infoRect.Width - 16, 24), (float)hp / maxHp, isHp: true, $"HP: {hp} / {maxHp}");
-        TibiaUiTheme.DrawVitalBar(sb, font, sprites, new Rectangle(infoRect.X + 8, infoRect.Y + 62, infoRect.Width - 16, 24), (float)mp / maxMp, isHp: false, $"MP: {mp} / {maxMp}");
-
-        // Barra de XP + linhas folgadas de XP, Andar Z, Ouro e Cap
-        var xpPct = _hud.SelfNextXp > 0 ? Math.Clamp((float)_hud.SelfXp / _hud.SelfNextXp, 0f, 1f) : 0f;
-        var xpBarRect = new Rectangle(infoRect.X + 8, infoRect.Y + 91, infoRect.Width - 16, 6);
-        sb.Draw(sprites.WhitePixel, xpBarRect, new Color(16, 18, 22));
-        sb.Draw(sprites.WhitePixel, new Rectangle(xpBarRect.X + 1, xpBarRect.Y + 1, (int)((xpBarRect.Width - 2) * xpPct), 4), new Color(110, 225, 130));
-
-        var freeCap = Math.Max(0, _hud.MaxCapacityOz - _hud.CurrentWeightOz);
-        font.DrawOutlined(sb, $"XP: {_hud.SelfXp} / {_hud.SelfNextXp}", infoRect.X + 10, infoRect.Y + 103, new Color(155, 235, 165), scale: 1);
-        var zTxt = $"Andar Z: {self?.LogicalPos.Z ?? 0}";
-        font.DrawOutlined(sb, zTxt, infoRect.Right - font.MeasureWidth(zTxt, 1) - 10, infoRect.Y + 103, new Color(195, 210, 230), scale: 1);
-        font.DrawOutlined(sb, $"Ouro: {_hud.Gold}g", infoRect.X + 10, infoRect.Y + 122, new Color(250, 220, 105), scale: 1);
-        var capTxt = $"Cap: {freeCap} / {_hud.MaxCapacityOz} oz";
-        font.DrawOutlined(sb, capTxt, infoRect.Right - font.MeasureWidth(capTxt, 1) - 10, infoRect.Y + 122, freeCap < 30 ? new Color(255, 110, 110) : new Color(175, 220, 250), scale: 1);
-
-        // 3. BOTÕES ABAIXO DAS INFORMAÇÕES: Linha 1 (SKILLS [K] | ATRIB [P]), Linha 2 (AUTOMATICO [O])
-        // Novas janelas são criadas via BOTÃO DIREITO na área das abas (sem botões "+ EQUIP/+ ATRIB/+ INV")!
         var availTreePts = _hud.TreeState is { } ts ? Math.Max(0, ts.MaxSkillPoints - ts.SpentPoints) : 0;
         var availAttrPts = _hud.AttributesState is { } ats ? Math.Max(0, ats.MaxAttributePoints - ats.SpentPoints) : 0;
 
@@ -2333,54 +2503,6 @@ public sealed class SlopiaRealtimeGame : Game
             textColor: activeAutoCount > 0 ? new Color(175, 250, 185) : TibiaUiTheme.TextGold);
 
         sb.Draw(sprites.WhitePixel, new Rectangle(sideX + 4, SidebarDockTopY - 3, SidebarWidth - 8, 1), TibiaUiTheme.BevelShadow);
-    }
-
-    private void DrawMinimap(SpriteBatch sb, GpuSpriteCache sprites, ClientEntityView? self, int x, int y, int w, int h)
-    {
-        TibiaUiTheme.DrawSunkenBox(sb, sprites, new Rectangle(x, y, w, h), new Color(14, 14, 14));
-        if (self is null)
-            return;
-
-        const int cellPx = 4;
-        var halfCols = (w - 8) / (cellPx * 2);
-        var halfRows = (h - 8) / (cellPx * 2);
-        var center = self.LogicalPos;
-
-        for (var dy = -halfRows; dy <= halfRows; dy++)
-        {
-            for (var dx = -halfCols; dx <= halfCols; dx++)
-            {
-                var coord = new TileCoord(center.X + dx, center.Y + dy, center.Z);
-                if (!_hud.ExploredMinimap.TryGetValue(coord, out var t))
-                    continue;
-
-                var c = t switch
-                {
-                    TerrainTileKind.Grass => new Color(46, 125, 50),
-                    TerrainTileKind.TownStone or TerrainTileKind.Road => new Color(158, 158, 158),
-                    TerrainTileKind.Sand => new Color(212, 184, 106),
-                    TerrainTileKind.Water => new Color(30, 100, 200),
-                    TerrainTileKind.StoneWall => new Color(55, 45, 45),
-                    TerrainTileKind.WoodFloor => new Color(141, 110, 75),
-                    TerrainTileKind.DungeonFloor => new Color(95, 88, 82),
-                    TerrainTileKind.StairsDown or TerrainTileKind.StairsUp => new Color(255, 235, 59),
-                    TerrainTileKind.TeleportPortal => new Color(64, 228, 255),
-                    TerrainTileKind.MagicWall => new Color(80, 210, 255),
-                    TerrainTileKind.ShopCounter => new Color(192, 138, 76),
-                    TerrainTileKind.Lava => new Color(230, 81, 0),
-                    TerrainTileKind.TreeBlocked => new Color(27, 77, 32),
-                    _ => new Color(60, 60, 60)
-                };
-
-                var px = x + (w / 2) + (dx * cellPx);
-                var py = y + (h / 2) + (dy * cellPx);
-                sb.Draw(sprites.WhitePixel, new Rectangle(px, py, cellPx, cellPx), c);
-            }
-        }
-
-        // Cruz branca central indicando a posição do jogador
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + (w / 2) - 2, y + (h / 2), 5, 2), Color.White);
-        sb.Draw(sprites.WhitePixel, new Rectangle(x + (w / 2), y + (h / 2) - 2, 2, 5), Color.White);
     }
 
     private bool IsNewKeyPress(KeyboardState kb, Keys key) => kb.IsKeyDown(key) && !_prevKb.IsKeyDown(key);

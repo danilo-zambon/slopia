@@ -363,7 +363,8 @@ public sealed partial class AuthoritativeWorldLoop
                 Math.Max(actor.Level, actor.HighestLevelReached),
                 actor.FontSize,
                 actor.CapturedSpirits.ToList(),
-                actor.CopiedSkillVault.OrderBy(s => s, StringComparer.Ordinal).ToList());
+                actor.GetOrderedCopiedSkillIds(),
+                actor.PoraoRelics.ToList());
         }
     }
 
@@ -778,6 +779,26 @@ public sealed partial class AuthoritativeWorldLoop
                     HandleUpdateAutoCombatConfigIntent(actor, autoCfgUpd, outbox);
                     break;
 
+                case SelectTenShadowIntentPacket selShadow:
+                {
+                    var clamped = selShadow.ShadowIndex is >= 0 and < 10 ? selShadow.ShadowIndex : (sbyte)-1;
+                    actor.SelectedTenShadowIndex = clamped;
+                    if (IsHumanPlayer(actor))
+                    {
+                        var label = clamped < 0 ? "Aleatorio" : CanonicalTenShadows[clamped].DisplayName;
+                        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Dez Sombras (Invocar Sombra): selecionado [{label}].")));
+                    }
+                    break;
+                }
+
+                case SelectPoraoRelicSlotIntentPacket selPorao:
+                {
+                    actor.SelectedPoraoSlotIndex = selPorao.SlotIndex >= 0 && selPorao.SlotIndex < actor.PoraoRelics.Count
+                        ? selPorao.SlotIndex
+                        : (sbyte)-1;
+                    break;
+                }
+
                 case InteractWorldTileIntentPacket interactTile:
                     HandleInteractWorldTileIntent(actor, interactTile, outbox);
                     break;
@@ -807,6 +828,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepPlayerChaseMovement(outbox);
         StepComposableRuntimeSystems(content, outbox);
         StepAnimeChoreographies(content, outbox);
+        StepPoraoRelicsAndFetuses(content, outbox);
         StepSyncPlayerActiveEffectsHud(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
         StepPendingBossTelegraphs(content, outbox);
@@ -1909,8 +1931,8 @@ public sealed partial class AuthoritativeWorldLoop
         if (TryDeactivateSustainedToggleIfActive(actor, skill, content, outbox))
             return;
 
-        // Skills internas de monstros jamais podem ser conjuradas por jogadores humanos
-        if (skill.Scope == SkillScope.Monster && IsHumanPlayer(actor))
+        // Skills internas de monstros só podem ser conjuradas por humanos se estiverem copiadas no Grimório (Yuta)
+        if (skill.Scope == SkillScope.Monster && IsHumanPlayer(actor) && !actor.CopiedSkillVault.Contains(skill.Id))
             return;
 
         // Kill-Switch operacional sem deploy: bloqueia imediatamente qualquer skill desativada em runtime!
@@ -1934,8 +1956,10 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        // Skills exclusivas de item só funcionam enquanto o item correspondente estiver equipado (sem limite simultâneo).
-        if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) && !actor.ActiveEquippedItemSkillIds.Contains(skill.Id))
+        // Skills exclusivas de item só funcionam enquanto o item correspondente estiver equipado (ou se copiadas no Grimório).
+        if (skill.Scope == SkillScope.Item && IsHumanPlayer(actor) &&
+            !actor.ActiveEquippedItemSkillIds.Contains(skill.Id) &&
+            !actor.CopiedSkillVault.Contains(skill.Id))
             return;
 
         // Skills de árvore exigem o nó correspondente alocado (ou override/empréstimo temporário ativo) quando o personagem possui árvore montada.
@@ -3608,6 +3632,10 @@ public sealed partial class AuthoritativeWorldLoop
             attacker.NextAutoAttackTick = CurrentTick + effectiveAutoTicks;
             NotifyTargetActionPerformed(attacker, WatchedTargetActionKind.Attack, _contentStore.Current, outbox);
 
+            // Individualidade do Porão (The Binding of Isaac): ataque básico transformado em lágrimas à distância com sinergias de 15 relíquias!
+            if (TryExecutePoraoTearBasicAttack(attacker, aBody, target, tBody, outbox))
+                continue;
+
             if (dist > 1)
             {
                 var boltSpec = new SkillVisualSpec(ProceduralVfxArchetype.PiercingLance, "#FFD54F", "#FF8F00", "#FFFFFF", 701, 4, 0.8f);
@@ -4155,6 +4183,9 @@ public sealed partial class AuthoritativeWorldLoop
         victim.Xp = newXp;
         // Desliga todas as skills toggle ativas antes de recalcular vida/mana máximas no respawn!
         DeactivateAllSustainedToggles(victim, contentOnDeath, outbox);
+
+        // Ao morrer, todas as relíquias do Porão são roletadas aleatoriamente (sem perder quantidade!)
+        RerollAllPoraoRelicsOnDeath(victim, contentOnDeath, outbox);
 
         victim.ForbidSelfHealFromVow = false;
         victim.ForbidSelfHealFromVowUntilTick = 0;

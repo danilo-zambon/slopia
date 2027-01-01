@@ -210,11 +210,9 @@ public sealed class SkillTreePassivesAutoUiTooltipAndDomainTests
         // Encontra na árvore montada do herói 1 nó OnDamageTaken e 1 nó OnKill + seus ancestrais para alocar!
         var tree = hero.AssembledTree!;
         var reflectNode = tree.NodesById.Values.First(n =>
-            !string.IsNullOrWhiteSpace(n.GrantedSkillId) &&
-            content.Skills[n.GrantedSkillId!].GetPrimaryTriggerKind() == SkillTriggerKind.OnDamageTaken);
+            string.Equals(n.GrantedSkillId, reflectSkill.Id, StringComparison.Ordinal));
         var onKillNode = tree.NodesById.Values.First(n =>
-            !string.IsNullOrWhiteSpace(n.GrantedSkillId) &&
-            content.Skills[n.GrantedSkillId!].GetPrimaryTriggerKind() == SkillTriggerKind.OnKill);
+            string.Equals(n.GrantedSkillId, onKillSkill.Id, StringComparison.Ordinal));
 
         void AllocateWithAncestors(string nodeId)
         {

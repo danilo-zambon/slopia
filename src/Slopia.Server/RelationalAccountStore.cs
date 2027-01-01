@@ -52,7 +52,8 @@ public sealed record CharacterRecord(
     int HighestLevelReached = 1,
     byte FontSize = 1,
     IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
-    IReadOnlyList<string>? CopiedSkillIds = null);
+    IReadOnlyList<string>? CopiedSkillIds = null,
+    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -89,7 +90,8 @@ public sealed record CharacterPersistenceSnapshot(
     int HighestLevelReached = 1,
     byte FontSize = 1,
     IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
-    IReadOnlyList<string>? CopiedSkillIds = null);
+    IReadOnlyList<string>? CopiedSkillIds = null,
+    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
@@ -98,7 +100,7 @@ public sealed record CharacterPersistenceSnapshot(
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 10;
+    private const int CurrentSchemaVersion = 11;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -461,6 +463,19 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             EnsureColumnExists(conn, tx, "characters", "copied_skills_json", "TEXT NOT NULL DEFAULT '[]'");
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
+            cmd.CommandText = "PRAGMA user_version = 10;";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 10;
+        }
+
+        if (version < 11)
+        {
+            // Migração v10 -> v11: persistência das até 15 Relíquias Imaginárias do Porão (The Binding of Isaac).
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "porao_relics_json", "TEXT NOT NULL DEFAULT '[]'");
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
             cmd.ExecuteNonQuery();
             tx.Commit();
@@ -654,7 +669,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
                    fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json,
-                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached, captured_spirits_json, copied_skills_json
+                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached, captured_spirits_json, copied_skills_json, porao_relics_json
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -680,6 +695,10 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             List<string> copiedSkills;
             try { copiedSkills = JsonSerializer.Deserialize<List<string>>(copiedRaw) ?? []; }
             catch { copiedSkills = []; }
+            var poraoRaw = r.IsDBNull(31) ? "[]" : r.GetString(31);
+            List<PoraoRelicSlotEntry> poraoRelics;
+            try { poraoRelics = JsonSerializer.Deserialize<List<PoraoRelicSlotEntry>>(poraoRaw) ?? []; }
+            catch { poraoRelics = []; }
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -710,7 +729,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 highestLvl,
                 fontSize,
                 captured,
-                copiedSkills));
+                copiedSkills,
+                poraoRelics));
         }
 
         return list;
@@ -1279,6 +1299,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     highest_level_reached = $highestLvl,
                     captured_spirits_json = $capturedSpirits,
                     copied_skills_json = $copiedSkills,
+                    porao_relics_json = $poraoRelics,
                     updated_at_utc = $now
                 WHERE character_id = $id;
                 """;
@@ -1307,6 +1328,7 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$highestLvl", Math.Max(snapshot.Level, snapshot.HighestLevelReached));
             cmd.Parameters.AddWithValue("$capturedSpirits", JsonSerializer.Serialize(snapshot.CapturedSpirits ?? []));
             cmd.Parameters.AddWithValue("$copiedSkills", JsonSerializer.Serialize(snapshot.CopiedSkillIds ?? []));
+            cmd.Parameters.AddWithValue("$poraoRelics", JsonSerializer.Serialize(snapshot.PoraoRelics ?? []));
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
             await cmd.ExecuteNonQueryAsync(ct);

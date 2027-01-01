@@ -1697,8 +1697,20 @@ public sealed partial class AuthoritativeWorldLoop
 
                 case ChoreographyStepKind.TenShadowsSummonSingle:
                 {
-                    var shadowIdx = actor.NextTenShadowRotationIndex % CanonicalTenShadows.Length;
-                    actor.NextTenShadowRotationIndex = (shadowIdx + 1) % CanonicalTenShadows.Length;
+                    // Se o jogador selecionou uma sombra específica na aba 10 Sombras (0..9), invoca exatamente ela;
+                    // caso esteja em modo Aleatório (-1), sorteia entre as 10 Sombras canônicas.
+                    int shadowIdx;
+                    if (actor.SelectedTenShadowIndex >= 0 && actor.SelectedTenShadowIndex < CanonicalTenShadows.Length)
+                    {
+                        shadowIdx = actor.SelectedTenShadowIndex;
+                    }
+                    else
+                    {
+                        shadowIdx = _rng.NextInt(0, CanonicalTenShadows.Length);
+                        if (CanonicalTenShadows.Length > 1 && shadowIdx == actor.NextTenShadowRotationIndex)
+                            shadowIdx = (shadowIdx + 1) % CanonicalTenShadows.Length;
+                        actor.NextTenShadowRotationIndex = shadowIdx;
+                    }
                     var chosen = (TenShadowKind)shadowIdx;
                     var spawnOrigin = targetTile.IsSameFloor(casterBody.Position) && casterBody.Position.ChebyshevDistance2D(targetTile) <= 6
                         ? targetTile : casterBody.Position;
@@ -1718,6 +1730,13 @@ public sealed partial class AuthoritativeWorldLoop
                         ? targetTile : casterBody.Position;
                     SpawnTenShadowsChimera(actor, spawnOrigin, Math.Max(30_000, step.DurationMs), outbox);
                     EmitCinematicVfx(skill.Id, step, spawnOrigin, spawnOrigin, actor.EntityId, 14, 0f, outbox);
+                    break;
+                }
+
+                case ChoreographyStepKind.PoraoRerollRelicD6:
+                {
+                    ExecutePoraoD6Reroll(actor, content, outbox);
+                    EmitCinematicVfx(skill.Id, step, casterBody.Position, casterBody.Position, actor.EntityId, 12, 0f, outbox);
                     break;
                 }
 
@@ -2224,6 +2243,10 @@ public sealed partial class AuthoritativeWorldLoop
             }
             return true;
         }
+
+        // 1A. Manto Sagrado & Psy Fly (Porão / The Binding of Isaac)
+        if (TryHandlePoraoDefenseHooks(attacker, defender, isDomainSureHit, outbox))
+            return true;
 
         // 1B. Decreto "Retorne!" (Zagred): reflete o golpe de volta no atacante e o repele!
         if (allowReflect && !isDomainSureHit && attacker.EntityId != defender.EntityId && CurrentTick < defender.ReflectiveWordBarrierUntilTick)

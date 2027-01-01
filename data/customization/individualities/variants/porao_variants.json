@@ -1,0 +1,355 @@
+﻿[{
+    "variantId":  "var_porao_lagrimas_v1",
+    "individualityId":  "ind_porao_lagrimas",
+    "nameKey":  "var.var_porao_lagrimas_v1.name",
+    "playstyleArchetype":  "RelicTearMarksman",
+    "playstyleSummaryKey":  "var.var_porao_lagrimas_v1.summary",
+    "evolutionArcKey":  "var.var_porao_lagrimas_v1.arc",
+    "isApproved":  true,
+    "signatureMarkers":  [
+                             "mk_tears",
+                             "mk_relics"
+                         ],
+    "nodes":  [
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sk_1",
+                      "nameKey":  "skill.porao_lagrimas_base.name",
+                      "descriptionKey":  "skill.porao_lagrimas_base.desc",
+                      "kind":  "Passive",
+                      "stage":  "Early",
+                      "tier":  1,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+
+                                        ],
+                      "grantedSkillId":  "porao_lagrimas_base",
+                      "targetModifierTag":  "skill:porao_lagrimas_base|primary_unlock",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_tears"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_upg_1",
+                      "nameKey":  "node.var_porao_lagrimas_v1_upg_1.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_upg_1.desc",
+                      "kind":  "Modifier",
+                      "stage":  "Early",
+                      "tier":  1,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_1"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_lagrimas_base|effect_porao_tear_power",
+                      "damageMultiplierBonus":  0.08,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_relics"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sub_1",
+                      "nameKey":  "node.var_porao_lagrimas_v1_sub_1.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_sub_1.desc",
+                      "kind":  "Passive",
+                      "stage":  "Early",
+                      "tier":  2,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_upg_1"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_lagrimas_base|subupgrade:var_porao_lagrimas_v1_upg_1|effect_crit_focus",
+                      "damageMultiplierBonus":  0.06,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sk_2",
+                      "nameKey":  "skill.porao_sala_tesouro.name",
+                      "descriptionKey":  "skill.porao_sala_tesouro.desc",
+                      "kind":  "Active",
+                      "stage":  "Early",
+                      "tier":  2,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_1"
+                                        ],
+                      "grantedSkillId":  "porao_sala_tesouro",
+                      "targetModifierTag":  "skill:porao_sala_tesouro|primary_unlock",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_relics"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_upg_2",
+                      "nameKey":  "node.var_porao_lagrimas_v1_upg_2.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_upg_2.desc",
+                      "kind":  "Modifier",
+                      "stage":  "Mid",
+                      "tier":  2,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_2"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_sala_tesouro|effect_porao_faster_gen",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sub_2",
+                      "nameKey":  "node.var_porao_lagrimas_v1_sub_2.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_sub_2.desc",
+                      "kind":  "Passive",
+                      "stage":  "Mid",
+                      "tier":  3,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_upg_2"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_sala_tesouro|subupgrade:var_porao_lagrimas_v1_upg_2|effect_porao_better_quality",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sk_3",
+                      "nameKey":  "skill.porao_manto_transformacoes.name",
+                      "descriptionKey":  "skill.porao_manto_transformacoes.desc",
+                      "kind":  "Passive",
+                      "stage":  "Mid",
+                      "tier":  3,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_2"
+                                        ],
+                      "grantedSkillId":  "porao_manto_transformacoes",
+                      "targetModifierTag":  "skill:porao_manto_transformacoes|primary_unlock",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_tears"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_upg_3",
+                      "nameKey":  "node.var_porao_lagrimas_v1_upg_3.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_upg_3.desc",
+                      "kind":  "Modifier",
+                      "stage":  "Mid",
+                      "tier":  3,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_3"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_manto_transformacoes|effect_shield_on_cast",
+                      "damageMultiplierBonus":  0.04,
+                      "cooldownReductionMs":  2000,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sub_3",
+                      "nameKey":  "node.var_porao_lagrimas_v1_sub_3.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_sub_3.desc",
+                      "kind":  "Passive",
+                      "stage":  "Late",
+                      "tier":  4,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_upg_3"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_manto_transformacoes|subupgrade:var_porao_lagrimas_v1_upg_3|effect_lifesteal",
+                      "damageMultiplierBonus":  0.05,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sk_4",
+                      "nameKey":  "skill.porao_familiares.name",
+                      "descriptionKey":  "skill.porao_familiares.desc",
+                      "kind":  "Passive",
+                      "stage":  "Mid",
+                      "tier":  4,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_3"
+                                        ],
+                      "grantedSkillId":  "porao_familiares",
+                      "targetModifierTag":  "skill:porao_familiares|primary_unlock",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_relics"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_upg_4",
+                      "nameKey":  "node.var_porao_lagrimas_v1_upg_4.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_upg_4.desc",
+                      "kind":  "Modifier",
+                      "stage":  "Late",
+                      "tier":  4,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_4"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_familiares|effect_aoe_amp",
+                      "damageMultiplierBonus":  0.06,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sub_4",
+                      "nameKey":  "node.var_porao_lagrimas_v1_sub_4.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_sub_4.desc",
+                      "kind":  "Passive",
+                      "stage":  "Late",
+                      "tier":  5,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_upg_4"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_familiares|subupgrade:var_porao_lagrimas_v1_upg_4|effect_speed_burst",
+                      "damageMultiplierBonus":  0.05,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sk_5",
+                      "nameKey":  "skill.porao_dado_d6.name",
+                      "descriptionKey":  "skill.porao_dado_d6.desc",
+                      "kind":  "Active",
+                      "stage":  "Late",
+                      "tier":  5,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_4"
+                                        ],
+                      "grantedSkillId":  "porao_dado_d6",
+                      "targetModifierTag":  "skill:porao_dado_d6|primary_unlock",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  0,
+                      "producedMarkers":  [
+                                              "mk_relics"
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_upg_5",
+                      "nameKey":  "node.var_porao_lagrimas_v1_upg_5.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_upg_5.desc",
+                      "kind":  "Modifier",
+                      "stage":  "Late",
+                      "tier":  5,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_sk_5"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_dado_d6|effect_cdr",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  5000,
+                      "producedMarkers":  [
+
+                                          ]
+                  },
+                  {
+                      "nodeId":  "var_porao_lagrimas_v1_sub_5",
+                      "nameKey":  "node.var_porao_lagrimas_v1_sub_5.name",
+                      "descriptionKey":  "node.var_porao_lagrimas_v1_sub_5.desc",
+                      "kind":  "Keystone",
+                      "stage":  "Late",
+                      "tier":  6,
+                      "requiredLevel":  1,
+                      "pointCost":  1,
+                      "parentNodeIds":  [
+                                            "var_porao_lagrimas_v1_upg_5"
+                                        ],
+                      "grantedSkillId":  null,
+                      "targetModifierTag":  "skill:porao_dado_d6|subupgrade:var_porao_lagrimas_v1_upg_5|effect_porao_d6_double_roll",
+                      "damageMultiplierBonus":  0,
+                      "cooldownReductionMs":  1000,
+                      "producedMarkers":  [
+
+                                          ]
+                  }
+              ],
+    "bridges":  [
+                    {
+                        "bridgeId":  "br_porao_tears_crit",
+                        "nameKey":  "node.var_porao_lagrimas_v1_sub_1.name",
+                        "descriptionKey":  "node.var_porao_lagrimas_v1_sub_1.desc",
+                        "anchorNodeId":  "var_porao_lagrimas_v1_sk_1",
+                        "requiredLeftMarkers":  [
+                                                    "mk_tears"
+                                                ],
+                        "requiredRightMarkers":  [
+                                                     "mk_impact"
+                                                 ],
+                        "emittedMarkers":  [
+                                               "mk_porao_tear_combo"
+                                           ],
+                        "internalCooldownMs":  1500,
+                        "maxChainDepth":  2,
+                        "comboBonusMultiplier":  1.20,
+                        "triggeredSkillId":  null
+                    },
+                    {
+                        "bridgeId":  "br_porao_relics_domain",
+                        "nameKey":  "node.var_porao_lagrimas_v1_sub_2.name",
+                        "descriptionKey":  "node.var_porao_lagrimas_v1_sub_2.desc",
+                        "anchorNodeId":  "var_porao_lagrimas_v1_sk_2",
+                        "requiredLeftMarkers":  [
+                                                    "mk_relics"
+                                                ],
+                        "requiredRightMarkers":  [
+                                                     "mk_spatial"
+                                                 ],
+                        "emittedMarkers":  [
+                                               "mk_porao_relic_combo"
+                                           ],
+                        "internalCooldownMs":  1500,
+                        "maxChainDepth":  2,
+                        "comboBonusMultiplier":  1.20,
+                        "triggeredSkillId":  null
+                    }
+                ]
+}]
