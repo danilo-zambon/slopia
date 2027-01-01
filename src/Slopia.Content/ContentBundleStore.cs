@@ -50,6 +50,7 @@ public sealed class ImmutableWorldContent
     public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
     public WorldGenV2CatalogDefinition WorldGenV2 { get; }
     public WorldGenV3RulesDefinition WorldGenV3 { get; }
+    public IReadOnlyList<DungeonRoomLayoutDefinition> DungeonRoomLayouts { get; }
     public AttributeScalingRulesDefinition AttributeRules { get; }
     public IReadOnlyDictionary<string, PoraoRelicDefinition> PoraoRelics { get; }
     public IReadOnlyList<PoraoRelicDefinition> PoraoRelicCatalog { get; }
@@ -94,7 +95,8 @@ public sealed class ImmutableWorldContent
         WorldGenV2CatalogDefinition? worldGenV2 = null,
         AttributeScalingRulesDefinition? attributeRules = null,
         IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null,
-        WorldGenV3RulesDefinition? worldGenV3 = null)
+        WorldGenV3RulesDefinition? worldGenV3 = null,
+        IReadOnlyList<DungeonRoomLayoutDefinition>? dungeonRoomLayouts = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -134,6 +136,7 @@ public sealed class ImmutableWorldContent
         CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
         WorldGenV2 = worldGenV2 ?? WorldGenV2CatalogDefinition.CreateDefault();
         WorldGenV3 = worldGenV3 ?? WorldGenV3RulesDefinition.CreateDefault();
+        DungeonRoomLayouts = dungeonRoomLayouts ?? [];
         AttributeRules = attributeRules ?? new AttributeScalingRulesDefinition();
         PoraoRelicCatalog = poraoRelics ?? [];
         PoraoRelics = PoraoRelicCatalog.ToDictionary(r => r.Id, StringComparer.Ordinal);
@@ -179,7 +182,8 @@ public sealed record PackedBundlePayload(
     WorldGenV2CatalogDefinition? WorldGenV2 = null,
     AttributeScalingRulesDefinition? AttributeRules = null,
     List<PoraoRelicDefinition>? PoraoRelics = null,
-    WorldGenV3RulesDefinition? WorldGenV3 = null);
+    WorldGenV3RulesDefinition? WorldGenV3 = null,
+    List<DungeonRoomLayoutDefinition>? DungeonRoomLayouts = null);
 
 public static class ContentBundleCompiler
 {
@@ -306,6 +310,8 @@ public static class ContentBundleCompiler
         var wg3Rules = File.Exists(wg3RulesPath)
             ? ReadJsonRequired<WorldGenV3RulesDefinition>(wg3RulesPath)
             : WorldGenV3RulesDefinition.CreateDefault();
+        var dungeonRoomLayouts = ReadOptionalJsonList<DungeonRoomLayoutDefinition>(
+            Path.Combine(dataRootDir, "world", "dungeon_room_layouts.json"));
 
         return new PackedBundlePayload(
             locale,
@@ -346,7 +352,8 @@ public static class ContentBundleCompiler
             worldGenV2,
             attributeRules,
             poraoRelics,
-            wg3Rules);
+            wg3Rules,
+            dungeonRoomLayouts);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -521,7 +528,8 @@ public static class ContentBundleCompiler
             payload.WorldGenV2,
             payload.AttributeRules,
             payload.PoraoRelics,
-            payload.WorldGenV3);
+            payload.WorldGenV3,
+            payload.DungeonRoomLayouts);
     }
 
     private static T ReadJsonRequired<T>(string path)

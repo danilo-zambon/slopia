@@ -1003,4 +1003,108 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         var avgMs = sw.Elapsed.TotalMilliseconds / 200.0;
         Assert.True(avgMs < 5.0, $"Com índice por andar Z, 200 ticks com {totalActors} atores devem rodar < 5 ms/tick (foi {avgMs:F2} ms/tick).");
     }
+
+    [Fact]
+    public void DungeonRoomLayoutsCatalog_Has85UniqueVariableSizeLayouts_All4DoorConnectable_AndUsedInDungeons()
+    {
+        var content = LoadRealContent();
+        var layouts = content.DungeonRoomLayouts;
+
+        // 1. Catálogo completo de 85 blueprints únicos e 15×15 exatos
+        Assert.True(layouts.Count >= 85, $"Esperava >= 85 tipos de sala em dungeon_room_layouts.json (achou {layouts.Count}).");
+
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenSignatures = new HashSet<string>(StringComparer.Ordinal);
+        var sizeCategories = new HashSet<string>(StringComparer.Ordinal);
+        var distinctDimensions = new HashSet<(int W, int H)>();
+
+        foreach (var layout in layouts)
+        {
+            Assert.True(seenIds.Add(layout.Id), $"ID de sala duplicado: {layout.Id}");
+            Assert.Equal(15, layout.AsciiRows.Count);
+            Assert.All(layout.AsciiRows, row => Assert.Equal(15, row.Length));
+
+            var sig = string.Join('\n', layout.AsciiRows);
+            Assert.True(seenSignatures.Add(sig), $"Layout ASCII duplicado encontrado em: {layout.Id}");
+
+            sizeCategories.Add(layout.SizeCategory);
+            distinctDimensions.Add((layout.InteriorWidth, layout.InteriorHeight));
+        }
+
+        // 2. Variedade real de tamanhos (Small 7×7..9×9, Narrow 15×5..7×15, Medium, Large 15×15 e Irregular!)
+        Assert.Contains("Small", sizeCategories);
+        Assert.Contains("Narrow", sizeCategories);
+        Assert.Contains("Medium", sizeCategories);
+        Assert.Contains("Large", sizeCategories);
+        Assert.Contains("Irregular", sizeCategories);
+        Assert.True(distinctDimensions.Count >= 10,
+            $"Salas devem possuir múltiplos tamanhos distintos (achou apenas {distinctDimensions.Count} combinações W×H).");
+
+        // 3. Estampa TODAS as 85 salas em WorldGrid3D com as 4 portas abertas e valida por BFS 2D que N/S/L/O se conectam + spawns livres!
+        var rng = new DeterministicRng(987654321UL);
+        (int Dx, int Dy)[] d4 = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+
+        foreach (var layout in layouts)
+        {
+            var grid = new WorldGrid3D();
+            var spawns = InfiniteTibiaRegionGenerator.StampDataDrivenDungeonRoom(
+                grid,
+                worldSeed: 123456UL,
+                rx: 0,
+                ry: 0,
+                z: -1,
+                BiomeKind.Desert,
+                TerrainTileKind.Lava,
+                layout,
+                openN: true,
+                openS: true,
+                openW: true,
+                openE: true,
+                trapsEnabled: true,
+                densityMult: 1.0,
+                rng);
+
+            Assert.True(spawns.Count >= 5, $"Sala '{layout.Id}' deve fornecer >= 5 spawns caminháveis (deu {spawns.Count}).");
+
+            var northDoor = new TileCoord(0, -7, -1);
+            var southDoor = new TileCoord(0, 7, -1);
+            var westDoor = new TileCoord(-7, 0, -1);
+            var eastDoor = new TileCoord(7, 0, -1);
+
+            Assert.True(grid.IsWalkableTerrain(northDoor), $"Porta Norte bloqueada em '{layout.Id}'.");
+            Assert.True(grid.IsWalkableTerrain(southDoor), $"Porta Sul bloqueada em '{layout.Id}'.");
+            Assert.True(grid.IsWalkableTerrain(westDoor), $"Porta Oeste bloqueada em '{layout.Id}'.");
+            Assert.True(grid.IsWalkableTerrain(eastDoor), $"Porta Leste bloqueada em '{layout.Id}'.");
+
+            var seen = new HashSet<TileCoord> { northDoor };
+            var q = new Queue<TileCoord>();
+            q.Enqueue(northDoor);
+            while (q.Count > 0)
+            {
+                var cur = q.Dequeue();
+                foreach (var (dx, dy) in d4)
+                {
+                    var nx = cur.X + dx;
+                    var ny = cur.Y + dy;
+                    if (nx < -7 || nx > 7 || ny < -7 || ny > 7) continue;
+                    var nxt = new TileCoord(nx, ny, -1);
+                    if (!grid.IsWalkableTerrain(nxt) || !seen.Add(nxt)) continue;
+                    q.Enqueue(nxt);
+                }
+            }
+
+            Assert.True(seen.Contains(southDoor) && seen.Contains(westDoor) && seen.Contains(eastDoor),
+                $"BFS local 15×15 falhou em conectar todas as 4 portas abertas na sala '{layout.Id}'!");
+        }
+
+        // 4. Dungeon endgame (6 andares) usa o baralho global de 85 salas + Big Rooms 2×1/1×2 sem repetir salas entre andares!
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+        world.EnableInfiniteWorldV3(GlobalWorldNoiseField.ParseOrHashSeed("dungeons-85-variable-sizes"));
+        var reg2 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(2, 0));
+        var endgameDng = reg2.Dungeons[1];
+
+        Assert.True(endgameDng.DistinctRoomLayoutCount >= 30,
+            $"Dungeon de 6 andares deve sortear >= 30 layouts distintos sem repetição do catálogo de 85+ salas (usou {endgameDng.DistinctRoomLayoutCount}).");
+    }
 }

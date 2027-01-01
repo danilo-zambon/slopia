@@ -1009,6 +1009,17 @@ public static class InfiniteTibiaRegionGenerator
         var totalFalseStairs = 0;
         var totalDeadEnds = 0;
 
+        // Baralho global da dungeon com TODOS os 85 blueprints de tamanho variável (sem repetir salas entre andares!)
+        var roomCatalog = content.DungeonRoomLayouts;
+        var deckSize = roomCatalog.Count > 0 ? roomCatalog.Count : 12;
+        var dungeonLayoutDeck = Enumerable.Range(0, deckSize).ToList();
+        for (var i = dungeonLayoutDeck.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (dungeonLayoutDeck[i], dungeonLayoutDeck[j]) = (dungeonLayoutDeck[j], dungeonLayoutDeck[i]);
+        }
+        var layoutDeckCursor = 0;
+
         var prevStairX = entX;
         var prevStairY = entY;
         var prevStairCol = startCol;
@@ -1035,6 +1046,9 @@ public static class InfiniteTibiaRegionGenerator
                     biome,
                     bSpec.LiquidTerrain,
                     rules,
+                    roomCatalog,
+                    dungeonLayoutDeck,
+                    ref layoutDeckCursor,
                     upCol: prevStairCol,
                     upRow: prevStairRow,
                     stairUpTile: new TileCoord(prevStairX, prevStairY, z),
@@ -1677,6 +1691,9 @@ public static class InfiniteTibiaRegionGenerator
         BiomeKind biome,
         TerrainTileKind biomeLiquid,
         WorldGenV3RulesDefinition rules,
+        IReadOnlyList<DungeonRoomLayoutDefinition> roomCatalog,
+        List<int> dungeonLayoutDeck,
+        ref int layoutDeckCursor,
         int upCol,
         int upRow,
         TileCoord stairUpTile,
@@ -1975,6 +1992,29 @@ public static class InfiniteTibiaRegionGenerator
             }
         }
 
+        // 8B. Seleciona 1 par adjacente conectado de salas normais de combate para fundir em uma BIG ROOM 2×1 (31×13) ou 1×2 (13×31) estilo Isaac!
+        (int C1, int R1, int C2, int R2)? mergedBigRoomEdge = null;
+        var mergedBigRoomCells = new HashSet<(int C, int R)>();
+        bool IsEligibleForBigRoom(int col, int row)
+        {
+            if (col == upCol && row == upRow) return false;
+            if (col == dCol && row == dRow) return false;
+            if (decoyStairCell.HasValue && decoyStairCell.Value.C == col && decoyStairCell.Value.R == row) return false;
+            if (subCryptSet.Contains((col, row))) return false;
+            if (vaultCells.Contains((col, row)) || ambushDeadEndCells.Contains((col, row))) return false;
+            return true;
+        }
+        var bigRoomCandidates = edges
+            .Where(e => IsEligibleForBigRoom(e.C1, e.R1) && IsEligibleForBigRoom(e.C2, e.R2))
+            .ToList();
+        if (bigRoomCandidates.Count > 0)
+        {
+            var pickedBig = bigRoomCandidates[rng.NextInt(0, bigRoomCandidates.Count)];
+            mergedBigRoomEdge = pickedBig;
+            mergedBigRoomCells.Add((pickedBig.C1, pickedBig.R1));
+            mergedBigRoomCells.Add((pickedBig.C2, pickedBig.R2));
+        }
+
         // 9. Esculpe corredores (3 SQMs de largura) + Patrulhas de Corredor + Armadilhas Sinalizadas!
         var corridorList = edges.ToList();
         for (var ei = 0; ei < corridorList.Count; ei++)
@@ -1985,6 +2025,10 @@ public static class InfiniteTibiaRegionGenerator
                 CarveCorridorRect(grid, worldSeed, cellX[c1], cellY[r1] - 1, cellX[c2], cellY[r1] + 1, z, biome, TerrainTileKind.DungeonFloor);
             else
                 CarveCorridorRect(grid, worldSeed, cellX[c1] - 1, cellY[r1], cellX[c1] + 1, cellY[r2], z, biome, TerrainTileKind.DungeonFloor);
+
+            // Aresta interna da Big Room 2×1 / 1×2 é absorvida pelo salão gigante (sem patrulha duplicada de corredor)
+            if (mergedBigRoomEdge is { } bigE && bigE.C1 == c1 && bigE.R1 == r1 && bigE.C2 == c2 && bigE.R2 == r2)
+                continue;
 
             // Patrulhas de corredor (3 a 5 inimigos por corredor — fim dos corredores vazios!)
             var midX = (cellX[c1] + cellX[c2]) / 2;
@@ -2023,23 +2067,34 @@ public static class InfiniteTibiaRegionGenerator
             }
         }
 
-        // 10. Baralho embaralhado dos 12 padrões de sala estilo The Binding of Isaac (zero salas repetitivas em sequência!)
-        var layoutDeck = Enumerable.Range(0, 12).ToList();
-        for (var i = layoutDeck.Count - 1; i > 0; i--)
+        // 10. Seleciona o próximo blueprint único do baralho global de 85 salas de tamanhos variados (sem repetir entre andares!)
+        int NextDeckLayoutIndex(ref int cursor)
         {
-            var j = rng.NextInt(0, i + 1);
-            (layoutDeck[i], layoutDeck[j]) = (layoutDeck[j], layoutDeck[i]);
-        }
-        var deckCursor = 0;
-        int NextIsaacPattern()
-        {
-            var p = layoutDeck[deckCursor % layoutDeck.Count];
-            deckCursor++;
+            if (dungeonLayoutDeck.Count == 0) return 0;
+            var p = dungeonLayoutDeck[cursor % dungeonLayoutDeck.Count];
+            cursor++;
             globalUsedLayouts.Add(p);
             return p;
         }
 
-        // 11. Esculpe cada uma das 16 câmaras com padrões diversificados estilo Isaac + alta densidade de inimigos!
+        // 10B. Esculpe a Big Room fundida 2×1 (31×13) ou 1×2 (13×31) se houver par elegível neste andar!
+        if (mergedBigRoomEdge is { } bigRoom)
+        {
+            var bigStyle = rng.NextInt(0, 4);
+            globalUsedLayouts.Add(200 + bigStyle);
+            var bigSpawns = CarveMergedDoubleDungeonRoom(
+                grid, worldSeed,
+                cellX[bigRoom.C1], cellY[bigRoom.R1],
+                cellX[bigRoom.C2], cellY[bigRoom.R2],
+                z, biome, liquidTerrain, bigStyle,
+                openN[bigRoom.C1, bigRoom.R1], openS[bigRoom.C1, bigRoom.R1], openW[bigRoom.C1, bigRoom.R1], openE[bigRoom.C1, bigRoom.R1],
+                openN[bigRoom.C2, bigRoom.R2], openS[bigRoom.C2, bigRoom.R2], openW[bigRoom.C2, bigRoom.R2], openE[bigRoom.C2, bigRoom.R2],
+                rules.DungeonTrapsEnabled, densityMult, rng);
+            if (bigSpawns.Count > 0)
+                combatHallPacks.Add(bigSpawns);
+        }
+
+        // 11. Esculpe cada uma das 16 câmaras com os 85 blueprints de tamanhos variados (7×7 até 15×15 + irregulares) + alta densidade!
         stairDownTile = new TileCoord(cellX[downCol], cellY[downRow] - 4, z);
         var subCryptLastCell = subCryptCells.Count > 0 ? subCryptCells[^1] : (-1, -1);
 
@@ -2047,6 +2102,9 @@ public static class InfiniteTibiaRegionGenerator
         {
             for (var c = 0; c < 4; c++)
             {
+                if (mergedBigRoomCells.Contains((c, r)))
+                    continue;
+
                 var rx = cellX[c];
                 var ry = cellY[r];
                 var oN = openN[c, r];
@@ -2091,7 +2149,7 @@ public static class InfiniteTibiaRegionGenerator
                 if (isSubCryptEnd)
                 {
                     // Final da Sub-Cripta Isolada: Baú Secreto + Mini-Boss Opcional (nos andares ímpares) ou Horda de Elite + Placa!
-                    globalUsedLayouts.Add(12);
+                    globalUsedLayouts.Add(100);
                     CarveCorridorRect(grid, worldSeed, rx - 6, ry - 6, rx + 6, ry + 6, z, biome, TerrainTileKind.DungeonFloor);
                     SetCityProp(grid, worldSeed, new TileCoord(rx - 5, ry - 5, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
                     SetCityProp(grid, worldSeed, new TileCoord(rx + 5, ry - 5, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
@@ -2115,8 +2173,8 @@ public static class InfiniteTibiaRegionGenerator
 
                 if (isVault)
                 {
-                    // Câmara de Tesouro Protegido Estilo Isaac (padrão 12: Pedestal + 8-10 Guardiões!)
-                    globalUsedLayouts.Add(12);
+                    // Câmara de Tesouro Protegido Estilo Isaac (Pedestal + 8-10 Guardiões!)
+                    globalUsedLayouts.Add(100);
                     CarveCorridorRect(grid, worldSeed, rx - 6, ry - 6, rx + 6, ry + 6, z, biome, TerrainTileKind.DungeonFloor);
                     SetCityFloor(grid, worldSeed, new TileCoord(rx - 3, ry - 2, z), TerrainTileKind.StoneWall, biome);
                     SetCityFloor(grid, worldSeed, new TileCoord(rx + 3, ry - 2, z), TerrainTileKind.StoneWall, biome);
@@ -2145,8 +2203,8 @@ public static class InfiniteTibiaRegionGenerator
 
                 if (isAmbushDeadEnd)
                 {
-                    // Câmara de Emboscada / Beco Sem Saída (padrão 13: alta densidade + armadilhas + placa de aviso!)
-                    globalUsedLayouts.Add(13);
+                    // Câmara de Emboscada / Beco Sem Saída (alta densidade + armadilhas + placa de aviso!)
+                    globalUsedLayouts.Add(101);
                     CarveCorridorRect(grid, worldSeed, rx - 6, ry - 6, rx + 6, ry + 6, z, biome, TerrainTileKind.DungeonFloor);
                     // Manchas de cinzas/terra morta no chão dando identidade visual de sala amaldiçoada!
                     for (var ay = -3; ay <= 3; ay++)
@@ -2244,11 +2302,22 @@ public static class InfiniteTibiaRegionGenerator
                     continue;
                 }
 
-                // Salas de Combate Principais & Sub-Cripta: 12 Padrões Diversificados Estilo The Binding of Isaac!
-                var patternId = NextIsaacPattern();
-                var roomSpawns = CarveIsaacStyledDungeonRoom(
-                    grid, worldSeed, rx, ry, z, biome, liquidTerrain, patternId,
-                    oN, oS, oW, oE, rules.DungeonTrapsEnabled, densityMult, rng);
+                // Salas de Combate Principais & Sub-Cripta: Catálogo data-driven de 85 blueprints de tamanhos variados (7×7 até 15×15)!
+                var layoutIdx = NextDeckLayoutIndex(ref layoutDeckCursor);
+                List<TileCoord> roomSpawns;
+                if (roomCatalog.Count > 0)
+                {
+                    roomSpawns = StampDataDrivenDungeonRoom(
+                        grid, worldSeed, rx, ry, z, biome, liquidTerrain,
+                        roomCatalog[layoutIdx % roomCatalog.Count],
+                        oN, oS, oW, oE, rules.DungeonTrapsEnabled, densityMult, rng);
+                }
+                else
+                {
+                    roomSpawns = CarveIsaacStyledDungeonRoom(
+                        grid, worldSeed, rx, ry, z, biome, liquidTerrain, layoutIdx,
+                        oN, oS, oW, oE, rules.DungeonTrapsEnabled, densityMult, rng);
+                }
                 if (roomSpawns.Count > 0)
                     combatHallPacks.Add(roomSpawns);
             }
@@ -2328,10 +2397,406 @@ public static class InfiniteTibiaRegionGenerator
             }
         }
 
-        if (openN) ClearThreshold(rx - 1, ry - 6, rx + 1, ry - 4);
-        if (openS) ClearThreshold(rx - 1, ry + 4, rx + 1, ry + 6);
-        if (openW) ClearThreshold(rx - 6, ry - 1, rx - 4, ry + 1);
-        if (openE) ClearThreshold(rx + 4, ry - 1, rx + 6, ry + 1);
+        if (openN) ClearThreshold(rx - 1, ry - 7, rx + 1, ry - 5);
+        if (openS) ClearThreshold(rx - 1, ry + 5, rx + 1, ry + 7);
+        if (openW) ClearThreshold(rx - 7, ry - 1, rx - 5, ry + 1);
+        if (openE) ClearThreshold(rx + 5, ry - 1, rx + 7, ry + 1);
+    }
+
+    /// <summary>
+    /// Estampa um blueprint data-driven 15×15 de `data/world/dungeon_room_layouts.json` (85 salas de tamanhos
+    /// variados: Small 7×7..9×9, Narrow 15×5..7×15, Medium 11×11..13×13, Large 15×11..15×15 e Irregular).
+    /// Sela pescoços fechados para manter silhuetas compactas autênticas e garante via BFS local 15×15
+    /// que 100% das portas abertas sejam mutuamente alcançáveis!
+    /// </summary>
+    public static List<TileCoord> StampDataDrivenDungeonRoom(
+        WorldGrid3D grid,
+        ulong worldSeed,
+        int rx,
+        int ry,
+        sbyte z,
+        BiomeKind biome,
+        TerrainTileKind liquidTerrain,
+        DungeonRoomLayoutDefinition layout,
+        bool openN,
+        bool openS,
+        bool openW,
+        bool openE,
+        bool trapsEnabled,
+        double densityMult,
+        DeterministicRng rng)
+    {
+        var liquidLight = liquidTerrain == TerrainTileKind.Lava ? (byte)4 : (byte)0;
+        var rows = layout.AsciiRows;
+
+        for (var rowIdx = 0; rowIdx < 15; rowIdx++)
+        {
+            var line = rowIdx < rows.Count ? rows[rowIdx] : "###############";
+            var dy = rowIdx - 7;
+            for (var colIdx = 0; colIdx < 15; colIdx++)
+            {
+                var ch = colIdx < line.Length ? line[colIdx] : '#';
+                var dx = colIdx - 7;
+                var tc = new TileCoord(rx + dx, ry + dy, z);
+
+                switch (ch)
+                {
+                    case '#':
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.StoneWall, biome);
+                        break;
+                    case '~':
+                        SetCityFloor(grid, worldSeed, tc, liquidTerrain, biome, light: liquidLight);
+                        break;
+                    case '=':
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.BridgeStone, biome);
+                        break;
+                    case ',':
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.AshGround, biome);
+                        break;
+                    case ':':
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.CaveFloor, biome);
+                        break;
+                    case 'D':
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.DeadEarth, biome);
+                        break;
+                    case 'F':
+                        SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 5);
+                        break;
+                    case 'T':
+                        SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+                        break;
+                    case 'X':
+                        if (trapsEnabled)
+                            SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.SpikeTrapAnimated, biome, light: 0);
+                        else
+                            SetCityFloor(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, biome);
+                        break;
+                    case 'V':
+                        if (trapsEnabled)
+                            SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.FireVentTrapAnimated, biome, light: 3);
+                        else
+                            SetCityFloor(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, biome);
+                        break;
+                    case 'B':
+                        SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.BonePile, biome, light: 0);
+                        break;
+                    case 'K':
+                        SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.SkullTotem, biome, light: 2);
+                        break;
+                    case 'R':
+                        SetCityProp(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, TilePropKind.Boulder, biome, light: 0);
+                        break;
+                    default: // '.'
+                        SetCityFloor(grid, worldSeed, tc, TerrainTileKind.DungeonFloor, biome);
+                        break;
+                }
+            }
+        }
+
+        // Sela os pescoços externos (3 SQMs) das portas FECHADAS em salas pequenas/estreitas/médias
+        // para que salas 7×7, 9×7, 15×5, etc. tenham paredes retas autênticas sem "tocos" falsos!
+        if (layout.SizeCategory is "Small" or "Narrow" or "Medium")
+        {
+            var halfW = Math.Clamp(layout.InteriorWidth / 2, 2, 7);
+            var halfH = Math.Clamp(layout.InteriorHeight / 2, 2, 7);
+
+            if (!openN && halfH < 7)
+                for (var dy = -7; dy <= -(halfH + 1); dy++)
+                    for (var dx = -1; dx <= 1; dx++)
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx + dx, ry + dy, z), TerrainTileKind.StoneWall, biome);
+
+            if (!openS && halfH < 7)
+                for (var dy = halfH + 1; dy <= 7; dy++)
+                    for (var dx = -1; dx <= 1; dx++)
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx + dx, ry + dy, z), TerrainTileKind.StoneWall, biome);
+
+            if (!openW && halfW < 7)
+                for (var dx = -7; dx <= -(halfW + 1); dx++)
+                    for (var dy = -1; dy <= 1; dy++)
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx + dx, ry + dy, z), TerrainTileKind.StoneWall, biome);
+
+            if (!openE && halfW < 7)
+                for (var dx = halfW + 1; dx <= 7; dx++)
+                    for (var dy = -1; dy <= 1; dy++)
+                        SetCityFloor(grid, worldSeed, new TileCoord(rx + dx, ry + dy, z), TerrainTileKind.StoneWall, biome);
+        }
+
+        // Soleiras limpas + garantia matemática via BFS 15×15 de conectividade entre todas as portas abertas!
+        EnsureRoomDoorwayThresholds(grid, worldSeed, rx, ry, z, biome, openN, openS, openW, openE);
+        EnsureRoomDoorwaysConnected(grid, worldSeed, rx - 7, ry - 7, rx + 7, ry + 7, rx, ry, z, biome, openN, openS, openW, openE);
+
+        // Coleta posições caminháveis livres dentro da área útil da sala (escala inimigos pelo tamanho real da sala!)
+        var candidates = new List<TileCoord>();
+        for (var dy = -6; dy <= 6; dy++)
+        {
+            for (var dx = -6; dx <= 6; dx++)
+            {
+                if (Math.Abs(dx) >= 6 && Math.Abs(dy) <= 1) continue;
+                if (Math.Abs(dy) >= 6 && Math.Abs(dx) <= 1) continue;
+                var tc = new TileCoord(rx + dx, ry + dy, z);
+                var cell = grid.GetRichCell(tc);
+                if (grid.IsWalkableTerrain(tc) && cell.Prop == TilePropKind.None)
+                    candidates.Add(tc);
+            }
+        }
+
+        for (var i = candidates.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+        }
+
+        var (minBase, maxBase) = layout.SizeCategory switch
+        {
+            "Small" => (6, 9),
+            "Narrow" => (7, 11),
+            "Large" => (11, 15),
+            _ => (9, 13)
+        };
+        var desiredCount = Math.Clamp(
+            (int)Math.Round(rng.NextInt(minBase, maxBase + 1) * densityMult),
+            Math.Min(5, candidates.Count),
+            Math.Min(20, candidates.Count));
+
+        return candidates.Take(desiredCount).ToList();
+    }
+
+    private static void EnsureRoomDoorwaysConnected(
+        WorldGrid3D grid,
+        ulong worldSeed,
+        int minX,
+        int minY,
+        int maxX,
+        int maxY,
+        int centerX,
+        int centerY,
+        sbyte z,
+        BiomeKind biome,
+        bool openN,
+        bool openS,
+        bool openW,
+        bool openE)
+    {
+        var doors = new List<TileCoord>(4);
+        if (openN) doors.Add(new TileCoord(centerX, minY, z));
+        if (openS) doors.Add(new TileCoord(centerX, maxY, z));
+        if (openW) doors.Add(new TileCoord(minX, centerY, z));
+        if (openE) doors.Add(new TileCoord(maxX, centerY, z));
+        if (doors.Count <= 1) return;
+
+        var seen = new HashSet<TileCoord>();
+        var q = new Queue<TileCoord>();
+        if (grid.IsWalkableTerrain(doors[0]))
+        {
+            seen.Add(doors[0]);
+            q.Enqueue(doors[0]);
+        }
+        (int Dx, int Dy)[] d4 = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+        while (q.Count > 0)
+        {
+            var cur = q.Dequeue();
+            foreach (var (dx, dy) in d4)
+            {
+                var nx = cur.X + dx;
+                var ny = cur.Y + dy;
+                if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
+                var nxt = new TileCoord(nx, ny, z);
+                if (!grid.IsWalkableTerrain(nxt) || !seen.Add(nxt)) continue;
+                q.Enqueue(nxt);
+            }
+        }
+
+        // Se alguma porta aberta não atingiu a 1ª porta, abre passagem de pedra/ponte limpa até o centro!
+        var allConnected = true;
+        for (var i = 1; i < doors.Count; i++)
+        {
+            if (!seen.Contains(doors[i]))
+            {
+                allConnected = false;
+                break;
+            }
+        }
+        if (allConnected) return;
+
+        void CarveSafeStep(TileCoord c)
+        {
+            var rich = grid.GetRichCell(c);
+            var isLiq = rich.Ground is TerrainTileKind.Lava or TerrainTileKind.Water or TerrainTileKind.SwampWater;
+            if (!grid.IsWalkableTerrain(c) || rich.Prop != TilePropKind.None)
+                SetCityFloor(grid, worldSeed, c, isLiq ? TerrainTileKind.BridgeStone : TerrainTileKind.DungeonFloor, biome);
+        }
+
+        foreach (var d in doors)
+        {
+            var cx = d.X;
+            var cy = d.Y;
+            while (cx != centerX)
+            {
+                CarveSafeStep(new TileCoord(cx, cy, z));
+                cx += cx < centerX ? 1 : -1;
+            }
+            while (cy != centerY)
+            {
+                CarveSafeStep(new TileCoord(cx, cy, z));
+                cy += cy < centerY ? 1 : -1;
+            }
+            CarveSafeStep(new TileCoord(centerX, centerY, z));
+        }
+    }
+
+    /// <summary>
+    /// Funde duas células adjacentes conectadas em uma BIG ROOM estilo The Binding of Isaac:
+    /// 31×13 (horizontal 2×1) ou 13×31 (vertical 1×2) com 4 arquiteturas grandiosas e 18 a 24 inimigos!
+    /// </summary>
+    private static List<TileCoord> CarveMergedDoubleDungeonRoom(
+        WorldGrid3D grid,
+        ulong worldSeed,
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        sbyte z,
+        BiomeKind biome,
+        TerrainTileKind liquidTerrain,
+        int styleIndex,
+        bool oN1, bool oS1, bool oW1, bool oE1,
+        bool oN2, bool oS2, bool oW2, bool oE2,
+        bool trapsEnabled,
+        double densityMult,
+        DeterministicRng rng)
+    {
+        var minX = Math.Min(x1, x2) - 6;
+        var maxX = Math.Max(x1, x2) + 6;
+        var minY = Math.Min(y1, y2) - 6;
+        var maxY = Math.Max(y1, y2) + 6;
+        var isHoriz = (y1 == y2);
+        var midX = (x1 + x2) / 2;
+        var midY = (y1 + y2) / 2;
+        var liquidLight = liquidTerrain == TerrainTileKind.Lava ? (byte)4 : (byte)0;
+
+        CarveCorridorRect(grid, worldSeed, minX, minY, maxX, maxY, z, biome, TerrainTileKind.DungeonFloor);
+
+        switch (styleIndex % 4)
+        {
+            case 0: // 200: Twin Bridges Grand Chasm (abismo líquido central com 2 pontes largas de pedra!)
+                if (isHoriz)
+                {
+                    for (var y = minY + 1; y <= maxY - 1; y++)
+                        for (var x = midX - 2; x <= midX + 2; x++)
+                            SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), liquidTerrain, biome, light: liquidLight);
+                    for (var x = midX - 2; x <= midX + 2; x++)
+                    {
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY - 3, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY - 2, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY + 2, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY + 3, z), TerrainTileKind.BridgeStone, biome);
+                    }
+                }
+                else
+                {
+                    for (var x = minX + 1; x <= maxX - 1; x++)
+                        for (var y = midY - 2; y <= midY + 2; y++)
+                            SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), liquidTerrain, biome, light: liquidLight);
+                    for (var y = midY - 2; y <= midY + 2; y++)
+                    {
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX - 3, y, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX - 2, y, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX + 2, y, z), TerrainTileKind.BridgeStone, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX + 3, y, z), TerrainTileKind.BridgeStone, biome);
+                    }
+                }
+                SetCityProp(grid, worldSeed, new TileCoord(x1, y1, z), TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 5);
+                SetCityProp(grid, worldSeed, new TileCoord(x2, y2, z), TerrainTileKind.DungeonFloor, TilePropKind.CampfireLit, biome, light: 5);
+                break;
+
+            case 1: // 201: Grand Colonnade Arena (duas fileiras monumentais de pilares + tapete de cinzas central!)
+                if (isHoriz)
+                {
+                    for (var x = minX + 3; x <= maxX - 3; x++)
+                        for (var y = midY - 1; y <= midY + 1; y++)
+                            SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), TerrainTileKind.AshGround, biome);
+                    for (var x = minX + 4; x <= maxX - 4; x += 4)
+                    {
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY - 3, z), TerrainTileKind.StoneWall, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(x, midY + 3, z), TerrainTileKind.StoneWall, biome);
+                    }
+                }
+                else
+                {
+                    for (var y = minY + 3; y <= maxY - 3; y++)
+                        for (var x = midX - 1; x <= midX + 1; x++)
+                            SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), TerrainTileKind.AshGround, biome);
+                    for (var y = minY + 4; y <= maxY - 4; y += 4)
+                    {
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX - 3, y, z), TerrainTileKind.StoneWall, biome);
+                        SetCityFloor(grid, worldSeed, new TileCoord(midX + 3, y, z), TerrainTileKind.StoneWall, biome);
+                    }
+                }
+                SetCityProp(grid, worldSeed, new TileCoord(midX, midY, z), TerrainTileKind.AshGround, TilePropKind.CampfireLit, biome, light: 5);
+                break;
+
+            case 2: // 202: Catacomb Double Altar (altares gêmeos com sarcófagos e totens!)
+                SetCityProp(grid, worldSeed, new TileCoord(x1, y1, z), TerrainTileKind.DeadEarth, TilePropKind.SkullTotem, biome, light: 3);
+                SetCityProp(grid, worldSeed, new TileCoord(x2, y2, z), TerrainTileKind.DeadEarth, TilePropKind.SkullTotem, biome, light: 3);
+                for (var dx = -2; dx <= 2; dx += 4)
+                {
+                    SetCityFloor(grid, worldSeed, new TileCoord(x1 + dx, y1 - 3, z), TerrainTileKind.StoneWall, biome);
+                    SetCityFloor(grid, worldSeed, new TileCoord(x1 + dx, y1 + 3, z), TerrainTileKind.StoneWall, biome);
+                    SetCityFloor(grid, worldSeed, new TileCoord(x2 + dx, y2 - 3, z), TerrainTileKind.StoneWall, biome);
+                    SetCityFloor(grid, worldSeed, new TileCoord(x2 + dx, y2 + 3, z), TerrainTileKind.StoneWall, biome);
+                }
+                if (trapsEnabled)
+                {
+                    SetCityProp(grid, worldSeed, new TileCoord(midX - 1, midY - 2, z), TerrainTileKind.DungeonFloor, TilePropKind.SpikeTrapAnimated, biome, light: 0);
+                    SetCityProp(grid, worldSeed, new TileCoord(midX + 1, midY + 2, z), TerrainTileKind.DungeonFloor, TilePropKind.SpikeTrapAnimated, biome, light: 0);
+                    SetCityProp(grid, worldSeed, new TileCoord(midX, midY, z), TerrainTileKind.DungeonFloor, TilePropKind.FireVentTrapAnimated, biome, light: 3);
+                }
+                break;
+
+            default: // 203: Pillared Slaughterhouse (muros táticos alternados + fossos laterais + armadilhas de fogo!)
+                for (var y = minY + 3; y <= maxY - 3; y += 3)
+                    for (var x = minX + 3; x <= maxX - 3; x += 4)
+                        if (Math.Abs(x - x1) > 1 || Math.Abs(y - y1) > 1)
+                            if (Math.Abs(x - x2) > 1 || Math.Abs(y - y2) > 1)
+                                SetCityFloor(grid, worldSeed, new TileCoord(x, y, z), TerrainTileKind.StoneWall, biome);
+                if (trapsEnabled)
+                {
+                    SetCityProp(grid, worldSeed, new TileCoord(x1, y1, z), TerrainTileKind.DungeonFloor, TilePropKind.FireVentTrapAnimated, biome, light: 3);
+                    SetCityProp(grid, worldSeed, new TileCoord(x2, y2, z), TerrainTileKind.DungeonFloor, TilePropKind.FireVentTrapAnimated, biome, light: 3);
+                }
+                break;
+        }
+
+        // Iluminação nas 4 extremidades da Big Room
+        SetCityProp(grid, worldSeed, new TileCoord(minX + 1, minY + 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        SetCityProp(grid, worldSeed, new TileCoord(maxX - 1, minY + 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        SetCityProp(grid, worldSeed, new TileCoord(minX + 1, maxY - 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+        SetCityProp(grid, worldSeed, new TileCoord(maxX - 1, maxY - 1, z), TerrainTileKind.DungeonFloor, TilePropKind.FlameLamppost, biome, light: 5);
+
+        // Soleiras limpas em TODAS as portas externas das duas células fundidas!
+        EnsureRoomDoorwayThresholds(grid, worldSeed, x1, y1, z, biome, oN1, oS1, oW1, oE1);
+        EnsureRoomDoorwayThresholds(grid, worldSeed, x2, y2, z, biome, oN2, oS2, oW2, oE2);
+
+        // Coleta 18 a 24 inimigos espalhados pela Big Room!
+        var candidates = new List<TileCoord>();
+        for (var y = minY + 2; y <= maxY - 2; y++)
+        {
+            for (var x = minX + 2; x <= maxX - 2; x++)
+            {
+                var tc = new TileCoord(x, y, z);
+                var cell = grid.GetRichCell(tc);
+                if (grid.IsWalkableTerrain(tc) && cell.Prop == TilePropKind.None)
+                    candidates.Add(tc);
+            }
+        }
+        for (var i = candidates.Count - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+        }
+
+        var desired = Math.Clamp((int)Math.Round(rng.NextInt(18, 25) * densityMult), 14, Math.Min(34, candidates.Count));
+        return candidates.Take(desired).ToList();
     }
 
     /// <summary>

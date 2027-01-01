@@ -120,6 +120,22 @@ public sealed record WorldPrefabPieceDefinition(
     IReadOnlyList<string> AsciiRows,
     bool HasUpperRoofFloor = false);
 
+/// <summary>
+/// Planta ASCII 15×15 data-driven para salas de masmorra diversificadas estilo The Binding of Isaac
+/// com múltiplos tamanhos internos (7×7, 9×9, 15×7, 7×15, 11×11, 13×13, 15×15 e silhuetas irregulares):
+///   '.' = piso de masmorra | '#' = parede/pilar sólido | '~' = líquido do bioma (lava/água/pântano)
+///   '=' = ponte de pedra   | ',' = cinzas              | ':' = chão de caverna | 'D' = terra morta
+///   'F' = fogueira acesa   | 'T' = braseiro/poste      | 'X' = armadilha espinhos | 'V' = fenda de fogo
+///   'B' = pilha de ossos   | 'K' = totem de caveira    | 'R' = rocha/pilar arruinado
+/// </summary>
+public sealed record DungeonRoomLayoutDefinition(
+    string Id,
+    string Family,
+    string SizeCategory,
+    int InteriorWidth,
+    int InteriorHeight,
+    IReadOnlyList<string> AsciiRows);
+
 public sealed record WorldGenV3RulesDefinition(
     bool Enabled = true,
     ulong DefaultWorldSeed = 348078629001UL,
