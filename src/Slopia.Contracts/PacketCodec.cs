@@ -765,6 +765,57 @@ public static class PacketCodec
                 break;
             }
 
+            case WaystoneListSyncPacket p:
+            {
+                WriteUInt64(w, p.WorldSeed);
+                WriteString(w, p.ActiveRegionName ?? string.Empty);
+                WriteBool(w, p.OpenModalNow);
+                WriteUInt32(w, p.ReturnCapitalCooldownSec);
+                var count = Math.Min(512, p.UnlockedWaystones.Count);
+                WriteInt32(w, count);
+                for (var i = 0; i < count; i++)
+                {
+                    var ws = p.UnlockedWaystones[i];
+                    WriteString(w, ws.WaystoneId);
+                    WriteString(w, ws.DisplayName);
+                    WriteByte(w, ws.Kind);
+                    WriteByte(w, ws.Biome);
+                    WriteInt32(w, ws.RecommendedLevel);
+                    WriteCoord(w, ws.Position);
+                }
+                break;
+            }
+
+            case TeleportToWaystoneIntentPacket p:
+            {
+                WriteString(w, p.WaystoneId ?? string.Empty);
+                WriteBool(w, p.SourceWaystoneTile.HasValue);
+                if (p.SourceWaystoneTile.HasValue)
+                    WriteCoord(w, p.SourceWaystoneTile.Value);
+                WriteBool(w, p.IsReturnToCapitalShortcut);
+                break;
+            }
+
+            case WorldLandmarksSyncPacket p:
+            {
+                WriteString(w, p.ActiveRegionName ?? string.Empty);
+                WriteInt32(w, p.ActiveRegionLevelMin);
+                WriteInt32(w, p.ActiveRegionLevelMax);
+                WriteUInt64(w, p.WorldSeed);
+                var bCount = Math.Min(256, p.Banners.Count);
+                WriteInt32(w, bCount);
+                for (var i = 0; i < bCount; i++)
+                {
+                    var b = p.Banners[i];
+                    WriteByte(w, b.Kind);
+                    WriteCoord(w, b.Position);
+                    WriteString(w, b.Title ?? string.Empty);
+                    WriteString(w, b.Subtitle ?? string.Empty);
+                    WriteString(w, b.AccentHex ?? "#66E5FF");
+                }
+                break;
+            }
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -1563,6 +1614,59 @@ public static class PacketCodec
                     creeps.Add(new GroundCreepWireEntry(tx, ty, tz, ck, rem));
                 }
                 return new PhysicsWorldEntitiesSyncPacket(projs, creeps);
+            }
+
+            case PacketOpcode.WaystoneListSync:
+            {
+                var seed = r.ReadUInt64();
+                var regName = r.ReadString();
+                var openNow = r.ReadBool();
+                var retCd = r.ReadUInt32();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 512)
+                    throw new InvalidDataException($"Quantidade inválida de Waystones: {count}");
+                var list = new List<WaystoneWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    list.Add(new WaystoneWireEntry(
+                        r.ReadString(),
+                        r.ReadString(),
+                        r.ReadByte(),
+                        r.ReadByte(),
+                        r.ReadInt32(),
+                        r.ReadCoord()));
+                }
+                return new WaystoneListSyncPacket(seed, regName, openNow, retCd, list);
+            }
+
+            case PacketOpcode.TeleportToWaystoneIntent:
+            {
+                var wsId = r.ReadString();
+                TileCoord? src = r.ReadBool() ? r.ReadCoord() : null;
+                var retCap = r.ReadBool();
+                return new TeleportToWaystoneIntentPacket(wsId, src, retCap);
+            }
+
+            case PacketOpcode.WorldLandmarksSync:
+            {
+                var regName = r.ReadString();
+                var lvlMin = r.ReadInt32();
+                var lvlMax = r.ReadInt32();
+                var seed = r.ReadUInt64();
+                var count = r.ReadInt32();
+                if (count < 0 || count > 256)
+                    throw new InvalidDataException($"Quantidade inválida de placas/marcos no mundo: {count}");
+                var list = new List<WorldBannerWireEntry>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    list.Add(new WorldBannerWireEntry(
+                        r.ReadByte(),
+                        r.ReadCoord(),
+                        r.ReadString(),
+                        r.ReadString(),
+                        r.ReadString()));
+                }
+                return new WorldLandmarksSyncPacket(regName, lvlMin, lvlMax, seed, list);
             }
 
             default:

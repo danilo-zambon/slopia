@@ -120,6 +120,37 @@ public sealed record WorldPrefabPieceDefinition(
     IReadOnlyList<string> AsciiRows,
     bool HasUpperRoofFloor = false);
 
+public sealed record WorldGenV3RulesDefinition(
+    bool Enabled = true,
+    ulong DefaultWorldSeed = 348078629001UL,
+    int MacroRegionSizeSqm = 256,
+    int StreamLoadRadiusSqm = 112,
+    int RegionIdleUnloadSeconds = 180,
+    int HuntsPerRegionMin = 4,
+    int HuntsPerRegionMax = 6,
+    int HuntMinExtentSqm = 64,
+    int HuntMaxExtentSqm = 96,
+    double SingleSpeciesHuntChance = 0.60,
+    double DualSpeciesHuntChance = 0.28,
+    double TripleSpeciesHuntChance = 0.12,
+    double DualFocusHuntChance = 0.15,
+    double XpFocusBonusMultiplier = 1.55,
+    double GoldFocusBonusMultiplier = 1.80,
+    double LootFocusBonusMultiplier = 1.70,
+    double DualFocusBonusMultiplier = 1.35,
+    int HuntBossRespawnSeconds = 3600,
+    int DungeonsPerRegionMin = 1,
+    int DungeonsPerRegionMax = 2,
+    int WaystoneAutoUnlockRadiusSqm = 4,
+    int ReturnToCapitalCooldownSeconds = 300,
+    int DungeonMinorChestCooldownSeconds = 3600,
+    int DungeonBossChestCooldownSeconds = 7200,
+    int DungeonBossRespawnSeconds = 1800,
+    int OutOfSightRespawnRadiusSqm = 10)
+{
+    public static WorldGenV3RulesDefinition CreateDefault() => new();
+}
+
 public sealed record WorldGenV2CatalogDefinition(
     WorldGenV2RulesDefinition Rules,
     IReadOnlyList<BiomeSpecDefinition> Biomes,

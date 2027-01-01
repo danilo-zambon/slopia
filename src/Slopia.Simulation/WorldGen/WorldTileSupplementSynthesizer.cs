@@ -386,6 +386,22 @@ public static class WorldTileSupplementSynthesizer
                 break;
             }
 
+            case TilePropKind.Waystone:
+            {
+                // Obelisco rúnico de pedra com cristal/runas pulsantes em ciano e ouro (MasterPalette216)
+                var stoneDark = p.SnapNearest(68, 72, 82);
+                var stoneMid = p.SnapNearest(116, 122, 134);
+                var stoneHi = p.SnapNearest(168, 174, 188);
+                var runeGlow = (ph & 1) == 0 ? p.SnapNearest(56, 224, 244) : p.SnapNearest(144, 244, 244);
+                var goldTrim = p.SnapNearest(244, 196, 56);
+                DrawRect(rgba, 6, 24, 20, 6, stoneDark, outline);     // Pedestal largo
+                DrawRect(rgba, 9, 8, 14, 17, stoneMid, outline);     // Corpo do obelisco
+                DrawRect(rgba, 11, 3, 10, 6, stoneHi, outline);      // Topo afilado
+                DrawRect(rgba, 14, 10, 4, 11, runeGlow, stoneDark);  // Veio rúnico brilhante
+                DrawRect(rgba, 13, 6, 6, 2, goldTrim, outline);      // Coroa dourada
+                break;
+            }
+
             default:
             {
                 // Árvores / paredes temáticas / objetos genéricos

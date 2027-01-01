@@ -521,6 +521,22 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             }
             actor.PoraoFifoCursor = actor.PoraoRelics.Count % LiveActorState.MaxPoraoRelics;
         }
+        if (chosen.UnlockedWaystones is { Count: > 0 })
+        {
+            foreach (var ws in chosen.UnlockedWaystones)
+            {
+                if (!string.IsNullOrWhiteSpace(ws.WaystoneId))
+                    actor.UnlockedWaystones[ws.WaystoneId] = ws;
+            }
+        }
+        if (chosen.ClaimedChestCooldowns is { Count: > 0 })
+        {
+            foreach (var (cid, nextUtc) in chosen.ClaimedChestCooldowns)
+            {
+                if (!string.IsNullOrWhiteSpace(cid))
+                    actor.ClaimedChestNextEligibleUnixSec[cid] = nextUtc;
+            }
+        }
 
         if (_accountStore is not null)
         {

@@ -67,6 +67,7 @@ public sealed class SlopiaRealtimeGame : Game
     private readonly HotbarSlotConfigModalController _hotbarConfigModal = new();
     private readonly AutoCombatModalController _autoCombatModal = new();
     private readonly NpcShopModalController _npcShopModal = new();
+    private readonly WaystoneModalController _waystoneModal = new();
     private readonly LoginScreenController _loginScreen = new();
     private readonly TibiaSidebarWindowManager _sidebarWindows = new();
     private const int SidebarDockTopY = 6;
@@ -297,6 +298,12 @@ public sealed class SlopiaRealtimeGame : Game
             if (shopPkt is not null)
                 _ = _net.SendAsync(shopPkt);
         }
+        else if (_hud.InWorld && _waystoneModal.IsOpen)
+        {
+            var wsPkt = _waystoneModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud, _nowSec);
+            if (wsPkt is not null)
+                _ = _net.SendAsync(wsPkt);
+        }
         else if (_hud.InWorld && _autoCombatModal.IsOpen)
         {
             var acPkt = _autoCombatModal.HandleInput(kb, _prevKb, mouse, _prevMouse, _hud);
@@ -438,6 +445,7 @@ public sealed class SlopiaRealtimeGame : Game
         _skillTreeModal.Close();
         _hotbarConfigModal.Close();
         _autoCombatModal.Close();
+        _waystoneModal.Close();
         await _net.DisconnectAsync();
         _hud.ResetSession();
         _loginScreen.ResetToAuthForm(message, isError: false);
@@ -512,9 +520,20 @@ public sealed class SlopiaRealtimeGame : Game
             _skillTreeModal.Toggle(targetTab: 1);
             return;
         }
+        if (_hud.PendingOpenWaystoneModal)
+        {
+            _hud.PendingOpenWaystoneModal = false;
+            _waystoneModal.Open();
+        }
+
         if (IsNewKeyPress(kb, Keys.O))
         {
             _autoCombatModal.Toggle();
+            return;
+        }
+        if (IsNewKeyPress(kb, Keys.G))
+        {
+            _waystoneModal.Toggle();
             return;
         }
 
@@ -852,6 +871,11 @@ public sealed class SlopiaRealtimeGame : Game
             _autoCombatModal.Toggle();
             return;
         }
+        if (GetWaystoneBtnRect(sideX).Contains(mouse.X, mouse.Y))
+        {
+            _waystoneModal.Toggle();
+            return;
+        }
     }
 
     private void ClearItemDragState()
@@ -934,14 +958,16 @@ public sealed class SlopiaRealtimeGame : Game
                 _hotbarConfigModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
             if (_hud.ActiveNpcShop is not null)
                 _npcShopModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH);
+            if (_waystoneModal.IsOpen)
+                _waystoneModal.Draw(_sb, _font, _sprites, _hud, ViewportW, ViewportH, _nowSec);
 
-            var hoveredCopiedTabSkill = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
+            var hoveredCopiedTabSkill = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_waystoneModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
                 ? _sidebarWindows.GetHoveredCopiedSkill(Mouse.GetState().Position, _hud, SidebarDockTopY, SidebarFooterTopY)
                 : null;
-            var hoveredPorao = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
+            var hoveredPorao = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_waystoneModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
                 ? _sidebarWindows.GetHoveredPoraoRelic(Mouse.GetState().Position, _hud, SidebarDockTopY, SidebarFooterTopY)
                 : null;
-            var hoveredBuff = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
+            var hoveredBuff = !_skillTreeModal.IsOpen && !_autoCombatModal.IsOpen && !_hotbarConfigModal.IsOpen && !_waystoneModal.IsOpen && !_settingsMenuOpen && _hud.ActiveNpcShop is null
                 ? TryGetHoveredActiveEffect(Mouse.GetState().Position)
                 : null;
             if (!string.IsNullOrEmpty(hoveredCopiedTabSkill))
@@ -957,12 +983,12 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 DrawHoveredActiveEffectTooltip(_sb, _font, _sprites, hoveredBuff, Mouse.GetState().Position);
             }
-            else if (!_skillTreeModal.IsOpen && !_settingsMenuOpen && !string.IsNullOrEmpty(_hud.ActiveOutsideSkillTooltipId))
+            else if (!_skillTreeModal.IsOpen && !_waystoneModal.IsOpen && !_settingsMenuOpen && !string.IsNullOrEmpty(_hud.ActiveOutsideSkillTooltipId))
             {
                 SkillTreePresentationHelper.DrawSkillHoverTooltip(
                     _sb, _font, _sprites, _hud, _hud.ActiveOutsideSkillTooltipId, Mouse.GetState().Position, ViewportW, ViewportH);
             }
-            else if (!_skillTreeModal.IsOpen && !_settingsMenuOpen && _hud.ActiveItemTooltipTarget is { } activeItemTip)
+            else if (!_skillTreeModal.IsOpen && !_waystoneModal.IsOpen && !_settingsMenuOpen && _hud.ActiveItemTooltipTarget is { } activeItemTip)
             {
                 ItemTooltipHelper.DrawItemHoverTooltip(
                     _sb, _font, _sprites, _hud, activeItemTip, Mouse.GetState().Position, ViewportW, ViewportH);
@@ -1007,7 +1033,8 @@ public sealed class SlopiaRealtimeGame : Game
         var w = (SidebarWidth - 22) / 2;
         return new Rectangle(sideX + 8 + w + 6, SidebarButtonsRow1Y, (SidebarWidth - 16) - w - 6, 26);
     }
-    private Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow2Y, SidebarWidth - 16, 26);
+    private Rectangle GetAutoConfigBtnRect(int sideX) => new(sideX + 8, SidebarButtonsRow2Y, 240, 26);
+    private Rectangle GetWaystoneBtnRect(int sideX) => new(sideX + 8 + 240 + 6, SidebarButtonsRow2Y, (SidebarWidth - 16) - 246, 26);
 
     private readonly record struct EscMenuLayout(
         Rectangle Panel,
@@ -1523,7 +1550,7 @@ public sealed class SlopiaRealtimeGame : Game
                 var lightR = (int)cell.LightRadius;
                 var isFire = cell.Prop is TilePropKind.CampfireLit or TilePropKind.FlameLamppost or TilePropKind.WallTorch || terrain == TerrainTileKind.Lava;
                 if (lightR <= 0 && isFire) lightR = terrain == TerrainTileKind.Lava ? 4 : 5;
-                else if (lightR <= 0 && (cell.Prop == TilePropKind.DungeonShortcutPortal || terrain is TerrainTileKind.TeleportPortal or TerrainTileKind.MagicWall)) lightR = terrain == TerrainTileKind.MagicWall ? 3 : 4;
+                else if (lightR <= 0 && (cell.Prop is TilePropKind.DungeonShortcutPortal or TilePropKind.Waystone || terrain is TerrainTileKind.TeleportPortal or TerrainTileKind.MagicWall)) lightR = cell.Prop == TilePropKind.Waystone ? 5 : (terrain == TerrainTileKind.MagicWall ? 3 : 4);
                 if (lightR > 0)
                     visibleLights.Add((sx + (TilePx / 2), sy + (TilePx / 2), lightR, isFire));
             }
@@ -1899,6 +1926,29 @@ public sealed class SlopiaRealtimeGame : Game
             var by = sy - 42;
             DrawPanel(sb, sprites, bx, by, sw + 12, 20, new Color(16, 18, 28, 238), catColor);
             font.DrawOutlined(sb, sign, bx + 6, by + 5, catColor, scale: 1);
+        }
+
+        // 4C. Placas Dinâmicas do Mundo Infinito (Waystones, Entradas de Hunts com Foco/Nível, Dungeons e Cidades)
+        foreach (var b in _hud.WorldBanners)
+        {
+            if (b.Position.Z != self.LogicalPos.Z)
+                continue;
+            var sx = (b.Position.X * TilePx) - camLeftPx;
+            var sy = (b.Position.Y * TilePx) - camTopPx;
+            if (sx + (TilePx * 3) < 0 || sy + (TilePx * 2) < 0 || sx - (TilePx * 2) >= mapW || sy - (TilePx * 2) >= mapH)
+                continue;
+
+            var bCol = NpcShopModalController.ParseHexColor(b.AccentHex, new Color(100, 230, 255));
+            var tw = font.MeasureWidth(b.Title, 1);
+            var subW = string.IsNullOrEmpty(b.Subtitle) ? 0 : font.MeasureWidth(b.Subtitle, 1);
+            var boxW = Math.Max(tw, subW) + 12;
+            var boxH = string.IsNullOrEmpty(b.Subtitle) ? 18 : 30;
+            var bx = sx + (TilePx / 2) - (boxW / 2);
+            var by = sy - boxH - 6;
+            DrawPanel(sb, sprites, bx, by, boxW, boxH, new Color(12, 16, 26, 224), bCol);
+            font.DrawOutlined(sb, b.Title, bx + ((boxW - tw) / 2), by + 4, bCol, scale: 1);
+            if (!string.IsNullOrEmpty(b.Subtitle))
+                font.DrawOutlined(sb, b.Subtitle, bx + ((boxW - subW) / 2), by + 16, new Color(215, 220, 232), scale: 1);
         }
 
         // 5. Projéteis (HD 2D Anime com rotação + fallback procedural)
@@ -2389,10 +2439,17 @@ public sealed class SlopiaRealtimeGame : Game
         var activeAutoCount = AutoCombatModalController.CountEnabledAutomations(_hud.AutoCombatConfig);
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, autoCfgRect,
-            activeAutoCount > 0 ? $"AUTOMATICO [O] ({activeAutoCount}/6 ATIVOS)" : "AUTOMATICO [O] (CONFIGURAR)",
+            activeAutoCount > 0 ? $"AUTOMATICO [O] ({activeAutoCount}/6)" : "AUTOMATICO [O]",
             active: activeAutoCount > 0, hovered: autoCfgRect.Contains(curMouse.X, curMouse.Y),
             activeFill: new Color(42, 76, 48),
             textColor: activeAutoCount > 0 ? new Color(175, 250, 185) : TibiaUiTheme.TextGold);
+
+        var wsBtnRect = GetWaystoneBtnRect(sideX);
+        TibiaUiTheme.DrawTibiaButton(sb, font, sprites, wsBtnRect,
+            $"WAYSTONES [G] ({_hud.UnlockedWaystones.Count})",
+            active: _waystoneModal.IsOpen, hovered: wsBtnRect.Contains(curMouse.X, curMouse.Y),
+            activeFill: new Color(36, 70, 92),
+            textColor: new Color(125, 235, 255));
     }
 
     private bool IsNewKeyPress(KeyboardState kb, Keys key) => kb.IsKeyDown(key) && !_prevKb.IsKeyDown(key);

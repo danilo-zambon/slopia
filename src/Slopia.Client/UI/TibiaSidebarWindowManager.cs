@@ -884,7 +884,7 @@ public sealed class TibiaSidebarWindowManager
         var suffix = copyNum > 1 ? $" #{copyNum}" : string.Empty;
         var title = win.Kind switch
         {
-            TibiaHudWindowKind.Minimap => $"Mapa (Z:{hud.Entities.GetValueOrDefault(hud.SelfEntityId)?.LogicalPos.Z ?? 0}){suffix}",
+            TibiaHudWindowKind.Minimap => $"Mapa - {hud.ActiveRegionName} (Z:{hud.Entities.GetValueOrDefault(hud.SelfEntityId)?.LogicalPos.Z ?? 0}){suffix}",
             TibiaHudWindowKind.CharacterStatus => $"Status{suffix}",
             TibiaHudWindowKind.Equipment => $"Equipamentos{suffix}",
             TibiaHudWindowKind.Attributes => $"Atributos{suffix}",

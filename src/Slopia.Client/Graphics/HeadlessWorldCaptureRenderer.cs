@@ -135,6 +135,7 @@ public sealed class HeadlessWorldCaptureRenderer
             TilePropKind.Barrel => [Pick([2480, 2481, 2520, 2521]), 2480],
             TilePropKind.Crate => [Pick([2469, 2471, 405]), 2469],
             TilePropKind.LandmarkMonument => [Pick([2027, 2031, 2034, 2035, 2059]), 2027],
+            TilePropKind.Waystone => [2059, 2034, 2027],
             TilePropKind.RuinedPillar => [1570],
             TilePropKind.BonePile => [Pick([279, 835, 396]), 835],
             TilePropKind.SkullTotem => [Pick([2029, 2030, 2043]), 2029],
@@ -202,7 +203,7 @@ public sealed class HeadlessWorldCaptureRenderer
                 if (radiusTiles <= 0)
                 {
                     if (isFire) radiusTiles = cell.Ground == TerrainTileKind.Lava ? 4 : 5;
-                    else if (cell.Prop == TilePropKind.DungeonShortcutPortal || cell.Ground == TerrainTileKind.TeleportPortal) radiusTiles = 4;
+                    else if (cell.Prop is TilePropKind.DungeonShortcutPortal or TilePropKind.Waystone || cell.Ground == TerrainTileKind.TeleportPortal) radiusTiles = cell.Prop == TilePropKind.Waystone ? 5 : 4;
                 }
                 if (radiusTiles > 0)
                 {

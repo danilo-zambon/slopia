@@ -21,14 +21,22 @@ public static class Program
         if (bool.TryParse(Environment.GetEnvironmentVariable("SLOPIA_ENABLE_PVP"), out var envPvp))
             worldLoop.PvpFeatureFlagOverride = envPvp;
 
-        // Mundo fixo aprovado (data/world/baked_world_v2.slopiamap): o servidor NUNCA o regenera a cada início!
+        // Mundo Infinito por Seed (WorldGen v3 — padrão): streaming de Macro-Regiões 256×256 sem costura!
+        // Use --seed <numero_ou_texto> ou SLOPIA_WORLD_SEED para gerar qualquer seed; --baked-v2 para modo fixo legado.
+        var useLegacyBakedV2 = args.Contains("--baked-v2", StringComparer.OrdinalIgnoreCase);
         var bakedWorldPath = Path.Combine(dataDir, "world", "baked_world_v2.slopiamap");
-        if (File.Exists(bakedWorldPath))
+        if (useLegacyBakedV2 && File.Exists(bakedWorldPath))
         {
             var bakedDoc = Slopia.Simulation.WorldGen.BakedWorldDocument.LoadFromFile(bakedWorldPath, worldLoop.Grid);
             worldLoop.LoadBakedWorldDocument(bakedDoc);
             worldLoop.PopulateTrainingAndTradeWorldEntities();
-            Console.WriteLine($"[Slopia.Server] Mapa fixo carregado: {bakedWorldPath} | Seed={bakedDoc.Seed} | Cidades={bakedDoc.Cities.Count} | Hunts={bakedDoc.Hunts.Count} | Dungeons={bakedDoc.Dungeons.Count}");
+            Console.WriteLine($"[Slopia.Server] Mapa fixo legado carregado: {bakedWorldPath} | Seed={bakedDoc.Seed} | Cidades={bakedDoc.Cities.Count} | Hunts={bakedDoc.Hunts.Count} | Dungeons={bakedDoc.Dungeons.Count}");
+        }
+        else if (initialContent.WorldGenV3.Enabled)
+        {
+            var resolvedSeed = ResolveAndPersistWorldSeed(args, initialContent.WorldGenV3.DefaultWorldSeed);
+            var originRegion = worldLoop.EnableInfiniteWorldV3(resolvedSeed);
+            Console.WriteLine($"[Slopia.Server] Mundo Infinito por Seed (WorldGen v3) ativo | Seed={resolvedSeed} | Capital={originRegion.City.Name} | Regiao(0,0): {originRegion.Hunts.Count} Hunts Grandes, {originRegion.Dungeons.Count} Dungeon(s), {originRegion.Waystones.Count} Waystones");
         }
         else
         {
@@ -123,6 +131,67 @@ public static class Program
         }
 
         return 0;
+    }
+
+    private static ulong ResolveAndPersistWorldSeed(string[] args, ulong defaultSeed)
+    {
+        string? explicitSeed = null;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i].Equals("--seed", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                explicitSeed = args[i + 1];
+                break;
+            }
+            if (args[i].StartsWith("--seed=", StringComparison.OrdinalIgnoreCase))
+            {
+                explicitSeed = args[i][7..];
+                break;
+            }
+        }
+
+        explicitSeed ??= Environment.GetEnvironmentVariable("SLOPIA_WORLD_SEED");
+        var seedFile = Path.Combine("worlds", "realtime", "world_seed.txt");
+
+        if (!string.IsNullOrWhiteSpace(explicitSeed))
+        {
+            var parsed = Slopia.Simulation.WorldGen.GlobalWorldNoiseField.ParseOrHashSeed(explicitSeed, defaultSeed);
+            if (!args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var dir = Path.GetDirectoryName(Path.GetFullPath(seedFile));
+                    if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(seedFile, parsed.ToString());
+                }
+                catch { }
+            }
+            return parsed;
+        }
+
+        if (File.Exists(seedFile))
+        {
+            try
+            {
+                var saved = File.ReadAllText(seedFile).Trim();
+                if (!string.IsNullOrWhiteSpace(saved))
+                    return Slopia.Simulation.WorldGen.GlobalWorldNoiseField.ParseOrHashSeed(saved, defaultSeed);
+            }
+            catch { }
+        }
+
+        var finalSeed = defaultSeed == 0 ? 348078629001UL : defaultSeed;
+        if (!args.Contains("--self-check", StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(seedFile));
+                if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(seedFile, finalSeed.ToString());
+            }
+            catch { }
+        }
+        return finalSeed;
     }
 
     public static string ResolveDataDirectory()

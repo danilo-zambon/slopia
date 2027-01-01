@@ -198,6 +198,14 @@ public sealed class TibiaClientHudState
     public Dictionary<string, ClientCorpseView> Corpses { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
     public NpcShopCatalogSyncPacket? ActiveNpcShop { get; private set; }
+    public ulong WorldSeed { get; private set; }
+    public string ActiveRegionName { get; private set; } = "Capital Aurelia";
+    public int ActiveRegionLevelMin { get; private set; } = 1;
+    public int ActiveRegionLevelMax { get; private set; } = 25;
+    public List<WaystoneWireEntry> UnlockedWaystones { get; } = [];
+    public List<WorldBannerWireEntry> WorldBanners { get; } = [];
+    public double ReturnCapitalCooldownUntilSec { get; private set; }
+    public bool PendingOpenWaystoneModal { get; set; }
     public string? RedScreenAlertText { get; private set; }
     public double RedScreenAlertUntilSec { get; private set; }
 
@@ -769,7 +777,16 @@ public sealed class TibiaClientHudState
     {
         if (string.IsNullOrWhiteSpace(hoveredSkillId))
         {
-            _hoveredOutsideSkillId = null;
+            ActiveNpcShop = null;
+        UnlockedWaystones.Clear();
+        WorldBanners.Clear();
+        ReturnCapitalCooldownUntilSec = 0;
+        PendingOpenWaystoneModal = false;
+        ActiveRegionName = "Capital Aurelia";
+        ActiveRegionLevelMin = 1;
+        ActiveRegionLevelMax = 25;
+        WorldSeed = 0;
+        _hoveredOutsideSkillId = null;
             ActiveOutsideSkillTooltipId = null;
             return null;
         }
@@ -827,6 +844,15 @@ public sealed class TibiaClientHudState
         ActiveNpcShop = null;
         RedScreenAlertText = null;
         RedScreenAlertUntilSec = 0;
+        ActiveNpcShop = null;
+        UnlockedWaystones.Clear();
+        WorldBanners.Clear();
+        ReturnCapitalCooldownUntilSec = 0;
+        PendingOpenWaystoneModal = false;
+        ActiveRegionName = "Capital Aurelia";
+        ActiveRegionLevelMin = 1;
+        ActiveRegionLevelMax = 25;
+        WorldSeed = 0;
         _hoveredOutsideSkillId = null;
         _hoveredOutsideSkillSinceSec = 0;
         ActiveOutsideSkillTooltipId = null;
@@ -1386,6 +1412,29 @@ public sealed class TibiaClientHudState
                     SecondaryMeters[m.MeterId] = m;
                 break;
 
+            case WaystoneListSyncPacket wsList:
+                WorldSeed = wsList.WorldSeed;
+                if (!string.IsNullOrWhiteSpace(wsList.ActiveRegionName))
+                    ActiveRegionName = wsList.ActiveRegionName;
+                ReturnCapitalCooldownUntilSec = wsList.ReturnCapitalCooldownSec > 0
+                    ? nowSec + wsList.ReturnCapitalCooldownSec
+                    : 0;
+                UnlockedWaystones.Clear();
+                UnlockedWaystones.AddRange(wsList.UnlockedWaystones);
+                if (wsList.OpenModalNow)
+                    PendingOpenWaystoneModal = true;
+                break;
+
+            case WorldLandmarksSyncPacket lm:
+                WorldSeed = lm.WorldSeed;
+                if (!string.IsNullOrWhiteSpace(lm.ActiveRegionName))
+                    ActiveRegionName = lm.ActiveRegionName;
+                ActiveRegionLevelMin = lm.ActiveRegionLevelMin;
+                ActiveRegionLevelMax = lm.ActiveRegionLevelMax;
+                WorldBanners.Clear();
+                WorldBanners.AddRange(lm.Banners);
+                break;
+
             case PerceptualProjectionDeltaPacket ppd:
                 if (ppd.PredictedOrSpoofedTiles.Count > 0)
                 {
@@ -1691,7 +1740,8 @@ public sealed class TibiaClientHudState
     public static bool IsInteractiveWorldCell(RichTileCell cell) =>
         cell.Ground is TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor or TerrainTileKind.RopeSpotUp or TerrainTileKind.CaveHoleDown ||
         cell.Prop is TilePropKind.TreasureChest or TilePropKind.LeverOff or TilePropKind.LeverOn or TilePropKind.BoatHull
-            or TilePropKind.DungeonShortcutPortal or TilePropKind.ShovelMound or TilePropKind.SewerGrateDown or TilePropKind.LadderUp;
+            or TilePropKind.DungeonShortcutPortal or TilePropKind.ShovelMound or TilePropKind.SewerGrateDown or TilePropKind.LadderUp
+            or TilePropKind.Waystone;
 
     public TerrainTileKind LookupClientTerrain(int worldX, int worldY, sbyte worldZ)
     {

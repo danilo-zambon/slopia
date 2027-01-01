@@ -49,6 +49,7 @@ public sealed class ImmutableWorldContent
     public GradesAndMissionsCatalogDefinition GradesAndMissions { get; }
     public CursesAndBestiaryCatalogDefinition CursesAndBestiary { get; }
     public WorldGenV2CatalogDefinition WorldGenV2 { get; }
+    public WorldGenV3RulesDefinition WorldGenV3 { get; }
     public AttributeScalingRulesDefinition AttributeRules { get; }
     public IReadOnlyDictionary<string, PoraoRelicDefinition> PoraoRelics { get; }
     public IReadOnlyList<PoraoRelicDefinition> PoraoRelicCatalog { get; }
@@ -92,7 +93,8 @@ public sealed class ImmutableWorldContent
         CursesAndBestiaryCatalogDefinition? cursesAndBestiary = null,
         WorldGenV2CatalogDefinition? worldGenV2 = null,
         AttributeScalingRulesDefinition? attributeRules = null,
-        IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null)
+        IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null,
+        WorldGenV3RulesDefinition? worldGenV3 = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -131,6 +133,7 @@ public sealed class ImmutableWorldContent
         GradesAndMissions = gradesAndMissions ?? GradesAndMissionsCatalogDefinition.CreateDefault();
         CursesAndBestiary = cursesAndBestiary ?? CursesAndBestiaryCatalogDefinition.CreateDefault();
         WorldGenV2 = worldGenV2 ?? WorldGenV2CatalogDefinition.CreateDefault();
+        WorldGenV3 = worldGenV3 ?? WorldGenV3RulesDefinition.CreateDefault();
         AttributeRules = attributeRules ?? new AttributeScalingRulesDefinition();
         PoraoRelicCatalog = poraoRelics ?? [];
         PoraoRelics = PoraoRelicCatalog.ToDictionary(r => r.Id, StringComparer.Ordinal);
@@ -175,7 +178,8 @@ public sealed record PackedBundlePayload(
     CursesAndBestiaryCatalogDefinition? CursesAndBestiary = null,
     WorldGenV2CatalogDefinition? WorldGenV2 = null,
     AttributeScalingRulesDefinition? AttributeRules = null,
-    List<PoraoRelicDefinition>? PoraoRelics = null);
+    List<PoraoRelicDefinition>? PoraoRelics = null,
+    WorldGenV3RulesDefinition? WorldGenV3 = null);
 
 public static class ContentBundleCompiler
 {
@@ -298,6 +302,10 @@ public static class ContentBundleCompiler
         if (wg2Prefabs.Count == 0)
             wg2Prefabs = WorldGenV2CatalogDefinition.CreateDefaultPrefabs().ToList();
         var worldGenV2 = new WorldGenV2CatalogDefinition(wg2Rules, wg2Biomes, wg2Prefabs);
+        var wg3RulesPath = Path.Combine(dataRootDir, "world", "worldgen_v3_rules.json");
+        var wg3Rules = File.Exists(wg3RulesPath)
+            ? ReadJsonRequired<WorldGenV3RulesDefinition>(wg3RulesPath)
+            : WorldGenV3RulesDefinition.CreateDefault();
 
         return new PackedBundlePayload(
             locale,
@@ -337,7 +345,8 @@ public static class ContentBundleCompiler
             cursesAndBestiary,
             worldGenV2,
             attributeRules,
-            poraoRelics);
+            poraoRelics,
+            wg3Rules);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -511,7 +520,8 @@ public static class ContentBundleCompiler
             payload.CursesAndBestiary,
             payload.WorldGenV2,
             payload.AttributeRules,
-            payload.PoraoRelics);
+            payload.PoraoRelics,
+            payload.WorldGenV3);
     }
 
     private static T ReadJsonRequired<T>(string path)

@@ -153,7 +153,14 @@ public sealed record ScheduledRespawn(
     string MonsterTemplateId,
     TileCoord SpawnOrigin,
     string? OwningHuntId = null,
-    ulong CalibratedRespawnTicks = 200);
+    ulong CalibratedRespawnTicks = 200,
+    int ScaledTargetLevel = 0,
+    HuntRewardFocusKind? HuntFocus = null,
+    string? OwningRegionKey = null,
+    string? GuardedChestId = null,
+    string? OwningDungeonId = null,
+    bool IsDungeonFinalBoss = false,
+    bool IsElite = false);
 
 public sealed record PendingBossTelegraph(
     ulong BossEntityId,
@@ -364,7 +371,9 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.FontSize,
                 actor.CapturedSpirits.ToList(),
                 actor.GetOrderedCopiedSkillIds(),
-                actor.PoraoRelics.ToList());
+                actor.PoraoRelics.ToList(),
+                actor.UnlockedWaystones.Values.ToList(),
+                new Dictionary<string, long>(actor.ClaimedChestNextEligibleUnixSec, StringComparer.Ordinal));
         }
     }
 
@@ -427,7 +436,10 @@ public sealed partial class AuthoritativeWorldLoop
             _aoi.Upsert(actor.EntityId, freePos);
 
             if (IsHumanPlayer(actor))
+            {
+                OnHumanPlayerSpawnedInInfiniteWorldLocked(actor, freePos, outbox: null);
                 RecalculateEquipmentBonuses(actor, _contentStore.Current);
+            }
 
             if (outbox is not null)
             {
@@ -437,6 +449,7 @@ public sealed partial class AuthoritativeWorldLoop
                     SyncObserverAoi(actor, outbox);
                     SendInventorySync(actor, outbox);
                     EmitCharacterTreeSync(actor, _contentStore.Current, outbox);
+                    OnHumanPlayerSpawnedInInfiniteWorldLocked(actor, freePos, outbox);
                     outbox.Add(new OutboundEnvelope(
                         actor.EntityId,
                         new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
@@ -803,8 +816,17 @@ public sealed partial class AuthoritativeWorldLoop
                     HandleInteractWorldTileIntent(actor, interactTile, outbox);
                     break;
 
+                case TeleportToWaystoneIntentPacket tpWs:
+                    HandleTeleportToWaystoneIntentLocked(actor, tpWs, outbox);
+                    break;
+
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
                 {
+                    if (chat.Text.TrimStart().StartsWith("/seed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        HandleSeedChatCommandLocked(actor, outbox);
+                        break;
+                    }
                     if (chat.Text.TrimStart().StartsWith("/adminpaths", StringComparison.OrdinalIgnoreCase))
                     {
                         HandleAdminPathsChatCommand(actor, chat.Text, content, outbox);
@@ -841,6 +863,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepAutoAttacks(outbox);
         StepScheduledRespawns(outbox);
         StepWorldV2Runtime(content, outbox);
+        StepInfiniteWorldV3Runtime(content, outbox);
         StepScheduledGroundItemCleanup(outbox);
         StepPendingCombatLogouts(outbox);
 
@@ -954,7 +977,10 @@ public sealed partial class AuthoritativeWorldLoop
         string? portalAnnouncement = null;
         if (IsHumanPlayer(actor))
         {
-            if (steppedTerrain == TerrainTileKind.StairsDown && to.Z > WorldGrid3D.MinZ)
+            if (IsInfiniteWorldV3Enabled)
+                EnsureRegionsAroundTileLoadedLocked(to, outbox);
+
+            if ((steppedTerrain is TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown) && to.Z > WorldGrid3D.MinZ)
             {
                 var lower = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z - 1)), actor.FootprintW, actor.FootprintH);
                 if (_grid.TryTeleportEntity(actor.EntityId, lower))
@@ -963,6 +989,19 @@ public sealed partial class AuthoritativeWorldLoop
             else if (steppedTerrain == TerrainTileKind.StairsUp && to.Z < WorldGrid3D.MaxZ)
             {
                 var upper = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X, to.Y + 1, (sbyte)(to.Z + 1)), actor.FootprintW, actor.FootprintH);
+                if (_grid.TryTeleportEntity(actor.EntityId, upper))
+                    to = upper;
+            }
+            else if (steppedTerrain is TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest && to.Z < WorldGrid3D.MaxZ)
+            {
+                var (rdx, rdy) = steppedTerrain switch
+                {
+                    TerrainTileKind.RampNorth => (0, -1),
+                    TerrainTileKind.RampEast => (1, 0),
+                    TerrainTileKind.RampSouth => (0, 1),
+                    _ => (-1, 0)
+                };
+                var upper = StarterRegionMapBuilder.FindFreeSpawnNear(_grid, new TileCoord(to.X + rdx, to.Y + rdy, (sbyte)(to.Z + 1)), actor.FootprintW, actor.FootprintH);
                 if (_grid.TryTeleportEntity(actor.EntityId, upper))
                     to = upper;
             }
@@ -4004,6 +4043,27 @@ public sealed partial class AuthoritativeWorldLoop
             var mDeathPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
             var xpOwner = killer.IsSummon ? _actors.GetValueOrDefault(killer.OwnerEntityId) : killer;
             var xpGain = 25 + (victim.Level * 20);
+            var mTmpl = victim.MonsterTemplateId is not null
+                ? _contentStore.Current.Monsters.GetValueOrDefault(victim.MonsterTemplateId)
+                : null;
+
+            var goldDrop = 0;
+            var itemsDrop = new List<OwnedItemStack>();
+            if (mTmpl is not null)
+            {
+                var killerLuck = xpOwner is not null ? GetEffectiveLuckBonus(xpOwner) : 0.0;
+                (goldDrop, itemsDrop) = EconomyPvpAndWorldRules.RollMonsterLoot(
+                    mTmpl,
+                    _rng,
+                    () => $"loot_{AllocateObjectSequence()}",
+                    _contentStore.Current.Items,
+                    _contentStore.Current.ItemSkillRules,
+                    luckBonus: killerLuck);
+            }
+
+            // Aplica multiplicadores de Foco da Hunt (XP / Ouro / Loot), Boss de 1h e avisos de Baús Protegidos!
+            ApplyInfiniteWorldKillHooksLocked(xpOwner, victim, mDeathPos, ref xpGain, ref goldDrop, itemsDrop, _contentStore.Current, outbox);
+
             if (xpOwner is not null && IsHumanPlayer(xpOwner))
             {
                 if (!string.IsNullOrEmpty(xpOwner.PartyId))
@@ -4031,18 +4091,8 @@ public sealed partial class AuthoritativeWorldLoop
                 }
             }
 
-            if (victim.MonsterTemplateId is not null &&
-                _contentStore.Current.Monsters.TryGetValue(victim.MonsterTemplateId, out var mTmpl))
+            if (mTmpl is not null)
             {
-                var killerLuck = xpOwner is not null ? GetEffectiveLuckBonus(xpOwner) : 0.0;
-                var (goldDrop, itemsDrop) = EconomyPvpAndWorldRules.RollMonsterLoot(
-                    mTmpl,
-                    _rng,
-                    () => $"loot_{AllocateObjectSequence()}",
-                    _contentStore.Current.Items,
-                    _contentStore.Current.ItemSkillRules,
-                    luckBonus: killerLuck);
-
                 // Proteção contra azar (Pity System) para bosses: se não veio item raro, chance sobe a cada kill sem raro!
                 if (mTmpl.IsBoss && xpOwner is not null && IsHumanPlayer(xpOwner))
                 {
@@ -4111,8 +4161,23 @@ public sealed partial class AuthoritativeWorldLoop
                     }
                 }
 
-                var respTicks = victim.CalibratedRespawnTicks > 0 ? victim.CalibratedRespawnTicks : 200UL;
-                _pendingRespawns.Add(new ScheduledRespawn(CurrentTick + respTicks, victim.MonsterTemplateId, victim.HomeSpawn, victim.OwningHuntId, respTicks));
+                // Boss de Hunt 1h tem seu próprio cronômetro exato de 3600s em _huntBossNextSpawnTick (não vai para _pendingRespawns!)
+                if (!victim.IsHuntOneHourBoss)
+                {
+                    var respTicks = victim.CalibratedRespawnTicks > 0 ? victim.CalibratedRespawnTicks : 200UL;
+                    _pendingRespawns.Add(new ScheduledRespawn(
+                        CurrentTick + respTicks,
+                        victim.MonsterTemplateId!,
+                        victim.HomeSpawn,
+                        victim.OwningHuntId,
+                        respTicks,
+                        ScaledTargetLevel: IsInfiniteWorldV3Enabled ? victim.Level : 0,
+                        HuntFocus: victim.OwningHuntFocus,
+                        OwningRegionKey: victim.OwningRegionKey,
+                        GuardedChestId: victim.GuardedChestId,
+                        OwningDungeonId: victim.OwningDungeonId,
+                        IsDungeonFinalBoss: victim.IsDungeonFinalBoss));
+                }
             }
 
             TryAutoTargetNextEnemyOnKill(victim, outbox);

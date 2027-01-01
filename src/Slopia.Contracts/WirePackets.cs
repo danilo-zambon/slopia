@@ -76,7 +76,10 @@ public enum PacketOpcode : byte
     SelectTenShadowIntent = 0xA7,
     ActorSpecialKitSync = 0xA8,
     SelectPoraoRelicSlotIntent = 0xA9,
-    PhysicsWorldEntitiesSync = 0xAA
+    PhysicsWorldEntitiesSync = 0xAA,
+    WaystoneListSync = 0xAB,
+    TeleportToWaystoneIntent = 0xAC,
+    WorldLandmarksSync = 0xAD
 }
 
 public interface IWirePacket
@@ -908,4 +911,49 @@ public sealed record PhysicsWorldEntitiesSyncPacket(
     IReadOnlyList<GroundCreepWireEntry> Creeps) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.PhysicsWorldEntitiesSync;
+}
+
+// --- Mundo Infinito por Seed (WorldGen v3), Waystones & Placas de Regiao/Hunt/Dungeon (0xAB..0xAD) ---
+
+public sealed record WaystoneWireEntry(
+    string WaystoneId,
+    string DisplayName,
+    byte Kind, // 0 = City, 1 = Dungeon
+    byte Biome,
+    int RecommendedLevel,
+    TileCoord Position);
+
+public sealed record WaystoneListSyncPacket(
+    ulong WorldSeed,
+    string ActiveRegionName,
+    bool OpenModalNow,
+    uint ReturnCapitalCooldownSec,
+    IReadOnlyList<WaystoneWireEntry> UnlockedWaystones) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.WaystoneListSync;
+}
+
+public sealed record TeleportToWaystoneIntentPacket(
+    string WaystoneId,
+    TileCoord? SourceWaystoneTile = null,
+    bool IsReturnToCapitalShortcut = false) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.TeleportToWaystoneIntent;
+}
+
+public sealed record WorldBannerWireEntry(
+    byte Kind, // 0 = WaystoneUnlocked, 1 = WaystoneLocked, 2 = HuntEntrance, 3 = DungeonEntrance, 4 = CitySign
+    TileCoord Position,
+    string Title,
+    string Subtitle,
+    string AccentHex);
+
+public sealed record WorldLandmarksSyncPacket(
+    string ActiveRegionName,
+    int ActiveRegionLevelMin,
+    int ActiveRegionLevelMax,
+    ulong WorldSeed,
+    IReadOnlyList<WorldBannerWireEntry> Banners) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.WorldLandmarksSync;
 }

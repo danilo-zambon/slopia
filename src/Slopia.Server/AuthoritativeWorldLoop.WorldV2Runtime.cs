@@ -179,6 +179,14 @@ public sealed partial class AuthoritativeWorldLoop
                         return true;
                 }
             }
+            if (IsInfiniteWorldV3Enabled)
+            {
+                foreach (var reg in _loadedMacroRegions.Values)
+                {
+                    if (reg.City.Bounds.Contains(coord.X, coord.Y))
+                        return true;
+                }
+            }
         }
         return _grid.IsProtectionZone(coord);
     }
@@ -229,6 +237,33 @@ public sealed partial class AuthoritativeWorldLoop
     /// </summary>
     private bool TryProcessOutOfSightRespawn(ScheduledRespawn r, List<OutboundEnvelope> outbox)
     {
+        if (IsInfiniteWorldV3Enabled && r.ScaledTargetLevel > 0)
+        {
+            var sightRadiusV3 = _contentStore.Current.WorldGenV3.OutOfSightRespawnRadiusSqm;
+            if (IsAnyHumanPlayerNearTile(r.SpawnOrigin, sightRadiusV3))
+            {
+                DeferredInSightRespawnCount++;
+                if (r.OwningHuntId is not null && _activeInfiniteHuntsById.TryGetValue(r.OwningHuntId, out var infHunt))
+                {
+                    foreach (var wp in infHunt.LoopWaypoints)
+                    {
+                        if (!IsAnyHumanPlayerNearTile(wp, sightRadiusV3) && _grid.IsWalkableTerrain(wp))
+                        {
+                            return SpawnScaledInfiniteMonsterLocked(
+                                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, wp, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite),
+                                r.OwningRegionKey ?? "0,0", outbox, isHuntOneHourBoss: false);
+                        }
+                    }
+                }
+                _pendingRespawns.Add(r with { RespawnAtTick = CurrentTick + 120 });
+                return false;
+            }
+
+            return SpawnScaledInfiniteMonsterLocked(
+                new InfiniteMonsterSpawnSpec($"resp_{AllocateObjectSequence()}", r.MonsterTemplateId, r.ScaledTargetLevel, r.SpawnOrigin, (int)r.CalibratedRespawnTicks, r.OwningHuntId, r.HuntFocus, r.GuardedChestId, r.OwningDungeonId, r.IsDungeonFinalBoss, r.IsElite),
+                r.OwningRegionKey ?? "0,0", outbox, isHuntOneHourBoss: false);
+        }
+
         if (ActiveBakedWorld is null && r.OwningHuntId is null)
             return SpawnMonsterFromTemplate(r.MonsterTemplateId, r.SpawnOrigin, outbox);
 
@@ -262,10 +297,17 @@ public sealed partial class AuthoritativeWorldLoop
     private void HandleInteractWorldTileIntent(LiveActorState actor, InteractWorldTileIntentPacket pkt, List<OutboundEnvelope> outbox)
     {
         var body = _grid.GetEntity(actor.EntityId);
-        if (body is null || body.Position.Z != pkt.Tile.Z || body.Position.ChebyshevDistance2D(pkt.Tile) > 2)
+        if (body is null || body.Position.Z != pkt.Tile.Z)
             return;
 
         var cell = _grid.GetRichCell(pkt.Tile);
+
+        // Mundo Infinito v3: Waystones (alcance <= 4), Baús Protegidos por Guardiões com Cooldown e Portais Pós-Boss!
+        if (TryHandleInfiniteWorldInteractTileLocked(actor, pkt.Tile, cell, outbox))
+            return;
+
+        if (body.Position.ChebyshevDistance2D(pkt.Tile) > 2)
+            return;
 
         // 1. Portas (abertas/fechadas + verificação de chave real de dungeon!)
         if (cell.Ground is TerrainTileKind.ClosedDoor or TerrainTileKind.OpenDoor)

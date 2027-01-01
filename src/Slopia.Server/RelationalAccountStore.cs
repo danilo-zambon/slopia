@@ -53,7 +53,9 @@ public sealed record CharacterRecord(
     byte FontSize = 1,
     IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
     IReadOnlyList<string>? CopiedSkillIds = null,
-    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null);
+    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null,
+    IReadOnlyList<WaystoneWireEntry>? UnlockedWaystones = null,
+    IReadOnlyDictionary<string, long>? ClaimedChestCooldowns = null);
 
 public sealed record StoredCharacterItem(
     string InstanceId,
@@ -91,16 +93,18 @@ public sealed record CharacterPersistenceSnapshot(
     byte FontSize = 1,
     IReadOnlyList<CapturedSpiritEntry>? CapturedSpirits = null,
     IReadOnlyList<string>? CopiedSkillIds = null,
-    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null);
+    IReadOnlyList<PoraoRelicSlotEntry>? PoraoRelics = null,
+    IReadOnlyList<WaystoneWireEntry>? UnlockedWaystones = null,
+    IReadOnlyDictionary<string, long>? ClaimedChestCooldowns = null);
 
 /// <summary>
 /// Persistência relacional limpa (Accounts 1:N Characters, Itens Normalizados, Depot, Troca ACID, Guildas e Corpses)
-/// com migração incremental v1 -> v2 NÃO-DESTRUTIVA (ZERO DROP TABLE) e canal Write-Behind assíncrono.
+/// com migração incremental v1 -> v12 NÃO-DESTRUTIVA (ZERO DROP TABLE) e canal Write-Behind assíncrono.
 /// </summary>
 public sealed class RelationalAccountStore : IAsyncDisposable
 {
     private const int Pbkdf2Iterations = 210_000;
-    private const int CurrentSchemaVersion = 11;
+    private const int CurrentSchemaVersion = 12;
 
     private readonly string _connectionString;
     private readonly Channel<Func<CancellationToken, ValueTask>> _writeBehindQueue;
@@ -471,9 +475,23 @@ public sealed class RelationalAccountStore : IAsyncDisposable
 
         if (version < 11)
         {
-            // Migração v10 -> v11: persistência das até 15 Relíquias Imaginárias do Porão (The Binding of Isaac).
+            // Migração v10 -> v11: persistência das Relíquias Imaginárias do Porão.
             using var tx = conn.BeginTransaction();
             EnsureColumnExists(conn, tx, "characters", "porao_relics_json", "TEXT NOT NULL DEFAULT '[]'");
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "PRAGMA user_version = 11;";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
+            version = 11;
+        }
+
+        if (version < 12)
+        {
+            // Migração v11 -> v12: Waystones desbloqueadas e cooldowns de baús protegidos de dungeons (WorldGen v3).
+            using var tx = conn.BeginTransaction();
+            EnsureColumnExists(conn, tx, "characters", "unlocked_waystones_json", "TEXT NOT NULL DEFAULT '[]'");
+            EnsureColumnExists(conn, tx, "characters", "claimed_chests_json", "TEXT NOT NULL DEFAULT '{}'");
             using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
@@ -669,7 +687,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             SELECT character_id, account_id, name, level, xp, primary_source_id, secondary_source_id, x, y, z, hp, max_hp, gold, depot_gold,
                    vocation_id, tree_seed, individualities_json, allocated_nodes_json, respec_count,
                    fight_stance, chase_mode, primary_resource, max_primary_resource, outfit_id, settings_json,
-                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached, captured_spirits_json, copied_skills_json, porao_relics_json
+                   allocated_attributes_json, hotbar_json, auto_combat_json, highest_level_reached, captured_spirits_json, copied_skills_json, porao_relics_json,
+                   unlocked_waystones_json, claimed_chests_json
             FROM characters WHERE account_id = $acc ORDER BY name;
             """;
         cmd.Parameters.AddWithValue("$acc", accountId);
@@ -699,6 +718,14 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             List<PoraoRelicSlotEntry> poraoRelics;
             try { poraoRelics = JsonSerializer.Deserialize<List<PoraoRelicSlotEntry>>(poraoRaw) ?? []; }
             catch { poraoRelics = []; }
+            var wsRaw = r.IsDBNull(32) ? "[]" : r.GetString(32);
+            List<WaystoneWireEntry> unlockedWaystones;
+            try { unlockedWaystones = JsonSerializer.Deserialize<List<WaystoneWireEntry>>(wsRaw) ?? []; }
+            catch { unlockedWaystones = []; }
+            var chestsRaw = r.IsDBNull(33) ? "{}" : r.GetString(33);
+            Dictionary<string, long> claimedChests;
+            try { claimedChests = JsonSerializer.Deserialize<Dictionary<string, long>>(chestsRaw) ?? new(StringComparer.Ordinal); }
+            catch { claimedChests = new(StringComparer.Ordinal); }
             list.Add(new CharacterRecord(
                 r.GetString(0),
                 r.GetString(1),
@@ -730,7 +757,9 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                 fontSize,
                 captured,
                 copiedSkills,
-                poraoRelics));
+                poraoRelics,
+                unlockedWaystones,
+                claimedChests));
         }
 
         return list;
@@ -1300,6 +1329,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
                     captured_spirits_json = $capturedSpirits,
                     copied_skills_json = $copiedSkills,
                     porao_relics_json = $poraoRelics,
+                    unlocked_waystones_json = $unlockedWaystones,
+                    claimed_chests_json = $claimedChests,
                     updated_at_utc = $now
                 WHERE character_id = $id;
                 """;
@@ -1329,6 +1360,8 @@ public sealed class RelationalAccountStore : IAsyncDisposable
             cmd.Parameters.AddWithValue("$capturedSpirits", JsonSerializer.Serialize(snapshot.CapturedSpirits ?? []));
             cmd.Parameters.AddWithValue("$copiedSkills", JsonSerializer.Serialize(snapshot.CopiedSkillIds ?? []));
             cmd.Parameters.AddWithValue("$poraoRelics", JsonSerializer.Serialize(snapshot.PoraoRelics ?? []));
+            cmd.Parameters.AddWithValue("$unlockedWaystones", JsonSerializer.Serialize(snapshot.UnlockedWaystones ?? []));
+            cmd.Parameters.AddWithValue("$claimedChests", JsonSerializer.Serialize(snapshot.ClaimedChestCooldowns ?? new Dictionary<string, long>()));
             cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("$id", snapshot.CharacterId);
             await cmd.ExecuteNonQueryAsync(ct);

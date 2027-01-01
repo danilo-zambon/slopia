@@ -143,7 +143,8 @@ public enum TilePropKind : byte
     IndoorTable = 41,
     IndoorBed = 42,
     DepotLocker = 43,
-    IndoorChair = 44
+    IndoorChair = 44,
+    Waystone = 45
 }
 
 [Flags]
@@ -161,7 +162,8 @@ public enum TileSemanticFlags : ushort
     MountainMassif = 1 << 8,
     RoofCovered = 1 << 9,
     StarterSafeRegion = 1 << 10,
-    ShortcutLocked = 1 << 11
+    ShortcutLocked = 1 << 11,
+    WaystoneAnchor = 1 << 12
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

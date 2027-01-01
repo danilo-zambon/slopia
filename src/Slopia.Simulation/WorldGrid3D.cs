@@ -121,6 +121,68 @@ public sealed class WorldGrid3D
         }
     }
 
+    /// <summary>
+    /// Descarrega todos os tiles não-travados de um retângulo regional (ex.: Macro-Região 256×256)
+    /// em todos os andares Z, liberando chunks vazios para manter a memória estável no mundo infinito.
+    /// </summary>
+    public int UnloadRegionRect(int minX, int minY, int maxX, int maxY)
+    {
+        var minCkX = WorldGen.GlobalWorldNoiseField.FloorDiv(minX, WorldChunkCoord.ChunkSize);
+        var maxCkX = WorldGen.GlobalWorldNoiseField.FloorDiv(maxX, WorldChunkCoord.ChunkSize);
+        var minCkY = WorldGen.GlobalWorldNoiseField.FloorDiv(minY, WorldChunkCoord.ChunkSize);
+        var maxCkY = WorldGen.GlobalWorldNoiseField.FloorDiv(maxY, WorldChunkCoord.ChunkSize);
+        var unloadedCells = 0;
+
+        for (sbyte z = MinZ; z <= MaxZ; z++)
+        {
+            for (var cky = minCkY; cky <= maxCkY; cky++)
+            {
+                for (var ckx = minCkX; ckx <= maxCkX; ckx++)
+                {
+                    var ck = new WorldChunkCoord(ckx, cky, z);
+                    if (!_richChunks.TryGetValue(ck, out var chunk))
+                        continue;
+
+                    var baseX = ckx * WorldChunkCoord.ChunkSize;
+                    var baseY = cky * WorldChunkCoord.ChunkSize;
+                    var anyRemaining = false;
+
+                    for (var ly = 0; ly < WorldChunkCoord.ChunkSize; ly++)
+                    {
+                        var wy = baseY + ly;
+                        for (var lx = 0; lx < WorldChunkCoord.ChunkSize; lx++)
+                        {
+                            var idx = (ly * WorldChunkCoord.ChunkSize) + lx;
+                            if (!chunk.Initialized[idx])
+                                continue;
+
+                            var wx = baseX + lx;
+                            var inRect = wx >= minX && wx <= maxX && wy >= minY && wy <= maxY;
+                            if (inRect && !chunk.Cells[idx].IsHandLocked)
+                            {
+                                var coord = new TileCoord(wx, wy, z);
+                                _terrains.Remove(coord);
+                                _tiles.Remove(coord);
+                                chunk.Initialized[idx] = false;
+                                chunk.Cells[idx] = default;
+                                unloadedCells++;
+                            }
+                            else
+                            {
+                                anyRemaining = true;
+                            }
+                        }
+                    }
+
+                    if (!anyRemaining)
+                        _richChunks.Remove(ck);
+                }
+            }
+        }
+
+        return unloadedCells;
+    }
+
     public RichTileCell GetRichCell(TileCoord coord)
     {
         if (TryGetRichCell(coord, out var cell))
@@ -282,6 +344,7 @@ public sealed class WorldGrid3D
             case TilePropKind.IndoorTable:
             case TilePropKind.IndoorBed:
             case TilePropKind.DepotLocker:
+            case TilePropKind.Waystone:
                 flags &= ~TileCollisionFlags.Walkable;
                 break;
         }
