@@ -371,7 +371,7 @@ public sealed partial class AuthoritativeWorldLoop
             var regionSize = Math.Max(256, rules.MacroRegionSizeSqm);
 
             // Snapshot dos jogadores humanos antes de carregar regiões (carregar região spawna monstros em _actors!)
-            var humanPlayers = _actors.Values.Where(IsHumanPlayer).ToList();
+            var humanPlayers = _humanPlayerActors.ToList();
             for (var hi = 0; hi < humanPlayers.Count; hi++)
             {
                 var actor = humanPlayers[hi];
@@ -1140,7 +1140,7 @@ public sealed partial class AuthoritativeWorldLoop
     private void StepInfiniteDungeonBossEnrageLocked(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         List<LiveActorState>? enragingBosses = null;
-        foreach (var actor in _actors.Values)
+        foreach (var actor in _dungeonFinalBossActors)
         {
             if (actor.IsDungeonFinalBoss &&
                 !actor.HasTriggeredDungeonEnrage &&
@@ -1213,9 +1213,10 @@ public sealed partial class AuthoritativeWorldLoop
             return;
 
         var dmgFrac = Math.Clamp(rules.DungeonTrapDamageFraction, 0.05, 0.25);
-        foreach (var player in _actors.Values)
+        for (var pi = 0; pi < _humanPlayerActors.Count; pi++)
         {
-            if (!IsHumanPlayer(player) || player.Hp <= 1)
+            var player = _humanPlayerActors[pi];
+            if (player.Hp <= 1)
                 continue;
             if (_grid.GetEntity(player.EntityId) is not { } body)
                 continue;

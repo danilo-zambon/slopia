@@ -41,5 +41,9 @@
   "dungeonXpBonusMultiplier": 1.45,
   "dungeonGoldBonusMultiplier": 1.60,
   "dungeonTrapsEnabled": true,
-  "dungeonTrapDamageFraction": 0.12
+  "dungeonTrapDamageFraction": 0.12,
+  "dungeonEnemyDensityMultiplier": 1.0,
+  "dungeonFalseStairsEnabled": true,
+  "dungeonExtraLoopChance": 0.24,
+  "dungeonCorridorPatrolCountPerEdge": 3
 }

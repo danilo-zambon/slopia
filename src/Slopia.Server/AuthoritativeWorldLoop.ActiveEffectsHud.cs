@@ -600,10 +600,9 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void StepSyncPlayerActiveEffectsHud(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
-        foreach (var actor in _actors.Values)
+        for (var pi = 0; pi < _humanPlayerActors.Count; pi++)
         {
-            if (!IsHumanPlayer(actor))
-                continue;
+            var actor = _humanPlayerActors[pi];
 
             var pkt = BuildActiveEffectsSyncPacket(actor, content);
             var sb = new StringBuilder(128);

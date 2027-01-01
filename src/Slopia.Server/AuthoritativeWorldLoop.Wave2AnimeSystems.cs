@@ -221,9 +221,10 @@ public sealed partial class AuthoritativeWorldLoop
         // 3. Regeneração passiva de vida das invocações do Geto (upgrade effect_summon_regen: a cada 2s = 40 ticks)
         if (CurrentTick % 40 == 0)
         {
-            foreach (var sum in _actors.Values)
+            for (var si = 0; si < _summonActors.Count; si++)
             {
-                if (!sum.IsSummon || sum.Hp <= 0 || sum.Hp >= sum.MaxHp)
+                var sum = _summonActors[si];
+                if (sum.Hp <= 0 || sum.Hp >= sum.MaxHp)
                     continue;
                 if (!_actors.TryGetValue(sum.OwnerEntityId, out var owner) || owner.TreeEffects.SummonPassiveRegenRatio <= 0)
                     continue;
@@ -246,8 +247,9 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         // 4. Expiração do buff temporário de status somados do Uzumaki (Geto)
-        foreach (var act in _actors.Values)
+        for (var pi = 0; pi < _humanPlayerActors.Count; pi++)
         {
+            var act = _humanPlayerActors[pi];
             if (act.UzumakiStatsBuffUntilTick > 0 && CurrentTick >= act.UzumakiStatsBuffUntilTick)
             {
                 act.UzumakiStatsBuffUntilTick = 0;
@@ -291,8 +293,9 @@ public sealed partial class AuthoritativeWorldLoop
         // 5. Retorno automático de Bonecos de Treino à posição original após 10s (200 ticks) sem sofrer ataque
         if (CurrentTick % 10 == 0)
         {
-            foreach (var dummy in _actors.Values)
+            for (var di = 0; di < _nonMonsterSupportActors.Count; di++)
             {
+                var dummy = _nonMonsterSupportActors[di];
                 if (!dummy.IsTrainingDummy || dummy.Hp <= 0)
                     continue;
                 if (_grid.GetEntity(dummy.EntityId) is not { } dBody)

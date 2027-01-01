@@ -492,9 +492,10 @@ public sealed partial class AuthoritativeWorldLoop
         _tickPoraoImpactVfxBudget.Clear();
 
         // 1. Sub-sistemas passivos/periódicos por jogador (Orbitais de contato, Creep ao andar, Maw of the Void, Ativos Periódicos, Vidas Extras)
-        foreach (var actor in _actors.Values)
+        for (var pi = 0; pi < _humanPlayerActors.Count; pi++)
         {
-            if (!IsHumanPlayer(actor) || actor.Hp <= 0 || (!HasPoraoTearsPassive(actor) && actor.PoraoRelics.Count == 0))
+            var actor = _humanPlayerActors[pi];
+            if (actor.Hp <= 0 || (!HasPoraoTearsPassive(actor) && actor.PoraoRelics.Count == 0))
                 continue;
             if (_grid.GetEntity(actor.EntityId) is not { } aBody)
                 continue;
@@ -1618,9 +1619,10 @@ public sealed partial class AuthoritativeWorldLoop
     private void BroadcastPhysicsEntitiesSnapshot(List<OutboundEnvelope> outbox)
     {
         var anyWorldEntities = _poraoProjectiles.Count > 0 || _poraoSwarm.Count > 0 || _poraoCreeps.Count > 0;
-        foreach (var viewer in _actors.Values)
+        for (var vi = 0; vi < _humanPlayerActors.Count; vi++)
         {
-            if (!IsHumanPlayer(viewer) || _grid.GetEntity(viewer.EntityId) is not { } vb)
+            var viewer = _humanPlayerActors[vi];
+            if (_grid.GetEntity(viewer.EntityId) is not { } vb)
                 continue;
 
             if (!anyWorldEntities)

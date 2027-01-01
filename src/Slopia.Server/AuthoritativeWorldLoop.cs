@@ -418,6 +418,7 @@ public sealed partial class AuthoritativeWorldLoop
                 ActiveReplayRecorder?.RecordSpawn(CurrentTick, actor, desiredPos, baseStepTicks, outbox is not null);
 
             _actors[actor.EntityId] = actor;
+            RegisterActorInFastIndexesLocked(actor, freePos.Z);
             if (actor.IsAdminAccount)
                 EnforceAdminPrivileges(actor, _contentStore.Current);
             if (actor.IsSummon)
@@ -467,8 +468,10 @@ public sealed partial class AuthoritativeWorldLoop
     {
         lock (_worldGate)
         {
+            var removedFloorZ = _grid.GetEntity(entityId)?.Position.Z;
             if (!_actors.Remove(entityId, out var removedActor))
                 return;
+            UnregisterActorFromFastIndexesLocked(removedActor, removedFloorZ);
 
             // Ao desconectar um jogador humano, recolhe/despawna suas invocações ativas salvando o HP das maldições capturadas
             if (IsHumanPlayer(removedActor))
@@ -498,13 +501,26 @@ public sealed partial class AuthoritativeWorldLoop
             if (_activeDomains.RemoveAll(d => d.OwnerEntityId == entityId) > 0)
                 SpatialDomainRules.RefreshClashFlags(_activeDomains);
 
-            foreach (var other in _actors.Values)
+            foreach (var other in _humanPlayerActors)
             {
                 if (other.LockedTargetEntityId == entityId)
                     other.LockedTargetEntityId = 0;
 
-                if (IsHumanPlayer(other) && other.KnownAoiEntities.Remove(entityId))
+                if (other.KnownAoiEntities.Remove(entityId))
                     outbox?.Add(new OutboundEnvelope(other.EntityId, new EntityDespawnPacket(entityId)));
+            }
+            foreach (var sum in _summonActors)
+            {
+                if (sum.LockedTargetEntityId == entityId)
+                    sum.LockedTargetEntityId = 0;
+            }
+            if (removedFloorZ is { } rfz && _monstersByFloorZ.TryGetValue(rfz, out var sameFloorMons))
+            {
+                for (var mi = 0; mi < sameFloorMons.Count; mi++)
+                {
+                    if (sameFloorMons[mi].LockedTargetEntityId == entityId)
+                        sameFloorMons[mi].LockedTargetEntityId = 0;
+                }
             }
         }
     }
@@ -1138,12 +1154,10 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void StepPlayerChaseMovement(List<OutboundEnvelope> outbox)
     {
-        SnapshotActorsToBuffer();
-        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
+        for (var idx = 0; idx < _humanPlayerActors.Count; idx++)
         {
-            var player = _tickActorBuffer[idx];
-            if (!IsHumanPlayer(player) ||
-                player.Hp <= 0 ||
+            var player = _humanPlayerActors[idx];
+            if (player.Hp <= 0 ||
                 player.Chase != ChaseMode.Chase ||
                 player.LockedTargetEntityId == 0 ||
                 CurrentTick < player.ManualMoveOverrideUntilTick ||
@@ -3064,11 +3078,24 @@ public sealed partial class AuthoritativeWorldLoop
         _groundTraps.RemoveAll(t => CurrentTick >= t.ExpiresAtTick);
 
         // 3. Invocações expiradas (devolvendo recursos/reconhecimento de clones antes do despawn)
-        foreach (var expiredSummon in _actors.Values.Where(a => a.IsSummon && CurrentTick >= a.SummonExpiresAtTick).ToList())
+        List<LiveActorState>? expiredSummons = null;
+        for (var si = 0; si < _summonActors.Count; si++)
         {
-            if (_actors.TryGetValue(expiredSummon.OwnerEntityId, out var expOwner))
-                OnAutonomousEntityDespawning(expiredSummon, expOwner, wasKilledInCombat: false, outbox);
-            DespawnActor(expiredSummon.EntityId, outbox);
+            var sum = _summonActors[si];
+            if (CurrentTick >= sum.SummonExpiresAtTick)
+            {
+                expiredSummons ??= [];
+                expiredSummons.Add(sum);
+            }
+        }
+        if (expiredSummons is not null)
+        {
+            foreach (var expiredSummon in expiredSummons)
+            {
+                if (_actors.TryGetValue(expiredSummon.OwnerEntityId, out var expOwner))
+                    OnAutonomousEntityDespawning(expiredSummon, expOwner, wasKilledInCombat: false, outbox);
+                DespawnActor(expiredSummon.EntityId, outbox);
+            }
         }
 
         // 4. Pulsos e expiração de Domínios Espaciais
@@ -5409,11 +5436,110 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    private readonly List<LiveActorState> _humanPlayerActors = [];
+    private readonly List<LiveActorState> _summonActors = [];
+    private readonly List<LiveActorState> _nonMonsterSupportActors = [];
+    private readonly List<LiveActorState> _dungeonFinalBossActors = [];
+    private readonly Dictionary<sbyte, List<LiveActorState>> _monstersByFloorZ = [];
+
+    private void RegisterActorInFastIndexesLocked(LiveActorState actor, sbyte floorZ)
+    {
+        if (IsHumanPlayer(actor))
+        {
+            _humanPlayerActors.Add(actor);
+        }
+        else if (actor.IsSummon)
+        {
+            _summonActors.Add(actor);
+        }
+        else if (actor.IsMonster && !actor.IsTrainingDummy && !actor.IsNpc)
+        {
+            if (!_monstersByFloorZ.TryGetValue(floorZ, out var list))
+            {
+                list = [];
+                _monstersByFloorZ[floorZ] = list;
+            }
+            list.Add(actor);
+            if (actor.IsDungeonFinalBoss)
+                _dungeonFinalBossActors.Add(actor);
+        }
+        else
+        {
+            _nonMonsterSupportActors.Add(actor);
+        }
+    }
+
+    private void UnregisterActorFromFastIndexesLocked(LiveActorState actor, sbyte? knownFloorZ)
+    {
+        if (IsHumanPlayer(actor))
+        {
+            _humanPlayerActors.Remove(actor);
+        }
+        else if (actor.IsSummon)
+        {
+            _summonActors.Remove(actor);
+        }
+        else if (actor.IsMonster && !actor.IsTrainingDummy && !actor.IsNpc)
+        {
+            if (actor.IsDungeonFinalBoss)
+                _dungeonFinalBossActors.Remove(actor);
+
+            if (knownFloorZ is { } z && _monstersByFloorZ.TryGetValue(z, out var zList) && zList.Remove(actor))
+                return;
+
+            foreach (var list in _monstersByFloorZ.Values)
+            {
+                if (list.Remove(actor))
+                    break;
+            }
+        }
+        else
+        {
+            _nonMonsterSupportActors.Remove(actor);
+        }
+    }
+
     private void SnapshotActorsToBuffer()
     {
         _tickActorBuffer.Clear();
-        foreach (var a in _actors.Values)
-            _tickActorBuffer.Add(a);
+        if (!IsInfiniteWorldV3Enabled || _actors.Count <= 350)
+        {
+            foreach (var a in _actors.Values)
+                _tickActorBuffer.Add(a);
+            return;
+        }
+
+        // Índice O(1) por andar Z no Mundo Infinito v3:
+        // processa sempre jogadores humanos, invocações, NPCs/bonecos e SOMENTE monstros em andares Z ativos!
+        uint activeFloorMask = 0;
+        for (var i = 0; i < _humanPlayerActors.Count; i++)
+        {
+            var p = _humanPlayerActors[i];
+            _tickActorBuffer.Add(p);
+            if (p.Hp > 0 && _grid.GetEntity(p.EntityId) is { } pb)
+                activeFloorMask |= 1u << Math.Clamp(pb.Position.Z + 8, 0, 30);
+        }
+        for (var i = 0; i < _summonActors.Count; i++)
+        {
+            var s = _summonActors[i];
+            _tickActorBuffer.Add(s);
+            if (s.Hp > 0 && _grid.GetEntity(s.EntityId) is { } sb)
+                activeFloorMask |= 1u << Math.Clamp(sb.Position.Z + 8, 0, 30);
+        }
+        for (var i = 0; i < _nonMonsterSupportActors.Count; i++)
+            _tickActorBuffer.Add(_nonMonsterSupportActors[i]);
+
+        if (activeFloorMask == 0)
+            return;
+
+        foreach (var (floorZ, list) in _monstersByFloorZ)
+        {
+            var bit = 1u << Math.Clamp(floorZ + 8, 0, 30);
+            if ((activeFloorMask & bit) == 0)
+                continue;
+            for (var i = 0; i < list.Count; i++)
+                _tickActorBuffer.Add(list[i]);
+        }
     }
 
     public string ComputeWorldStateDigestSha256()

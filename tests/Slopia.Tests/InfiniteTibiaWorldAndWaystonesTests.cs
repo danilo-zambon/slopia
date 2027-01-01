@@ -875,4 +875,132 @@ public sealed class InfiniteTibiaWorldAndWaystonesTests
         lmSw.Stop();
         Assert.True(lmSw.ElapsedMilliseconds < 80, $"10 frames de Lightmap com 40 luzes devem ser ultrarrápidos (levou {lmSw.ElapsedMilliseconds}ms).");
     }
+
+    [Fact]
+    public void DungeonsV3_NonLinear4x4Labyrinth_FalseStairsSubCrypts_14IsaacRooms_HighDensity_AndFast20HzServer()
+    {
+        var content = LoadRealContent();
+        var store = new HotReloadContentStore(content);
+        var world = new AuthoritativeWorldLoop(store);
+        var seed = GlobalWorldNoiseField.ParseOrHashSeed("dungeons-v3-labyrinth-isaac");
+
+        var reg0 = world.EnableInfiniteWorldV3(seed);
+        var reg2 = world.EnsureMacroRegionLoaded(new MacroRegionCoord(2, 0));
+
+        var beginnerDng = reg0.Dungeons[0]; // Nv. 7, 3 andares (Z=-1..-3)
+        var endgameDng = reg2.Dungeons[1];  // Nv. 142, 6 andares (Z=-1..-6)
+
+        // 1. Alta densidade de inimigos (2.5x-3x mais inimigos: salas + patrulhas de corredor + galerias!)
+        Assert.True(beginnerDng.Spawns.Count >= 180,
+            $"Dungeon iniciante v3 deve ter >= 180 inimigos (teve {beginnerDng.Spawns.Count}).");
+        Assert.True(endgameDng.Spawns.Count >= 420,
+            $"Dungeon endgame v3 (6 andares) deve ter >= 420 inimigos (teve {endgameDng.Spawns.Count}).");
+
+        // 2. Diversidade real de salas estilo The Binding of Isaac + Becos Sem Saída + Escadas Falsas!
+        Assert.True(beginnerDng.DeadEndRoomCount >= 4,
+            $"Dungeon iniciante deve ter >= 4 becos sem saída / ramos falsos (teve {beginnerDng.DeadEndRoomCount}).");
+        Assert.True(beginnerDng.FalseStairCount >= 1,
+            $"Dungeon iniciante deve ter >= 1 escada falsa levando a Sub-Cripta isolada (teve {beginnerDng.FalseStairCount}).");
+        Assert.True(beginnerDng.DistinctRoomLayoutCount >= 8,
+            $"Salas devem ser altamente diversificadas estilo Isaac (usou {beginnerDng.DistinctRoomLayoutCount} padrões distintos).");
+        Assert.True(endgameDng.FalseStairCount >= 3,
+            $"Dungeon de 6 andares deve ter >= 3 escadas falsas espalhadas nos andares (teve {endgameDng.FalseStairCount}).");
+        Assert.True(endgameDng.DistinctRoomLayoutCount >= 12,
+            $"Dungeon grande deve exibir quase todos os 14 padrões distintos de sala (usou {endgameDng.DistinctRoomLayoutCount}).");
+
+        // 3. BFS 3D REAL na grade da Dungeon: valida conectividade da Entrada Z=0 até o Boss Final E isolamento real da Sub-Cripta Falsa!
+        static HashSet<TileCoord> FloodWalkable3D(WorldGrid3D grid, TileCoord start, int minX, int maxX, int minY, int maxY)
+        {
+            var visited = new HashSet<TileCoord> { start };
+            var q = new Queue<TileCoord>();
+            q.Enqueue(start);
+            (int Dx, int Dy)[] dirs = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+
+            while (q.Count > 0)
+            {
+                var cur = q.Dequeue();
+                var terrain = grid.GetTerrain(cur);
+
+                // Transição de escadas exatamente como o servidor executa (landing em (x, y+1, z±1))
+                if (terrain == TerrainTileKind.StairsDown && cur.Z > WorldGrid3D.MinZ)
+                {
+                    var below = new TileCoord(cur.X, cur.Y + 1, (sbyte)(cur.Z - 1));
+                    if (grid.IsWalkableTerrain(below) && visited.Add(below))
+                        q.Enqueue(below);
+                }
+                else if (terrain == TerrainTileKind.StairsUp && cur.Z < 0)
+                {
+                    var above = new TileCoord(cur.X, cur.Y + 1, (sbyte)(cur.Z + 1));
+                    if (grid.IsWalkableTerrain(above) && visited.Add(above))
+                        q.Enqueue(above);
+                }
+
+                foreach (var (dx, dy) in dirs)
+                {
+                    var nx = cur.X + dx;
+                    var ny = cur.Y + dy;
+                    if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
+                    var nxt = new TileCoord(nx, ny, cur.Z);
+                    if (!grid.IsWalkableTerrain(nxt) || !visited.Add(nxt)) continue;
+                    q.Enqueue(nxt);
+                }
+            }
+            return visited;
+        }
+
+        // Verifica alcançabilidade real do Boss Final em ambas as dungeons (Iniciante 3 andares E Endgame 6 andares!)
+        foreach (var dng in new[] { beginnerDng, endgameDng })
+        {
+            var minX = Math.Min(dng.EntranceTile.X, dng.FinalBossTile.X) - 75;
+            var maxX = Math.Max(dng.EntranceTile.X, dng.FinalBossTile.X) + 75;
+            var minY = Math.Min(dng.EntranceTile.Y, dng.FinalBossTile.Y) - 75;
+            var maxY = Math.Max(dng.EntranceTile.Y, dng.FinalBossTile.Y) + 75;
+
+            var reachable = FloodWalkable3D(world.Grid, dng.EntranceTile, minX, maxX, minY, maxY);
+            Assert.True(reachable.Contains(dng.FinalBossTile),
+                $"BFS 3D deve alcançar o Boss Final de '{dng.Title}' em {dng.FinalBossTile} a partir de {dng.EntranceTile}!");
+
+            // Verifica que Z=-1 tem >= 2 StairsDown (1 verdadeira + 1 falsa) e que a Sub-Cripta em Z=-2 é FISICAMENTE ISOLADA do caminho principal em Z=-2!
+            var stairsDownZ1 = reachable
+                .Where(t => t.Z == -1 && world.Grid.GetTerrain(t) == TerrainTileKind.StairsDown)
+                .ToList();
+            Assert.True(stairsDownZ1.Count >= 2,
+                $"Andar Z=-1 de '{dng.Title}' deve ter >= 2 escadas de descida (verdadeira + falsa), achou {stairsDownZ1.Count}.");
+
+            // Flood 2D (sem usar escadas!) a partir de cada landing em Z=-2 -> devem ser 2 componentes desconectados!
+            var landingA = new TileCoord(stairsDownZ1[0].X, stairsDownZ1[0].Y + 1, -2);
+            var landingB = new TileCoord(stairsDownZ1[1].X, stairsDownZ1[1].Y + 1, -2);
+            var comp2D = new HashSet<TileCoord> { landingA };
+            var q2d = new Queue<TileCoord>();
+            q2d.Enqueue(landingA);
+            (int Dx, int Dy)[] d4 = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+            while (q2d.Count > 0)
+            {
+                var c = q2d.Dequeue();
+                foreach (var (dx, dy) in d4)
+                {
+                    var n = new TileCoord(c.X + dx, c.Y + dy, -2);
+                    if (n.X < minX || n.X > maxX || n.Y < minY || n.Y > maxY) continue;
+                    if (!world.Grid.IsWalkableTerrain(n) || !comp2D.Add(n)) continue;
+                    q2d.Enqueue(n);
+                }
+            }
+            Assert.False(comp2D.Contains(landingB),
+                $"Sub-Cripta da Escada Falsa ({landingB}) em Z=-2 deve ser FISICAMENTE ISOLADA da rota principal ({landingA})!");
+        }
+
+        // 4. Performance 20 Hz do servidor com índice por andar Z mesmo com milhares de monstros carregados!
+        world.EnsureMacroRegionLoaded(new MacroRegionCoord(1, 0));
+        world.EnsureMacroRegionLoaded(new MacroRegionCoord(-1, 0));
+        world.EnsureMacroRegionLoaded(new MacroRegionCoord(0, 1));
+        var totalActors = world.GetActorsSnapshot().Count;
+        Assert.True(totalActors >= 2500, $"Esperava >= 2500 atores carregados em 5 regiões (teve {totalActors}).");
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var t = 0; t < 200; t++)
+            world.StepSingleTick();
+        sw.Stop();
+        var avgMs = sw.Elapsed.TotalMilliseconds / 200.0;
+        Assert.True(avgMs < 5.0, $"Com índice por andar Z, 200 ticks com {totalActors} atores devem rodar < 5 ms/tick (foi {avgMs:F2} ms/tick).");
+    }
 }

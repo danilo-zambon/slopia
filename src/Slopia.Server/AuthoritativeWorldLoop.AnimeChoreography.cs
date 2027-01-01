@@ -1810,8 +1810,10 @@ public sealed partial class AuthoritativeWorldLoop
     private void StepAnimeChoreographies(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         // 1. Canalizações de castTimeMs
-        foreach (var actor in _actors.Values.ToList())
+        SnapshotActorsToBuffer();
+        for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
+            var actor = _tickActorBuffer[idx];
             if (actor.ActiveChannel is { } ch)
             {
                 var body = _grid.GetEntity(actor.EntityId);

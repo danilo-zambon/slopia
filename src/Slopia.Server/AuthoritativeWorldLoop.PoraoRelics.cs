@@ -698,9 +698,10 @@ public sealed partial class AuthoritativeWorldLoop
     private void StepPoraoRelicsAndFetuses(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         // 1. Gerador 30s da Sala do Tesouro (Toggle 0 Mana) & recarga do Manto Sagrado
-        foreach (var actor in _actors.Values)
+        for (var pi = 0; pi < _humanPlayerActors.Count; pi++)
         {
-            if (!IsHumanPlayer(actor) || actor.Hp <= 0)
+            var actor = _humanPlayerActors[pi];
+            if (actor.Hp <= 0)
                 continue;
 
             var genActive = actor.ActiveSustainedToggles.ContainsKey("porao_sala_tesouro");

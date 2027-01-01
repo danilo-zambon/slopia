@@ -163,7 +163,11 @@ public sealed record WorldGenV3RulesDefinition(
     double DungeonXpBonusMultiplier = 1.45,
     double DungeonGoldBonusMultiplier = 1.60,
     bool DungeonTrapsEnabled = true,
-    double DungeonTrapDamageFraction = 0.12)
+    double DungeonTrapDamageFraction = 0.12,
+    double DungeonEnemyDensityMultiplier = 1.0,
+    bool DungeonFalseStairsEnabled = true,
+    double DungeonExtraLoopChance = 0.24,
+    int DungeonCorridorPatrolCountPerEdge = 3)
 {
     public static WorldGenV3RulesDefinition CreateDefault() => new();
 }
