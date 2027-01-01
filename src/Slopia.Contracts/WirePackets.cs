@@ -75,7 +75,8 @@ public enum PacketOpcode : byte
     ActorActiveEffectsSync = 0xA6,
     SelectTenShadowIntent = 0xA7,
     ActorSpecialKitSync = 0xA8,
-    SelectPoraoRelicSlotIntent = 0xA9
+    SelectPoraoRelicSlotIntent = 0xA9,
+    PhysicsWorldEntitiesSync = 0xAA
 }
 
 public interface IWirePacket
@@ -840,4 +841,71 @@ public sealed record ActorSpecialKitSyncPacket(
     bool HolyMantleShieldUp = false) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.ActorSpecialKitSync;
+}
+
+public enum PoraoPhysicsVisualKind : byte
+{
+    Tear = 0,
+    CSectionFetus = 1,
+    CSectionKnife = 2,
+    CSectionBrimstone = 3,
+    CSectionSword = 4,
+    TechXRing = 5,
+    BrimstoneRing = 6,
+    MomsKnife = 7,
+    DrFetusBomb = 8,
+    EpicFetusReticle = 9,
+    IpecacGlob = 10,
+    HaemoBlob = 11,
+    Scythe = 12,
+    BoneShard = 13,
+    PopEyeball = 14,
+    LudovicoOrb = 15,
+    BlueFly = 16,
+    BlueSpider = 17,
+    SpectralOrb = 18,
+    DiamondTear = 19,
+    MawRing = 20
+}
+
+[Flags]
+public enum PoraoPhysicsVisualFlags : byte
+{
+    None = 0,
+    HasGodheadHalo = 1 << 0,
+    HasTechZeroLink = 1 << 1,
+    IsHoming = 1 << 2,
+    IsGlitched = 1 << 3,
+    IsFlashingFuse = 1 << 4,
+    IsSpectral = 1 << 5
+}
+
+public sealed record PhysicsProjectileWireEntry(
+    uint ProjId,
+    byte VisualKind,
+    float X,
+    float Y,
+    sbyte Z,
+    float Vx,
+    float Vy,
+    float Scale,
+    uint ColorRgba,
+    byte Flags);
+
+public sealed record GroundCreepWireEntry(
+    int TileX,
+    int TileY,
+    sbyte Z,
+    byte CreepKind,
+    float RemainingRatio01);
+
+/// <summary>
+/// Sincronização autoritativa 20 Hz de projéteis físicos sub-tile (lágrimas reais, fetos C Section,
+/// anéis Tech X, facas bumerangue, bombas Dr. Fetus, moscas azuis, aranhas, orbe Ludovico) e poças de creep no chão.
+/// </summary>
+public sealed record PhysicsWorldEntitiesSyncPacket(
+    IReadOnlyList<PhysicsProjectileWireEntry> Projectiles,
+    IReadOnlyList<GroundCreepWireEntry> Creeps) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.PhysicsWorldEntitiesSync;
 }

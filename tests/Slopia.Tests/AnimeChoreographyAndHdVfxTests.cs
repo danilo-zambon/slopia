@@ -2422,12 +2422,147 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(20, hero.PoraoRelics.Count);
         Assert.False(snapshotBeforeDeath.SequenceEqual(hero.PoraoRelics.Select(r => r.RelicId)), "Ao morrer, todas as 20 reliquias devem ser roletadas!");
 
-        // 9. Aba condicional PoraoRelics só existe quando porao_lagrimas_base está desbloqueada!
+        // 9. Aba condicional PoraoRelics só existe quando porao_lagrimas_base está desbloqueada e exibe TODOS os 20 slots (5x4) sem cortar a 4ª linha!
         var winMgr = new Slopia.Client.UI.TibiaSidebarWindowManager();
         winMgr.SyncSpecialKitTabs(false, false, hasPoraoRelicsSkill: false);
         Assert.DoesNotContain(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
         winMgr.SyncSpecialKitTabs(false, false, hasPoraoRelicsSkill: true);
-        Assert.Contains(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
+        var poraoWin = Assert.Single(winMgr.Windows, w => w.Kind == Slopia.Client.UI.TibiaHudWindowKind.PoraoRelics);
+        foreach (var testH in new[] { poraoWin.DockedHeight, 166 })
+        {
+            poraoWin.DockedHeight = testH;
+            winMgr.LayoutWindows(sideX: 960, sidebarWidth: 404, dockTopY: 6, viewportW: 1364, viewportH: 924, dockBottomY: 856);
+            var (sx, sy, cellSize, gap, cols) = Slopia.Client.UI.TibiaSidebarWindowManager.ComputePoraoGridLayout(poraoWin);
+            var step = cellSize + gap;
+            for (var slotIdx = 0; slotIdx < 20; slotIdx++)
+            {
+                var r = slotIdx / cols;
+                var c = slotIdx % cols;
+                var slotRect = new Microsoft.Xna.Framework.Rectangle(sx + (c * step), sy + (r * step), cellSize, cellSize);
+                Assert.True(slotRect.Bottom <= poraoWin.ContentRect.Bottom - 2,
+                    $"Slot #{slotIdx + 1}/20 vazou/cortou na altura {testH}px! slotBottom={slotRect.Bottom}, contentBottom={poraoWin.ContentRect.Bottom}");
+            }
+        }
+    }
+
+    [Fact]
+    public void PoraoPhysicsEngine_CSectionSlowHomingSynergies_BoomerangKnife_TechX_DrFetus_Swarm30_Creep_GnawedLeaf_ExtraLives_AndPacket0xAA()
+    {
+        var content = ContentBundleCompiler.LoadFromBundleBytes(File.ReadAllBytes(Path.Combine(DataDir, "bundles", "world_v1.pak")), revision: 1);
+
+        // 1. Round-trip do pacote binário PhysicsWorldEntitiesSyncPacket (0xAA)
+        var pkt = new PhysicsWorldEntitiesSyncPacket(
+            [
+                new PhysicsProjectileWireEntry(101, (byte)PoraoPhysicsVisualKind.CSectionBrimstone, 4.25f, -2.5f, 0, 3.1f, -1.2f, 1.35f, 0xF472B6FFu, (byte)(PoraoPhysicsVisualFlags.HasGodheadHalo | PoraoPhysicsVisualFlags.IsHoming)),
+                new PhysicsProjectileWireEntry(102, (byte)PoraoPhysicsVisualKind.BlueFly, 1.1f, 0.4f, 0, 4.5f, 2.0f, 1.5f, 0x38BDF8FFu, 0)
+            ],
+            [new GroundCreepWireEntry(3, -1, 0, (byte)PoraoCreepKind.AcidGreen, 0.75f)]);
+        var decoded = Assert.IsType<PhysicsWorldEntitiesSyncPacket>(PacketCodec.DecodeFrame(PacketCodec.Encode(pkt)));
+        Assert.Equal(2, decoded.Projectiles.Count);
+        Assert.Equal((byte)PoraoPhysicsVisualKind.CSectionBrimstone, decoded.Projectiles[0].VisualKind);
+        Assert.Single(decoded.Creeps);
+        Assert.Equal(30, AuthoritativeWorldLoop.MaxSwarmMinionsPerPlayer);
+
+        var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
+        var inds = content.Individualities.Keys.Where(k => k != "ind_porao_lagrimas").Take(5).Append("ind_porao_lagrimas").ToArray();
+        var hero = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "porao_phys_hero",
+            Name = "IsaacPhysics",
+            Level = 60,
+            HighestLevelReached = 60
+        };
+        Assert.True(loop.InitializeCharacterVocationAndTree(hero, "guerreiro", inds, 4242UL));
+        Assert.True(loop.TrySpawnActor(hero, new TileCoord(0, 0, 0)));
+        foreach (var nodeId in new[] { "var_porao_lagrimas_v1_sk_1", "var_porao_lagrimas_v1_sk_3" })
+        {
+            loop.EnqueueIntent(hero.EntityId, new AllocateTreeNodeIntentPacket(nodeId));
+            loop.StepSingleTick();
+        }
+        hero.Hp = hero.MaxHp;
+
+        var mob = new LiveActorState
+        {
+            EntityId = loop.AllocateEntityId(),
+            CharacterId = "porao_phys_mob",
+            Name = "AlvoFisico",
+            Level = 10,
+            IsMonster = true,
+            Hp = 9000,
+            MaxHp = 9000,
+            BaseAttackPower = 10,
+            NextAutoAttackTick = ulong.MaxValue,
+            HomeSpawn = new TileCoord(5, 0, 0)
+        };
+        Assert.True(loop.TrySpawnActor(mob, new TileCoord(5, 0, 0)));
+
+        // 2. C Section + Brimstone: lança fetos mais lentos (~4.8 SQMs/s) que perseguem o inimigo, disparam mini Brimstone e emitem 0xAA!
+        hero.PoraoRelics.Clear();
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_002", 0)); // C Section
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_001", 0)); // Brimstone
+        hero.AutoAttackRangeSqm = 7;
+        hero.LockedTargetEntityId = mob.EntityId;
+        hero.NextAutoAttackTick = 0;
+
+        var sawSyncPacket = false;
+        var sawFetusBrimstoneVfx = false;
+        var sawSlowFetusProjectile = false;
+        var hpBeforeCSection = mob.Hp;
+        for (var t = 0; t < 45; t++)
+        {
+            var tickOut = loop.StepSingleTick();
+            if (loop.DebugPoraoProjectiles.Any(p => p.IsCSectionFetus && p.FetusHasBrimstone && p.Speed < 7.5f))
+                sawSlowFetusProjectile = true;
+            foreach (var env in tickOut)
+            {
+                if (env.Packet is PhysicsWorldEntitiesSyncPacket ps && ps.Projectiles.Count > 0)
+                    sawSyncPacket = true;
+                if (env.Packet is SkillCinematicVfxPacket cv && cv.VfxAssetId == "vfx_porao_brimstone_beam")
+                    sawFetusBrimstoneVfx = true;
+            }
+        }
+        Assert.True(sawSlowFetusProjectile, "C Section deve lancar fetos fisicos lentos carregando a sinergia Brimstone!");
+        Assert.True(sawSyncPacket, "Servidor deve sincronizar projéteis físicos via PhysicsWorldEntitiesSyncPacket (0xAA)!");
+        Assert.True(sawFetusBrimstoneVfx, "Fetos do C Section + Brimstone devem disparar mini feixes Brimstone!");
+        Assert.True(mob.Hp < hpBeforeCSection, "Fetos C Section devem atingir e causar dano continuo no alvo!");
+
+        // 3. Mom's Knife: bumerangue real (vai e volta para o jogador!)
+        hero.PoraoRelics.Clear();
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_013", 0)); // Mom's Knife
+        hero.NextAutoAttackTick = 0;
+        var sawKnifeReturning = false;
+        for (var t = 0; t < 30; t++)
+        {
+            loop.StepSingleTick();
+            if (loop.DebugPoraoProjectiles.Any(p => p.VisualKind == PoraoPhysicsVisualKind.MomsKnife && p.IsReturning))
+                sawKnifeReturning = true;
+        }
+        Assert.True(sawKnifeReturning, "Mom's Knife deve fazer bumerangue real voltando para o jogador!");
+
+        // 4. Moscas Azuis / Aranhas respeitam o teto de 30 por jogador + Poça de Creep causa dano real em quem pisa!
+        for (var i = 0; i < 36; i++)
+            loop.SpawnPoraoSwarmMinion(hero, new TileCoord(0, 0, 0), isSpider: i % 2 == 1, baseTearDmg: 25, hiveMind: true);
+        Assert.Equal(30, loop.DebugPoraoSwarm.Count(m => m.OwnerEntityId == hero.EntityId));
+
+        loop.SpawnPoraoGroundCreep(hero, new TileCoord(5, 0, 0), PoraoCreepKind.AcidGreen, perTickDmg: 45, durationTicks: 40UL);
+        var hpBeforeCreep = mob.Hp;
+        hero.LockedTargetEntityId = 0;
+        for (var t = 0; t < 15; t++) loop.StepSingleTick();
+        Assert.True(mob.Hp < hpBeforeCreep, "Poca de Creep no chao deve causar dano real no inimigo parado sobre ela!");
+
+        // 5. Vida Extra (Dead Cat / 1Up!): salva o jogador de golpe letal preservando as relíquias sem roletar!
+        var deadCat = content.PoraoRelicCatalog.FirstOrDefault(r => r.SpecialRule == PoraoSpecialRule.ExtraLifeDeadCat);
+        Assert.NotNull(deadCat);
+        hero.PoraoRelics.Clear();
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry(deadCat!.Id, 0));
+        hero.PoraoRelics.Add(new PoraoRelicSlotEntry("relic_001", 0));
+        hero.PoraoLastTrackedExtraLifeItems = 0;
+        hero.PoraoExtraLivesRemaining = 0;
+        var saveOut = new List<OutboundEnvelope>();
+        Assert.True(loop.TryConsumePoraoExtraLifeOnLethal(hero, content, saveOut), "Dead Cat deve salvar o personagem de golpe letal!");
+        Assert.True(hero.Hp > 0);
+        Assert.Equal("relic_001", hero.PoraoRelics[1].RelicId);
     }
 
     [Fact]

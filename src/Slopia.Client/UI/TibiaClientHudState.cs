@@ -1,10 +1,26 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using Slopia.Client.Graphics;
 using Slopia.Content;
 using Slopia.Contracts;
 using Slopia.Simulation;
 
 namespace Slopia.Client.UI;
+
+public sealed class ClientPhysicsProjectileView
+{
+    public required uint ProjId { get; init; }
+    public PoraoPhysicsVisualKind VisualKind { get; set; }
+    public Vector2 PrevPos { get; set; }
+    public Vector2 CurPos { get; set; }
+    public sbyte Z { get; set; }
+    public float Vx { get; set; }
+    public float Vy { get; set; }
+    public float Scale { get; set; }
+    public uint ColorRgba { get; set; }
+    public byte Flags { get; set; }
+    public double LastSyncSec { get; set; }
+}
 
 public sealed class ClientEntityView
 {
@@ -207,6 +223,8 @@ public sealed class TibiaClientHudState
     public List<PoraoRelicWireEntry> PoraoRelics { get; } = [];
     public List<PoraoFamiliarVisualWireEntry> ActivePoraoFamiliars { get; } = [];
     public bool HolyMantleShieldUp { get; private set; }
+    public Dictionary<uint, ClientPhysicsProjectileView> LivePhysicsProjectiles { get; } = [];
+    public List<GroundCreepWireEntry> LiveGroundCreeps { get; } = [];
     public sbyte SelectedPoraoSlotIndex { get; set; } = -1;
     public sbyte PoraoNextReplaceSlotIndex { get; private set; }
     public uint NextPoraoRelicMs { get; private set; }
@@ -1311,6 +1329,57 @@ public sealed class TibiaClientHudState
                 PoraoGeneratorActive = kitSync.PoraoGeneratorActive;
                 PoraoActiveTransformations = kitSync.PoraoActiveTransformations ?? string.Empty;
                 break;
+
+            case PhysicsWorldEntitiesSyncPacket phys:
+            {
+                var seen = new HashSet<uint>(phys.Projectiles.Count);
+                for (var i = 0; i < phys.Projectiles.Count; i++)
+                {
+                    var pr = phys.Projectiles[i];
+                    seen.Add(pr.ProjId);
+                    var curPos = new Vector2(pr.X, pr.Y);
+                    if (LivePhysicsProjectiles.TryGetValue(pr.ProjId, out var existing))
+                    {
+                        existing.PrevPos = PoraoPhysicsRenderer.ComputeInterpolatedPos(existing, nowSec);
+                        existing.CurPos = curPos;
+                        existing.VisualKind = (PoraoPhysicsVisualKind)pr.VisualKind;
+                        existing.Z = pr.Z;
+                        existing.Vx = pr.Vx;
+                        existing.Vy = pr.Vy;
+                        existing.Scale = pr.Scale;
+                        existing.ColorRgba = pr.ColorRgba;
+                        existing.Flags = pr.Flags;
+                        existing.LastSyncSec = nowSec;
+                    }
+                    else
+                    {
+                        LivePhysicsProjectiles[pr.ProjId] = new ClientPhysicsProjectileView
+                        {
+                            ProjId = pr.ProjId,
+                            VisualKind = (PoraoPhysicsVisualKind)pr.VisualKind,
+                            PrevPos = curPos,
+                            CurPos = curPos,
+                            Z = pr.Z,
+                            Vx = pr.Vx,
+                            Vy = pr.Vy,
+                            Scale = pr.Scale,
+                            ColorRgba = pr.ColorRgba,
+                            Flags = pr.Flags,
+                            LastSyncSec = nowSec
+                        };
+                    }
+                }
+                if (LivePhysicsProjectiles.Count > seen.Count)
+                {
+                    var toRemove = new List<uint>();
+                    foreach (var k in LivePhysicsProjectiles.Keys)
+                        if (!seen.Contains(k)) toRemove.Add(k);
+                    foreach (var k in toRemove) LivePhysicsProjectiles.Remove(k);
+                }
+                LiveGroundCreeps.Clear();
+                LiveGroundCreeps.AddRange(phys.Creeps);
+                break;
+            }
 
             case SecondaryMetersDeltaPacket smd when smd.EntityId == SelfEntityId:
                 foreach (var m in smd.Meters)

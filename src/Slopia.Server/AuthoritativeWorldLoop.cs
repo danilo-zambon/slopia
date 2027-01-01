@@ -980,6 +980,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         _aoi.Upsert(actor.EntityId, to);
+        if (IsHumanPlayer(actor))
+            actor.PoraoLastActionTick = CurrentTick;
         var body = _grid.GetEntity(actor.EntityId)!;
 
         if (from.Z == to.Z && !teleportedByPortal)
@@ -3633,7 +3635,8 @@ public sealed partial class AuthoritativeWorldLoop
             if (dist > attacker.AutoAttackRangeSqm + attacker.DynamicReachBonusSqm)
                 continue;
 
-            if (!HasEffectiveLineOfSight(attacker.EntityId, aBody.Position, tBody.Position))
+            var hasPoraoSpectral = HasPoraoTearsPassive(attacker) && ComputePoraoSynergyProfile(attacker, _contentStore.Current).Spectral;
+            if (!hasPoraoSpectral && !HasEffectiveLineOfSight(attacker.EntityId, aBody.Position, tBody.Position))
                 continue;
 
             aBody.Facing = GridDirectionExtensions.FromVector(tBody.Position.X - aBody.Position.X, tBody.Position.Y - aBody.Position.Y, aBody.Facing);
@@ -4117,8 +4120,11 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        // Penalidade de Morte Estilo Tibia (PvP e PvE): avalia Amuleto de Proteção, perda de XP e Corpse Container no tile!
+        // Penalidade de Morte Estilo Tibia (PvP e PvE): verifica antes Vidas Extras do Porão (Dead Cat / 1Up! / Guppy's Collar)!
         var contentOnDeath = _contentStore.Current;
+        if (TryConsumePoraoExtraLifeOnLethal(victim, contentOnDeath, outbox))
+            return;
+
         var rulesOnDeath = contentOnDeath.CombatRules;
         var deathCoord = _grid.GetEntity(victim.EntityId)?.Position ?? StarterRegionMapBuilder.TempleSpawn;
         var effectiveKiller = killer.IsSummon && _actors.TryGetValue(killer.OwnerEntityId, out var kOwner) ? kOwner : killer;

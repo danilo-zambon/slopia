@@ -229,7 +229,7 @@ public sealed class TibiaSidebarWindowManager
             TibiaHudWindowKind.Attributes => (162, 360),
             TibiaHudWindowKind.TenShadows => (196, 360),
             TibiaHudWindowKind.CapturedSpirits => (196, 360),
-            TibiaHudWindowKind.PoraoRelics => (238, 388),
+            TibiaHudWindowKind.PoraoRelics => (250, 388),
             TibiaHudWindowKind.CopiedSkills => (166, 220),
             _ => (220, 388)
         };
@@ -317,7 +317,7 @@ public sealed class TibiaSidebarWindowManager
         TibiaHudWindowKind.Attributes => (94, 520, 250),
         TibiaHudWindowKind.TenShadows => (110, 420, 240),
         TibiaHudWindowKind.CapturedSpirits => (110, 460, 240),
-        TibiaHudWindowKind.PoraoRelics => (144, 400, 240),
+        TibiaHudWindowKind.PoraoRelics => (166, 400, 240),
         TibiaHudWindowKind.CopiedSkills => (112, 380, 180),
         _ => (116, 480, 210)
     };
@@ -1721,16 +1721,22 @@ public sealed class TibiaSidebarWindowManager
         return null;
     }
 
-    private static (int StartX, int StartY, int CellSize, int Gap, int Cols) ComputePoraoGridLayout(TibiaHudWindowInstance win)
+    public static (int StartX, int StartY, int CellSize, int Gap, int Cols) ComputePoraoGridLayout(TibiaHudWindowInstance win)
     {
         var c = win.ContentRect;
         const int cols = 5;
+        const int rows = 4;
         const int gap = 4;
-        var availW = Math.Max(140, c.Width - 10);
-        var cellSize = Math.Clamp((availW - ((cols - 1) * gap)) / cols, 28, 42);
+        const int headerReserve = 26;
+        const int bottomMargin = 6;
+        var availW = Math.Max(120, c.Width - 10);
+        var availH = Math.Max(92, c.Height - headerReserve - bottomMargin);
+        var byW = (availW - ((cols - 1) * gap)) / cols;
+        var byH = (availH - ((rows - 1) * gap)) / rows;
+        var cellSize = Math.Clamp(Math.Min(byW, byH), 20, 42);
         var totalGridW = (cols * cellSize) + ((cols - 1) * gap);
         var startX = c.X + Math.Max(4, (c.Width - totalGridW) / 2);
-        var startY = c.Y + 26;
+        var startY = c.Y + headerReserve;
         return (startX, startY, cellSize, gap, cols);
     }
 

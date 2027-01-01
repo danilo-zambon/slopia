@@ -732,6 +732,39 @@ public static class PacketCodec
                 WriteByte(w, unchecked((byte)p.SlotIndex));
                 break;
 
+            case PhysicsWorldEntitiesSyncPacket p:
+            {
+                var pCount = Math.Min(256, p.Projectiles.Count);
+                WriteInt32(w, pCount);
+                for (var i = 0; i < pCount; i++)
+                {
+                    var pr = p.Projectiles[i];
+                    WriteUInt32(w, pr.ProjId);
+                    WriteByte(w, pr.VisualKind);
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(pr.X));
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(pr.Y));
+                    WriteByte(w, unchecked((byte)pr.Z));
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(pr.Vx));
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(pr.Vy));
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(pr.Scale));
+                    WriteUInt32(w, pr.ColorRgba);
+                    WriteByte(w, pr.Flags);
+                }
+
+                var cCount = Math.Min(128, p.Creeps.Count);
+                WriteInt32(w, cCount);
+                for (var i = 0; i < cCount; i++)
+                {
+                    var cr = p.Creeps[i];
+                    WriteInt32(w, cr.TileX);
+                    WriteInt32(w, cr.TileY);
+                    WriteByte(w, unchecked((byte)cr.Z));
+                    WriteByte(w, cr.CreepKind);
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(cr.RemainingRatio01));
+                }
+                break;
+            }
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -1494,6 +1527,43 @@ public static class PacketCodec
 
             case PacketOpcode.SelectPoraoRelicSlotIntent:
                 return new SelectPoraoRelicSlotIntentPacket(unchecked((sbyte)r.ReadByte()));
+
+            case PacketOpcode.PhysicsWorldEntitiesSync:
+            {
+                var pCount = r.ReadInt32();
+                if (pCount < 0 || pCount > 256)
+                    throw new InvalidDataException($"Quantidade inválida de projéteis físicos: {pCount}");
+                var projs = new List<PhysicsProjectileWireEntry>(pCount);
+                for (var i = 0; i < pCount; i++)
+                {
+                    var pid = r.ReadUInt32();
+                    var kind = r.ReadByte();
+                    var x = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var y = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var z = unchecked((sbyte)r.ReadByte());
+                    var vx = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var vy = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var sc = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var col = r.ReadUInt32();
+                    var flags = r.ReadByte();
+                    projs.Add(new PhysicsProjectileWireEntry(pid, kind, x, y, z, vx, vy, sc, col, flags));
+                }
+
+                var cCount = r.ReadInt32();
+                if (cCount < 0 || cCount > 128)
+                    throw new InvalidDataException($"Quantidade inválida de poças de creep: {cCount}");
+                var creeps = new List<GroundCreepWireEntry>(cCount);
+                for (var i = 0; i < cCount; i++)
+                {
+                    var tx = r.ReadInt32();
+                    var ty = r.ReadInt32();
+                    var tz = unchecked((sbyte)r.ReadByte());
+                    var ck = r.ReadByte();
+                    var rem = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    creeps.Add(new GroundCreepWireEntry(tx, ty, tz, ck, rem));
+                }
+                return new PhysicsWorldEntitiesSyncPacket(projs, creeps);
+            }
 
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");

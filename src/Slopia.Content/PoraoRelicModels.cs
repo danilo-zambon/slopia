@@ -15,7 +15,94 @@ public enum PoraoTearModeOverride : byte
     SpiritSword = 7,
     Revelation = 8,
     HaemoBurst = 9,
-    DrFetus = 10
+    DrFetus = 10,
+    Ludovico = 11,
+    EpicFetus = 12,
+    MonstrosLung = 13,
+    ChocolateMilk = 14,
+    MawOfTheVoid = 15,
+    PopEyeball = 16,
+    Lachryphagy = 17,
+    BoneFracture = 18,
+    DeathsTouchScythe = 19,
+    FlatStone = 20,
+    SoyMilk = 21,
+    AlmondMilk = 22
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoraoCreepKind : byte
+{
+    None = 0,
+    AcidGreen = 1,
+    BloodRed = 2,
+    HolyLight = 3,
+    TarSlow = 4,
+    IceFreeze = 5,
+    LemonYellow = 6
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoraoBombSynergy : byte
+{
+    None = 0,
+    SadBombs = 1,
+    BrimstoneBombs = 2,
+    ScatterBombs = 3,
+    HotBombs = 4,
+    PoisonBombs = 5,
+    BobbyHoming = 6,
+    GlitterBombs = 7,
+    ButtBombs = 8
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoraoSpecialRule : byte
+{
+    None = 0,
+    Proptosis = 1,
+    LumpOfCoal = 2,
+    CrownOfLight = 3,
+    DeadEye = 4,
+    Libra = 5,
+    HiveMind = 6,
+    GnawedLeaf = 7,
+    Pyromaniac = 8,
+    HostHat = 9,
+    MidasTouch = 10,
+    PolyphemusCarryOver = 11,
+    ExtraLifeDeadCat = 12,
+    ExtraLife1Up = 13,
+    ExtraLifeGuppyCollar = 14,
+    PolaroidShield = 15,
+    NegativeBlast = 16,
+    DryBabyBlast = 17,
+    CelticCross = 18,
+    MawRing = 19,
+    AriesRam = 20
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoraoPeriodicActiveKind : byte
+{
+    None = 0,
+    TammysHead = 1,
+    BookOfBelial = 2,
+    BookOfShadows = 3,
+    MegaBlast = 4,
+    MegaMush = 5,
+    CrackTheSky = 6,
+    GuppysHead = 7,
+    BoxOfSpiders = 8,
+    YumHeart = 9,
+    BookOfRevelations = 10,
+    ShoopDaWhoop = 11,
+    Necronomicon = 12,
+    LemonMishap = 13,
+    BobRottenHead = 14,
+    MonstrosTooth = 15,
+    GlassCannon = 16,
+    FartCloud = 17
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -74,6 +161,15 @@ public sealed record PoraoRelicDefinition(
     bool IsRockBottom = false,
     bool IsSacredOrb = false,
     bool IsGlitchedCrown = false,
-    PoraoFamiliarKind FamiliarKind = PoraoFamiliarKind.None);
+    PoraoFamiliarKind FamiliarKind = PoraoFamiliarKind.None,
+    double ShotSpeedMultiplier = 1.0,
+    bool Spectral = false,
+    bool Boomerang = false,
+    bool TechZeroLinks = false,
+    PoraoCreepKind CreepKind = PoraoCreepKind.None,
+    PoraoBombSynergy BombSynergy = PoraoBombSynergy.None,
+    PoraoSpecialRule SpecialRule = PoraoSpecialRule.None,
+    PoraoPeriodicActiveKind PeriodicActive = PoraoPeriodicActiveKind.None,
+    int OrbitalContactDamage = 0);
 
 public sealed record PoraoRelicSlotEntry(string RelicId, int GlitchSeed = 0);

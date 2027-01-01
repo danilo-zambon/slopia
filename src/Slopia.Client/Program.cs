@@ -1696,6 +1696,8 @@ public sealed class SlopiaRealtimeGame : Game
         var animNowSec = _nowSec < _hud.HitstopUntilSec ? _hud.HitstopUntilSec - 0.09 : _nowSec;
         CinematicAnimeVfxRenderer.DrawDomainsUnderEntities(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+        PoraoPhysicsRenderer.DrawGroundCreepsAndReticles(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
 
         // 3B. Pós-imagens (Godspeed), Núcleos Opacos (Faísca Negra / Pilar Negro) e Barras de Canalização
         CinematicAnimeVfxRenderer.DrawAfterimagesAndOpaqueCores(
@@ -1920,10 +1922,16 @@ public sealed class SlopiaRealtimeGame : Game
             sb.Draw(sheet, new Vector2(sx + TilePx * 0.5f, sy + TilePx * 0.5f), srcRect, Color.White, rot, new Vector2(fw * 0.5f, fh * 0.5f), scale, SpriteEffects.None, 0f);
         }
 
-        // 5B. PASSE ADITIVO HD 2D ANIME (Additive Glow + LinearClamp): Nano Banana VFX, Feixes, Orbes Móveis, Auras e Elástico Físico!
+        // 5A. Projéteis Físicos 60 FPS Interpolados do Porão (Lágrimas com sombra, Fetos C Section, Bombas Dr. Fetus, Facas, Moscas, Aranhas)
+        PoraoPhysicsRenderer.DrawPhysicsProjectilesAlpha(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+
+        // 5B. PASSE ADITIVO HD 2D ANIME (Additive Glow + LinearClamp): Nano Banana VFX, Feixes, Orbes Móveis, Auras, Elástico Físico + Tech X / Godhead / Tech Zero!
         sb.End();
         sb.Begin(SpriteSortMode.Deferred, BlendState.Additive, SamplerState.LinearClamp);
         CinematicAnimeVfxRenderer.DrawAdditiveAnimeVfxAurasAndTethers(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+        PoraoPhysicsRenderer.DrawPhysicsProjectilesAdditive(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
         sb.End();
         sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
