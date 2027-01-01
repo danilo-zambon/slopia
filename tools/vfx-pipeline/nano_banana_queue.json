@@ -1,8 +1,7 @@
 {
-  "note": "Fila oficial prioritaria do Nano Banana (image-generator). CONCLUIDO: 14/14 sprites base de invocacoes e boneco (9001..9014) + 2/13 animacoes de andar 2x2 (9002 Divine Dog Black e 9004 Great Serpent). Ordem de prioridade restante (52 itens): 1) 11 animacoes de andar 2x2 (4 frames chroma_green) para as invocacoes restantes (9001, 9003, 9005..9013), 2) 11 VFX dedicados de ataque das invocacoes (10 Sombras + Rika), 3) 16 VFX restantes de skills da Onda 2, 4) 14 VFX do Porao/Isaac. Gere em lotes de no maximo 5 paralelos e execute generate_summon_sprites.ps1 e process_vfx_sheets.ps1.",
+  "note": "Fila oficial prioritaria (Nano Banana OU gerador local ComfyUI Qwen-Image-Edit-2511 em tools/local-image-gen/generate_slopia_local.py). CONCLUIDO: 14/14 sprites base de invocacoes e boneco (9001..9014) + 3/13 animacoes de andar 2x2 (9001, 9002, 9004) + 34/74 VFX HD. Ordem de prioridade restante (50 itens): 1) 10 animacoes de andar 2x2 (9003, 9005..9013), 2) 10 VFX dedicados de ataque das invocacoes, 3) 16 VFX restantes da Onda 2, 4) 14 VFX do Porao/Isaac. Apos gerar, execute generate_summon_sprites.ps1 e process_vfx_sheets.ps1.",
   "summonCreatureSprites": [],
   "summonWalkAnimations": [
-    { "outfitId": 9001, "rawFile": "data/sprites/summons/raw/summon_sh_divine_dog_white_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime walk/run cycle sprite sheet of Divine Dog White wolf shikigami prowling/running facing bottom-left on flat #00FF00" },
     { "outfitId": 9003, "rawFile": "data/sprites/summons/raw/summon_sh_nue_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime wing-flap flight cycle sprite sheet of Nue owl shikigami flapping bat wings with golden sparks on flat #00FF00" },
     { "outfitId": 9005, "rawFile": "data/sprites/summons/raw/summon_sh_toad_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime hop cycle sprite sheet of Toad (Gama) dark navy-blue giant toad crouching and leaping forward on flat #00FF00" },
     { "outfitId": 9006, "rawFile": "data/sprites/summons/raw/summon_sh_max_elephant_walk_raw.jpg", "keyMode": "chroma_green", "grid": "2x2", "description": "2x2 4-frame anime heavy stomp walk cycle sprite sheet of Max Elephant armored purple elephant marching forward on flat #00FF00" },
@@ -16,7 +15,6 @@
   ],
   "summonAttackVfxSheets": [
     { "assetId": "vfx_megumi_divine_dog", "keyMode": "additive_black", "grid": "2x2", "description": "Divine Dogs shadow-blue & white twin wolf fang claw rend slash VFX on #000000" },
-    { "assetId": "vfx_megumi_nue_lightning", "keyMode": "additive_black", "grid": "2x2", "description": "Nue descending golden-amber anime lightning bolt strike & feathered spark burst on #000000" },
     { "assetId": "vfx_shadow_great_serpent_bite", "keyMode": "additive_black", "grid": "2x2", "description": "Great Serpent (Orochi) giant ghostly ivory-white snake jaws emerging in dark shadow coil ambush bite on #000000" },
     { "assetId": "vfx_shadow_toad_tongue_whip", "keyMode": "additive_black", "grid": "2x2", "description": "Toad (Gama) glowing crimson-pink elastic whip tongue lash with cursed energy snap impact on #000000" },
     { "assetId": "vfx_shadow_max_elephant_flood", "keyMode": "additive_black", "grid": "2x2", "description": "Max Elephant (Banyu) colossal pressurized anime cyan-white water jet torrent cannon & foam blast on #000000" },

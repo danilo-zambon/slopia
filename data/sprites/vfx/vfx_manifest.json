@@ -1,8 +1,8 @@
 ﻿{
     "version":  1,
-    "generatedAt":  "2026-12-31T23:03:56Z",
-    "nanoBananaCount":  33,
-    "hdSynthCount":  41,
+    "generatedAt":  "2027-01-01T19:15:10Z",
+    "nanoBananaCount":  34,
+    "hdSynthCount":  40,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -354,7 +354,7 @@
                        "fps":  14,
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
-                       "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                       "source":  "NanoBanana_Offline_Anime2DHD"
                    },
                    {
                        "assetId":  "vfx_megumi_shadow_garden",

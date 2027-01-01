@@ -53,3 +53,12 @@ worlds/
 logs/
 *.log
 appsettings.Development.local.json
+
+# Local offline ComfyUI image generation runtime & weights (never commit!)
+tools/local-image-gen/ComfyUI/
+tools/local-image-gen/.venv/
+tools/local-image-gen/.hf_dl_tmp/
+tools/local-image-gen/output/
+*.safetensors
+*.gguf
+*.ckpt
