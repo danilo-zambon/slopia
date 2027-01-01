@@ -734,7 +734,7 @@ public static class PacketCodec
 
             case PhysicsWorldEntitiesSyncPacket p:
             {
-                var pCount = Math.Min(256, p.Projectiles.Count);
+                var pCount = Math.Min(1200, p.Projectiles.Count);
                 WriteInt32(w, pCount);
                 for (var i = 0; i < pCount; i++)
                 {
@@ -751,7 +751,7 @@ public static class PacketCodec
                     WriteByte(w, pr.Flags);
                 }
 
-                var cCount = Math.Min(128, p.Creeps.Count);
+                var cCount = Math.Min(256, p.Creeps.Count);
                 WriteInt32(w, cCount);
                 for (var i = 0; i < cCount; i++)
                 {
@@ -1531,7 +1531,7 @@ public static class PacketCodec
             case PacketOpcode.PhysicsWorldEntitiesSync:
             {
                 var pCount = r.ReadInt32();
-                if (pCount < 0 || pCount > 256)
+                if (pCount < 0 || pCount > 1200)
                     throw new InvalidDataException($"Quantidade inválida de projéteis físicos: {pCount}");
                 var projs = new List<PhysicsProjectileWireEntry>(pCount);
                 for (var i = 0; i < pCount; i++)
@@ -1550,7 +1550,7 @@ public static class PacketCodec
                 }
 
                 var cCount = r.ReadInt32();
-                if (cCount < 0 || cCount > 128)
+                if (cCount < 0 || cCount > 256)
                     throw new InvalidDataException($"Quantidade inválida de poças de creep: {cCount}");
                 var creeps = new List<GroundCreepWireEntry>(cCount);
                 for (var i = 0; i < cCount; i++)

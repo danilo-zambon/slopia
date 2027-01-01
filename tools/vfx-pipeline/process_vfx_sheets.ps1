@@ -1058,26 +1058,26 @@ public static class VfxSheetProcessor
     // === THE BINDING OF ISAAC (PORAO) FAITHFUL HD 2D VFX ===
     private static void DrawPoraoTearSplash(Graphics g, float cx, float cy, float size, float t, Random rng)
     {
-        float r = size * (0.18f + 0.22f * t);
-        DrawGlowCircle(g, cx, cy, r * 1.45f, Color.FromArgb(190, 96, 200, 255));
-        using (var ring = new Pen(Color.FromArgb((int)(240 * (1f - t * 0.4f)), 186, 230, 253), 5.5f))
+        float r = size * (0.16f + 0.22f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.05f, Color.FromArgb(58, 130, 210, 255));
+        using (var ring = new Pen(Color.FromArgb((int)(165 * (1f - t * 0.45f)), 200, 235, 255), 3.5f))
             g.DrawEllipse(ring, cx - r, cy - r, r * 2f, r * 2f);
-        using (var dropBr = new SolidBrush(Color.FromArgb(245, 224, 242, 254)))
-        using (var coreBr = new SolidBrush(Color.White))
+        using (var dropBr = new SolidBrush(Color.FromArgb(215, 224, 242, 254)))
+        using (var coreBr = new SolidBrush(Color.FromArgb(210, 255, 255, 255)))
         {
-            if (t < 0.45f)
+            if (t < 0.35f)
             {
-                float dr = size * 0.14f;
+                float dr = size * 0.10f;
                 g.FillEllipse(dropBr, cx - dr, cy - dr, dr * 2f, dr * 2f);
-                g.FillEllipse(coreBr, cx - dr * 0.45f, cy - dr * 0.55f, dr * 0.5f, dr * 0.5f);
+                g.FillEllipse(coreBr, cx - dr * 0.40f, cy - dr * 0.50f, dr * 0.45f, dr * 0.45f);
             }
             for (int i = 0; i < 8; i++)
             {
                 float a = (float)(i * Math.PI * 2.0 / 8.0) + t * 0.35f;
-                float dist = size * (0.14f + t * 0.28f);
+                float dist = size * (0.14f + t * 0.26f);
                 float px = cx + (float)Math.Cos(a) * dist;
                 float py = cy + (float)Math.Sin(a) * dist;
-                float sz = (1f - t * 0.45f) * 11f;
+                float sz = (1f - t * 0.48f) * 9.5f;
                 g.FillEllipse(dropBr, px - sz * 0.5f, py - sz * 0.5f, sz, sz);
             }
         }
@@ -1232,21 +1232,18 @@ public static class VfxSheetProcessor
 
     private static void DrawPoraoGodheadAura(Graphics g, float cx, float cy, float size, float t)
     {
-        float r = size * (0.30f + 0.10f * t);
-        DrawGlowCircle(g, cx, cy, r * 1.38f, Color.FromArgb(195, 254, 240, 138));
-        DrawGlowCircle(g, cx, cy, r * 0.62f, Color.FromArgb(230, 255, 255, 245));
-        using (var outer = new Pen(Color.FromArgb(230, 250, 204, 21), 8f))
-        using (var inner = new Pen(Color.White, 3f))
+        float r = size * (0.32f + 0.08f * t);
+        DrawGlowCircle(g, cx, cy, r * 1.08f, Color.FromArgb(48, 254, 240, 138));
+        using (var outer = new Pen(Color.FromArgb(140, 250, 204, 21), 5f))
+        using (var inner = new Pen(Color.FromArgb(150, 255, 250, 220), 2f))
         {
             g.DrawEllipse(outer, cx - r, cy - r, r * 2f, r * 2f);
-            // Iconic Godhead sacred triangle inside the golden halo!
             var tri = new[] {
-                new PointF(cx, cy - r * 0.72f),
-                new PointF(cx + r * 0.64f, cy + r * 0.44f),
-                new PointF(cx - r * 0.64f, cy + r * 0.44f)
+                new PointF(cx, cy - r * 0.62f),
+                new PointF(cx + r * 0.56f, cy + r * 0.38f),
+                new PointF(cx - r * 0.56f, cy + r * 0.38f)
             };
             g.DrawPolygon(inner, tri);
-            g.DrawEllipse(inner, cx - r * 0.18f, cy - r * 0.08f, r * 0.36f, r * 0.24f);
         }
     }
 

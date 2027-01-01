@@ -123,6 +123,14 @@ public static class PoraoPhysicsRenderer
             var shadR = (int)Math.Clamp(8f * p.Scale, 5f, 18f);
             sb.Draw(sprites.CircleFilled, new Rectangle((int)(cx - shadR), (int)(cy + 6), shadR * 2, Math.Max(4, shadR / 2)), new Color(0, 0, 0, 95));
 
+            // Halo translúcido fiel do Godhead em AlphaBlend (anel dourado fino e limpo, sem luz amarela estourada!)
+            if ((flags & PoraoPhysicsVisualFlags.HasGodheadHalo) != 0)
+            {
+                var gRad = (int)Math.Clamp(tilePx * 0.62f * p.Scale, 20f, 58f);
+                sb.Draw(sprites.CircleFilled, new Rectangle((int)(cx - gRad), (int)(drawY - gRad), gRad * 2, gRad * 2), new Color(255, 224, 110) * 0.11f);
+                sb.Draw(sprites.CircleRing, new Rectangle((int)(cx - gRad), (int)(drawY - gRad), gRad * 2, gRad * 2), new Color(255, 220, 95) * 0.44f);
+            }
+
             switch (p.VisualKind)
             {
                 case PoraoPhysicsVisualKind.CSectionFetus:
@@ -282,26 +290,15 @@ public static class PoraoPhysicsRenderer
                     var fIdx = ((int)(nowSec * rSheet.Fps) + (int)p.ProjId) % Math.Max(1, rSheet.FrameCount);
                     var src = new Rectangle(fIdx * rSheet.FrameWidth, 0, rSheet.FrameWidth, rSheet.FrameHeight);
                     var sc = sz / Math.Max(1f, rSheet.FrameWidth);
-                    sb.Draw(rSheet.Texture, new Vector2(cx, cy), src, ringCol, (float)(nowSec * 3.0), new Vector2(rSheet.FrameWidth * 0.5f, rSheet.FrameHeight * 0.5f), sc, SpriteEffects.None, 0f);
+                    sb.Draw(rSheet.Texture, new Vector2(cx, cy), src, ringCol * 0.68f, (float)(nowSec * 3.0), new Vector2(rSheet.FrameWidth * 0.5f, rSheet.FrameHeight * 0.5f), sc, SpriteEffects.None, 0f);
                 }
             }
 
-            // 2. Halo Dourado do Godhead acompanhando cada lágrima em voo!
-            if ((flags & PoraoPhysicsVisualFlags.HasGodheadHalo) != 0)
+            // 2. Brilho suave opcional para projéteis teleguiados (Godhead já desenhado limpo em AlphaBlend sem estourar luz!)
+            if ((flags & PoraoPhysicsVisualFlags.IsHoming) != 0 && (flags & PoraoPhysicsVisualFlags.HasGodheadHalo) == 0)
             {
-                var gSz = tilePx * 1.75f * p.Scale;
-                if (sprites.GetAnimeVfxSheet("vfx_porao_godhead_aura") is { } gSheet)
-                {
-                    var fIdx = (int)(nowSec * gSheet.Fps) % Math.Max(1, gSheet.FrameCount);
-                    var src = new Rectangle(fIdx * gSheet.FrameWidth, 0, gSheet.FrameWidth, gSheet.FrameHeight);
-                    var sc = gSz / Math.Max(1f, gSheet.FrameWidth);
-                    sb.Draw(gSheet.Texture, new Vector2(cx, cy), src, new Color(254, 240, 138) * 0.85f, 0f, new Vector2(gSheet.FrameWidth * 0.5f, gSheet.FrameHeight * 0.5f), sc, SpriteEffects.None, 0f);
-                }
-            }
-            else if ((flags & PoraoPhysicsVisualFlags.IsHoming) != 0)
-            {
-                var hRad = (int)(16f * p.Scale);
-                sb.Draw(sprites.SoftRadialGlow, new Rectangle((int)(cx - hRad), (int)(cy - hRad), hRad * 2, hRad * 2), new Color(192, 38, 211) * 0.36f);
+                var hRad = (int)(13f * p.Scale);
+                sb.Draw(sprites.SoftRadialGlow, new Rectangle((int)(cx - hRad), (int)(cy - hRad), hRad * 2, hRad * 2), new Color(192, 38, 211) * 0.18f);
             }
         }
 

@@ -113,10 +113,9 @@ public sealed class PoraoGroundCreep
 
 public sealed partial class AuthoritativeWorldLoop
 {
-    public const int MaxPhysicsProjectilesPerPlayer = 64;
-    public const int MaxCSectionFetusesPerPlayer = 12;
-    public const int MaxSwarmMinionsPerPlayer = 30;
-    public const int MaxGroundCreepsPerPlayer = 20;
+    public const int MaxPhysicsProjectilesPerPlayer = 1000;
+    public const int MaxSwarmMinionsPerPlayer = 64;
+    public const int MaxGroundCreepsPerPlayer = 64;
 
     private readonly List<SimulatedPoraoProjectile> _poraoProjectiles = [];
     private readonly List<PoraoSwarmMinion> _poraoSwarm = [];
@@ -141,25 +140,15 @@ public sealed partial class AuthoritativeWorldLoop
     {
         var count = 0;
         var oldestIdx = -1;
-        var fetusCount = 0;
-        var oldestFetusIdx = -1;
         for (var i = 0; i < _poraoProjectiles.Count; i++)
         {
-            var p = _poraoProjectiles[i];
-            if (p.OwnerEntityId != proj.OwnerEntityId)
+            if (_poraoProjectiles[i].OwnerEntityId != proj.OwnerEntityId)
                 continue;
             if (oldestIdx < 0) oldestIdx = i;
             count++;
-            if (p.IsCSectionFetus)
-            {
-                if (oldestFetusIdx < 0) oldestFetusIdx = i;
-                fetusCount++;
-            }
         }
 
-        if (proj.IsCSectionFetus && fetusCount >= MaxCSectionFetusesPerPlayer && oldestFetusIdx >= 0)
-            _poraoProjectiles.RemoveAt(oldestFetusIdx);
-        else if (count >= MaxPhysicsProjectilesPerPlayer && oldestIdx >= 0)
+        if (count >= MaxPhysicsProjectilesPerPlayer && oldestIdx >= 0)
             _poraoProjectiles.RemoveAt(oldestIdx);
 
         _poraoProjectiles.Add(proj);
@@ -792,16 +781,14 @@ public sealed partial class AuthoritativeWorldLoop
                 var hpBefore = tgt.Hp;
                 ApplyDamage(owner, tgt, hitDmg, p.Element, outbox, allowParry: false);
 
-                // VFX fiel no impacto!
-                var impactAsset = p.IsCSectionFetus
-                    ? (p.FetusHasKnife ? "vfx_porao_moms_knife" : "vfx_porao_csection_fetus")
-                    : p.IsTechXRing ? "vfx_porao_techx_ring"
-                    : p.VisualKind == PoraoPhysicsVisualKind.MomsKnife ? "vfx_porao_moms_knife"
-                    : p.HasGodheadAura ? "vfx_porao_godhead_aura"
+                // VFX compacto e limpo no impacto (sem luz amarela estourada cobrindo os inimigos!)
+                var impactAsset = (p.FetusHasKnife || p.VisualKind == PoraoPhysicsVisualKind.MomsKnife)
+                    ? "vfx_porao_moms_knife"
                     : "vfx_porao_tear_splash";
+                var impactScale = Math.Clamp(p.Scale * 0.92f, 0.80f, 1.35f);
                 BroadcastToAoiPlayers(
                     tb.Position,
-                    new SkillCinematicVfxPacket("porao_lagrimas_base", impactAsset, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, pTile, tb.Position, 0, Math.Clamp(p.Scale * 1.25f, 1.0f, 2.4f), 6, 0f, p.ColorHex),
+                    new SkillCinematicVfxPacket("porao_lagrimas_base", impactAsset, null, VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, pTile, tb.Position, 0, impactScale, 4, 0f, p.ColorHex),
                     outbox);
 
                 OnPoraoProjectileImpactPoint(owner, p, tb.Position, tgt, outbox);
@@ -1512,8 +1499,8 @@ public sealed partial class AuthoritativeWorldLoop
                 continue;
             }
 
-            var projEntries = new List<PhysicsProjectileWireEntry>(32);
-            for (var i = 0; i < _poraoProjectiles.Count && projEntries.Count < 220; i++)
+            var projEntries = new List<PhysicsProjectileWireEntry>(64);
+            for (var i = 0; i < _poraoProjectiles.Count && projEntries.Count < 1100; i++)
             {
                 var p = _poraoProjectiles[i];
                 if (p.Z != vb.Position.Z) continue;
@@ -1532,7 +1519,7 @@ public sealed partial class AuthoritativeWorldLoop
                     p.ProjId, (byte)p.VisualKind, p.X, p.Y, (sbyte)p.Z, p.Vx, p.Vy, p.Scale, p.ColorRgba, (byte)flags));
             }
 
-            for (var i = 0; i < _poraoSwarm.Count && projEntries.Count < 250; i++)
+            for (var i = 0; i < _poraoSwarm.Count && projEntries.Count < 1200; i++)
             {
                 var m = _poraoSwarm[i];
                 if (m.Z != vb.Position.Z) continue;
@@ -1545,8 +1532,8 @@ public sealed partial class AuthoritativeWorldLoop
                     0));
             }
 
-            var creepEntries = new List<GroundCreepWireEntry>(24);
-            for (var i = 0; i < _poraoCreeps.Count && creepEntries.Count < 120; i++)
+            var creepEntries = new List<GroundCreepWireEntry>(32);
+            for (var i = 0; i < _poraoCreeps.Count && creepEntries.Count < 256; i++)
             {
                 var c = _poraoCreeps[i];
                 if (c.Tile.Z != vb.Position.Z) continue;

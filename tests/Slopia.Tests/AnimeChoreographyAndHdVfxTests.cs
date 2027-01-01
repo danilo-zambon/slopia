@@ -2461,7 +2461,9 @@ public sealed class AnimeChoreographyAndHdVfxTests
         Assert.Equal(2, decoded.Projectiles.Count);
         Assert.Equal((byte)PoraoPhysicsVisualKind.CSectionBrimstone, decoded.Projectiles[0].VisualKind);
         Assert.Single(decoded.Creeps);
-        Assert.Equal(30, AuthoritativeWorldLoop.MaxSwarmMinionsPerPlayer);
+        Assert.Equal(1000, AuthoritativeWorldLoop.MaxPhysicsProjectilesPerPlayer);
+        Assert.Equal(64, AuthoritativeWorldLoop.MaxSwarmMinionsPerPlayer);
+        Assert.Equal(64, AuthoritativeWorldLoop.MaxGroundCreepsPerPlayer);
 
         var loop = new AuthoritativeWorldLoop(new HotReloadContentStore(content)) { EnforceTreeSkillUnlock = false };
         var inds = content.Individualities.Keys.Where(k => k != "ind_porao_lagrimas").Take(5).Append("ind_porao_lagrimas").ToArray();
@@ -2540,10 +2542,10 @@ public sealed class AnimeChoreographyAndHdVfxTests
         }
         Assert.True(sawKnifeReturning, "Mom's Knife deve fazer bumerangue real voltando para o jogador!");
 
-        // 4. Moscas Azuis / Aranhas respeitam o teto de 30 por jogador + Poça de Creep causa dano real em quem pisa!
-        for (var i = 0; i < 36; i++)
+        // 4. Moscas Azuis / Aranhas respeitam o teto de 64 por jogador + Poça de Creep causa dano real em quem pisa!
+        for (var i = 0; i < 72; i++)
             loop.SpawnPoraoSwarmMinion(hero, new TileCoord(0, 0, 0), isSpider: i % 2 == 1, baseTearDmg: 25, hiveMind: true);
-        Assert.Equal(30, loop.DebugPoraoSwarm.Count(m => m.OwnerEntityId == hero.EntityId));
+        Assert.Equal(64, loop.DebugPoraoSwarm.Count(m => m.OwnerEntityId == hero.EntityId));
 
         loop.SpawnPoraoGroundCreep(hero, new TileCoord(5, 0, 0), PoraoCreepKind.AcidGreen, perTickDmg: 45, durationTicks: 40UL);
         var hpBeforeCreep = mob.Hp;
