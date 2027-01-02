@@ -26,7 +26,17 @@
     { "outfitId": 9107, "name": "thorn_spider",               "relativePath": "data/sprites/creatures/outfit_9107.png", "walkRelativePath": "data/sprites/creatures/outfit_9107_walk.png", "drawScaleSqm": 1.25 },
     { "outfitId": 9108, "name": "ancient_treant",             "relativePath": "data/sprites/creatures/outfit_9108.png", "walkRelativePath": "data/sprites/creatures/outfit_9108_walk.png", "drawScaleSqm": 2.00 },
     { "outfitId": 9109, "name": "moss_golem",                 "relativePath": "data/sprites/creatures/outfit_9109.png", "walkRelativePath": "data/sprites/creatures/outfit_9109_walk.png", "drawScaleSqm": 1.45 },
-    { "outfitId": 9110, "name": "abyssal_archon_boss",        "relativePath": "data/sprites/creatures/outfit_9110.png", "walkRelativePath": "data/sprites/creatures/outfit_9110_walk.png", "drawScaleSqm": 2.85 }
+    { "outfitId": 9110, "name": "abyssal_archon_boss",        "relativePath": "data/sprites/creatures/outfit_9110.png", "walkRelativePath": "data/sprites/creatures/outfit_9110_walk.png", "drawScaleSqm": 2.85 },
+    { "outfitId": 9111, "name": "bog_slime",                  "relativePath": "data/sprites/creatures/outfit_9111.png", "walkRelativePath": "data/sprites/creatures/outfit_9111_walk.png", "drawScaleSqm": 1.15 },
+    { "outfitId": 9112, "name": "rot_mushroom",               "relativePath": "data/sprites/creatures/outfit_9112.png", "walkRelativePath": "data/sprites/creatures/outfit_9112_walk.png", "drawScaleSqm": 1.25 },
+    { "outfitId": 9113, "name": "mire_serpent",               "relativePath": "data/sprites/creatures/outfit_9113.png", "walkRelativePath": "data/sprites/creatures/outfit_9113_walk.png", "drawScaleSqm": 1.30 },
+    { "outfitId": 9114, "name": "fen_hydra",                  "relativePath": "data/sprites/creatures/outfit_9114.png", "walkRelativePath": "data/sprites/creatures/outfit_9114_walk.png", "drawScaleSqm": 2.00 },
+    { "outfitId": 9115, "name": "reef_crab_stalker",          "relativePath": "data/sprites/creatures/outfit_9115.png", "walkRelativePath": "data/sprites/creatures/outfit_9115_walk.png", "drawScaleSqm": 1.25 },
+    { "outfitId": 9116, "name": "tide_serpent",               "relativePath": "data/sprites/creatures/outfit_9116.png", "walkRelativePath": "data/sprites/creatures/outfit_9116_walk.png", "drawScaleSqm": 1.35 },
+    { "outfitId": 9117, "name": "corsair_raider",             "relativePath": "data/sprites/creatures/outfit_9117.png", "walkRelativePath": "data/sprites/creatures/outfit_9117_walk.png", "drawScaleSqm": 1.30 },
+    { "outfitId": 9118, "name": "cliff_bat",                  "relativePath": "data/sprites/creatures/outfit_9118.png", "walkRelativePath": "data/sprites/creatures/outfit_9118_walk.png", "drawScaleSqm": 1.25 },
+    { "outfitId": 9119, "name": "stone_gargoyle",             "relativePath": "data/sprites/creatures/outfit_9119.png", "walkRelativePath": "data/sprites/creatures/outfit_9119_walk.png", "drawScaleSqm": 1.45 },
+    { "outfitId": 9120, "name": "iron_golem",                 "relativePath": "data/sprites/creatures/outfit_9120.png", "walkRelativePath": "data/sprites/creatures/outfit_9120_walk.png", "drawScaleSqm": 2.05 }
   ],
   "items": [],
   "props": [],

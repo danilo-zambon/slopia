@@ -145,6 +145,7 @@ public static class SlopiaHdPixelArtProcessor
             visited[i] = true;
             cq.Enqueue(i);
             int maxGreen = 0;
+            int pureChromaCount = 0;
             bool hasBrightHighlightNeighbor = false;
 
             while (cq.Count > 0)
@@ -153,6 +154,7 @@ public static class SlopiaHdPixelArtProcessor
                 comp.Add(idx);
                 var pc = pixels[idx];
                 if (pc.G > maxGreen) maxGreen = pc.G;
+                if (pc.G >= 238 && pc.R < 35 && pc.B < 35) pureChromaCount++;
                 int cx = idx % cw;
                 int cy = idx / cw;
                 int[] nbrs = new int[] {
@@ -179,8 +181,8 @@ public static class SlopiaHdPixelArtProcessor
                 }
             }
 
-            // A true chroma-key background pocket reaches pure neon green and never borders glowing cyan/white gem highlights
-            if (!hasBrightHighlightNeighbor && maxGreen >= 220)
+            // A true chroma-key background pocket reaches pure neon green without gem highlights, OR has a large flat pure-#00FF00 core (e.g. inside serpent coils touching cyan fins)
+            if ((!hasBrightHighlightNeighbor && maxGreen >= 220) || pureChromaCount >= 18)
             {
                 foreach (var pIdx in comp) isBg[pIdx] = true;
             }
