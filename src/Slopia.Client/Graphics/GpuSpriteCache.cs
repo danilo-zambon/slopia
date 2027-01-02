@@ -63,7 +63,13 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<(ProceduralVfxArchetype Arch, int Seed, string C1, string C2, string C3, string Outline, byte Frames, float Scale, ProceduralVfxArchetype? Proj, ProceduralVfxArchetype? Imp, ProceduralVfxArchetype? Area), Texture2D> _vfxCache = [];
     private readonly Dictionary<string, LoadedAnimeVfxSheet?> _animeVfxCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, VfxManifestAssetEntry> _vfxManifestById = new(StringComparer.Ordinal);
+    private readonly Dictionary<ushort, HdCreatureArtEntry> _hdCreaturesByOutfit = [];
+    private readonly Dictionary<ushort, string> _hdItemPathBySpriteId = [];
+    private readonly Dictionary<string, string> _hdPropPathByKind = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _hdTerrainPathByKind = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _hdWallPathByKey = new(StringComparer.OrdinalIgnoreCase);
     private readonly string? _vfxDataRootDir;
+    private readonly string? _repoRootDir;
 
     public Texture2D WhitePixel => _whitePixel;
     public Texture2D CircleFilled => _circleFilled;
@@ -80,10 +86,93 @@ public sealed class GpuSpriteCache : IDisposable
         _circleRing = CreateCircleTexture(device, 64, ringOnly: true);
         _softRadialGlow = CreateSoftRadialGlowTexture(device, 64);
         _vfxDataRootDir = ResolveVfxDirectory();
+        _repoRootDir = _vfxDataRootDir is not null
+            ? Directory.GetParent(Directory.GetParent(Directory.GetParent(_vfxDataRootDir)!.FullName)!.FullName)?.FullName
+            : null;
         LoadVfxManifestMetadata();
+        LoadHdArtManifestMetadata();
     }
 
     public int RegisteredAnimeVfxCount => _vfxManifestById.Count;
+    public int RegisteredHdCreatureCount => _hdCreaturesByOutfit.Count;
+
+    private void LoadHdArtManifestMetadata()
+    {
+        if (string.IsNullOrWhiteSpace(_repoRootDir))
+            return;
+        var path = Path.Combine(_repoRootDir, "data", "sprites", "hd_art_manifest.json");
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var doc = JsonSerializer.Deserialize<HdArtManifestDocument>(File.ReadAllText(path), opts);
+            if (doc is null) return;
+
+            if (doc.Creatures is not null)
+            {
+                foreach (var c in doc.Creatures)
+                {
+                    if (c.OutfitId >= 9001)
+                        _hdCreaturesByOutfit[c.OutfitId] = c;
+                }
+            }
+            if (doc.Items is not null)
+            {
+                foreach (var it in doc.Items)
+                {
+                    if (it.SpriteItemId > 0 && !string.IsNullOrWhiteSpace(it.RelativePath))
+                        _hdItemPathBySpriteId[it.SpriteItemId] = it.RelativePath;
+                }
+            }
+            if (doc.Props is not null)
+            {
+                foreach (var p in doc.Props)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.PropKind) && !string.IsNullOrWhiteSpace(p.RelativePath))
+                        _hdPropPathByKind[p.PropKind] = p.RelativePath;
+                }
+            }
+            if (doc.Terrains is not null)
+            {
+                foreach (var t in doc.Terrains)
+                {
+                    if (!string.IsNullOrWhiteSpace(t.TerrainKind) && !string.IsNullOrWhiteSpace(t.RelativePath))
+                        _hdTerrainPathByKind[t.TerrainKind] = t.RelativePath;
+                }
+            }
+            if (doc.Walls is not null)
+            {
+                foreach (var w in doc.Walls)
+                {
+                    if (!string.IsNullOrWhiteSpace(w.WallKey) && !string.IsNullOrWhiteSpace(w.RelativePath))
+                        _hdWallPathByKey[w.WallKey] = w.RelativePath;
+                }
+            }
+        }
+        catch
+        {
+            // Fallback seguro para sprites legadas se o manifesto estiver ausente ou corrompido
+        }
+    }
+
+    private Texture2D? TryLoadRepoPng(string? relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(_repoRootDir) || string.IsNullOrWhiteSpace(relativePath))
+            return null;
+        var full = Path.Combine(_repoRootDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(full))
+            return null;
+        try
+        {
+            using var fs = File.OpenRead(full);
+            return Texture2D.FromStream(_device, fs);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static string? ResolveVfxDirectory()
     {
@@ -253,8 +342,11 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? tex = null;
+        if (_hdTerrainPathByKind.TryGetValue(terrain.ToString(), out var hdTerrainRel))
+            tex = TryLoadRepoPng(hdTerrainRel);
+
         var isFull = _pack is { ItemCount: >= 10000 };
-        if (_pack is not null && terrain != TerrainTileKind.Waterfall)
+        if (tex is null && _pack is not null && terrain != TerrainTileKind.Waterfall)
         {
             var px = key.Item2 & 3;
             var py = (key.Item2 >> 2) & 3;
@@ -312,8 +404,10 @@ public sealed class GpuSpriteCache : IDisposable
 
         var isFull = _pack is { ItemCount: >= 10000 };
         Texture2D? tex = null;
+        if (_hdPropPathByKind.TryGetValue(prop.ToString(), out var hdPropRel))
+            tex = TryLoadRepoPng(hdPropRel);
 
-        if (_pack is not null && isFull && prop is TilePropKind.IndoorBed or TilePropKind.BoatHull)
+        if (tex is null && _pack is not null && isFull && prop is TilePropKind.IndoorBed or TilePropKind.BoatHull)
         {
             var topId = prop == TilePropKind.IndoorBed ? 2487 : 1755;
             var botId = prop == TilePropKind.IndoorBed ? 2488 : 1759;
@@ -475,7 +569,11 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? tex = null;
-        if (_pack is not null)
+        var wallKey = $"{wallProp}_{piece}";
+        if (_hdWallPathByKey.TryGetValue(wallKey, out var hdWallRel))
+            tex = TryLoadRepoPng(hdWallRel);
+
+        if (tex is null && _pack is not null)
         {
             var isFull = _pack.ItemCount >= 10000;
             if (isFull && wallProp == TilePropKind.SandstoneWall && piece == StoneWallPiece.Corner &&
@@ -629,7 +727,10 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? tex = null;
-        if (_pack is not null)
+        if (_hdWallPathByKey.TryGetValue($"Stairs_{piece}", out var hdStairsRel))
+            tex = TryLoadRepoPng(hdStairsRel);
+
+        if (tex is null && _pack is not null)
         {
             var isFull = _pack.ItemCount >= 10000;
             foreach (var id in GetStairsItemIdCandidates(piece, isFull))
@@ -662,7 +763,7 @@ public sealed class GpuSpriteCache : IDisposable
         if (_outfitCache.TryGetValue(key, out var cached))
             return cached;
 
-        if (requestedOutfitId >= 9001 && requestedOutfitId <= 9099 && TryLoadCustomSummonTexture(requestedOutfitId) is { } customTex)
+        if (requestedOutfitId >= 9001 && requestedOutfitId <= 9999 && TryLoadCustomSummonTexture(requestedOutfitId) is { } customTex)
         {
             _outfitCache[key] = customTex;
             return customTex;
@@ -676,9 +777,16 @@ public sealed class GpuSpriteCache : IDisposable
     private readonly Dictionary<ushort, Texture2D?> _customSummonTextures = [];
     private readonly Dictionary<ushort, Texture2D?> _customSummonWalkSheets = [];
 
-    public bool TryGetCustomSummonWalkFrame(ushort outfitId, int walkPhase, out Texture2D texture, out Rectangle sourceRect)
+    public bool TryGetCustomSummonWalkFrame(ushort outfitId, int walkPhase, out Texture2D texture, out Rectangle sourceRect) =>
+        TryGetHdCreatureFrame(outfitId, walkPhase, out texture, out sourceRect, out _);
+
+    public bool TryGetHdCreatureFrame(ushort outfitId, int walkPhase, out Texture2D texture, out Rectangle sourceRect, out float drawScaleSqm)
     {
-        if (outfitId >= 9001 && outfitId <= 9099)
+        drawScaleSqm = _hdCreaturesByOutfit.TryGetValue(outfitId, out var meta) && meta.DrawScaleSqm > 0.1f
+            ? meta.DrawScaleSqm
+            : 1.40f;
+
+        if (outfitId >= 9001 && outfitId <= 9999)
         {
             var walkSheet = TryLoadCustomSummonWalkSheet(outfitId);
             if (walkSheet is not null && walkSheet.Height > 0 && walkSheet.Width >= walkSheet.Height)
@@ -711,22 +819,29 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? loaded = null;
-        if (!string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        if (_hdCreaturesByOutfit.TryGetValue(outfitId, out var meta) && !string.IsNullOrWhiteSpace(meta.WalkRelativePath))
+            loaded = TryLoadRepoPng(meta.WalkRelativePath);
+
+        if (loaded is null && !string.IsNullOrWhiteSpace(_vfxDataRootDir))
         {
             var spritesDir = Directory.GetParent(_vfxDataRootDir)?.FullName;
             if (!string.IsNullOrWhiteSpace(spritesDir))
             {
-                var pngPath = Path.Combine(spritesDir, "summons", $"outfit_{outfitId}_walk.png");
-                if (File.Exists(pngPath))
+                foreach (var folder in new[] { "summons", "creatures", "npcs" })
                 {
-                    try
+                    var pngPath = Path.Combine(spritesDir, folder, $"outfit_{outfitId}_walk.png");
+                    if (File.Exists(pngPath))
                     {
-                        using var fs = File.OpenRead(pngPath);
-                        loaded = Texture2D.FromStream(_device, fs);
-                    }
-                    catch
-                    {
-                        loaded = null;
+                        try
+                        {
+                            using var fs = File.OpenRead(pngPath);
+                            loaded = Texture2D.FromStream(_device, fs);
+                            break;
+                        }
+                        catch
+                        {
+                            loaded = null;
+                        }
                     }
                 }
             }
@@ -741,22 +856,29 @@ public sealed class GpuSpriteCache : IDisposable
             return existing;
 
         Texture2D? loaded = null;
-        if (!string.IsNullOrWhiteSpace(_vfxDataRootDir))
+        if (_hdCreaturesByOutfit.TryGetValue(outfitId, out var meta) && !string.IsNullOrWhiteSpace(meta.RelativePath))
+            loaded = TryLoadRepoPng(meta.RelativePath);
+
+        if (loaded is null && !string.IsNullOrWhiteSpace(_vfxDataRootDir))
         {
             var spritesDir = Directory.GetParent(_vfxDataRootDir)?.FullName;
             if (!string.IsNullOrWhiteSpace(spritesDir))
             {
-                var pngPath = Path.Combine(spritesDir, "summons", $"outfit_{outfitId}.png");
-                if (File.Exists(pngPath))
+                foreach (var folder in new[] { "summons", "creatures", "npcs" })
                 {
-                    try
+                    var pngPath = Path.Combine(spritesDir, folder, $"outfit_{outfitId}.png");
+                    if (File.Exists(pngPath))
                     {
-                        using var fs = File.OpenRead(pngPath);
-                        loaded = Texture2D.FromStream(_device, fs);
-                    }
-                    catch
-                    {
-                        loaded = null;
+                        try
+                        {
+                            using var fs = File.OpenRead(pngPath);
+                            loaded = Texture2D.FromStream(_device, fs);
+                            break;
+                        }
+                        catch
+                        {
+                            loaded = null;
+                        }
                     }
                 }
             }
@@ -803,7 +925,10 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? tex = null;
-        if (_pack is not null && spriteItemId > 0 && _pack.TryComposeItem(spriteItemId, out var w, out var h, out var rgba))
+        if (_hdItemPathBySpriteId.TryGetValue(spriteItemId, out var hdItemRel))
+            tex = TryLoadRepoPng(hdItemRel);
+
+        if (tex is null && _pack is not null && spriteItemId > 0 && _pack.TryComposeItem(spriteItemId, out var w, out var h, out var rgba))
             tex = RgbaBytesToTexture(rgba, w, h);
 
         tex ??= CreateSolidFallback(32, 32, new Color(160, 140, 95));
@@ -848,7 +973,10 @@ public sealed class GpuSpriteCache : IDisposable
             return cached;
 
         Texture2D? tex = null;
-        if (_pack is not null)
+        if (_hdWallPathByKey.TryGetValue("MagicWall", out var hdMagicWallRel))
+            tex = TryLoadRepoPng(hdMagicWallRel);
+
+        if (tex is null && _pack is not null)
         {
             var isFull = _pack.ItemCount >= 10000;
             int[] candidates = isFull ? [2129, 2128] : [2129, 2128, 1122];
@@ -978,4 +1106,51 @@ public sealed class GpuSpriteCache : IDisposable
         _circleRing.Dispose();
         _whitePixel.Dispose();
     }
+}
+
+public sealed class HdArtManifestDocument
+{
+    public int Version { get; set; } = 1;
+    public string Style { get; set; } = "TibiaHdPixelArt256";
+    public List<HdCreatureArtEntry>? Creatures { get; set; }
+    public List<HdItemArtEntry>? Items { get; set; }
+    public List<HdPropArtEntry>? Props { get; set; }
+    public List<HdTerrainArtEntry>? Terrains { get; set; }
+    public List<HdWallArtEntry>? Walls { get; set; }
+}
+
+public sealed class HdCreatureArtEntry
+{
+    public ushort OutfitId { get; set; }
+    public string Name { get; set; } = "";
+    public string RelativePath { get; set; } = "";
+    public string? WalkRelativePath { get; set; }
+    public float DrawScaleSqm { get; set; } = 1.35f;
+}
+
+public sealed class HdItemArtEntry
+{
+    public string ItemId { get; set; } = "";
+    public ushort SpriteItemId { get; set; }
+    public string RelativePath { get; set; } = "";
+}
+
+public sealed class HdPropArtEntry
+{
+    public string PropKind { get; set; } = "";
+    public string RelativePath { get; set; } = "";
+    public float DrawWidthSqm { get; set; } = 1.0f;
+    public float DrawHeightSqm { get; set; } = 1.0f;
+}
+
+public sealed class HdTerrainArtEntry
+{
+    public string TerrainKind { get; set; } = "";
+    public string RelativePath { get; set; } = "";
+}
+
+public sealed class HdWallArtEntry
+{
+    public string WallKey { get; set; } = "";
+    public string RelativePath { get; set; } = "";
 }

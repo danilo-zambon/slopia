@@ -55,6 +55,7 @@ def ensure_comfy_server(host: str, port: int) -> Optional[subprocess.Popen]:
         "--listen", host,
         "--port", str(port),
         "--disable-auto-launch",
+        "--reserve-vram", "4.0",
     ]
     proc = subprocess.Popen(
         cmd,
@@ -435,22 +436,23 @@ def main() -> int:
     parser.add_argument("--ref2", default="", help="Optional reference image 2 (for --category custom)")
     parser.add_argument("--out", default="", help="Output path (for --category custom)")
     parser.add_argument("--tibia-px", type=int, default=0, help="Optional pixel-art quantize size (e.g. 32 or 64)")
+    parser.add_argument("--neg", default="", help="Override negative prompt")
     parser.add_argument("--use-layout-ref", action="store_true", help="Pass a second layout template image for walk sheets")
     parser.add_argument("--keep-server", action="store_true", help="Do not stop ComfyUI if started by this script")
     args = parser.parse_args()
 
     base_url = f"http://{args.host}:{args.port}"
     proc = ensure_comfy_server(args.host, args.port)
-    neg = "blurry, low quality, text, watermark, signature, grid lines, black border, frame lines, split line, cropped edge, shadows on green screen, gradient background, 3d render, photorealistic"
+    neg = args.neg or "nsfw, nude, explicit, sexualized, suggestive, lewd, blurry, low quality, text, watermark, signature, grid lines, black border, frame lines, split line, cropped edge, shadows on green screen, gradient background, 3d render, photorealistic"
 
     try:
         if args.category == "custom":
             if not args.prompt or not args.out:
                 raise ValueError("--prompt and --out are required for --category custom")
-            img1 = upload_reference_image(base_url, Path(args.ref1)) if args.ref1 else None
-            img2 = upload_reference_image(base_url, Path(args.ref2)) if args.ref2 else None
             seed = args.seed or random.randint(1, 2**31 - 1)
             t0 = time.time()
+            img1 = upload_reference_image(base_url, Path(args.ref1)) if args.ref1 else None
+            img2 = upload_reference_image(base_url, Path(args.ref2)) if args.ref2 else None
             wf = build_qwen_edit_workflow(
                 prompt=args.prompt,
                 negative_prompt=neg,

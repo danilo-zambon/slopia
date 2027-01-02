@@ -8,7 +8,7 @@
     "attackIntervalMs": 1500,
     "preferredRangeSqm": 2,
     "aggroRadiusSqm": 8,
-    "spriteOutfitId": 12,
+    "spriteOutfitId": 9110,
     "footprintW": 3,
     "footprintH": 3,
     "skillIds": ["sentinel_echo_summon", "crimson_wave_slash"],

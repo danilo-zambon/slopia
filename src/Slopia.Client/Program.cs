@@ -46,7 +46,7 @@ public sealed class SlopiaRealtimeGame : Game
 
     private const int BaseTilePx = 32;
     private const int IntegerZoom = 2;
-    private const int TilePx = BaseTilePx * IntegerZoom; // 64px (ampliação inteira 2× de 32×32, sem suavização)
+    private const int TilePx = BaseTilePx * IntegerZoom; // 64px (ampliaÃ§Ã£o inteira 2Ã— de 32Ã—32, sem suavizaÃ§Ã£o)
     private const int DefaultViewCols = 15;
     private const int DefaultViewRows = 11;
     private const int HotbarHeight = 66;
@@ -112,7 +112,7 @@ public sealed class SlopiaRealtimeGame : Game
         IsMouseVisible = true;
         IsFixedTimeStep = false; // VSync nativo (60/120/144/165Hz) sem micro-judder de fixed-step
         Window.AllowUserResizing = true;
-        Window.Title = "Slopia — MMORPG 2D Tempo Real (Interface Estilo Tibia)";
+        Window.Title = "Slopia â€” MMORPG 2D Tempo Real (Interface Estilo Tibia)";
 
         if (int.TryParse(Environment.GetEnvironmentVariable("SLOPIA_SIM_RTT_MS"), out var simRtt) && simRtt > 0)
             _net.SimulatedRoundTripLatencyMs = simRtt;
@@ -363,7 +363,7 @@ public sealed class SlopiaRealtimeGame : Game
         }
 
         // Atualiza rastreador de hover de 1s sobre skills fora da Skill Tree (Hotbar, Auto-Combat, Config Hotbar)
-        // e rastreador de hover sobre itens (Mochila, Paperdoll, Loja de NPC, Hotbar, Chão)
+        // e rastreador de hover sobre itens (Mochila, Paperdoll, Loja de NPC, Hotbar, ChÃ£o)
         string? hoveredOutsideSkill = null;
         HoveredItemTooltipTarget? hoveredItem = null;
         if (_hud.InWorld && !_skillTreeModal.IsOpen && !_settingsMenuOpen)
@@ -483,7 +483,7 @@ public sealed class SlopiaRealtimeGame : Game
 
     private void HandleRealtimeGameplayInput(KeyboardState kb, MouseState mouse)
     {
-        // 0. Modo de digitação no Console de Chat
+        // 0. Modo de digitaÃ§Ã£o no Console de Chat
         if (IsNewKeyPress(kb, Keys.Enter))
         {
             if (!_hud.IsTypingChat)
@@ -511,7 +511,7 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // Atalho [K] abre/fecha a janela da Skill Tree; [P] abre aba de Atributos; [O] abre Combate Automático
+        // Atalho [K] abre/fecha a janela da Skill Tree; [P] abre aba de Atributos; [O] abre Combate AutomÃ¡tico
         if (IsNewKeyPress(kb, Keys.K))
         {
             _skillTreeModal.Toggle(targetTab: 0);
@@ -539,11 +539,11 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // Sincroniza os limites exatos da área visível da tela para TAB, Shift+TAB e Battle List
+        // Sincroniza os limites exatos da Ã¡rea visÃ­vel da tela para TAB, Shift+TAB e Battle List
         _hud.VisibleViewportHalfCols = Math.Max(4, (int)MathF.Ceiling(((float)CurrentMapWidth / TilePx) * 0.5f));
         _hud.VisibleViewportHalfRows = Math.Max(3, (int)MathF.Ceiling(((float)CurrentMapHeight / TilePx) * 0.5f));
 
-        // Atalho [TAB] / [SHIFT+TAB]: navega apenas pelos inimigos VISÍVEIS na tela (TAB próximo / Shift+TAB anterior)
+        // Atalho [TAB] / [SHIFT+TAB]: navega apenas pelos inimigos VISÃVEIS na tela (TAB prÃ³ximo / Shift+TAB anterior)
         if (IsNewKeyPress(kb, Keys.Tab))
         {
             var shiftDown = kb.IsKeyDown(Keys.LeftShift) || kb.IsKeyDown(Keys.RightShift);
@@ -552,7 +552,7 @@ public sealed class SlopiaRealtimeGame : Game
                 _ = _net.SendAsync(new SetTargetIntentPacket(nextEnemyId));
         }
 
-        // 1. Movimento 8-direcional com Input Buffering / Pipelining para 150 ms de latência
+        // 1. Movimento 8-direcional com Input Buffering / Pipelining para 150 ms de latÃªncia
         GridDirection? desiredDir = null;
         var dx = 0;
         var dy = 0;
@@ -592,7 +592,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (movePkt is not null)
             _ = _net.SendAsync(movePkt);
 
-        // 2. Atalhos Ctrl+1..9 / Ctrl+0 das Skills Copiadas — somente quando a skill que copia skills do Yuta está desbloqueada!
+        // 2. Atalhos Ctrl+1..9 / Ctrl+0 das Skills Copiadas â€” somente quando a skill que copia skills do Yuta estÃ¡ desbloqueada!
         var ctrlDown = kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
         if (ctrlDown && _hud.HasYutaCopySkill && _hud.CopiedSkillIds.Count > 0)
         {
@@ -610,7 +610,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 2B. Hotkeys personalizadas da Hotbar (padrão F1..F8 + 1..8 / NumPad1..8 quando não remapeado; ignoradas quando Ctrl está pressionado)
+        // 2B. Hotkeys personalizadas da Hotbar (padrÃ£o F1..F8 + 1..8 / NumPad1..8 quando nÃ£o remapeado; ignoradas quando Ctrl estÃ¡ pressionado)
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
         Keys[] padKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8];
         var explicitlyBoundKeys = new HashSet<Keys>(_hud.Hotbar.Where(h => h.BoundKey != Keys.None).Select(h => h.BoundKey));
@@ -633,7 +633,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 4. Interações de Mouse (incluindo Arrastar e Soltar Inventário <-> Chão)
+        // 4. InteraÃ§Ãµes de Mouse (incluindo Arrastar e Soltar InventÃ¡rio <-> ChÃ£o)
         var leftClick = mouse.LeftButton == ButtonState.Pressed && _prevMouse.LeftButton == ButtonState.Released;
         var leftReleased = mouse.LeftButton == ButtonState.Released && _prevMouse.LeftButton == ButtonState.Pressed;
         var rightClick = mouse.RightButton == ButtonState.Pressed && _prevMouse.RightButton == ButtonState.Released;
@@ -645,7 +645,7 @@ public sealed class SlopiaRealtimeGame : Game
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
         var sideXForDrag = mapW;
 
-        // 4.0 Atualização de Arrastar e Soltar (Inventário <-> Chão)
+        // 4.0 AtualizaÃ§Ã£o de Arrastar e Soltar (InventÃ¡rio <-> ChÃ£o)
         if (_dragKind != DragSourceKind.None)
         {
             if (mouse.LeftButton == ButtonState.Pressed)
@@ -683,7 +683,7 @@ public sealed class SlopiaRealtimeGame : Game
                     return;
                 }
 
-                // Clique curto sem arrastar no inventário -> mantém comportamento normal (equipar / usar)
+                // Clique curto sem arrastar no inventÃ¡rio -> mantÃ©m comportamento normal (equipar / usar)
                 if (!wasDragged && dragKind == DragSourceKind.InventoryItem &&
                     slotIndex >= 0 && slotIndex < _hud.BackpackItems.Count)
                 {
@@ -695,7 +695,7 @@ public sealed class SlopiaRealtimeGame : Game
             ClearItemDragState();
         }
 
-        // 4.0B Janelas móveis/redimensionáveis estilo Tibia (encaixadas na sidebar ou flutuantes sobre o mapa)
+        // 4.0B Janelas mÃ³veis/redimensionÃ¡veis estilo Tibia (encaixadas na sidebar ou flutuantes sobre o mapa)
         var winAction = _sidebarWindows.HandleInput(mouse, _prevMouse, _hud, mapW, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH, SidebarFooterTopY);
         if (winAction.PacketToSend is not null)
             _ = _net.SendAsync(winAction.PacketToSend);
@@ -750,7 +750,7 @@ public sealed class SlopiaRealtimeGame : Game
                 return;
             }
 
-            // Clique em NPC Comerciante, sua cabeça 2.5D ou em sua Bancada de Comércio -> abre a loja da categoria!
+            // Clique em NPC Comerciante, sua cabeÃ§a 2.5D ou em sua Bancada de ComÃ©rcio -> abre a loja da categoria!
             var clickedStall = WorldZonesAndTradeLayout.FindStallAtTile(clickedTile);
             if (clickedStall is null && clickedActor is not null)
             {
@@ -764,7 +764,7 @@ public sealed class SlopiaRealtimeGame : Game
                 return;
             }
 
-            // Clique em corpo físico adjacente no chão -> saqueia!
+            // Clique em corpo fÃ­sico adjacente no chÃ£o -> saqueia!
             var clickedCorpse = _hud.Corpses.Values.FirstOrDefault(c =>
                 c.Position == clickedTile && c.Position.ChebyshevDistance2D(self.LogicalPos) <= 1);
             if (clickedCorpse is not null && (leftClick || (rightClick && clickedActor is null)))
@@ -773,7 +773,7 @@ public sealed class SlopiaRealtimeGame : Game
                 return;
             }
 
-            // Item solto no chão: clicar e arrastar com botão esquerdo para a mochila pega o item (ou clique direito rápido se sem ator)
+            // Item solto no chÃ£o: clicar e arrastar com botÃ£o esquerdo para a mochila pega o item (ou clique direito rÃ¡pido se sem ator)
             var clickedGroundItem = _hud.GroundItems.Values.LastOrDefault(g => g.Position == clickedTile);
             if (clickedGroundItem is not null)
             {
@@ -863,7 +863,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (!leftClick)
             return;
 
-        // Botões principais abaixo das informações do personagem: Skills [K], Atributos [P], Automático [O]
+        // BotÃµes principais abaixo das informaÃ§Ãµes do personagem: Skills [K], Atributos [P], AutomÃ¡tico [O]
         if (GetSkillTreeBtnRect(sideX).Contains(mouse.X, mouse.Y))
         {
             _skillTreeModal.Toggle(targetTab: 0);
@@ -934,7 +934,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (_sb is null || _font is null || _sprites is null)
             return;
 
-        // Renderiza diretamente no backbuffer inteiro (100% sem tarjas pretas em qualquer resolução)
+        // Renderiza diretamente no backbuffer inteiro (100% sem tarjas pretas em qualquer resoluÃ§Ã£o)
         GraphicsDevice.Clear(new Color(18, 20, 26));
 
         _sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
@@ -1250,7 +1250,7 @@ public sealed class SlopiaRealtimeGame : Game
 
         var mouse = Mouse.GetState();
 
-        // Botões inferiores (desenhados antes dos dropdowns para que os dropdowns fiquem por cima)
+        // BotÃµes inferiores (desenhados antes dos dropdowns para que os dropdowns fiquem por cima)
         DrawMenuButton(sb, font, sprites, layout.ContinueButton, "Continuar (ESC)", active: false, danger: false, mouse);
         if (layout.LogoutButton is { } logoutRect)
             DrawMenuButton(sb, font, sprites, logoutRect, "Voltar ao Login (Salvar)", active: false, danger: false, mouse);
@@ -1262,7 +1262,7 @@ public sealed class SlopiaRealtimeGame : Game
         // Seletor 2: Tamanho da Letra (igual ao de Modo de Tela)
         DrawDropdownHeader(sb, font, sprites, "TAMANHO DA LETRA", fontLabel, layout.FontSizeSelector, _fontSizeDropdownOpen, mouse);
 
-        // Dropdown aberto (desenhado por último para sobrepor os elementos abaixo)
+        // Dropdown aberto (desenhado por Ãºltimo para sobrepor os elementos abaixo)
         if (_displayModeDropdownOpen)
         {
             WindowDisplayMode[] modes =
@@ -1399,11 +1399,11 @@ public sealed class SlopiaRealtimeGame : Game
             if (z < 0)
                 return TerrainTileKind.DungeonFloor;
 
-            // Na projeção oblíqua 45° do Tibia, toda parede fica nas bordas LESTE (Vertical) e/ou SUL (Horizontal) do SQM.
-            // Logo, o chão visível sob o SQM da parede SEMPRE corresponde ao lado NOROESTE exposto:
-            //   - Parede Vertical (N-S, borda Leste)  -> copia o chão do vizinho OESTE (tx - 1, ty)!
-            //   - Parede Horizontal (W-E, borda Sul)  -> copia o chão do vizinho NORTE (tx, ty - 1)!
-            //   - Canto SE ou Pilar NW                -> copia o chão do vizinho NOROESTE (tx - 1, ty - 1)!
+            // Na projeÃ§Ã£o oblÃ­qua 45Â° do Tibia, toda parede fica nas bordas LESTE (Vertical) e/ou SUL (Horizontal) do SQM.
+            // Logo, o chÃ£o visÃ­vel sob o SQM da parede SEMPRE corresponde ao lado NOROESTE exposto:
+            //   - Parede Vertical (N-S, borda Leste)  -> copia o chÃ£o do vizinho OESTE (tx - 1, ty)!
+            //   - Parede Horizontal (W-E, borda Sul)  -> copia o chÃ£o do vizinho NORTE (tx, ty - 1)!
+            //   - Canto SE ou Pilar NW                -> copia o chÃ£o do vizinho NOROESTE (tx - 1, ty - 1)!
             // Assim, paredes Norte/Oeste mostram terreno EXTERNO por fora e paredes Sul/Leste mostram piso INTERNO por dentro!
             var hasN = IsClientWallOrDoor(tx, ty - 1, z);
             var hasW = IsClientWallOrDoor(tx - 1, ty, z);
@@ -1505,8 +1505,8 @@ public sealed class SlopiaRealtimeGame : Game
         var minTileY = (int)MathF.Floor(camTop) - 1;
         var maxTileY = (int)MathF.Ceiling(camTop + viewRowsF) + 1;
 
-        // 1A. Piso Base (variações 4×4 não-repetitivas) + Bordas Orgânicas de Autotile (12 peças)
-        // Água, bordas de pântano/lava e cachoeiras animam em sincronia global; somente tiles visíveis são processados!
+        // 1A. Piso Base (variaÃ§Ãµes 4Ã—4 nÃ£o-repetitivas) + Bordas OrgÃ¢nicas de Autotile (12 peÃ§as)
+        // Ãgua, bordas de pÃ¢ntano/lava e cachoeiras animam em sincronia global; somente tiles visÃ­veis sÃ£o processados!
         Span<AutotileOverlayLayer> overlays = stackalloc AutotileOverlayLayer[4];
         var curZ = self.LogicalPos.Z;
         var ambientLight = TibiaClassicRenderRules.ComputeAmbientLight(curZ, _hud.WorldDayHour);
@@ -1514,7 +1514,7 @@ public sealed class SlopiaRealtimeGame : Game
         _frameWorldLights.Clear();
         if (needsLightmap)
         {
-            // Visibilidade pessoal natural estilo Tibia (branco neutro fiel às cores das sprites, zero círculo amarelo!)
+            // Visibilidade pessoal natural estilo Tibia (branco neutro fiel Ã s cores das sprites, zero cÃ­rculo amarelo!)
             _frameWorldLights.Add(new TibiaWorldLightSource(
                 self.RenderPos.X + 0.5f,
                 self.RenderPos.Y + 0.5f,
@@ -1574,7 +1574,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 1B. Estruturas 2.5D, Portas Orientadas, Pilares, Escadas, Rampas e Objetos Causais / Árvores 2×2
+        // 1B. Estruturas 2.5D, Portas Orientadas, Pilares, Escadas, Rampas e Objetos Causais / Ãrvores 2Ã—2
         for (var ty = minTileY; ty <= maxTileY; ty++)
         {
             for (var tx = minTileX; tx <= maxTileX; tx++)
@@ -1590,7 +1590,7 @@ public sealed class SlopiaRealtimeGame : Game
 
                 if (IsClientBlockingMountain(tx, ty, curZ))
                 {
-                    // Penhasco 3D real de montanha (cinza 4468..4471 ou vulcânico 1026..1029) — jamais piso plano!
+                    // Penhasco 3D real de montanha (cinza 4468..4471 ou vulcÃ¢nico 1026..1029) â€” jamais piso plano!
                     var isVolcanic = terrain == TerrainTileKind.VolcanicRock || cell.Biome == BiomeKind.VolcanicLands;
                     var openE = !IsClientBlockingMountain(tx + 1, ty, curZ);
                     var openS = !IsClientBlockingMountain(tx, ty + 1, curZ);
@@ -1646,7 +1646,7 @@ public sealed class SlopiaRealtimeGame : Game
                 }
                 else if (terrain == TerrainTileKind.MagicWall)
                 {
-                    // Toda parede invocada por magia usa a sprite clássica da Magic Wall do Tibia (ID 2129 animada)
+                    // Toda parede invocada por magia usa a sprite clÃ¡ssica da Magic Wall do Tibia (ID 2129 animada)
                     var mwTex = sprites.GetMagicWallTexture(animPhase);
                     var mwW = Math.Max(1, mwTex.Width / 32) * TilePx;
                     var mwH = Math.Max(1, mwTex.Height / 32) * TilePx;
@@ -1675,7 +1675,7 @@ public sealed class SlopiaRealtimeGame : Game
 
                 if (cell.Prop != TilePropKind.None && !isThemedWall)
                 {
-                    // Fogueiras, tochas e armadilhas começam em quadros diferentes por coordenada! Vegetação balança suavemente!
+                    // Fogueiras, tochas e armadilhas comeÃ§am em quadros diferentes por coordenada! VegetaÃ§Ã£o balanÃ§a suavemente!
                     var propPhase = (animPhase + (tx * 31) + (ty * 17)) & 3;
                     var propVar = Math.Abs((tx * 37) ^ (ty * 19) ^ cell.GroundVariant);
                     var pTex = sprites.GetPropTexture(cell.Prop, propVar, propPhase);
@@ -1689,7 +1689,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 2. Corpos Físicos com Loot e Itens Soltos no Chão (iluminados junto com o cenário no passe multiplicativo 4B!)
+        // 2. Corpos FÃ­sicos com Loot e Itens Soltos no ChÃ£o (iluminados junto com o cenÃ¡rio no passe multiplicativo 4B!)
         foreach (var corpse in _hud.Corpses.Values)
         {
             if (corpse.Position.Z != self.LogicalPos.Z)
@@ -1722,14 +1722,14 @@ public sealed class SlopiaRealtimeGame : Game
                 DrawBorder(sb, sprites, sx + 4, sy + 4, TilePx - 8, TilePx - 8, 1, new Color(135, 230, 165, 180));
         }
 
-        // 3. Domínios Anime no Chão/Arena (Vazio Ilimitado cósmico & Santuário Malevolente colossal)
+        // 3. DomÃ­nios Anime no ChÃ£o/Arena (Vazio Ilimitado cÃ³smico & SantuÃ¡rio Malevolente colossal)
         var animNowSec = _nowSec < _hud.HitstopUntilSec ? _hud.HitstopUntilSec - 0.09 : _nowSec;
         CinematicAnimeVfxRenderer.DrawDomainsUnderEntities(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
         PoraoPhysicsRenderer.DrawGroundCreepsAndReticles(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
 
-        // 3B. Pós-imagens (Godspeed), Núcleos Opacos (Faísca Negra / Pilar Negro) e Barras de Canalização
+        // 3B. PÃ³s-imagens (Godspeed), NÃºcleos Opacos (FaÃ­sca Negra / Pilar Negro) e Barras de CanalizaÃ§Ã£o
         CinematicAnimeVfxRenderer.DrawAfterimagesAndOpaqueCores(
             sb, font, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
 
@@ -1754,7 +1754,7 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 4A. Entidades Ordenadas por Y (sprites de heróis, monstros, NPCs, invocações e familiares — iluminados junto com o mundo!)
+        // 4A. Entidades Ordenadas por Y (sprites de herÃ³is, monstros, NPCs, invocaÃ§Ãµes e familiares â€” iluminados junto com o mundo!)
         var visibleFloorEntities = _hud.Entities.Values
             .Where(e => e.LogicalPos.Z == self.LogicalPos.Z)
             .OrderBy(e => e.RenderPos.Y)
@@ -1772,13 +1772,25 @@ public sealed class SlopiaRealtimeGame : Game
 
             var isWalkingAnim = ent.StepTotalSec > 0 || ent.WalkAnimHoldRemainingSec > 0;
             var walkPhase = isWalkingAnim ? (((int)(_nowSec * 9.0) & 3) | 1) : 0;
-            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9099 &&
-                sprites.TryGetCustomSummonWalkFrame(ent.OutfitId, walkPhase, out var customSumTex, out var customSrcRect))
+            if (ent.OutfitId >= 9001 && ent.OutfitId <= 9999 &&
+                sprites.TryGetHdCreatureFrame(ent.OutfitId, walkPhase, out var customSumTex, out var customSrcRect, out var drawScaleSqm))
             {
-                var hdDrawW = Math.Max(TilePx, (int)Math.Round(customSrcRect.Width * (TilePx / 64.0)));
-                var hdDrawH = Math.Max(TilePx, (int)Math.Round(customSrcRect.Height * (TilePx / 64.0)));
+                var hdDrawW = Math.Max((int)Math.Round(TilePx * 0.85), (int)Math.Round(TilePx * drawScaleSqm));
+                var hdDrawH = hdDrawW;
                 var flip = ent.Facing.ToCardinalFacing() == GridDirection.East ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-                sb.Draw(customSumTex, new Rectangle(sx + ((footW - hdDrawW) / 2), sy + footH - hdDrawH, hdDrawW, hdDrawH), customSrcRect, Color.White, 0f, Vector2.Zero, flip, 0f);
+                var dstRect = new Rectangle(sx + ((footW - hdDrawW) / 2), sy + footH - hdDrawH, hdDrawW, hdDrawH);
+                if (customSrcRect.Width >= 128)
+                {
+                    sb.End();
+                    sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+                    sb.Draw(customSumTex, dstRect, customSrcRect, Color.White, 0f, Vector2.Zero, flip, 0f);
+                    sb.End();
+                    sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
+                }
+                else
+                {
+                    sb.Draw(customSumTex, dstRect, customSrcRect, Color.White, 0f, Vector2.Zero, flip, 0f);
+                }
             }
             else
             {
@@ -1788,7 +1800,7 @@ public sealed class SlopiaRealtimeGame : Game
                 sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
             }
 
-            // Familiares Visuais do Porão (Incubus, Psy Fly, Twisted Pair, Orbitais e Seguidores) + Aura do Manto Sagrado!
+            // Familiares Visuais do PorÃ£o (Incubus, Psy Fly, Twisted Pair, Orbitais e Seguidores) + Aura do Manto Sagrado!
             if (ent.EntityId == _hud.SelfEntityId)
             {
                 var pCenterX = sx + (footW * 0.5f);
@@ -1857,7 +1869,7 @@ public sealed class SlopiaRealtimeGame : Game
                         sb.Draw(fTex, new Rectangle((int)(fx - (famDrawPx * 0.5f)), (int)(fy - (famDrawPx * 0.5f) + bob), famDrawPx, famDrawPx), Color.White);
                     }
 
-                    // 3. Seguidores (Incubus, Brother Bobby, Lil Brimstone, Seraphim, etc.) em fila atrás do jogador!
+                    // 3. Seguidores (Incubus, Brother Bobby, Lil Brimstone, Seraphim, etc.) em fila atrÃ¡s do jogador!
                     for (var fi = 0; fi < followers.Count; fi++)
                     {
                         var rowIdx = (fi / 3) + 1;
@@ -1873,12 +1885,12 @@ public sealed class SlopiaRealtimeGame : Game
             }
         }
 
-        // 4A-LIGHT. Passe de Iluminação Multiplicativa Clássica Estilo Tibia (DstColor * SrcColor + bilinear GPU):
-        // ilumina chão, paredes, objetos e criaturas mantendo 100% das cores originais onde há luz (zero círculo amarelo!),
-        // e deixando barras de vida, nomes, placas e VFX aditivos nítidos por cima!
+        // 4A-LIGHT. Passe de IluminaÃ§Ã£o Multiplicativa ClÃ¡ssica Estilo Tibia (DstColor * SrcColor + bilinear GPU):
+        // ilumina chÃ£o, paredes, objetos e criaturas mantendo 100% das cores originais onde hÃ¡ luz (zero cÃ­rculo amarelo!),
+        // e deixando barras de vida, nomes, placas e VFX aditivos nÃ­tidos por cima!
         if (needsLightmap)
         {
-            // Fontes dinâmicas de luz vindas de magias, domínios e projéteis no andar atual!
+            // Fontes dinÃ¢micas de luz vindas de magias, domÃ­nios e projÃ©teis no andar atual!
             foreach (var dom in _hud.ActiveDomains)
             {
                 if (dom.Center.Z != curZ) continue;
@@ -1913,7 +1925,7 @@ public sealed class SlopiaRealtimeGame : Game
                 TilePx, camLeftPx, camTopPx, mapW, mapH, curZ, _hud.WorldDayHour, _frameWorldLights);
         }
 
-        // 4A-UI. Borda de Alvo Travado, Barras de Vida e Nomes das Entidades (sempre nítidos sobre a iluminação, igual ao Tibia!)
+        // 4A-UI. Borda de Alvo Travado, Barras de Vida e Nomes das Entidades (sempre nÃ­tidos sobre a iluminaÃ§Ã£o, igual ao Tibia!)
         foreach (var ent in visibleFloorEntities)
         {
             var sx = (int)MathF.Round(ent.RenderPos.X * TilePx) - camLeftPx;
@@ -1988,7 +2000,7 @@ public sealed class SlopiaRealtimeGame : Game
             font.DrawOutlined(sb, sign, bx + 6, by + 5, catColor, scale: 1);
         }
 
-        // 4C. Placas Dinâmicas do Mundo Infinito (Waystones, Entradas de Hunts com Foco/Nível, Dungeons e Cidades)
+        // 4C. Placas DinÃ¢micas do Mundo Infinito (Waystones, Entradas de Hunts com Foco/NÃ­vel, Dungeons e Cidades)
         foreach (var b in _hud.WorldBanners)
         {
             if (b.Position.Z != self.LogicalPos.Z)
@@ -2011,7 +2023,7 @@ public sealed class SlopiaRealtimeGame : Game
                 font.DrawOutlined(sb, b.Subtitle, bx + ((boxW - subW) / 2), by + 16, new Color(215, 220, 232), scale: 1);
         }
 
-        // 5. Projéteis (HD 2D Anime com rotação + fallback procedural)
+        // 5. ProjÃ©teis (HD 2D Anime com rotaÃ§Ã£o + fallback procedural)
         foreach (var proj in _hud.Projectiles)
         {
             if (proj.From.Z != self.LogicalPos.Z)
@@ -2032,11 +2044,11 @@ public sealed class SlopiaRealtimeGame : Game
             sb.Draw(sheet, new Vector2(sx + TilePx * 0.5f, sy + TilePx * 0.5f), srcRect, Color.White, rot, new Vector2(fw * 0.5f, fh * 0.5f), scale, SpriteEffects.None, 0f);
         }
 
-        // 5A. Projéteis Físicos 60 FPS Interpolados do Porão (Lágrimas com sombra, Fetos C Section, Bombas Dr. Fetus, Facas, Moscas, Aranhas)
+        // 5A. ProjÃ©teis FÃ­sicos 60 FPS Interpolados do PorÃ£o (LÃ¡grimas com sombra, Fetos C Section, Bombas Dr. Fetus, Facas, Moscas, Aranhas)
         PoraoPhysicsRenderer.DrawPhysicsProjectilesAlpha(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
 
-        // 5B. PASSE ADITIVO HD 2D ANIME (Additive Glow + LinearClamp): Nano Banana VFX, Feixes, Orbes Móveis, Auras, Elástico Físico + Tech X / Godhead / Tech Zero!
+        // 5B. PASSE ADITIVO HD 2D ANIME (Additive Glow + LinearClamp): Nano Banana VFX, Feixes, Orbes MÃ³veis, Auras, ElÃ¡stico FÃ­sico + Tech X / Godhead / Tech Zero!
         sb.End();
         sb.Begin(SpriteSortMode.Deferred, BlendState.Additive, SamplerState.LinearClamp);
         CinematicAnimeVfxRenderer.DrawAdditiveAnimeVfxAurasAndTethers(
@@ -2046,10 +2058,10 @@ public sealed class SlopiaRealtimeGame : Game
         sb.End();
         sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        // 5C. Pós-Efeito de Tela (Inversão de Cor Faísca Negra, Flash Elétrico, Vinhetas de Domínio)
+        // 5C. PÃ³s-Efeito de Tela (InversÃ£o de Cor FaÃ­sca Negra, Flash ElÃ©trico, Vinhetas de DomÃ­nio)
         CinematicAnimeVfxRenderer.DrawScreenPostFx(sb, sprites, _hud, mapW, mapH, _nowSec);
 
-        // 6. Números de Dano/Cura e Balões de Fala Estilo Tibia
+        // 6. NÃºmeros de Dano/Cura e BalÃµes de Fala Estilo Tibia
         foreach (var sp in _hud.Splats)
         {
             if (sp.Tile.Z != self.LogicalPos.Z)
@@ -2112,7 +2124,7 @@ public sealed class SlopiaRealtimeGame : Game
         {
             var flicker = 0.96f + (0.04f * MathF.Sin((float)((nowSec * 7.2) + (tx * 1.7) + (ty * 2.3))));
             var rad = Math.Max((float)cell.LightRadius, cell.Prop == TilePropKind.CampfireLit ? 5.6f : 5.2f);
-            // Fogo autêntico de tocha estilo Tibia: centro claro/quente sem saturação amarela artificial
+            // Fogo autÃªntico de tocha estilo Tibia: centro claro/quente sem saturaÃ§Ã£o amarela artificial
             dst.Add(new TibiaWorldLightSource(cx, cy, rad, 1.00f, 0.91f, 0.74f, 0.96f * flicker));
             return;
         }
@@ -2206,11 +2218,11 @@ public sealed class SlopiaRealtimeGame : Game
             {
                 2 => new Color(16, 42, 46, 228), // Ativa Passiva (Toggle)
                 1 => new Color(34, 20, 48, 228), // Passiva Pura
-                _ => new Color(18, 22, 34, 228)  // Buff Temporário
+                _ => new Color(18, 22, 34, 228)  // Buff TemporÃ¡rio
             };
             sb.Draw(sprites.WhitePixel, rect, hovered ? new Color(36, 44, 62, 242) : fillBg);
 
-            // Ícone HD da skill (quando houver IconSkillId) ou emblema estilizado
+            // Ãcone HD da skill (quando houver IconSkillId) ou emblema estilizado
             var innerIconRect = new Rectangle(bx + 5, by + 5, boxSize - 10, boxSize - 10);
             if (!string.IsNullOrWhiteSpace(eff.Wire.IconSkillId) &&
                 _hud.Content.Skills.TryGetValue(eff.Wire.IconSkillId, out var iconSkill))
@@ -2234,14 +2246,14 @@ public sealed class SlopiaRealtimeGame : Game
                 font.DrawOutlined(sb, glyph, bx + ((boxSize - gw) / 2), by + 13, accent, scale: 1);
             }
 
-            // Barra de progresso perimetral em volta do quadradinho (começa cheia e diminui sentido horário até 0!)
+            // Barra de progresso perimetral em volta do quadradinho (comeÃ§a cheia e diminui sentido horÃ¡rio atÃ© 0!)
             var ratio01 = eff.GetRemainingRatio01(_nowSec);
             var barColor = eff.Wire.Category == 2
                 ? Color.Lerp(accent, new Color(255, 224, 96), (float)(0.5 + (0.5 * Math.Sin(_nowSec * 5.0))))
                 : accent;
             DrawSquarePerimeterProgressBar(sb, sprites, rect, thickness: 3, fill01: ratio01, barColor, new Color(26, 30, 42, 230));
 
-            // Faixa discreta no rodapé do quadradinho indicando tempo restante / ON / PAS
+            // Faixa discreta no rodapÃ© do quadradinho indicando tempo restante / ON / PAS
             string badgeText;
             Color badgeColor;
             if (eff.IsTimed)
@@ -2269,8 +2281,8 @@ public sealed class SlopiaRealtimeGame : Game
     }
 
     /// <summary>
-    /// Desenha uma barra de progresso contínua em volta de todo o perímetro de um quadradinho (sentido horário,
-    /// começando do topo-centro em 100% cheia e diminuindo suavemente até 0% conforme o buff expira).
+    /// Desenha uma barra de progresso contÃ­nua em volta de todo o perÃ­metro de um quadradinho (sentido horÃ¡rio,
+    /// comeÃ§ando do topo-centro em 100% cheia e diminuindo suavemente atÃ© 0% conforme o buff expira).
     /// </summary>
     private static void DrawSquarePerimeterProgressBar(
         SpriteBatch sb,
@@ -2304,7 +2316,7 @@ public sealed class SlopiaRealtimeGame : Game
             return;
         }
 
-        // Perímetro total dividido em 5 segmentos horários a partir do topo-centro
+        // PerÃ­metro total dividido em 5 segmentos horÃ¡rios a partir do topo-centro
         var halfTop = w / 2f;
         var totalPerimeter = (2f * w) + (2f * h);
         var rem = clamped * totalPerimeter;
@@ -2492,7 +2504,7 @@ public sealed class SlopiaRealtimeGame : Game
         if (!string.IsNullOrEmpty(_hud.PartyId))
             font.DrawOutlined(sb, $"PARTY ATIVA ({_hud.PartyId})", 386, topY + 9, new Color(130, 230, 255), scale: 1);
 
-        // Caixa afundada clássica do Console do Tibia
+        // Caixa afundada clÃ¡ssica do Console do Tibia
         var logBox = new Rectangle(8, topY + 28, mapW - 16, ChatConsoleHeight - 60);
         TibiaUiTheme.DrawSunkenBox(sb, sprites, logBox, new Color(30, 30, 30));
 
@@ -2528,8 +2540,8 @@ public sealed class SlopiaRealtimeGame : Game
         // Fundo da barra lateral direita inteira
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, 0, SidebarWidth, ViewportH));
 
-        // Janelas encaixadas estilo Tibia (Mapa -> Status -> Equipamentos -> Atributos -> Inventário + abas especiais condicionais)
-        // Desenhadas ANTES do rodapé fixo para que, ao rolar a pilha, janelas passando por baixo fiquem limpas atrás dos botões!
+        // Janelas encaixadas estilo Tibia (Mapa -> Status -> Equipamentos -> Atributos -> InventÃ¡rio + abas especiais condicionais)
+        // Desenhadas ANTES do rodapÃ© fixo para que, ao rolar a pilha, janelas passando por baixo fiquem limpas atrÃ¡s dos botÃµes!
         _sidebarWindows.DrawDockedWindows(
             sb, font, sprites, _hud, curMouse, sideX, SidebarWidth, SidebarDockTopY, ViewportW, ViewportH,
             highlightInventoryDropTarget: _dragActive && _dragKind == DragSourceKind.GroundItem,
@@ -2537,7 +2549,7 @@ public sealed class SlopiaRealtimeGame : Game
             dockBottomY: SidebarFooterTopY,
             nowSec: _nowSec);
 
-        // Rodapé compacto fixo embaixo da barra lateral (botões SKILLS [K], ATRIB [P] e AUTOMATICO [O])
+        // RodapÃ© compacto fixo embaixo da barra lateral (botÃµes SKILLS [K], ATRIB [P] e AUTOMATICO [O])
         TibiaUiTheme.DrawStoneBackdrop(sb, sprites, new Rectangle(sideX, SidebarFooterTopY, SidebarWidth, ViewportH - SidebarFooterTopY));
         sb.Draw(sprites.WhitePixel, new Rectangle(sideX + 4, SidebarFooterTopY, SidebarWidth - 8, 1), TibiaUiTheme.BevelShadow);
 
@@ -2576,7 +2588,7 @@ public sealed class SlopiaRealtimeGame : Game
 
     private static void DrawPanel(SpriteBatch sb, GpuSpriteCache sprites, int x, int y, int w, int h, Color fill, Color border)
     {
-        // Toda caixa/dialogo do cliente usa o chanfro 3D clássico do Tibia
+        // Toda caixa/dialogo do cliente usa o chanfro 3D clÃ¡ssico do Tibia
         var rect = new Rectangle(x, y, w, h);
         var isDark = (fill.R + fill.G + fill.B) < 95;
         if (isDark)
