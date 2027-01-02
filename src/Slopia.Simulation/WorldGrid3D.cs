@@ -54,6 +54,33 @@ public sealed class WorldGrid3D
     private readonly Dictionary<TerrainTileKind, double> _terrainStepCostMultipliers = [];
     private readonly Dictionary<ulong, SpatialEntityBody> _entities = [];
     private readonly Dictionary<TileCoord, List<ulong>> _occupiedTiles = [];
+    private readonly Dictionary<sbyte, HashSet<TileCoord>> _floorTransitionTiles = [];
+
+    private static bool IsFloorTransitionTerrain(TerrainTileKind terrain) => terrain is
+        TerrainTileKind.StairsUp or TerrainTileKind.StairsDown or
+        TerrainTileKind.CaveHoleDown or TerrainTileKind.RopeSpotUp or
+        TerrainTileKind.RampNorth or TerrainTileKind.RampEast or
+        TerrainTileKind.RampSouth or TerrainTileKind.RampWest;
+
+    private void UpdateFloorTransitionIndex(TileCoord coord, TerrainTileKind terrain)
+    {
+        if (IsFloorTransitionTerrain(terrain))
+        {
+            if (!_floorTransitionTiles.TryGetValue(coord.Z, out var set))
+            {
+                set = [];
+                _floorTransitionTiles[coord.Z] = set;
+            }
+            set.Add(coord);
+        }
+        else if (_floorTransitionTiles.TryGetValue(coord.Z, out var existing))
+        {
+            existing.Remove(coord);
+        }
+    }
+
+    public IReadOnlyCollection<TileCoord> GetFloorTransitionTiles(sbyte z) =>
+        _floorTransitionTiles.TryGetValue(z, out var set) ? set : Array.Empty<TileCoord>();
 
     public TileCollisionFlags DefaultFlags { get; }
     public TerrainTileKind DefaultTerrain { get; }
@@ -80,6 +107,7 @@ public sealed class WorldGrid3D
     {
         ValidateFloor(coord.Z);
         _terrains[coord] = terrain;
+        UpdateFloorTransitionIndex(coord, terrain);
         var existing = TryGetRichCell(coord, out var cur) ? cur : new RichTileCell(terrain);
         var updated = existing with
         {
@@ -99,6 +127,7 @@ public sealed class WorldGrid3D
             return;
 
         _terrains[coord] = cell.Ground;
+        UpdateFloorTransitionIndex(coord, cell.Ground);
         StoreRichCellRaw(coord, cell);
         _tiles[coord] = FlagsForCell(cell);
     }
@@ -111,6 +140,8 @@ public sealed class WorldGrid3D
 
         _terrains.Remove(coord);
         _tiles.Remove(coord);
+        if (_floorTransitionTiles.TryGetValue(coord.Z, out var trSet))
+            trSet.Remove(coord);
         var ck = WorldChunkCoord.FromTile(coord);
         if (_richChunks.TryGetValue(ck, out var chunk))
         {
@@ -163,6 +194,8 @@ public sealed class WorldGrid3D
                                 var coord = new TileCoord(wx, wy, z);
                                 _terrains.Remove(coord);
                                 _tiles.Remove(coord);
+                                if (_floorTransitionTiles.TryGetValue(z, out var trSet))
+                                    trSet.Remove(coord);
                                 chunk.Initialized[idx] = false;
                                 chunk.Cells[idx] = default;
                                 unloadedCells++;

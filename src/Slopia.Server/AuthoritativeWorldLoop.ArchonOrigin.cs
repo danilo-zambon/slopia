@@ -85,6 +85,7 @@ public sealed partial class LiveActorState
     public ulong ArchonPretaAbsorbUntilTick { get; set; }
     public ulong ArchonGudodamaNextTick { get; set; }
     public ulong ArchonDragonDiveNextTick { get; set; }
+    public ulong NextAutoCombatZeroCdTick { get; set; }
     public TileCoord? ArchonLastSafePosition { get; set; }
 
     // --- Efeitos sofridos por alvos do Arconte ---
@@ -96,6 +97,8 @@ public sealed partial class LiveActorState
     public bool IsMyceliumReproducedClone { get; set; }
     public ulong MyceliumNextRegenTick { get; set; }
     public ulong MyceliumNextSpreadTick { get; set; }
+    public TileCoord MyceliumLastStepPos { get; set; }
+    public int MyceliumStuckSteps { get; set; }
     public bool IsMyceliumInfected => MyceliumOwnerEntityId != 0;
 
     // Vínculo estrito de invocação criada dentro de um Domínio (some junto quando o Domínio acaba!)
@@ -157,10 +160,21 @@ public sealed partial class AuthoritativeWorldLoop
     private readonly Dictionary<ulong, double> _archonMyceliumBiomass = [];
     private readonly List<ArchonDeadAllyRecord> _archonRecentDeadAllies = [];
     private readonly List<ArchonCalamityPulseWireEntry> _archonTransientPulses = [];
+    private sealed class BigBangBatchContext
+    {
+        public required ulong CasterEntityId { get; init; }
+        public long TotalXp { get; set; }
+        public int TotalGold { get; set; }
+        public int TotalItemsLooted { get; set; }
+        public int TotalItemsOverflowCorpse { get; set; }
+        public int KilledCount { get; set; }
+    }
+
     private bool _archonSystemEverActivated;
     private int _archonInfectedCount;
     private int _archonSovereignControlledCount;
     private bool _bypassResurrectionOnDeath;
+    private BigBangBatchContext? _activeBigBangBatch;
 
     // Skill 18 — Tempo Zero global (nenhum inimigo ou boss é imune!)
     public ulong WorldArchonTimeStopOwnerEntityId { get; private set; }
@@ -356,10 +370,20 @@ public sealed partial class AuthoritativeWorldLoop
         var vPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
         var dealt = Math.Max(1, victim.Hp);
         victim.Hp = 0;
-        BroadcastToAoiPlayers(
-            vPos,
-            new CombatHitEventPacket(killer.EntityId, victim.EntityId, vPos, dealt, IsHeal: false, IsCritical: true, (byte)DamageElement.Radiant, 0, victim.MaxHp),
-            outbox);
+        if (_activeBigBangBatch is null)
+        {
+            BroadcastToAoiPlayers(
+                vPos,
+                new CombatHitEventPacket(killer.EntityId, victim.EntityId, vPos, dealt, IsHeal: false, IsCritical: true, (byte)DamageElement.Radiant, 0, victim.MaxHp),
+                outbox);
+        }
+        else if (_grid.GetEntity(killer.EntityId) is { } kb && vPos.IsSameFloor(kb.Position) && vPos.ChebyshevDistance2D(kb.Position) <= 14)
+        {
+            BroadcastToAoiPlayers(
+                vPos,
+                new CombatHitEventPacket(killer.EntityId, victim.EntityId, vPos, dealt, IsHeal: false, IsCritical: true, (byte)DamageElement.Radiant, 0, victim.MaxHp),
+                outbox);
+        }
         if (ignoreResurrection)
         {
             _bypassResurrectionOnDeath = true;
@@ -521,9 +545,9 @@ public sealed partial class AuthoritativeWorldLoop
     private void ApplySubmissionDecreePulse(LiveActorState archon, SpatialEntityBody body, List<OutboundEnvelope> outbox, bool announceBoom)
     {
         const int screenRadius = 12;
-        foreach (var target in _actors.Values)
+        foreach (var candId in _aoi.QueryViewport(body.Position, screenRadius + 1, screenRadius + 1))
         {
-            if (!IsHostileToArchon(archon, target))
+            if (!_actors.TryGetValue(candId, out var target) || !IsHostileToArchon(archon, target))
                 continue;
             if (target.ArchonInviolableActive)
                 continue;
@@ -827,11 +851,33 @@ public sealed partial class AuthoritativeWorldLoop
         if (_grid.TrySpawnEntity(sBody))
         {
             _actors[summon.EntityId] = summon;
+            RegisterActorInFastIndexesLocked(summon, spawnTile.Z);
+            _aoi.Upsert(summon.EntityId, spawnTile);
             if (CurrentTick < owner.ArchonPantheonBlessingUntilTick)
                 summon.ArchonPantheonBlessingUntilTick = owner.ArchonPantheonBlessingUntilTick;
             BroadcastSpawnToNearbyPlayers(summon, spawnTile, outbox);
         }
     }
+
+    private bool IsArchonSkillAlreadyActiveForAutoCombat(LiveActorState actor, string skillId) => skillId switch
+    {
+        "arconte_fonte_inesgotavel" => actor.ArchonInfiniteStatsActive,
+        "arconte_decreto_submissao" => actor.ArchonSubmissionAuraActive,
+        "arconte_heranca_seis_caminhos" => actor.ArchonSixPathsActive,
+        "arconte_existencia_inviolavel" => actor.ArchonInviolableActive,
+        "arconte_chuva_dragoes" => actor.ArchonDragonDiveActive,
+        "arconte_veu_inexistente" => actor.ArchonTrueInvisibilityActive,
+        "arconte_chama_eterna" => actor.ArchonEternalFlameAuraActive,
+        // Skills com regra de cancelamento no 2º uso: auto-combat nunca deve cancelar!
+        "arconte_micelio_primordial" => _actors.Values.Any(a => a.MyceliumOwnerEntityId == actor.EntityId && a.Hp > 0) ||
+                                        _archonMyceliumNests.Values.Any(n => n.OwnerEntityId == actor.EntityId),
+        "arconte_sentenca_absoluta" => _actors.Values.Any(a => a.AbsoluteSentenceOwnerEntityId == actor.EntityId && CurrentTick < a.AbsoluteSentenceUntilTick),
+        // Buffs/domínios de longa duração: renova só quando faltar < 3s
+        "arconte_dominio_panteao" => _archonPantheonDomains.TryGetValue(actor.EntityId, out var dom) && dom.ExpiresAtTick > CurrentTick + 60,
+        "arconte_bencao_panteoes" => actor.ArchonPantheonBlessingUntilTick > CurrentTick + 60,
+        "arconte_tempo_zero" => WorldArchonTimeStopOwnerEntityId == actor.EntityId && WorldArchonTimeStopUntilTick > CurrentTick + 40,
+        _ => false
+    };
 
     // =========================================================================
     // SKILL 4 — PORTÕES DA CRIAÇÃO (5 de 25 Criaturas Colossais, 60s, empilhável)
@@ -841,6 +887,17 @@ public sealed partial class AuthoritativeWorldLoop
         var catalog = content.ArchonCreationCreatureCatalog;
         if (catalog.Count == 0)
             return;
+
+        // Teto de segurança anti-freeze (permite até 25 criaturas colossais simultâneas; acima disso substitui as 5 mais antigas)
+        var existingOwned = _actors.Values
+            .Where(a => a.IsArchonCreationCreature && a.OwnerEntityId == actor.EntityId && a.Hp > 0)
+            .OrderBy(a => a.SummonCreatedAtTick)
+            .ToList();
+        if (existingOwned.Count > 20)
+        {
+            foreach (var old in existingOwned.Take(existingOwned.Count - 20))
+                DespawnActor(old.EntityId, outbox);
+        }
 
         // Embaralha índices sem repetição para sortear 5 criaturas distintas
         var pool = Enumerable.Range(0, catalog.Count).ToList();
@@ -890,6 +947,8 @@ public sealed partial class AuthoritativeWorldLoop
             if (_grid.TrySpawnEntity(cBody))
             {
                 _actors[creature.EntityId] = creature;
+                RegisterActorInFastIndexesLocked(creature, spawnTile.Z);
+                _aoi.Upsert(creature.EntityId, spawnTile);
                 BroadcastSpawnToNearbyPlayers(creature, spawnTile, outbox);
                 BroadcastToAoiPlayers(spawnTile, new SkillCinematicVfxPacket(
                     "arconte_portoes_criacao", "vfx_archon_creation_portal", null,
@@ -1092,13 +1151,70 @@ public sealed partial class AuthoritativeWorldLoop
             _archonTransientPulses.Add(new ArchonCalamityPulseWireEntry(12, deathPos, nearestNest.Position, 0.5f, "#4ADE80"));
     }
 
+    private void ConvertKilledMonsterToMyceliumHost(LiveActorState owner, LiveActorState killedVictim, TileCoord deathPos, List<OutboundEnvelope> outbox)
+    {
+        if (killedVictim.ArchonInviolableActive || killedVictim.IsNpc || killedVictim.IsTrainingDummy)
+            return;
+        if (_actors.Values.Count(a => a.MyceliumOwnerEntityId == owner.EntityId && a.Hp > 0) >= 32)
+            return;
+
+        var spawnPos = (_grid.IsWalkableTerrain(deathPos) && !_grid.GetOccupyingEntityId(deathPos).HasValue)
+            ? deathPos
+            : FindNearestFreeTileAround(deathPos, 2);
+        if (!spawnPos.HasValue)
+            return;
+
+        var newEid = AllocateEntityId();
+        var host = new LiveActorState
+        {
+            EntityId = newEid,
+            CharacterId = $"mycelium_conv_{newEid}",
+            Name = killedVictim.Name.Contains("(Micelio)", StringComparison.Ordinal) ? killedVictim.Name : $"{killedVictim.Name} (Micelio)",
+            MonsterTemplateId = killedVictim.MonsterTemplateId,
+            Level = Math.Max(owner.Level, killedVictim.Level),
+            MaxHp = Math.Min(ArchonCapMaxHp, Math.Max(killedVictim.MaxHp * 3, 50_000)),
+            Hp = Math.Min(ArchonCapMaxHp, Math.Max(killedVictim.MaxHp * 3, 50_000)),
+            BaseAttackPower = Math.Min(ArchonCapAttackPower, Math.Max(killedVictim.BaseAttackPower * 3, 8_000)),
+            BaseDefense = Math.Min(ArchonCapDefense, Math.Max(killedVictim.BaseDefense * 2, 2_000)),
+            OutfitId = killedVictim.OutfitId,
+            IsMonster = true,
+            HomeSpawn = spawnPos.Value,
+            LeashRadiusSqm = 200,
+            MyceliumOwnerEntityId = owner.EntityId,
+            IsMyceliumReproducedClone = true, // XP/loot já concedido na morte original!
+            MyceliumNextRegenTick = CurrentTick + 20,
+            MyceliumNextSpreadTick = CurrentTick + 16
+        };
+        var hBody = new SpatialEntityBody
+        {
+            EntityId = host.EntityId,
+            Position = spawnPos.Value,
+            Facing = GridDirection.South,
+            BaseOrthogonalStepTicks = 3,
+            OwnerEntityId = owner.EntityId
+        };
+        if (_grid.TrySpawnEntity(hBody))
+        {
+            _actors[host.EntityId] = host;
+            RegisterActorInFastIndexesLocked(host, spawnPos.Value.Z);
+            _aoi.Upsert(host.EntityId, spawnPos.Value);
+            _archonInfectedCount++;
+            TryCreateMyceliumNestAt(owner, spawnPos.Value);
+            BroadcastSpawnToNearbyPlayers(host, spawnPos.Value, outbox);
+            BroadcastToAoiPlayers(spawnPos.Value, new SkillCinematicVfxPacket(
+                "arconte_micelio_primordial", "vfx_archon_mycelium_spores", null,
+                VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, spawnPos.Value, spawnPos.Value, host.EntityId, 2.8f, 16), outbox);
+        }
+    }
+
     private void StepArchonMyceliumEcosystem(ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
-        // 1. Criaturas contaminadas: regeneram, propagam por proximidade, criam ninhos e caçam qualquer não-contaminado
-        SnapshotActorsToBuffer();
-        for (var i = 0; i < _tickActorBuffer.Count; i++)
+        // 1. Criaturas contaminadas: regeneram, espalham flora e CAÇAM implacavelmente o inimigo não-contaminado mais próximo
+        // (independente da distância ou andar Z — mesmo em andares sem jogador no Mundo Infinito v3!). Só contaminam novos inimigos APÓS MATÁ-LOS!
+        var infectedActors = _actors.Values.Where(a => a.IsMyceliumInfected && a.Hp > 0).ToList();
+        for (var i = 0; i < infectedActors.Count; i++)
         {
-            var inf = _tickActorBuffer[i];
+            var inf = infectedActors[i];
             if (!inf.IsMyceliumInfected || inf.Hp <= 0 || !_actors.ContainsKey(inf.EntityId))
                 continue;
             if (!_actors.TryGetValue(inf.MyceliumOwnerEntityId, out var owner))
@@ -1115,53 +1231,36 @@ public sealed partial class AuthoritativeWorldLoop
 
             if (CurrentTick >= inf.MyceliumNextSpreadTick)
             {
-                inf.MyceliumNextSpreadTick = CurrentTick + 16;
+                inf.MyceliumNextSpreadTick = CurrentTick + 24;
                 TryCreateMyceliumNestAt(owner, iBody.Position);
-
-                // Contamina inimigos normais por proximidade (<= 2 SQMs)
-                foreach (var near in _actors.Values)
-                {
-                    if (near.EntityId == inf.EntityId || near.EntityId == owner.EntityId || near.IsMyceliumInfected ||
-                        near.IsNpc || near.IsTrainingDummy || near.Hp <= 0 || near.ArchonInviolableActive)
-                        continue;
-                    if (near.IsSummon && near.OwnerEntityId == owner.EntityId)
-                        continue;
-                    if (IsHumanPlayer(near) && !IsHostileToArchon(owner, near))
-                        continue;
-                    var nBody = _grid.GetEntity(near.EntityId);
-                    if (nBody is null || !nBody.Position.IsSameFloor(iBody.Position) || nBody.Position.ChebyshevDistance2D(iBody.Position) > 2)
-                        continue;
-
-                    InfectActorWithMycelium(owner, near, outbox);
-                }
             }
 
-            // Move ativamente no ritmo normal de combate procurando alvos não-contaminados (inclusive subindo/descendo escadas entre andares Z!)
+            // IA autônoma de caça em alcance infinito (mesmo andar -> qualquer andar Z via escadas!)
             if (CurrentTick >= iBody.NextStepAllowedTick)
             {
-                var huntTarget = FindNearestNonInfectedTarget(owner, iBody.Position, 28);
+                var huntTarget = FindNearestNonInfectedTarget(owner, iBody.Position);
                 if (huntTarget is not null && _grid.GetEntity(huntTarget.EntityId) is { } hBody)
                 {
                     inf.LockedTargetEntityId = huntTarget.EntityId;
                     var dist = iBody.Position.ChebyshevDistance2D(hBody.Position);
                     if (dist > 1)
                     {
-                        TryStepToward(inf, hBody.Position, outbox);
+                        StepMyceliumSmartToward(inf, iBody, hBody.Position, stopRangeSqm: 1, outbox);
                     }
                     else if (CurrentTick >= inf.NextAutoAttackTick)
                     {
-                        inf.NextAutoAttackTick = CurrentTick + 12;
-                        ApplyDamage(inf, huntTarget, Math.Max(100, inf.BaseAttackPower), DamageElement.Corrosive, outbox);
+                        inf.NextAutoAttackTick = CurrentTick + 8; // ataque rápido para abater e converter!
+                        ApplyDamage(inf, huntTarget, Math.Max(150, inf.BaseAttackPower), DamageElement.Corrosive, outbox);
                     }
                 }
                 else
                 {
-                    // Procura inimigos não-contaminados em OUTROS andares Z e usa escadas/buracos/cordas para subir ou descer até eles!
-                    var crossFloorTarget = FindNearestNonInfectedTargetAnyFloor(owner, iBody.Position, 96);
+                    // Sem inimigos no mesmo andar -> procura o inimigo não-contaminado mais próximo em QUALQUER andar Z e usa escadas!
+                    var crossFloorTarget = FindNearestNonInfectedTargetAnyFloor(owner, iBody.Position);
                     if (crossFloorTarget is not null && _grid.GetEntity(crossFloorTarget.EntityId) is { } cfBody)
                     {
                         var wantUp = cfBody.Position.Z > iBody.Position.Z;
-                        var stairTile = FindNearestStairTile(iBody.Position, wantUp, 48);
+                        var stairTile = FindNearestStairTile(iBody.Position, wantUp);
                         if (stairTile.HasValue)
                         {
                             if (iBody.Position.ChebyshevDistance2D(stairTile.Value) <= 1)
@@ -1170,7 +1269,7 @@ public sealed partial class AuthoritativeWorldLoop
                             }
                             else
                             {
-                                TryStepToward(inf, stairTile.Value, outbox, stopRangeSqm: 1);
+                                StepMyceliumSmartToward(inf, iBody, stairTile.Value, stopRangeSqm: 1, outbox);
                             }
                         }
                     }
@@ -1178,7 +1277,7 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        // 2. Ninhos de flora: contaminam inimigos próximos, espalham esporos devagar e reproduzem fauna usando Biomassa!
+        // 2. Ninhos de flora: espalham esporos devagar na flora vizinha e reproduzem fauna usando Biomassa (sem infectar inimigos vivos à distância!)
         if (_archonMyceliumNests.Count == 0)
             return;
 
@@ -1187,18 +1286,6 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (!_actors.TryGetValue(nest.OwnerEntityId, out var owner))
                 continue;
-
-            // Contamina inimigos que chegarem perto do ninho
-            if (CurrentTick % 10 == 0)
-            {
-                foreach (var near in _actors.Values)
-                {
-                    if (!near.IsMonster || near.IsMyceliumInfected || near.IsTrainingDummy || near.Hp <= 0)
-                        continue;
-                    if (_grid.GetEntity(near.EntityId) is { } nb && nb.Position.IsSameFloor(nest.Position) && nb.Position.ChebyshevDistance2D(nest.Position) <= 2)
-                        InfectActorWithMycelium(owner, near, outbox);
-                }
-            }
 
             // Espalha esporos devagar para flora vizinha
             if (CurrentTick >= nest.NextSpreadTick)
@@ -1248,6 +1335,9 @@ public sealed partial class AuthoritativeWorldLoop
                         if (_grid.TrySpawnEntity(sb))
                         {
                             _actors[spawned.EntityId] = spawned;
+                            RegisterActorInFastIndexesLocked(spawned, spawnPos.Value.Z);
+                            _aoi.Upsert(spawned.EntityId, spawnPos.Value);
+                            _archonInfectedCount++;
                             BroadcastSpawnToNearbyPlayers(spawned, spawnPos.Value, outbox);
                             BroadcastToAoiPlayers(spawnPos.Value, new SkillCinematicVfxPacket(
                                 "arconte_micelio_primordial", "vfx_archon_mycelium_spores", null,
@@ -1489,6 +1579,8 @@ public sealed partial class AuthoritativeWorldLoop
         if (_grid.TrySpawnEntity(sBody))
         {
             _actors[sum.EntityId] = sum;
+            RegisterActorInFastIndexesLocked(sum, spawnPos.Z);
+            _aoi.Upsert(sum.EntityId, spawnPos);
             BroadcastSpawnToNearbyPlayers(sum, spawnPos, outbox);
         }
     }
@@ -1498,6 +1590,11 @@ public sealed partial class AuthoritativeWorldLoop
     // =========================================================================
     private void ExecuteArchonSkill7HeavensJudgment(LiveActorState actor, SpatialEntityBody body, List<OutboundEnvelope> outbox)
     {
+        // Teto seguro de até 5 tempestades empilhadas simultaneamente por Arconte (15 calamidades/pulso, zero freeze)
+        var ownedJudgments = _archonHeavensJudgments.Where(j => j.OwnerEntityId == actor.EntityId).OrderBy(j => j.StartedAtTick).ToList();
+        if (ownedJudgments.Count >= 5)
+            _archonHeavensJudgments.Remove(ownedJudgments[0]);
+
         _archonHeavensJudgments.Add(new ActiveArchonHeavensJudgment
         {
             InstanceId = AllocateEntityId(),
@@ -1596,6 +1693,17 @@ public sealed partial class AuthoritativeWorldLoop
         if (eligibleInds.Count == 0)
             return;
 
+        // Teto seguro de até 15 clones simultâneos por Arconte (substitui os 5 mais antigos se exceder)
+        var existingClones = _actors.Values
+            .Where(a => a.IsArchonReflectionClone && a.OwnerEntityId == actor.EntityId && a.Hp > 0)
+            .OrderBy(a => a.SummonCreatedAtTick)
+            .ToList();
+        if (existingClones.Count > 10)
+        {
+            foreach (var old in existingClones.Take(existingClones.Count - 10))
+                DespawnActor(old.EntityId, outbox);
+        }
+
         ShuffleList(eligibleInds);
         var cloneCount = Math.Min(5, eligibleInds.Count);
         for (var i = 0; i < cloneCount; i++)
@@ -1653,6 +1761,8 @@ public sealed partial class AuthoritativeWorldLoop
             if (_grid.TrySpawnEntity(cBody))
             {
                 _actors[clone.EntityId] = clone;
+                RegisterActorInFastIndexesLocked(clone, spawnTile.Z);
+                _aoi.Upsert(clone.EntityId, spawnTile);
                 BroadcastSpawnToNearbyPlayers(clone, spawnTile, outbox);
                 BroadcastToAoiPlayers(spawnTile, new SkillCinematicVfxPacket(
                     "arconte_legiao_reflexos", "vfx_archon_reflection_clone", null,
@@ -1992,6 +2102,11 @@ public sealed partial class AuthoritativeWorldLoop
             center = ptb.Position;
         else
             center = OffsetInFacing(body.Position, body.Facing, 4);
+
+        // Teto seguro de até 8 buracos negros simultâneos por Arconte (substitui o mais antigo se exceder)
+        var ownedHoles = _archonBlackHoles.Where(b => b.OwnerEntityId == actor.EntityId).OrderBy(b => b.StartedAtTick).ToList();
+        if (ownedHoles.Count >= 8)
+            _archonBlackHoles.Remove(ownedHoles[0]);
 
         var hole = new ActiveArchonBlackHole
         {
@@ -2366,26 +2481,55 @@ public sealed partial class AuthoritativeWorldLoop
             VfxAnchorMode.FullDomainOverlay, VfxBlendMode.Additive, body.Position, body.Position, actor.EntityId, 8.0f, 44), outbox);
         BroadcastToAoiPlayers(body.Position, new CinematicImpactEventPacket(body.Position, 75, ScreenFlashMode.ArchonBigBangCollapse, 1600, 14, 700), outbox);
 
-        // Mata TODOS os inimigos do mapa inteiro (monstros, elites, chefes, invocações inimigas e hostis PvP)!
-        SnapshotActorsToBuffer();
-        var killedCount = 0;
-        for (var i = 0; i < _tickActorBuffer.Count; i++)
+        // Mata TODOS os inimigos do mapa inteiro (monstros, elites, chefes, invocações inimigas e hostis PvP — inclusive fora da tela e em TODOS os andares Z no Mundo Infinito v3!),
+        // concedendo 100% do XP e saque/ouro em lote (zero freeze por tempestade de pacotes!)
+        var allActorsSnapshot = _actors.Values.ToList();
+        var batch = new BigBangBatchContext { CasterEntityId = actor.EntityId };
+        _activeBigBangBatch = batch;
+        try
         {
-            var cand = _tickActorBuffer[i];
-            if (cand.EntityId == actor.EntityId || cand.Hp <= 0 || cand.IsNpc || cand.IsTrainingDummy || cand.ArchonInviolableActive)
-                continue;
-            if (!IsHostileToArchon(actor, cand))
-                continue;
+            for (var i = 0; i < allActorsSnapshot.Count; i++)
+            {
+                var cand = allActorsSnapshot[i];
+                if (cand.EntityId == actor.EntityId || cand.Hp <= 0 || cand.IsNpc || cand.IsTrainingDummy || cand.ArchonInviolableActive)
+                    continue;
+                if (!IsHostileToArchon(actor, cand))
+                    continue;
 
-            if (IsActorFrozenByArchonTimeStop(cand))
-                AccumulateTimeStopDamage(actor, cand, Math.Max(999_999, cand.MaxHp * 10));
-            else
-                ForceKillByArchon(actor, cand, outbox, ignoreResurrection: true);
-            killedCount++;
+                if (IsActorFrozenByArchonTimeStop(cand))
+                {
+                    AccumulateTimeStopDamage(actor, cand, Math.Max(999_999, cand.MaxHp * 10));
+                }
+                else
+                {
+                    ForceKillByArchon(actor, cand, outbox, ignoreResurrection: true);
+                }
+                batch.KilledCount++;
+            }
+        }
+        finally
+        {
+            _activeBigBangBatch = null;
         }
 
         if (IsHumanPlayer(actor))
-            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Juizo Final: Big Bang aniquilou {killedCount} inimigo(s) em todo o mapa!")));
+        {
+            if (batch.TotalXp > 0)
+                GrantPlayerXp(actor, (int)Math.Min(int.MaxValue / 2L, batch.TotalXp), outbox);
+            if (batch.TotalItemsLooted > 0)
+                TryAutoEquipBestItems(actor, _contentStore.Current, outbox);
+            if (batch.TotalGold > 0 || batch.TotalItemsLooted > 0)
+                SendInventorySync(actor, outbox);
+            if (actor.LockedTargetEntityId != 0 && (!_actors.TryGetValue(actor.LockedTargetEntityId, out var curT) || curT.Hp <= 0))
+            {
+                actor.LockedTargetEntityId = 0;
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new TargetLockSyncPacket(0)));
+            }
+            var lootInfo = batch.TotalGold > 0 || batch.TotalItemsLooted > 0
+                ? $" | +{batch.TotalXp} XP | +{batch.TotalGold} ouro | {batch.TotalItemsLooted} item(ns)"
+                : (batch.TotalXp > 0 ? $" | +{batch.TotalXp} XP" : string.Empty);
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Juizo Final: Big Bang aniquilou {batch.KilledCount} inimigo(s) em todo o mapa{lootInfo}!")));
+        }
     }
 
     // =========================================================================
@@ -2403,18 +2547,32 @@ public sealed partial class AuthoritativeWorldLoop
         if (WorldArchonTimeStopOwnerEntityId != 0 && CurrentTick >= WorldArchonTimeStopUntilTick)
             ReleaseArchonTimeStopAccumulatedDamage(outbox);
 
-        // 1. Grava histórico de 10 segundos (200 ticks) a cada 5 ticks (0.25s) para Reversão Seletiva (Skill 19)
+        // 1. Grava histórico de 10 segundos (200 ticks) a cada 5 ticks (0.25s) apenas para jogadores e entidades próximas de algum Arconte (O(viewport), zero freeze em mundo infinito!)
         if (CurrentTick % 5 == 0)
         {
-            foreach (var a in _actors.Values)
+            var recorded = new HashSet<ulong>();
+            foreach (var archon in _actors.Values)
             {
-                if (a.IsNpc) continue;
-                var ab = _grid.GetEntity(a.EntityId);
+                if (!IsHumanPlayer(archon) || !HasArchonIdentity(archon))
+                    continue;
+                var ab = _grid.GetEntity(archon.EntityId);
                 if (ab is null) continue;
-                while (a.ArchonRewindHistory.Count >= 42)
-                    a.ArchonRewindHistory.Dequeue();
-                a.ArchonRewindHistory.Enqueue(new ArchonHistorySnapshot(
-                    CurrentTick, ab.Position, ab.Facing, a.Hp, a.ShieldHp, a.PrimaryResource, a.Hp > 0));
+
+                void RecordSnap(LiveActorState ent, SpatialEntityBody eb)
+                {
+                    if (!recorded.Add(ent.EntityId)) return;
+                    while (ent.ArchonRewindHistory.Count >= 42)
+                        ent.ArchonRewindHistory.Dequeue();
+                    ent.ArchonRewindHistory.Enqueue(new ArchonHistorySnapshot(
+                        CurrentTick, eb.Position, eb.Facing, ent.Hp, ent.ShieldHp, ent.PrimaryResource, ent.Hp > 0));
+                }
+
+                RecordSnap(archon, ab);
+                foreach (var nearId in _aoi.QueryViewport(ab.Position, 26, 26))
+                {
+                    if (_actors.TryGetValue(nearId, out var near) && !near.IsNpc && _grid.GetEntity(nearId) is { } nb)
+                        RecordSnap(near, nb);
+                }
             }
             if (_archonRecentDeadAllies.Count > 0 && CurrentTick > 220)
                 _archonRecentDeadAllies.RemoveAll(r => r.DiedAtTick < CurrentTick - 220);
@@ -2716,13 +2874,96 @@ public sealed partial class AuthoritativeWorldLoop
         return false;
     }
 
+    private void ClearAllArchonEffectsForOwner(LiveActorState actor, List<OutboundEnvelope> outbox)
+    {
+        var wasInvisible = actor.ArchonTrueInvisibilityActive;
+        var hadSubmission = actor.ArchonSubmissionAuraActive;
+
+        actor.ArchonInfiniteStatsActive = false;
+        actor.ArchonSubmissionAuraActive = false;
+        actor.ArchonSixPathsActive = false;
+        actor.ArchonInviolableActive = false;
+        actor.ArchonDragonDiveActive = false;
+        actor.ArchonTrueInvisibilityActive = false;
+        actor.ArchonEternalFlameAuraActive = false;
+        actor.ArchonPantheonBlessingUntilTick = 0;
+        actor.ArchonPretaAbsorbUntilTick = 0;
+        actor.ArchonGudodamaNextTick = 0;
+        actor.ArchonDragonDiveNextTick = 0;
+        actor.ArchonRouletteSkillName = null;
+        actor.ArchonRouletteClassName = null;
+        actor.ArchonRouletteFxUntilTick = 0;
+        actor.ArchonBigBangFxUntilTick = 0;
+        actor.ArchonRewindFxUntilTick = 0;
+
+        if (hadSubmission)
+        {
+            foreach (var other in _actors.Values)
+            {
+                if (other.ForcedKneelOwnerEntityId == actor.EntityId)
+                {
+                    other.ForcedKneelUntilTick = 0;
+                    other.ForcedKneelOwnerEntityId = 0;
+                }
+            }
+        }
+
+        if (wasInvisible && _grid.GetEntity(actor.EntityId) is { } aBody)
+            BroadcastSpawnToNearbyPlayers(actor, aBody.Position, outbox);
+
+        // Cancela Micélio Primordial, Buracos Negros, Juízo dos Céus, Domínio Panteão, Sentença Absoluta, Vontade Soberana e Tempo Zero do dono
+        if (_actors.Values.Any(a => a.MyceliumOwnerEntityId == actor.EntityId) ||
+            _archonMyceliumNests.Values.Any(n => n.OwnerEntityId == actor.EntityId))
+        {
+            var infected = _actors.Values.Where(a => a.MyceliumOwnerEntityId == actor.EntityId).ToList();
+            foreach (var inf in infected)
+            {
+                if (inf.IsMyceliumReproducedClone)
+                    DespawnActor(inf.EntityId, outbox);
+                else
+                {
+                    inf.MyceliumOwnerEntityId = 0;
+                    if (_grid.GetEntity(inf.EntityId) is { } ib)
+                        ib.OwnerEntityId = 0;
+                }
+            }
+            foreach (var k in _archonMyceliumNests.Where(kv => kv.Value.OwnerEntityId == actor.EntityId).Select(kv => kv.Key).ToList())
+                _archonMyceliumNests.Remove(k);
+            _archonMyceliumBiomass.Remove(actor.EntityId);
+            _archonInfectedCount = _actors.Values.Count(a => a.IsMyceliumInfected && a.Hp > 0);
+        }
+
+        _archonBlackHoles.RemoveAll(bh => bh.OwnerEntityId == actor.EntityId);
+        _archonHeavensJudgments.RemoveAll(hj => hj.OwnerEntityId == actor.EntityId);
+        if (_archonPantheonDomains.Remove(actor.EntityId))
+            DespawnSummonsBoundToDomain(actor.EntityId, "arconte_dominio_panteao", outbox);
+
+        foreach (var other in _actors.Values)
+        {
+            if (other.AbsoluteSentenceOwnerEntityId == actor.EntityId)
+                ClearAbsoluteSentenceOnActor(other);
+            if (other.SovereignWillControllerEntityId == actor.EntityId)
+            {
+                other.SovereignWillControllerEntityId = 0;
+                other.SovereignWillAssignedTargetId = 0;
+                _archonSovereignControlledCount = Math.Max(0, _archonSovereignControlledCount - 1);
+            }
+        }
+
+        if (WorldArchonTimeStopOwnerEntityId == actor.EntityId)
+        {
+            WorldArchonTimeStopOwnerEntityId = 0;
+            WorldArchonTimeStopUntilTick = 0;
+        }
+    }
+
     private LiveActorState? FindNearestHostile(LiveActorState archon, TileCoord origin, int radiusSqm)
     {
         LiveActorState? best = null;
         var bestDist = int.MaxValue;
-        foreach (var cand in _actors.Values)
+        foreach (var candId in _aoi.QueryViewport(origin, radiusSqm + 1, radiusSqm + 1))
         {
-            if (!IsHostileToArchon(archon, cand)) continue;
+            if (!_actors.TryGetValue(candId, out var cand) || !IsHostileToArchon(archon, cand)) continue;
             var cb = _grid.GetEntity(cand.EntityId);
             if (cb is null || !cb.Position.IsSameFloor(origin)) continue;
             var d = cb.Position.ChebyshevDistance2D(origin);
@@ -2735,7 +2976,7 @@ public sealed partial class AuthoritativeWorldLoop
         return best;
     }
 
-    private LiveActorState? FindNearestNonInfectedTarget(LiveActorState owner, TileCoord origin, int radiusSqm)
+    private LiveActorState? FindNearestNonInfectedTarget(LiveActorState owner, TileCoord origin)
     {
         LiveActorState? best = null;
         var bestDist = int.MaxValue;
@@ -2745,7 +2986,7 @@ public sealed partial class AuthoritativeWorldLoop
             var cb = _grid.GetEntity(cand.EntityId);
             if (cb is null || !cb.Position.IsSameFloor(origin)) continue;
             var d = cb.Position.ChebyshevDistance2D(origin);
-            if (d <= radiusSqm && d < bestDist)
+            if (d < bestDist)
             {
                 bestDist = d;
                 best = cand;
@@ -2754,7 +2995,7 @@ public sealed partial class AuthoritativeWorldLoop
         return best;
     }
 
-    private LiveActorState? FindNearestNonInfectedTargetAnyFloor(LiveActorState owner, TileCoord origin, int maxDist2D)
+    private LiveActorState? FindNearestNonInfectedTargetAnyFloor(LiveActorState owner, TileCoord origin)
     {
         LiveActorState? best = null;
         var bestScore = int.MaxValue;
@@ -2765,44 +3006,97 @@ public sealed partial class AuthoritativeWorldLoop
             if (cb is null || cb.Position.IsSameFloor(origin)) continue;
             var d = cb.Position.ChebyshevDistance2D(origin);
             var dz = Math.Abs(cb.Position.Z - origin.Z);
-            if (d <= maxDist2D && (d + dz * 8) < bestScore)
+            var score = d + (dz * 12);
+            if (score < bestScore)
             {
-                bestScore = d + dz * 8;
+                bestScore = score;
                 best = cand;
             }
         }
         return best;
     }
 
-    private TileCoord? FindNearestStairTile(TileCoord origin, bool wantUp, int maxRadius)
+    private TileCoord? FindNearestStairTile(TileCoord origin, bool wantUp)
     {
         TileCoord? best = null;
         var bestDist = int.MaxValue;
-        for (var r = 0; r <= maxRadius; r++)
+        // O(K) sobre o índice de escadas do andar Z no WorldGrid3D — zero freeze e alcance infinito!
+        foreach (var tc in _grid.GetFloorTransitionTiles(origin.Z))
         {
-            for (var dx = -r; dx <= r; dx++)
+            var terr = _grid.GetTerrain(tc);
+            var matches = wantUp
+                ? terr is TerrainTileKind.StairsUp or TerrainTileKind.RopeSpotUp or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest
+                : terr is TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown;
+            if (!matches) continue;
+            var d = tc.ChebyshevDistance2D(origin);
+            if (d < bestDist)
             {
-                for (var dy = -r; dy <= r; dy++)
-                {
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
-                    var tc = new TileCoord(origin.X + dx, origin.Y + dy, origin.Z);
-                    var terr = _grid.GetTerrain(tc);
-                    var matches = wantUp
-                        ? terr is TerrainTileKind.StairsUp or TerrainTileKind.RopeSpotUp or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest
-                        : terr is TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown;
-                    if (!matches) continue;
-                    var d = tc.ChebyshevDistance2D(origin);
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        best = tc;
-                    }
-                }
+                bestDist = d;
+                best = tc;
             }
-            if (best.HasValue)
-                return best;
         }
         return best;
+    }
+
+    private void StepMyceliumSmartToward(LiveActorState inf, SpatialEntityBody iBody, TileCoord finalGoal, int stopRangeSqm, List<OutboundEnvelope> outbox)
+    {
+        var start = iBody.Position;
+        var dist = start.ChebyshevDistance2D(finalGoal);
+
+        // Para alvos muito distantes (> 48 SQMs), projeta um waypoint intermediário alcançável ao longo do vetor
+        // para que o A* navegue suavemente ao redor de paredes, rios e construções pelo mapa inteiro!
+        var stepGoal = finalGoal;
+        var effStop = stopRangeSqm;
+        if (dist > 48)
+        {
+            var ratio = 40.0 / dist;
+            var wx = start.X + (int)Math.Round((finalGoal.X - start.X) * ratio);
+            var wy = start.Y + (int)Math.Round((finalGoal.Y - start.Y) * ratio);
+            var candidate = new TileCoord(wx, wy, start.Z);
+            stepGoal = _grid.IsWalkableTerrain(candidate)
+                ? candidate
+                : (FindNearestFreeTileAround(candidate, 5) ?? finalGoal);
+            effStop = 2;
+        }
+
+        var moved = TryStepToward(inf, stepGoal, outbox, stopRangeSqm: effStop);
+        if (!moved)
+        {
+            // Desvio inteligente de obstáculos (wall-slide sem voltar para o tile anterior)
+            GridDirection? bestDetour = null;
+            var bestScore = int.MaxValue;
+            foreach (var dir in new[] { GridDirection.North, GridDirection.South, GridDirection.East, GridDirection.West, GridDirection.NorthEast, GridDirection.NorthWest, GridDirection.SouthEast, GridDirection.SouthWest })
+            {
+                if (!_grid.CanStepBetween(iBody, start, dir, out var next))
+                    continue;
+                if (_grid.IsProtectionZone(next) && !_grid.IsProtectionZone(start))
+                    continue;
+                if (next == inf.MyceliumLastStepPos && inf.MyceliumStuckSteps < 2)
+                    continue;
+                var nd = next.ChebyshevDistance2D(finalGoal);
+                var score = (nd * 10) + (dir.IsDiagonal() ? 3 : 0);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestDetour = dir;
+                }
+            }
+            if (bestDetour.HasValue)
+                moved = HandleMoveIntent(inf, bestDetour.Value, outbox);
+        }
+
+        if (moved)
+        {
+            inf.MyceliumLastStepPos = start;
+            inf.MyceliumStuckSteps = 0;
+        }
+        else
+        {
+            inf.MyceliumStuckSteps++;
+            inf.CachedChasePath.Clear();
+            inf.CachedChasePathIndex = 0;
+            inf.NextAStarRetryTick = 0;
+        }
     }
 
     private void TryTransitMyceliumAcrossFloor(LiveActorState inf, SpatialEntityBody iBody, TileCoord stairTile, bool goingUp, List<OutboundEnvelope> outbox)
@@ -2825,9 +3119,12 @@ public sealed partial class AuthoritativeWorldLoop
         if (!freeDest.HasValue)
             return;
 
+        var oldZ = iBody.Position.Z;
         if (!_grid.TryTeleportEntity(inf.EntityId, freeDest.Value))
             return;
 
+        UnregisterActorFromFastIndexesLocked(inf, oldZ);
+        RegisterActorInFastIndexesLocked(inf, freeDest.Value.Z);
         iBody.NextStepAllowedTick = CurrentTick + 4;
         inf.CachedChasePath.Clear();
         inf.CachedChasePathIndex = 0;
@@ -2844,9 +3141,9 @@ public sealed partial class AuthoritativeWorldLoop
     private List<LiveActorState> CollectHostilesInRadius(LiveActorState archon, TileCoord center, int radiusSqm)
     {
         var list = new List<LiveActorState>();
-        foreach (var cand in _actors.Values)
+        foreach (var candId in _aoi.QueryViewport(center, radiusSqm + 1, radiusSqm + 1))
         {
-            if (!IsHostileToArchon(archon, cand)) continue;
+            if (!_actors.TryGetValue(candId, out var cand) || !IsHostileToArchon(archon, cand)) continue;
             var cb = _grid.GetEntity(cand.EntityId);
             if (cb is null || !cb.Position.IsSameFloor(center)) continue;
             if (cb.Position.ChebyshevDistance2D(center) <= radiusSqm)

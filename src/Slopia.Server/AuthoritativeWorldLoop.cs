@@ -982,7 +982,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         // Barreira física de Expansão de Domínio impede cruzar o perímetro a pé (exceto Santuário de Barreira Aberta do Sukuna!)
         if (SpatialDomainRules.BlocksStepAcrossPerimeter(bodyBefore.Position, intended, _activeDomains) ||
-            BlocksStepByAnimeDomainBarrier(bodyBefore.Position, intended))
+            BlocksStepByAnimeDomainBarrier(actor, bodyBefore.Position, intended))
             return false;
 
         if (!_grid.TryStepEntity(actor.EntityId, dir, CurrentTick, out var from, out var to, out var stepTicks))
@@ -1395,8 +1395,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         // 2. A* Determinístico limitado com custo real do Tibia (ortogonal = 10*terreno, diagonal = 20*terreno)
-        var maxExpansions = IsHumanPlayer(actor) ? 260 : (actor.IsMyceliumInfected ? 180 : 64);
-        var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : (actor.IsMyceliumInfected ? 36 : 16));
+        var maxExpansions = IsHumanPlayer(actor) ? 260 : (actor.IsMyceliumInfected ? 480 : 64);
+        var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : (actor.IsMyceliumInfected ? 72 : 16));
         if (TryComputeBoundedAStarPath(actor, body, start, targetPos, stopRangeSqm, requireLosAtStop, maxExpansions, maxSearchRadius, actor.CachedChasePath, goalPredicate))
         {
             actor.CachedChaseTargetPos = targetPos;
@@ -1489,7 +1489,7 @@ public sealed partial class AuthoritativeWorldLoop
             return false;
 
         if (SpatialDomainRules.BlocksStepAcrossPerimeter(from, to, _activeDomains) ||
-            BlocksStepByAnimeDomainBarrier(from, to))
+            BlocksStepByAnimeDomainBarrier(actor, from, to))
             return false;
 
         return true;
@@ -4342,9 +4342,14 @@ public sealed partial class AuthoritativeWorldLoop
             // Aplica multiplicadores de Foco da Hunt (XP / Ouro / Loot), Boss de 1h e avisos de Baús Protegidos!
             ApplyInfiniteWorldKillHooksLocked(xpOwner, victim, mDeathPos, ref xpGain, ref goldDrop, itemsDrop, _contentStore.Current, outbox);
 
+            var isBigBangBatch = _activeBigBangBatch is not null && xpOwner is not null && xpOwner.EntityId == _activeBigBangBatch.CasterEntityId;
             if (xpOwner is not null && IsHumanPlayer(xpOwner))
             {
-                if (!string.IsNullOrEmpty(xpOwner.PartyId))
+                if (isBigBangBatch)
+                {
+                    _activeBigBangBatch!.TotalXp += xpGain;
+                }
+                else if (!string.IsNullOrEmpty(xpOwner.PartyId))
                 {
                     var partyMembersInAoi = _actors.Values
                         .Where(a => IsHumanPlayer(a) && a.PartyId == xpOwner.PartyId && a.Hp > 0 &&
@@ -4396,47 +4401,95 @@ public sealed partial class AuthoritativeWorldLoop
 
                 if (goldDrop > 0 || itemsDrop.Count > 0)
                 {
-                    var mCorpseId = $"corpse_{AllocateObjectSequence()}";
-                    var mCorpse = new WorldCorpseContainer(
-                        mCorpseId,
-                        victim.CharacterId,
-                        xpOwner?.CharacterId,
-                        mDeathPos,
-                        goldDrop,
-                        itemsDrop,
-                        CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks,
-                        CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks,
-                        mTmpl.CorpseSpriteItemId,
-                        mTmpl.NameKey,
-                        xpOwner?.PartyId);
-                    SpawnWorldCorpse(mCorpse, outbox);
-
-                    if (xpOwner is not null && IsHumanPlayer(xpOwner))
+                    if (isBigBangBatch && xpOwner is not null && IsHumanPlayer(xpOwner))
                     {
-                        var autoLooted = false;
-                        var autoSkipped = 0;
-                        if (xpOwner.Hp > 0 && xpOwner.AutoCombatConfig.AutoLootEnabled)
+                        // Big Bang coleta ouro e itens diretamente de TODOS os inimigos do mapa (inclusive fora da tela!)
+                        // respeitando o Filtro de Raridade, Cap e 60 slots sem inundar a rede com 1000 corpos/syncs!
+                        if (goldDrop > 0)
                         {
-                            var suppressNotice = CurrentTick < xpOwner.LastAutoLootFullNoticeTick;
-                            autoLooted = TryLootWorldCorpse(mCorpseId, xpOwner, out var autoGold, out var autoItems, out autoSkipped, outbox, bypassDistanceCheck: true, suppressCapFullNotice: suppressNotice);
-                            if (autoLooted)
+                            xpOwner.Gold += goldDrop;
+                            _activeBigBangBatch!.TotalGold += goldDrop;
+                        }
+                        var itemsLookup = _contentStore.Current.Items;
+                        var maxCapOz = EconomyPvpAndWorldRules.CalculateMaxCapacityOz(xpOwner.Level, xpOwner.Might, _contentStore.Current.CombatRules);
+                        var carriedOz = EconomyPvpAndWorldRules.CalculateCarriedWeightOz(xpOwner.CarriedItems, itemsLookup);
+                        var freeCapOz = Math.Max(0, maxCapOz - carriedOz);
+                        var backpackCount = xpOwner.CarriedItems.Count(i => !i.EquippedSlot.HasValue);
+
+                        foreach (var stack in itemsDrop)
+                        {
+                            var tmpl = itemsLookup.GetValueOrDefault(stack.TemplateId);
+                            if (ShouldIgnoreItemByLootFilter(xpOwner, tmpl))
+                                continue;
+                            var unitOz = Math.Max(1, tmpl?.WeightOz ?? 10);
+                            var needOz = unitOz * Math.Max(1, stack.Quantity);
+                            var isStackable = tmpl is not null && tmpl.Slot == EquipmentSlotKind.Consumable;
+                            if (needOz > freeCapOz)
+                                continue;
+                            if (isStackable)
                             {
-                                var skipSuffix = autoSkipped > 0 ? $" ({autoSkipped} ignorado(s))" : string.Empty;
+                                var existingIdx = xpOwner.CarriedItems.FindIndex(i => !i.EquippedSlot.HasValue && i.TemplateId == stack.TemplateId);
+                                if (existingIdx >= 0)
+                                {
+                                    var cur = xpOwner.CarriedItems[existingIdx];
+                                    xpOwner.CarriedItems[existingIdx] = cur with { Quantity = cur.Quantity + stack.Quantity };
+                                    freeCapOz -= needOz;
+                                    _activeBigBangBatch!.TotalItemsLooted++;
+                                    continue;
+                                }
+                            }
+                            if (backpackCount >= EconomyPvpAndWorldRules.MaxBackpackSlots)
+                                continue;
+                            xpOwner.CarriedItems.Add(stack with { EquippedSlot = null });
+                            backpackCount++;
+                            freeCapOz -= needOz;
+                            _activeBigBangBatch!.TotalItemsLooted++;
+                        }
+                    }
+                    else
+                    {
+                        var mCorpseId = $"corpse_{AllocateObjectSequence()}";
+                        var mCorpse = new WorldCorpseContainer(
+                            mCorpseId,
+                            victim.CharacterId,
+                            xpOwner?.CharacterId,
+                            mDeathPos,
+                            goldDrop,
+                            itemsDrop,
+                            CurrentTick + EconomyPvpAndWorldRules.KillerLootPriorityTicks,
+                            CurrentTick + EconomyPvpAndWorldRules.CorpseExpirationTicks,
+                            mTmpl.CorpseSpriteItemId,
+                            mTmpl.NameKey,
+                            xpOwner?.PartyId);
+                        SpawnWorldCorpse(mCorpse, outbox);
+
+                        if (xpOwner is not null && IsHumanPlayer(xpOwner))
+                        {
+                            var autoLooted = false;
+                            var autoSkipped = 0;
+                            if (xpOwner.Hp > 0 && xpOwner.AutoCombatConfig.AutoLootEnabled)
+                            {
+                                var suppressNotice = CurrentTick < xpOwner.LastAutoLootFullNoticeTick;
+                                autoLooted = TryLootWorldCorpse(mCorpseId, xpOwner, out var autoGold, out var autoItems, out autoSkipped, outbox, bypassDistanceCheck: true, suppressCapFullNotice: suppressNotice);
+                                if (autoLooted)
+                                {
+                                    var skipSuffix = autoSkipped > 0 ? $" ({autoSkipped} ignorado(s))" : string.Empty;
+                                    outbox.Add(new OutboundEnvelope(
+                                        xpOwner.EntityId,
+                                        new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns){skipSuffix}.")));
+                                }
+                                else if (autoSkipped == 0 && _worldCorpses.ContainsKey(mCorpseId))
+                                {
+                                    xpOwner.LastAutoLootFullNoticeTick = CurrentTick + 100;
+                                }
+                            }
+
+                            if (!autoLooted && autoSkipped == 0)
+                            {
                                 outbox.Add(new OutboundEnvelope(
                                     xpOwner.EntityId,
-                                    new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns){skipSuffix}.")));
+                                    new SystemLogMessagePacket(1, $"Saque em corpo: {goldDrop} ouro, {itemsDrop.Count} item(ns).")));
                             }
-                            else if (autoSkipped == 0 && _worldCorpses.ContainsKey(mCorpseId))
-                            {
-                                xpOwner.LastAutoLootFullNoticeTick = CurrentTick + 100;
-                            }
-                        }
-
-                        if (!autoLooted && autoSkipped == 0)
-                        {
-                            outbox.Add(new OutboundEnvelope(
-                                xpOwner.EntityId,
-                                new SystemLogMessagePacket(1, $"Saque em corpo: {goldDrop} ouro, {itemsDrop.Count} item(ns).")));
                         }
                     }
                 }
@@ -4464,8 +4517,16 @@ public sealed partial class AuthoritativeWorldLoop
                 }
             }
 
-            TryAutoTargetNextEnemyOnKill(victim, outbox);
+            if (!isBigBangBatch)
+                TryAutoTargetNextEnemyOnKill(victim, outbox);
             DespawnActor(victim.EntityId, outbox);
+
+            // Skill 5 (Micélio Primordial): criaturas infectadas só contaminam um inimigo APÓS MATÁ-LO!
+            if (killer.IsMyceliumInfected && !victim.IsMyceliumInfected &&
+                _actors.TryGetValue(killer.MyceliumOwnerEntityId, out var mycOwner))
+            {
+                ConvertKilledMonsterToMyceliumHost(mycOwner, victim, mDeathPos, outbox);
+            }
             return;
         }
 
@@ -5121,7 +5182,8 @@ public sealed partial class AuthoritativeWorldLoop
                 scanCenter = sBody.Position;
 
             var ownerIsPlayer = IsHumanPlayer(owner);
-            var autoTarget = _aoi.QueryViewport(scanCenter, 8, 8)
+            var scanRadius = (summon.IsArchonReflectionClone || summon.IsArchonCreationCreature) ? 14 : 8;
+            var autoTarget = _aoi.QueryViewport(scanCenter, scanRadius, scanRadius)
                 .Where(id => id != owner.EntityId && id != summon.EntityId &&
                              _actors.TryGetValue(id, out var cand) &&
                              cand.Hp > 0 &&

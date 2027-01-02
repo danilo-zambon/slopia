@@ -2684,13 +2684,19 @@ public sealed partial class AuthoritativeWorldLoop
     /// Domínios de barreira fechada (Vazio Ilimitado, Jardim das Sombras, Amor Verdadeiro) impedem entrar/sair
     /// cruzando o perímetro a pé; SOMENTE o Santuário Malevolente do Sukuna (IsOpenBarrier=true) permite livre entrada e saída!
     /// </summary>
-    private bool BlocksStepByAnimeDomainBarrier(TileCoord from, TileCoord to)
+    private bool BlocksStepByAnimeDomainBarrier(LiveActorState mover, TileCoord from, TileCoord to)
     {
         for (var i = 0; i < _animeDomains.Count; i++)
         {
             var dom = _animeDomains[i];
             if (CurrentTick >= dom.ExpiresAtTick || dom.IsOpenBarrier)
                 continue;
+            // No Domínio Panteão Absoluto do Arconte, apenas inimigos ficam presos — o próprio Arconte e suas invocações circulam livremente!
+            if (string.Equals(dom.SkillId, "arconte_dominio_panteao", StringComparison.Ordinal) &&
+                (mover.EntityId == dom.OwnerEntityId || (mover.IsSummon && mover.OwnerEntityId == dom.OwnerEntityId)))
+            {
+                continue;
+            }
             if (!dom.Center.IsSameFloor(from) || !dom.Center.IsSameFloor(to))
                 continue;
 

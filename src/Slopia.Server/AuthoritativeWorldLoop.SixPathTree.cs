@@ -144,6 +144,23 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AssembledTree,
             actor.AllocatedTreeNodes);
 
+        // Atualiza skills desbloqueadas e passivas reativas ANTES de calcular sinergias do Porão/Isaac
+        // (evita que Respec / troca de árvore calcule HP e alcance ranged usando UnlockedTreeSkillIds antigos!)
+        actor.TreeDamageMultiplierBonus = stats.TotalDamageMultiplierBonus;
+        actor.TreeCooldownReductionMs = stats.TotalCooldownReductionMs;
+        actor.TreeEnergyRegenPerSecond = stats.EnergyRegenPerSecond;
+        actor.TreeEffects = mech;
+
+        actor.UnlockedTreeSkillIds.Clear();
+        actor.BaseUnlockedSkillBar.Clear();
+        foreach (var sid in stats.GrantedSkillIds)
+        {
+            actor.UnlockedTreeSkillIds.Add(sid);
+            if (!content.Skills.TryGetValue(sid, out var sk) || !sk.IsPassiveActivation)
+                actor.BaseUnlockedSkillBar.Add(sid);
+        }
+        RefreshEquippedReactiveSkills(actor, content);
+
         var poraoProf = ComputePoraoSynergyProfile(actor, content);
         actor.MaxHp = stats.MaxHp + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp + poraoProf.MaxHpBonus;
         actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
@@ -191,22 +208,6 @@ public sealed partial class AuthoritativeWorldLoop
             actor.AttributeSkillResetChance = 0.38;
             actor.AttributeLuckBonus = 0.65;
         }
-
-        actor.TreeDamageMultiplierBonus = stats.TotalDamageMultiplierBonus;
-        actor.TreeCooldownReductionMs = stats.TotalCooldownReductionMs;
-        actor.TreeEnergyRegenPerSecond = stats.EnergyRegenPerSecond;
-        actor.TreeEffects = mech;
-
-        actor.UnlockedTreeSkillIds.Clear();
-        actor.BaseUnlockedSkillBar.Clear();
-        foreach (var sid in stats.GrantedSkillIds)
-        {
-            actor.UnlockedTreeSkillIds.Add(sid);
-            if (!content.Skills.TryGetValue(sid, out var sk) || !sk.IsPassiveActivation)
-                actor.BaseUnlockedSkillBar.Add(sid);
-        }
-
-        RefreshEquippedReactiveSkills(actor, content);
     }
 
     private static void RefreshEquippedReactiveSkills(LiveActorState actor, ImmutableWorldContent content)
@@ -987,6 +988,13 @@ public sealed partial class AuthoritativeWorldLoop
                     continue;
                 if (skill.IsSustainedToggle && actor.ActiveSustainedToggles.ContainsKey(skill.Id))
                     continue;
+                if (skill.IsUnrestrictedZeroCooldown)
+                {
+                    if (IsArchonSkillAlreadyActiveForAutoCombat(actor, skill.Id))
+                        continue;
+                    if (CurrentTick < actor.NextAutoCombatZeroCdTick)
+                        continue;
+                }
                 if (SkillKillSwitch.IsSkillDisabled(skill.Id))
                     continue;
                 if (actor.RestrictCastToOverrideBar && actor.ActiveOverrideSkillIds.Count > 0 && !actor.ActiveOverrideSkillIds.Contains(skill.Id))
@@ -1027,6 +1035,11 @@ public sealed partial class AuthoritativeWorldLoop
                 var prevGcd = actor.GlobalCooldownUntilTick;
                 var prevToggleCount = actor.ActiveSustainedToggles.Count;
                 HandleUseSkillIntent(actor, new UseSkillIntentPacket(skill.Id, facing, target.EntityId, targetBody.Position), content, outbox);
+                if (skill.IsUnrestrictedZeroCooldown)
+                {
+                    actor.NextAutoCombatZeroCdTick = CurrentTick + 16; // cadência segura no Auto-Combat (cast manual segue 0s CD!)
+                    break;
+                }
                 if (actor.GlobalCooldownUntilTick > prevGcd ||
                     actor.ActiveChannel is not null ||
                     actor.ActiveSustainedToggles.Count > prevToggleCount)
@@ -1233,14 +1246,202 @@ public sealed partial class AuthoritativeWorldLoop
 
         actor.Gold = actor.IsAdminAccount ? AdminInfiniteGoldAmount : gold;
         actor.RespecCount = respecs;
-        ApplyAggregatedVocationAndTreeStats(actor, content);
-        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Pontos redistribuídos por {goldPaid} ouro.")));
+        WipeAllCharacterSkillsBuffsAndEffects(actor, content, outbox);
+        outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Pontos redistribuídos por {goldPaid} ouro. Todos os buffs, relíquias, invocações e skills da árvore foram zerados.")));
         EmitCharacterTreeSync(actor, content, outbox);
         EmitCharacterAttributesSync(actor, outbox);
         SendInventorySync(actor, outbox);
         outbox.Add(new OutboundEnvelope(
             actor.EntityId,
             new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
+    }
+
+    /// <summary>
+    /// Zera integralmente TODOS os buffs, toggles, relíquias do Porão/Isaac, efeitos do Arconte,
+    /// invocações, domínios, elos, cofres de skills e atalhos da árvore — deixando o personagem limpo
+    /// como se nunca tivesse alocado nenhum ponto na Skill Tree!
+    /// </summary>
+    private void WipeAllCharacterSkillsBuffsAndEffects(
+        LiveActorState actor,
+        ImmutableWorldContent content,
+        List<OutboundEnvelope> outbox)
+    {
+        // 1. Desliga todas as ativas passivas (toggles) sustentadas + efeitos do Arconte
+        DeactivateAllSustainedToggles(actor, content, outbox);
+        actor.ActiveSustainedToggles.Clear();
+        ClearAllArchonEffectsForOwner(actor, outbox);
+
+        // 2. Zera 100% do estado do Porão / Isaac (relíquias, projéteis, moscas/aranhas, poças, alcance, vidas extras, picos e caches)
+        actor.PoraoRelics.Clear();
+        actor.PoraoFifoCursor = 0;
+        actor.SelectedPoraoSlotIndex = -1;
+        actor.NextPoraoRelicGenTick = 0;
+        actor.HolyMantleReadyAtTick = 0;
+        actor.PeakPoraoDamageMult = 1.0;
+        actor.PeakPoraoFireRateMult = 1.0;
+        actor.PoraoDeadEyeStreak = 0;
+        actor.PoraoLastActionTick = 0;
+        actor.PoraoInvulnerableUntilTick = 0;
+        actor.PoraoExtraLivesRemaining = 0;
+        actor.PoraoLastTrackedExtraLifeItems = 0;
+        actor.NextPoraoPeriodicActiveTick = 0;
+        actor.PoraoDamageBoostUntilTick = 0;
+        actor.PoraoDamageBoostMult = 1.0;
+        actor.NextPoraoCreepStepTick = 0;
+        _poraoProjectiles.RemoveAll(p => p.OwnerEntityId == actor.EntityId);
+        _poraoSwarm.RemoveAll(m => m.OwnerEntityId == actor.EntityId);
+        _poraoCreeps.RemoveAll(c => c.OwnerEntityId == actor.EntityId);
+        _activeCSectionFetuses.RemoveAll(f => f.OwnerEntityId == actor.EntityId);
+        _tickPoraoProfileCache.Remove(actor.EntityId);
+        actor.AutoAttackRangeSqm = 1;
+
+        // 3. Zera todos os buffs temporários, formas, adaptações, Uzumaki, escudos, auras, canais e substituições
+        actor.ActiveChannel = null;
+        actor.InfinityBarrierUntilTick = 0;
+        actor.GodspeedUntilTick = 0;
+        actor.WhirlwindCounterIcdUntilTick = 0;
+        actor.AnimeZoneUntilTick = 0;
+        actor.AnimeVowFormUntilTick = 0;
+        actor.AnimeOutputDamageMultiplier = 1.0;
+        actor.AnimeOutputDamageMultiplierUntilTick = 0;
+        actor.AnimePostFormExhaustPendingAtTick = 0;
+        actor.AnimePostFormExhaustDurationTicks = 0;
+        actor.InfinityEnergyDrainPerSec = 0;
+        actor.ActivePersistentAuraAssetId = null;
+        actor.ActivePersistentAuraUntilTick = 0;
+        actor.GodspeedCounterVfxAssetId = null;
+        actor.CurseStockpileStacks = 0;
+        actor.ReflectiveWordBarrierUntilTick = 0;
+        actor.HasActiveAdaptationWheel = false;
+        actor.WheelAdaptationBySignature.Clear();
+        actor.ActiveMimicCopiedSkillId = null;
+        actor.ActiveMimicCopiedSkillUntilTick = 0;
+        actor.CopiedSkillVault.Clear();
+        actor.CopiedSkillOrder.Clear();
+        actor.CapturedSpirits.Clear();
+
+        actor.UzumakiStatsBuffUntilTick = 0;
+        actor.UzumakiAbsorbedMaxHpBonus = 0;
+        actor.UzumakiAbsorbedMaxResourceBonus = 0;
+        actor.UzumakiAbsorbedAttackBonus = 0;
+        actor.UzumakiAbsorbedDefenseBonus = 0;
+        actor.UzumakiAbsorbedMagicDefenseBonus = 0;
+        actor.UzumakiAbsorbedMightBonus = 0;
+        actor.UzumakiAbsorbedAgilityBonus = 0;
+        actor.UzumakiAbsorbedCritBonus = 0;
+        actor.UzumakiAbsorbedCritDamageBonus = 0;
+        actor.UzumakiAbsorbedDamageMultBonus = 0;
+        actor.UzumakiAbsorbedCooldownReductionMs = 0;
+        actor.UzumakiAbsorbedCooldownReductionRatio = 0;
+        actor.UzumakiAbsorbedEnergyRegenBonus = 0;
+        actor.UzumakiAbsorbedHpRegenBonus = 0;
+        actor.UzumakiAbsorbedAttackSpeedBonus = 0;
+        actor.UzumakiAbsorbedLifestealRatio = 0;
+        actor.UzumakiAbsorbedTenacityRatio = 0;
+        actor.UzumakiAbsorbedDefensePenetrationRatio = 0;
+        actor.UzumakiAbsorbedSummonPowerBonus = 0;
+        actor.UzumakiAbsorbedEvasionChance = 0;
+        actor.UzumakiAbsorbedStatusDurationBonus = 0;
+        actor.UzumakiAbsorbedStatusPotencyBonus = 0;
+        actor.UzumakiAbsorbedSummonDurationBonus = 0;
+        actor.UzumakiAbsorbedAreaSizeBonus = 0;
+        actor.UzumakiAbsorbedSkillResetChance = 0;
+        actor.UzumakiAbsorbedLuckBonus = 0;
+
+        actor.ShieldHp = 0;
+        actor.ShieldUntilTick = 0;
+        actor.EnergyArmorHp = 0;
+        actor.BankedHealPool = 0;
+        actor.BankedHealReleaseActive = false;
+        actor.ActiveSpeedEffectMultiplier = 1.0;
+        actor.ActiveSpeedEffectUntilTick = 0;
+        actor.MovementLockedUntilTick = 0;
+        actor.ZetsuSilencedUntilTick = 0;
+        actor.SensoryDeprivationUntilTick = 0;
+        actor.SensoryIllusionUntilTick = 0;
+        actor.InvertControlsUntilTick = 0;
+        actor.PuppeteerUntilTick = 0;
+        actor.BerserkLossOfControlUntilTick = 0;
+        actor.ForbidSelfHealFromVow = false;
+        actor.ForbidSelfHealFromVowUntilTick = 0;
+        actor.ActiveJudgmentSentence = null;
+        actor.IncomingDamageVowMultiplier = 1.0;
+        actor.ActiveDots.Clear();
+        actor.ActiveOverrideSkillIds.Clear();
+        actor.LoadoutOverrideStack.Clear();
+        actor.ActiveOverrideSourceSkillId = null;
+        actor.DynamicMutatedSkillVaultUntilTick.Clear();
+        actor.SkillCooldownUntilTick.Clear();
+        actor.ExhaustUntilTick.Clear();
+        actor.ActiveEffectTotalDurationMs.Clear();
+        actor.LastSyncedActiveEffectsSignature = null;
+        actor.LastSyncedSpecialKitSignature = null;
+
+        // 4. Despawna TODAS as invocações, domínios, elos, orbes, vórtices e tempestades pertencentes ao jogador
+        var ownedSummons = _actors.Values
+            .Where(s => s.IsSummon && s.OwnerEntityId == actor.EntityId)
+            .Select(s => s.EntityId)
+            .ToList();
+        foreach (var sid in ownedSummons)
+            DespawnActor(sid, outbox);
+
+        var removedAnimeDom = _animeDomains.RemoveAll(d => d.OwnerEntityId == actor.EntityId);
+        var removedSpatialDom = _activeDomains.RemoveAll(d => d.OwnerEntityId == actor.EntityId);
+        _animeMovingOrbs.RemoveAll(o => o.CasterEntityId == actor.EntityId);
+        _animeVortices.RemoveAll(v => v.CasterEntityId == actor.EntityId);
+        _animeDelayedBlasts.RemoveAll(b => b.CasterEntityId == actor.EntityId);
+        _animeRapidSequences.RemoveAll(r => r.CasterEntityId == actor.EntityId);
+        _animeDecoys.RemoveAll(d => d.OwnerEntityId == actor.EntityId);
+        _stationaryBladeStorms.RemoveAll(s => s.CasterEntityId == actor.EntityId);
+        var removedTethers = _elasticTethers.RemoveAll(t => t.OwnerEntityId == actor.EntityId)
+                           + _animeTethers.RemoveAll(t => t.SourceEntityId == actor.EntityId);
+
+        // 5. Recalcula stats base puros (com árvore vazia -> 0 skills desbloqueadas da árvore, 0 passivas da árvore!)
+        ApplyAggregatedVocationAndTreeStats(actor, content);
+        if (_grid.GetEntity(actor.EntityId) is { } aBody)
+            RefreshEntityEffectiveSpeed(actor, aBody, content.CombatRules);
+
+        // 6. Remove da Hotbar e do Combate Automático todas as skills de árvore que não estão mais desbloqueadas
+        for (var i = 0; i < actor.SavedHotbarSlots.Count; i++)
+        {
+            var slot = actor.SavedHotbarSlots[i];
+            if (slot.Kind == 0 && !string.IsNullOrWhiteSpace(slot.TargetId) &&
+                content.Skills.TryGetValue(slot.TargetId, out var sk) &&
+                sk.Scope == SkillScope.Tree &&
+                !actor.UnlockedTreeSkillIds.Contains(slot.TargetId))
+            {
+                actor.SavedHotbarSlots[i] = slot with { Kind = 2, TargetId = string.Empty };
+            }
+        }
+        var filteredAutoOrder = (actor.AutoCombatConfig.SkillPriorityOrder ?? [])
+            .Where(sid => !(content.Skills.TryGetValue(sid, out var sk) &&
+                            sk.Scope == SkillScope.Tree &&
+                            !actor.UnlockedTreeSkillIds.Contains(sid)))
+            .ToList();
+        actor.AutoCombatConfig = actor.AutoCombatConfig with { SkillPriorityOrder = filteredAutoOrder };
+
+        // 7. Sincroniza imediatamente TODOS os pacotes de UI/HUD no cliente (Hotbar, Auto-Combat, Efeitos Ativos, Kit Especial/Porão, Auras, Domínios, Arconte)
+        if (IsHumanPlayer(actor))
+        {
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList())));
+            outbox.Add(new OutboundEnvelope(actor.EntityId, new AutoCombatConfigSyncPacket(actor.AutoCombatConfig)));
+            outbox.Add(new OutboundEnvelope(actor.EntityId, BuildActiveEffectsSyncPacket(actor, content)));
+            outbox.Add(new OutboundEnvelope(actor.EntityId, BuildSpecialKitSyncPacket(actor, content)));
+            if (_grid.GetEntity(actor.EntityId) is { } syncBody)
+            {
+                BroadcastActorAuraAndChannelState(actor, syncBody.Position, outbox);
+                if (removedAnimeDom > 0 || removedSpatialDom > 0)
+                    BroadcastActiveDomainsSnapshot(syncBody.Position, outbox);
+                if (removedTethers > 0)
+                    BroadcastActiveTethersSnapshot(syncBody.Position, outbox);
+            }
+            if (actor.HadPhysicsEntitiesSyncedLastTick)
+            {
+                actor.HadPhysicsEntitiesSyncedLastTick = false;
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new PhysicsWorldEntitiesSyncPacket([], [])));
+            }
+            BroadcastArchonWorldStateSync(outbox);
+        }
     }
 
     private static void EmitCharacterTreeSync(
@@ -1301,9 +1502,6 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        // Restaura qualquer reserva de vida/mana de toggles ativos antes de remontar a árvore
-        DeactivateAllSustainedToggles(actor, content, outbox);
-
         var newSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(actor.CharacterId, actor.VocationId, distinctIds, CurrentTick + 1);
         if (!InitializeCharacterVocationAndTree(actor, actor.VocationId, distinctIds, newSeed, allocatedNodes: [], respecCount: actor.RespecCount))
         {
@@ -1313,22 +1511,11 @@ public sealed partial class AuthoritativeWorldLoop
             return;
         }
 
-        // Limpa da hotbar skills de árvore que não pertencem mais aos novos caminhos
-        for (var i = 0; i < actor.SavedHotbarSlots.Count; i++)
-        {
-            var slot = actor.SavedHotbarSlots[i];
-            if (slot.Kind == 0 && !string.IsNullOrWhiteSpace(slot.TargetId) &&
-                content.Skills.TryGetValue(slot.TargetId, out var sk) &&
-                sk.Scope == SkillScope.Tree &&
-                !actor.UnlockedTreeSkillIds.Contains(slot.TargetId))
-            {
-                actor.SavedHotbarSlots[i] = slot with { Kind = 2, TargetId = string.Empty };
-            }
-        }
+        // Zera 100% dos buffs, relíquias do Porão/Isaac, invocações, toggles e skills antigas ao trocar caminhos!
+        WipeAllCharacterSkillsBuffsAndEffects(actor, content, outbox);
 
         EmitCharacterTreeSync(actor, content, outbox);
         EmitCharacterAttributesSync(actor, outbox);
-        outbox.Add(new OutboundEnvelope(actor.EntityId, new CharacterHotbarSyncPacket(actor.SavedHotbarSlots.ToList())));
         outbox.Add(new OutboundEnvelope(
             actor.EntityId,
             new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));

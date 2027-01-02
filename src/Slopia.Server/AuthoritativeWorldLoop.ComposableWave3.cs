@@ -323,6 +323,7 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         _actors[entity.EntityId] = entity;
+        RegisterActorInFastIndexesLocked(entity, spawnPos.Z);
         _aoi.Upsert(entity.EntityId, spawnPos);
         BroadcastSpawnToNearbyPlayers(entity, spawnPos, outbox);
         return true;

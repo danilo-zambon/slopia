@@ -585,17 +585,17 @@ public sealed class ArchonOfOriginTests
         var hostZero = new LiveActorState
         {
             EntityId = 200, CharacterId = "host_z0", Name = "Hospedeiro Z0", IsMonster = true, Level = 50,
-            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(2, 0, 0)
+            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 3_000, HomeSpawn = new TileCoord(2, 0, 0)
         };
         var undergroundEnemy = new LiveActorState
         {
             EntityId = 201, CharacterId = "mob_z_minus1", Name = "Criatura Subterranea", IsMonster = true, Level = 50,
-            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(7, 4, -1)
+            Hp = 6_000, MaxHp = 6_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(7, 4, -1)
         };
         var towerEnemy = new LiveActorState
         {
             EntityId = 202, CharacterId = "mob_z_plus1", Name = "Guardiao da Torre", IsMonster = true, Level = 50,
-            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(-6, 4, 1)
+            Hp = 6_000, MaxHp = 6_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(-6, 4, 1)
         };
 
         loop.TrySpawnActor(archon, new TileCoord(0, 0, 0), baseStepTicks: 4);
@@ -604,30 +604,38 @@ public sealed class ArchonOfOriginTests
         loop.TrySpawnActor(towerEnemy, new TileCoord(-6, 4, 1), baseStepTicks: 4);
         loop.InitializeCharacterVocationAndTree(archon, "guerreiro", ["ind_arconte_origem"], treeSeed: 1234UL);
 
-        // Contamina o único monstro do andar Z=0 -> deve ir até a escada, DESCER para Z=-1 e infectar undergroundEnemy!
+        // Contamina o único monstro do andar Z=0 -> deve ir até a escada, DESCER para Z=-1, MATAR undergroundEnemy e convertê-lo!
         Cast(loop, archon, "arconte_micelio_primordial", hostZero.EntityId);
         Assert.True(hostZero.IsMyceliumInfected);
 
         var descendedToSub = false;
-        for (var t = 0; t < 160; t++)
+        var convertedSub = false;
+        for (var t = 0; t < 200; t++)
         {
             loop.StepSingleTick();
             if (loop.Grid.GetEntity(hostZero.EntityId)?.Position.Z == -1)
                 descendedToSub = true;
-            if (undergroundEnemy.IsMyceliumInfected)
+            if (undergroundEnemy.Hp <= 0 && loop.GetActorsSnapshot().Any(a => a.IsMyceliumInfected && a.EntityId != hostZero.EntityId && loop.Grid.GetEntity(a.EntityId)?.Position.Z == -1))
+            {
+                convertedSub = true;
                 break;
+            }
         }
         Assert.True(descendedToSub, "Criatura infectada deveria ter descido a escada para Z=-1!");
-        Assert.True(undergroundEnemy.IsMyceliumInfected, "Criatura infectada em Z=-1 deveria ter caçado e contaminado o inimigo subterraneo!");
+        Assert.True(convertedSub, "Criatura infectada em Z=-1 deveria matar o inimigo subterraneo e so entao converte-lo em infectado!");
 
-        // Agora que Z=-1 está 100% contaminado e só resta towerEnemy em Z=+1, os infectados devem SUBIR Z=-1 -> Z=0 -> Z=+1 e contaminar towerEnemy!
-        for (var t = 0; t < 400; t++)
+        // Agora que Z=-1 está 100% contaminado e só resta towerEnemy em Z=+1, os infectados devem SUBIR Z=-1 -> Z=0 -> Z=+1, MATAR e converter towerEnemy!
+        var convertedTower = false;
+        for (var t = 0; t < 450; t++)
         {
             loop.StepSingleTick();
-            if (towerEnemy.IsMyceliumInfected)
+            if (towerEnemy.Hp <= 0 && loop.GetActorsSnapshot().Any(a => a.IsMyceliumInfected && loop.Grid.GetEntity(a.EntityId)?.Position.Z == 1))
+            {
+                convertedTower = true;
                 break;
+            }
         }
-        Assert.True(towerEnemy.IsMyceliumInfected, "Criaturas infectadas deveriam subir as escadas de Z=-1 -> Z=0 -> Z=+1 e contaminar o Guardiao da Torre!");
+        Assert.True(convertedTower, "Criaturas infectadas deveriam subir as escadas de Z=-1 -> Z=0 -> Z=+1, matar e converter o Guardiao da Torre!");
     }
 
     [Fact]
@@ -885,12 +893,283 @@ public sealed class ArchonOfOriginTests
             loop.StepSingleTick();
         Assert.True(boss.Hp < bossHp0, "Clones da Legiao dos Reflexos deveriam causar dano/skills no boss!");
 
-        // Skill 6: Barreira fechada impede inimigo dentro do domínio de sair caminhando para fora do perímetro
+        // Skill 6: Barreira fechada impede inimigo dentro do domínio de sair caminhando para fora do perímetro,
+        // mas permite o próprio Arconte circular livremente!
         Cast(loop, archon, "arconte_dominio_panteao");
         loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(12, 0, 0)); // exatamente na borda interna do raio 12
         var posInside = loop.Grid.GetEntity(boss.EntityId)!.Position;
         loop.EnqueueIntent(boss.EntityId, new MoveStepIntentPacket(GridDirection.East, 1)); // tenta sair para X=13 (fora da barreira)
         loop.StepSingleTick();
         Assert.Equal(posInside, loop.Grid.GetEntity(boss.EntityId)!.Position);
+
+        // Próprio Arconte consegue sair livremente da borda do seu Panteão Absoluto!
+        loop.Grid.TryTeleportEntity(archon.EntityId, new TileCoord(12, 1, 0));
+        loop.EnqueueIntent(archon.EntityId, new MoveStepIntentPacket(GridDirection.East, 2));
+        loop.StepSingleTick();
+        Assert.Equal(new TileCoord(13, 1, 0), loop.Grid.GetEntity(archon.EntityId)!.Position);
+    }
+
+    [Fact]
+    public void Skill5_PrimordialMycelium_OnlyInfectsAfterKilling_AndHuntsDistantTargetsAroundWalls()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var store = new HotReloadContentStore(ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1));
+        var grid = new WorldGrid3D();
+        for (var y = -10; y <= 10; y++)
+            for (var x = -5; x <= 60; x++)
+                grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.Grass);
+        // Parede larga bloqueando o caminho direto em X=20 (obriga A* a contornar!)
+        for (var y = -4; y <= 4; y++)
+            grid.SetTerrain(new TileCoord(20, y, 0), TerrainTileKind.StoneWall);
+
+        var loop = new AuthoritativeWorldLoop(store, grid) { EnforceTreeSkillUnlock = false };
+        var archon = new LiveActorState
+        {
+            EntityId = 100, CharacterId = "archon_hunt", Name = "Arconte", Level = 100,
+            Hp = 5000, MaxHp = 5000, PrimaryResource = 500, MaxPrimaryResource = 500, BaseAttackPower = 150
+        };
+        var host = new LiveActorState
+        {
+            EntityId = 200, CharacterId = "host_start", Name = "Hospedeiro", IsMonster = true, Level = 50,
+            Hp = 50_000, MaxHp = 50_000, BaseAttackPower = 2_000, HomeSpawn = new TileCoord(2, 0, 0)
+        };
+        var farEnemy = new LiveActorState
+        {
+            EntityId = 201, CharacterId = "far_enemy", Name = "Alvo Distante", IsMonster = true, Level = 50,
+            Hp = 15_000, MaxHp = 15_000, BaseAttackPower = 80, HomeSpawn = new TileCoord(52, 0, 0)
+        };
+
+        loop.TrySpawnActor(archon, new TileCoord(0, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(host, new TileCoord(2, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(farEnemy, new TileCoord(52, 0, 0), baseStepTicks: 4);
+        loop.InitializeCharacterVocationAndTree(archon, "guerreiro", ["ind_arconte_origem"], treeSeed: 777UL);
+
+        var xpBefore = archon.Xp;
+        var lvlBefore = archon.Level;
+        Cast(loop, archon, "arconte_micelio_primordial", host.EntityId);
+        Assert.True(host.IsMyceliumInfected);
+
+        // Enquanto farEnemy está vivo (mesmo quando host encosta nele), NÃO deve virar infectado antes de morrer!
+        var sawAliveAdjacentNotInfected = false;
+        var convertedAfterKill = false;
+        for (var t = 0; t < 450; t++)
+        {
+            loop.StepSingleTick();
+            if (farEnemy.Hp > 0)
+            {
+                Assert.False(farEnemy.IsMyceliumInfected, "Inimigo vivo NAO pode ser infectado antes de morrer!");
+                var hPos = loop.Grid.GetEntity(host.EntityId)?.Position;
+                var fPos = loop.Grid.GetEntity(farEnemy.EntityId)?.Position;
+                if (hPos.HasValue && fPos.HasValue && hPos.Value.ChebyshevDistance2D(fPos.Value) <= 2)
+                    sawAliveAdjacentNotInfected = true;
+            }
+            else if (loop.GetActorsSnapshot().Any(a => a.IsMyceliumInfected && a.EntityId != host.EntityId))
+            {
+                convertedAfterKill = true;
+                break;
+            }
+        }
+
+        Assert.True(sawAliveAdjacentNotInfected, "Infectado deveria contornar a parede, atravessar 50 SQMs e alcançar o inimigo distante!");
+        Assert.True(convertedAfterKill, "Apos matar o inimigo distante, ele deveria renascer como criatura infectada!");
+        Assert.True(archon.Xp > xpBefore || archon.Level > lvlBefore, "Abate do infectado deve conceder XP ao Arconte!");
+    }
+
+    [Fact]
+    public void RespecTree_WipesAllPoraoIsaacRelicsBuffsRangeAndArchonEffectsCompletely()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var content = ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1);
+        var (loop, archon, _, _, _) = CreateArchonArena();
+
+        // Monta árvore com Porão (Isaac) + Arconte da Origem e aloca nós
+        Assert.True(loop.InitializeCharacterVocationAndTree(
+            archon,
+            "guerreiro",
+            ["ind_porao_lagrimas", "ind_arconte_origem", "ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_relampago_veloz"],
+            treeSeed: 2027UL));
+        archon.Gold = 500_000;
+        foreach (var node in archon.AssembledTree!.NodesById.Values.Take(10))
+            archon.AllocatedTreeNodes.Add(node.NodeId);
+        // Aloca nós do Porão e do Arconte para ter skills + passivas ativas
+        foreach (var node in archon.AssembledTree.NodesById.Values.Where(n => n.GrantedSkillId is "porao_lagrimas_base" or "porao_sala_tesouro" or "arconte_fonte_inesgotavel" or "arconte_existencia_inviolavel"))
+            archon.AllocatedTreeNodes.Add(node.NodeId);
+
+        // Ativa relíquias do Porão, toggle gerador do Porão, alcance ranged, buffs do Arconte, invocações e hotbar/auto-combat
+        Cast(loop, archon, "porao_sala_tesouro");
+        loop.GrantNextPoraoRelicFifo(archon, content, []);
+        loop.GrantNextPoraoRelicFifo(archon, content, []);
+        archon.PoraoExtraLivesRemaining = 3;
+        archon.AutoAttackRangeSqm = 8;
+        Cast(loop, archon, "arconte_fonte_inesgotavel");
+        Cast(loop, archon, "arconte_existencia_inviolavel");
+        Cast(loop, archon, "arconte_bencao_panteoes");
+        Cast(loop, archon, "arconte_portoes_criacao");
+        archon.SavedHotbarSlots.Add(new HotbarSlotWireEntry(0, 0, "arconte_fonte_inesgotavel", 49));
+        archon.AutoCombatConfig = archon.AutoCombatConfig with { SkillPriorityOrder = ["arconte_portoes_criacao"] };
+
+        Assert.NotEmpty(archon.PoraoRelics);
+        Assert.True(archon.ArchonInfiniteStatsActive);
+        Assert.True(archon.ArchonInviolableActive);
+
+        // Executa Respec da Skill Tree!
+        loop.EnqueueIntent(archon.EntityId, new RespecTreeIntentPacket());
+        loop.StepSingleTick();
+
+        // Personagem deve ficar 100% LIMPO — zero buffs, zero relíquias do Isaac, zero toggles, zero skills, zero invocações!
+        Assert.Empty(archon.AllocatedTreeNodes);
+        Assert.Empty(archon.UnlockedTreeSkillIds);
+        Assert.Empty(archon.EquippedReactiveSkillIds);
+        Assert.Empty(archon.ActiveSustainedToggles);
+        Assert.Empty(archon.PoraoRelics);
+        Assert.Equal(0, archon.PoraoExtraLivesRemaining);
+        Assert.Equal(1, archon.AutoAttackRangeSqm);
+        Assert.False(archon.ArchonInfiniteStatsActive);
+        Assert.False(archon.ArchonInviolableActive);
+        Assert.False(archon.ArchonSubmissionAuraActive);
+        Assert.False(archon.ArchonSixPathsActive);
+        Assert.False(archon.ArchonDragonDiveActive);
+        Assert.False(archon.ArchonTrueInvisibilityActive);
+        Assert.False(archon.ArchonEternalFlameAuraActive);
+        Assert.Equal(0UL, archon.ArchonPantheonBlessingUntilTick);
+        Assert.Equal(0, archon.ShieldHp);
+        Assert.Equal(0UL, archon.AnimeZoneUntilTick);
+        Assert.True(archon.BaseAttackPower < 9_999_999);
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.IsSummon && a.OwnerEntityId == archon.EntityId);
+        Assert.All(archon.SavedHotbarSlots, s => Assert.True(string.IsNullOrEmpty(s.TargetId)));
+        Assert.Empty(archon.AutoCombatConfig.SkillPriorityOrder);
+    }
+
+    [Fact]
+    public void Skill20_BigBang_KillsOffScreenAndOtherFloorEnemies_GrantsFullXpAndLoot_AndDoesNotFreeze()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var content = ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1);
+        var store = new HotReloadContentStore(content);
+        var grid = new WorldGrid3D();
+        for (var y = -10; y <= 90; y++)
+            for (var x = -10; x <= 90; x++)
+            {
+                grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.Grass);
+                grid.SetTerrain(new TileCoord(x, y, -1), TerrainTileKind.DungeonFloor);
+            }
+
+        var loop = new AuthoritativeWorldLoop(store, grid) { EnforceTreeSkillUnlock = false };
+        var archon = new LiveActorState
+        {
+            EntityId = 100, CharacterId = "archon_bb", Name = "Arconte", Level = 100,
+            Hp = 5000, MaxHp = 5000, PrimaryResource = 500, MaxPrimaryResource = 500, BaseAttackPower = 150, Gold = 0
+        };
+        loop.TrySpawnActor(archon, new TileCoord(0, 0, 0), baseStepTicks: 4);
+        loop.InitializeCharacterVocationAndTree(archon, "guerreiro", ["ind_arconte_origem"], treeSeed: 9001UL);
+
+        // Escolhe um monstro real do catálogo que dá ouro/loot!
+        var monsterTmpl = content.Monsters.Values.First(m => m.MaxGoldDrop > 0);
+        // Spawna inimigos na tela, MUITO fora da tela (80, 75, 0) e em OUTRO ANDAR Z=-1 (50, 50, -1)!
+        Assert.True(loop.SpawnMonsterFromTemplate(monsterTmpl.Id, new TileCoord(4, 0, 0)));
+        Assert.True(loop.SpawnMonsterFromTemplate(monsterTmpl.Id, new TileCoord(80, 75, 0)));
+        Assert.True(loop.SpawnMonsterFromTemplate(monsterTmpl.Id, new TileCoord(82, 76, 0)));
+        Assert.True(loop.SpawnMonsterFromTemplate(monsterTmpl.Id, new TileCoord(50, 50, -1)));
+        Assert.True(loop.SpawnMonsterFromTemplate(monsterTmpl.Id, new TileCoord(52, 50, -1)));
+
+        var xp0 = archon.Xp;
+        var lvl0 = archon.Level;
+        var gold0 = archon.Gold;
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Cast(loop, archon, "arconte_juizo_final_big_bang");
+        sw.Stop();
+
+        // TODOS os monstros do mapa inteiro (na tela, fora da tela e em Z=-1) morreram!
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.IsMonster && !a.IsTrainingDummy && a.Hp > 0);
+        // Concedeu XP e Ouro/Loot de todos eles!
+        Assert.True(archon.Xp > xp0 || archon.Level > lvl0, "Big Bang deve conceder XP de todos os inimigos mortos!");
+        Assert.True(archon.Gold > gold0, "Big Bang deve conceder ouro/loot inclusive dos inimigos fora da tela!");
+        // Zero travamento e personagem continua se movendo livremente imediatamente após!
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Big Bang demorou {sw.ElapsedMilliseconds}ms!");
+        loop.EnqueueIntent(archon.EntityId, new MoveStepIntentPacket(GridDirection.East, 1));
+        loop.StepSingleTick();
+        Assert.Equal(new TileCoord(1, 0, 0), loop.Grid.GetEntity(archon.EntityId)!.Position);
+    }
+
+    [Fact]
+    public void AutoCombat_WithArchonZeroCooldownSkills_NeverSpamsOrTogglesOff_AndCapsEntitiesSafely()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        boss.MaxHp = 500_000_000;
+        boss.Hp = 500_000_000;
+        archon.LockedTargetEntityId = boss.EntityId;
+        loop.EnqueueIntent(archon.EntityId, new UpdateAutoCombatConfigIntentPacket(
+            archon.AutoCombatConfig with
+            {
+                AutoCombatEnabled = true,
+                SkillPriorityOrder = ["arconte_fonte_inesgotavel", "arconte_portoes_criacao", "arconte_juizo_ceus"]
+            }));
+
+        for (var t = 0; t < 80; t++)
+            loop.StepSingleTick();
+
+        // Toggle não foi desligado em loop pelo Auto-Combat, e entidades respeitam teto seguro anti-freeze!
+        Assert.True(archon.ArchonInfiniteStatsActive);
+        Assert.True(loop.GetActorsSnapshot().Count(a => a.IsArchonCreationCreature && a.OwnerEntityId == archon.EntityId) <= 25);
+        Assert.True(loop.ActiveArchonHeavensJudgments.Count <= 5);
+    }
+
+    [Fact]
+    public void InfiniteWorldV3_With400PlusActors_Skill8ClonesActAutonomously_And_BigBangKillsInactiveFloorMonsters()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var content = ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1);
+        var store = new HotReloadContentStore(content);
+        var loop = new AuthoritativeWorldLoop(store, new WorldGrid3D()) { EnforceTreeSkillUnlock = false };
+        loop.EnableInfiniteWorldV3(0);
+
+        // Escolhe um monstro real vivo em Z=0 fora de PZ no Mundo Infinito v3!
+        var liveMonstersBefore = loop.GetActorsSnapshot().Where(a => a.IsMonster && !a.IsTrainingDummy && a.Hp > 0).ToList();
+        Assert.True(liveMonstersBefore.Count > 350, $"Mundo Infinito v3 deveria ter >350 monstros carregados (teve {liveMonstersBefore.Count}).");
+        var nearTarget = liveMonstersBefore.First(m =>
+            loop.Grid.GetEntity(m.EntityId) is { } mb && mb.Position.Z == 0 && !loop.Grid.IsProtectionZone(mb.Position));
+        var targetPos = loop.Grid.GetEntity(nearTarget.EntityId)!.Position;
+        nearTarget.MaxHp = 500_000;
+        nearTarget.Hp = 500_000;
+
+        var archonSpawn = StarterRegionMapBuilder.FindFreeSpawnNear(loop.Grid, new TileCoord(targetPos.X - 3, targetPos.Y, 0), 1, 1);
+        var archon = new LiveActorState
+        {
+            EntityId = 100, CharacterId = "archon_v3", Name = "Arconte V3", Level = 100,
+            Hp = 5000, MaxHp = 5000, PrimaryResource = 500, MaxPrimaryResource = 500, BaseAttackPower = 150, Gold = 0
+        };
+        Assert.True(loop.TrySpawnActor(archon, archonSpawn, baseStepTicks: 4));
+        loop.InitializeCharacterVocationAndTree(archon, "guerreiro", ["ind_arconte_origem"], treeSeed: 4444UL);
+
+        // 1. Sem o Arconte travar alvo nenhum, invoca Skill 8 (Legião dos Reflexos): os 5 clones devem se mover e atacar SOZINHOS!
+        archon.LockedTargetEntityId = 0;
+        var nearHp0 = nearTarget.Hp;
+        Cast(loop, archon, "arconte_legiao_reflexos");
+        var clones = loop.GetActorsSnapshot().Where(a => a.IsArchonReflectionClone && a.OwnerEntityId == archon.EntityId).ToList();
+        Assert.Equal(5, clones.Count);
+
+        for (var t = 0; t < 45; t++)
+            loop.StepSingleTick();
+
+        Assert.True(nearTarget.Hp < nearHp0 || clones.Any(c => c.LockedTargetEntityId != 0),
+            "No Mundo Infinito v3 (>350 atores), clones da Legiao dos Reflexos devem adquirir alvo e atacar sozinhos!");
+
+        // 2. Big Bang mata TODOS os monstros do Mundo Infinito v3 (em Z=0 e em TODOS os andares subterraneos Z<0) e concede XP + Ouro sem travar!
+        var xp0 = archon.Xp;
+        var lvl0 = archon.Level;
+        var gold0 = archon.Gold;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Cast(loop, archon, "arconte_juizo_final_big_bang");
+        sw.Stop();
+
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.IsMonster && !a.IsTrainingDummy && a.Hp > 0);
+        Assert.True(archon.Xp > xp0 || archon.Level > lvl0);
+        Assert.True(archon.Gold > gold0);
+        Assert.True(sw.ElapsedMilliseconds < 500, $"Big Bang no Mundo Infinito v3 demorou {sw.ElapsedMilliseconds}ms!");
     }
 }
