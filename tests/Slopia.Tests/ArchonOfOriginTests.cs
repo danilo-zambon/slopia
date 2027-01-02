@@ -422,4 +422,63 @@ public sealed class ArchonOfOriginTests
         Assert.Single(syncDec.MarkedEntities);
         Assert.Single(syncDec.ActivePulses);
     }
+
+    [Fact]
+    public void IndividualityGradeClassification_AndWeightedRarityRoll_RespectsJjkHierarchyAndExact01PercentArchon()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var content = ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1);
+
+        // 1. Verifica classificações de Grau de todas as 14 individualidades
+        Assert.Equal(PowerGrade.Anomaly, content.Individualities["ind_arconte_origem"].Grade);
+        Assert.Equal(0.0001, SixPathTreeEngine.ResolveFixedRollChance(content.Individualities["ind_arconte_origem"], content));
+        Assert.Equal(PowerGrade.SpecialGrade, content.Individualities["ind_infinito_espacial"].Grade);
+        Assert.Equal(PowerGrade.SpecialGrade, content.Individualities["ind_santuario_cortes"].Grade);
+        Assert.Equal(PowerGrade.SpecialGrade, content.Individualities["ind_rainha_espelho"].Grade);
+        Assert.Equal(PowerGrade.SpecialGrade, content.Individualities["ind_acervo_espirito"].Grade);
+        Assert.Equal(PowerGrade.SpecialGrade, content.Individualities["ind_porao_lagrimas"].Grade);
+        Assert.Equal(PowerGrade.SemiSpecial, content.Individualities["ind_dez_sombras"].Grade);
+        Assert.Equal(PowerGrade.SemiSpecial, content.Individualities["ind_cem_palmas"].Grade);
+        Assert.Equal(PowerGrade.SemiSpecial, content.Individualities["ind_verbo_abissal"].Grade);
+        Assert.Equal(PowerGrade.Grade1, content.Individualities["ind_correntes_escarlate"].Grade);
+        Assert.Equal(PowerGrade.Grade1, content.Individualities["ind_elastico_adesivo"].Grade);
+        Assert.Equal(PowerGrade.Grade1, content.Individualities["ind_relampago_veloz"].Grade);
+        Assert.Equal(PowerGrade.Grade2, content.Individualities["ind_punho_divergente"].Grade);
+        Assert.Equal(PowerGrade.Grade2, content.Individualities["ind_triade_punho"].Grade);
+
+        // 2. Simula 100.000 criações de personagem (6 caminhos cada) e valida distribuição real de raridade!
+        const int totalChars = 100_000;
+        var rng = new DeterministicRng(0xA1C047E2027UL);
+        var hitsById = content.Individualities.Keys.ToDictionary(k => k, _ => 0, StringComparer.Ordinal);
+
+        for (var i = 0; i < totalChars; i++)
+        {
+            var rolled = SixPathTreeEngine.RollIndividualitiesForCharacter(content, 6, rng);
+            Assert.Equal(6, rolled.Count);
+            Assert.Equal(6, rolled.Distinct(StringComparer.Ordinal).Count());
+            foreach (var id in rolled)
+                hitsById[id]++;
+        }
+
+        // Arconte da Origem (Acima do Grau Especial): exatamente ~0,01% (esperado ~10 em 100.000; faixa estatística 2..25)
+        var archonRate = hitsById["ind_arconte_origem"] / (double)totalChars;
+        Assert.InRange(archonRate, 0.00002, 0.00025);
+
+        // Média de aparição por Grau: Grade2 > Grade1 > SemiSpecial > SpecialGrade >> Anomaly (0,1%)
+        double AvgRate(PowerGrade g) => content.Individualities.Values
+            .Where(i => i.Grade == g)
+            .Average(i => hitsById[i.Id] / (double)totalChars);
+
+        var rG2 = AvgRate(PowerGrade.Grade2);
+        var rG1 = AvgRate(PowerGrade.Grade1);
+        var rSemi = AvgRate(PowerGrade.SemiSpecial);
+        var rSpec = AvgRate(PowerGrade.SpecialGrade);
+        var rAnom = AvgRate(PowerGrade.Anomaly);
+
+        Assert.True(rG2 > rG1, $"Esperado Grade2 ({rG2:P2}) > Grade1 ({rG1:P2})");
+        Assert.True(rG1 > rSemi, $"Esperado Grade1 ({rG1:P2}) > SemiSpecial ({rSemi:P2})");
+        Assert.True(rSemi > rSpec, $"Esperado SemiSpecial ({rSemi:P2}) > SpecialGrade ({rSpec:P2})");
+        Assert.True(rSpec > rAnom * 20.0, $"Esperado SpecialGrade ({rSpec:P2}) >> Anomaly ({rAnom:P3})");
+    }
 }

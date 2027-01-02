@@ -362,21 +362,15 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
             ? req.SecondarySourceId
             : content.PowerSources.Keys.First(k => k != src1);
 
-        // Sorteia deterministicamente de 2 a 6 individualidades aprovadas para o novo personagem
+        // Sorteia deterministicamente 6 individualidades ponderadas por Grau (quanto mais forte, mais rara; Anomaly = 0,1% exato)
         var rolledInds = new List<string>();
         ulong treeSeed = 0;
         if (content.Individualities.Count >= content.TreeRules.MinIndividualities)
         {
             var baseSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(trimmedName, vocId, [src1, src2], (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             var rng = new DeterministicRng(baseSeed);
-            var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
-            var indCount = Math.Min(content.TreeRules.MaxIndividualities, pool.Count);
-            for (var i = 0; i < indCount && pool.Count > 0; i++)
-            {
-                var idx = rng.NextInt(0, pool.Count);
-                rolledInds.Add(pool[idx].Id);
-                pool.RemoveAt(idx);
-            }
+            var indCount = Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count);
+            rolledInds = SixPathTreeEngine.RollIndividualitiesForCharacter(content, indCount, rng);
             treeSeed = SixPathTreeEngine.DeriveDeterministicTreeSeed(trimmedName, vocId, rolledInds, baseSeed);
         }
 
@@ -617,16 +611,8 @@ public sealed class TcpRealtimeServer : IAsyncDisposable
 
         var seed = SixPathTreeEngine.DeriveDeterministicTreeSeed(characterId, vocationId, ["fallback"]);
         var rng = new DeterministicRng(seed);
-        var pool = content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
-        var indCount = Math.Min(content.TreeRules.MaxIndividualities, pool.Count);
-        var rolled = new List<string>(indCount);
-        for (var i = 0; i < indCount && pool.Count > 0; i++)
-        {
-            var idx = rng.NextInt(0, pool.Count);
-            rolled.Add(pool[idx].Id);
-            pool.RemoveAt(idx);
-        }
-        return rolled;
+        var indCount = Math.Min(content.TreeRules.MaxIndividualities, content.Individualities.Count);
+        return SixPathTreeEngine.RollIndividualitiesForCharacter(content, indCount, rng);
     }
 
     public async ValueTask DisposeAsync()

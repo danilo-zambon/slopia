@@ -482,9 +482,10 @@ $catalogList += [ordered]@{
     fantasySummaryKey = "ind.arconte_origem.desc"
     powerSourceId = "astral_lexicon"
     grade = "Anomaly"
-    rollWeight = 1
+    rollWeight = 0.0001
     priorityTier = 1
     variantIds = @("var_arconte_origem_v1")
+    fixedRollChance = 0.0001
 }
 Save-Utf8NoBom $catalogPath ($catalogList | ConvertTo-Json -Depth 8)
 Write-Host "[Archon] Atualizado $catalogPath ($($catalogList.Count) individualidades)"

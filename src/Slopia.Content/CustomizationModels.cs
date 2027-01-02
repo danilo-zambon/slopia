@@ -198,6 +198,16 @@ public sealed record TreeVariantDefinition(
     bool IsPureSkillsOnlyTree = false);
 
 /// <summary>
+/// Regra declarativa de raridade de sorteio por Grau de Individualidade (escala estilo JJK:
+/// quanto mais forte o Grau, menor o peso; Anomaly / Acima do Especial possui chance fixa de 0,1% por personagem).
+/// </summary>
+public sealed record IndividualityGradeRarityRule(
+    PowerGrade Grade,
+    double DefaultRollWeight,
+    double? FixedChancePerCharacter = null,
+    string ColorHex = "#CBD5E1");
+
+/// <summary>
 /// Individualidade: conjunto de poderes com identidade própria e até 3 variantes de árvore distintas.
 /// Referência original da obra existe apenas no software privado de aprovação, nunca nos dados públicos.
 /// </summary>
@@ -210,7 +220,8 @@ public sealed record IndividualityDefinition(
     double RollWeight,
     int PriorityTier,
     IReadOnlyList<string> VariantIds,
-    bool IsPhysicalOnly = false);
+    bool IsPhysicalOnly = false,
+    double? FixedRollChance = null);
 
 /// <summary>
 /// Regras globais da Árvore Completa de 6 Caminhos, orçamento de pontos e custo de redistribuição (em dados).

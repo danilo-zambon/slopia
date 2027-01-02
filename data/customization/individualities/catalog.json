@@ -1,144 +1,171 @@
 [
     {
-        "id":  "ind_infinito_espacial",
-        "nameKey":  "ind.infinito_espacial.name",
-        "fantasySummaryKey":  "ind.infinito_espacial.desc",
-        "powerSourceId":  "astral_lexicon",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_infinito_espacial_v1"
-                       ]
+        "id": "ind_infinito_espacial",
+        "nameKey": "ind.infinito_espacial.name",
+        "fantasySummaryKey": "ind.infinito_espacial.desc",
+        "powerSourceId": "astral_lexicon",
+        "grade": "SpecialGrade",
+        "rollWeight": 1.5,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_infinito_espacial_v1"
+        ]
     },
     {
-        "id":  "ind_santuario_cortes",
-        "nameKey":  "ind.santuario_cortes.name",
-        "fantasySummaryKey":  "ind.santuario_cortes.desc",
-        "powerSourceId":  "umbral_vessel",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_santuario_cortes_v1"
-                       ]
+        "id": "ind_santuario_cortes",
+        "nameKey": "ind.santuario_cortes.name",
+        "fantasySummaryKey": "ind.santuario_cortes.desc",
+        "powerSourceId": "umbral_vessel",
+        "grade": "SpecialGrade",
+        "rollWeight": 1.5,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_santuario_cortes_v1"
+        ]
     },
     {
-        "id":  "ind_punho_divergente",
-        "nameKey":  "ind.punho_divergente.name",
-        "fantasySummaryKey":  "ind.punho_divergente.desc",
-        "powerSourceId":  "iron_physique",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_punho_divergente_v1"
-                       ]
+        "id": "ind_punho_divergente",
+        "nameKey": "ind.punho_divergente.name",
+        "fantasySummaryKey": "ind.punho_divergente.desc",
+        "powerSourceId": "iron_physique",
+        "grade": "Grade2",
+        "rollWeight": 18.0,
+        "priorityTier": 2,
+        "variantIds": [
+            "var_punho_divergente_v1"
+        ]
     },
     {
-        "id":  "ind_triade_punho",
-        "nameKey":  "ind.triade_punho.name",
-        "fantasySummaryKey":  "ind.triade_punho.desc",
-        "powerSourceId":  "vow_weaver",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_triade_punho_v1"
-                       ]
+        "id": "ind_triade_punho",
+        "nameKey": "ind.triade_punho.name",
+        "fantasySummaryKey": "ind.triade_punho.desc",
+        "powerSourceId": "vow_weaver",
+        "grade": "Grade2",
+        "rollWeight": 18.0,
+        "priorityTier": 2,
+        "variantIds": [
+            "var_triade_punho_v1"
+        ]
     },
     {
-        "id":  "ind_relampago_veloz",
-        "nameKey":  "ind.relampago_veloz.name",
-        "fantasySummaryKey":  "ind.relampago_veloz.desc",
-        "powerSourceId":  "breath_cadence",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_relampago_veloz_v1"
-                       ]
+        "id": "ind_relampago_veloz",
+        "nameKey": "ind.relampago_veloz.name",
+        "fantasySummaryKey": "ind.relampago_veloz.desc",
+        "powerSourceId": "breath_cadence",
+        "grade": "Grade1",
+        "rollWeight": 9.0,
+        "priorityTier": 2,
+        "variantIds": [
+            "var_relampago_veloz_v1"
+        ]
     },
     {
-        "id":  "ind_elastico_adesivo",
-        "nameKey":  "ind.elastico_adesivo.name",
-        "fantasySummaryKey":  "ind.elastico_adesivo.desc",
-        "powerSourceId":  "crimson_covenant",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_elastico_adesivo_v1"
-                       ]
+        "id": "ind_elastico_adesivo",
+        "nameKey": "ind.elastico_adesivo.name",
+        "fantasySummaryKey": "ind.elastico_adesivo.desc",
+        "powerSourceId": "crimson_covenant",
+        "grade": "Grade1",
+        "rollWeight": 9.0,
+        "priorityTier": 2,
+        "variantIds": [
+            "var_elastico_adesivo_v1"
+        ]
     },
     {
-        "id":  "ind_acervo_espirito",
-        "nameKey":  "ind.acervo_espirito.name",
-        "fantasySummaryKey":  "ind.acervo_espirito.desc",
-        "powerSourceId":  "umbral_vessel",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_acervo_espirito_v1"
-                       ]
+        "id": "ind_acervo_espirito",
+        "nameKey": "ind.acervo_espirito.name",
+        "fantasySummaryKey": "ind.acervo_espirito.desc",
+        "powerSourceId": "umbral_vessel",
+        "grade": "SpecialGrade",
+        "rollWeight": 1.5,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_acervo_espirito_v1"
+        ]
     },
     {
-        "id":  "ind_dez_sombras",
-        "nameKey":  "ind.dez_sombras.name",
-        "fantasySummaryKey":  "ind.dez_sombras.desc",
-        "powerSourceId":  "umbral_vessel",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_dez_sombras_v1"
-                       ]
+        "id": "ind_dez_sombras",
+        "nameKey": "ind.dez_sombras.name",
+        "fantasySummaryKey": "ind.dez_sombras.desc",
+        "powerSourceId": "umbral_vessel",
+        "grade": "SemiSpecial",
+        "rollWeight": 4.0,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_dez_sombras_v1"
+        ]
     },
     {
-        "id":  "ind_rainha_espelho",
-        "nameKey":  "ind.rainha_espelho.name",
-        "fantasySummaryKey":  "ind.rainha_espelho.desc",
-        "powerSourceId":  "astral_lexicon",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_rainha_espelho_v1"
-                       ]
+        "id": "ind_rainha_espelho",
+        "nameKey": "ind.rainha_espelho.name",
+        "fantasySummaryKey": "ind.rainha_espelho.desc",
+        "powerSourceId": "astral_lexicon",
+        "grade": "SpecialGrade",
+        "rollWeight": 1.5,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_rainha_espelho_v1"
+        ]
     },
     {
-        "id":  "ind_correntes_escarlate",
-        "nameKey":  "ind.correntes_escarlate.name",
-        "fantasySummaryKey":  "ind.correntes_escarlate.desc",
-        "powerSourceId":  "vow_weaver",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_correntes_escarlate_v1"
-                       ]
+        "id": "ind_correntes_escarlate",
+        "nameKey": "ind.correntes_escarlate.name",
+        "fantasySummaryKey": "ind.correntes_escarlate.desc",
+        "powerSourceId": "vow_weaver",
+        "grade": "Grade1",
+        "rollWeight": 9.0,
+        "priorityTier": 2,
+        "variantIds": [
+            "var_correntes_escarlate_v1"
+        ]
     },
     {
-        "id":  "ind_cem_palmas",
-        "nameKey":  "ind.cem_palmas.name",
-        "fantasySummaryKey":  "ind.cem_palmas.desc",
-        "powerSourceId":  "iron_physique",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_cem_palmas_v1"
-                       ]
+        "id": "ind_cem_palmas",
+        "nameKey": "ind.cem_palmas.name",
+        "fantasySummaryKey": "ind.cem_palmas.desc",
+        "powerSourceId": "iron_physique",
+        "grade": "SemiSpecial",
+        "rollWeight": 4.0,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_cem_palmas_v1"
+        ]
     },
     {
-        "id":  "ind_verbo_abissal",
-        "nameKey":  "ind.verbo_abissal.name",
-        "fantasySummaryKey":  "ind.verbo_abissal.desc",
-        "powerSourceId":  "crimson_covenant",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_verbo_abissal_v1"
-                       ]
+        "id": "ind_verbo_abissal",
+        "nameKey": "ind.verbo_abissal.name",
+        "fantasySummaryKey": "ind.verbo_abissal.desc",
+        "powerSourceId": "crimson_covenant",
+        "grade": "SemiSpecial",
+        "rollWeight": 4.0,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_verbo_abissal_v1"
+        ]
     },
     {
-        "id":  "ind_porao_lagrimas",
-        "nameKey":  "ind.porao_lagrimas.name",
-        "fantasySummaryKey":  "ind.porao_lagrimas.desc",
-        "powerSourceId":  "astral_lexicon",
-        "rollWeight":  1,
-        "variantIds":  [
-                           "var_porao_lagrimas_v1"
-                       ]
+        "id": "ind_porao_lagrimas",
+        "nameKey": "ind.porao_lagrimas.name",
+        "fantasySummaryKey": "ind.porao_lagrimas.desc",
+        "powerSourceId": "astral_lexicon",
+        "grade": "SpecialGrade",
+        "rollWeight": 1.5,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_porao_lagrimas_v1"
+        ]
     },
     {
-        "id":  "ind_arconte_origem",
-        "nameKey":  "ind.arconte_origem.name",
-        "fantasySummaryKey":  "ind.arconte_origem.desc",
-        "powerSourceId":  "astral_lexicon",
-        "grade":  "Anomaly",
-        "rollWeight":  1,
-        "priorityTier":  1,
-        "variantIds":  [
-                           "var_arconte_origem_v1"
-                       ]
+        "id": "ind_arconte_origem",
+        "nameKey": "ind.arconte_origem.name",
+        "fantasySummaryKey": "ind.arconte_origem.desc",
+        "powerSourceId": "astral_lexicon",
+        "grade": "Anomaly",
+        "rollWeight": 0.0001,
+        "priorityTier": 1,
+        "variantIds": [
+            "var_arconte_origem_v1"
+        ],
+        "fixedRollChance": 0.0001
     }
 ]

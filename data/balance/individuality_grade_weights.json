@@ -1,0 +1,44 @@
+[
+  {
+    "grade": "Grade4",
+    "defaultRollWeight": 55.0,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#CBD5E1"
+  },
+  {
+    "grade": "Grade3",
+    "defaultRollWeight": 32.0,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#4ADE80"
+  },
+  {
+    "grade": "Grade2",
+    "defaultRollWeight": 18.0,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#60A5FA"
+  },
+  {
+    "grade": "Grade1",
+    "defaultRollWeight": 9.0,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#C084FC"
+  },
+  {
+    "grade": "SemiSpecial",
+    "defaultRollWeight": 4.0,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#FB923C"
+  },
+  {
+    "grade": "SpecialGrade",
+    "defaultRollWeight": 1.5,
+    "fixedChancePerCharacter": null,
+    "colorHex": "#F43F5E"
+  },
+  {
+    "grade": "Anomaly",
+    "defaultRollWeight": 0.0001,
+    "fixedChancePerCharacter": 0.0001,
+    "colorHex": "#FACC15"
+  }
+]

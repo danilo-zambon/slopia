@@ -56,6 +56,7 @@ public sealed class ImmutableWorldContent
     public IReadOnlyList<PoraoRelicDefinition> PoraoRelicCatalog { get; }
     public IReadOnlyDictionary<string, ArchonCreationCreatureDefinition> ArchonCreationCreatures { get; }
     public IReadOnlyList<ArchonCreationCreatureDefinition> ArchonCreationCreatureCatalog { get; }
+    public IReadOnlyDictionary<PowerGrade, IndividualityGradeRarityRule> IndividualityGradeRarities { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -99,7 +100,8 @@ public sealed class ImmutableWorldContent
         IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null,
         WorldGenV3RulesDefinition? worldGenV3 = null,
         IReadOnlyList<DungeonRoomLayoutDefinition>? dungeonRoomLayouts = null,
-        IReadOnlyList<ArchonCreationCreatureDefinition>? archonCreationCreatures = null)
+        IReadOnlyList<ArchonCreationCreatureDefinition>? archonCreationCreatures = null,
+        IReadOnlyList<IndividualityGradeRarityRule>? individualityGradeRarities = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -145,7 +147,21 @@ public sealed class ImmutableWorldContent
         PoraoRelics = PoraoRelicCatalog.ToDictionary(r => r.Id, StringComparer.Ordinal);
         ArchonCreationCreatureCatalog = archonCreationCreatures ?? [];
         ArchonCreationCreatures = ArchonCreationCreatureCatalog.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        IndividualityGradeRarities = (individualityGradeRarities is { Count: > 0 }
+            ? individualityGradeRarities
+            : CreateDefaultIndividualityGradeRarities()).ToDictionary(r => r.Grade);
     }
+
+    public static IReadOnlyList<IndividualityGradeRarityRule> CreateDefaultIndividualityGradeRarities() =>
+    [
+        new(PowerGrade.Grade4,       55.0, null,  "#CBD5E1"),
+        new(PowerGrade.Grade3,       32.0, null,  "#4ADE80"),
+        new(PowerGrade.Grade2,       18.0, null,  "#60A5FA"),
+        new(PowerGrade.Grade1,        9.0, null,  "#C084FC"),
+        new(PowerGrade.SemiSpecial,   4.0, null,  "#FB923C"),
+        new(PowerGrade.SpecialGrade,  1.5, null,  "#F43F5E"),
+        new(PowerGrade.Anomaly,       0.0001, 0.0001, "#FACC15")
+    ];
 }
 
 public sealed record PackedBundlePayload(
@@ -189,7 +205,8 @@ public sealed record PackedBundlePayload(
     List<PoraoRelicDefinition>? PoraoRelics = null,
     WorldGenV3RulesDefinition? WorldGenV3 = null,
     List<DungeonRoomLayoutDefinition>? DungeonRoomLayouts = null,
-    List<ArchonCreationCreatureDefinition>? ArchonCreationCreatures = null);
+    List<ArchonCreationCreatureDefinition>? ArchonCreationCreatures = null,
+    List<IndividualityGradeRarityRule>? IndividualityGradeRarities = null);
 
 public static class ContentBundleCompiler
 {
@@ -320,6 +337,8 @@ public static class ContentBundleCompiler
             Path.Combine(dataRootDir, "world", "dungeon_room_layouts.json"));
         var archonCreationCreatures = ReadOptionalJsonList<ArchonCreationCreatureDefinition>(
             Path.Combine(dataRootDir, "balance", "archon_creation_creatures.json"));
+        var individualityGradeRarities = ReadOptionalJsonList<IndividualityGradeRarityRule>(
+            Path.Combine(dataRootDir, "balance", "individuality_grade_weights.json"));
 
         return new PackedBundlePayload(
             locale,
@@ -362,7 +381,8 @@ public static class ContentBundleCompiler
             poraoRelics,
             wg3Rules,
             dungeonRoomLayouts,
-            archonCreationCreatures);
+            archonCreationCreatures,
+            individualityGradeRarities);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -539,7 +559,8 @@ public static class ContentBundleCompiler
             payload.PoraoRelics,
             payload.WorldGenV3,
             payload.DungeonRoomLayouts,
-            payload.ArchonCreationCreatures);
+            payload.ArchonCreationCreatures,
+            payload.IndividualityGradeRarities);
     }
 
     private static T ReadJsonRequired<T>(string path)

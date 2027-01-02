@@ -625,7 +625,10 @@ public sealed class SkillTreeModalController
         font.DrawOutlined(sb, $"APLICAR ({_adminSelectedIndIds.Count}/{maxInds})", _adminApplyBtnRect.X + 26, _adminApplyBtnRect.Y + 8,
             canApply ? new Color(210, 255, 220) : new Color(145, 150, 160), scale: 1);
 
-        var allInds = hud.Content.Individualities.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+        var allInds = hud.Content.Individualities.Values
+            .OrderByDescending(i => (int)i.Grade)
+            .ThenBy(i => i.Id, StringComparer.Ordinal)
+            .ToList();
         var colW = (ow - 44) / 2;
         var rowH = 44;
         var startY = oy + 84;
@@ -644,16 +647,46 @@ public sealed class SkillTreeModalController
             var selected = _adminSelectedIndIds.Contains(ind.Id);
             var hover = rect.Contains(mouse.X, mouse.Y);
 
+            var gradeCol = GetIndividualityGradeColor(ind.Grade, hud.Content);
+            var gradeLabel = FormatIndividualityGradeTag(ind, hud.Content);
+
             DrawPanel(sb, sprites, rect.X, rect.Y, rect.Width, rect.Height,
                 selected ? new Color(56, 92, 68) : (hover ? new Color(46, 42, 68) : new Color(30, 28, 44)),
-                selected ? new Color(135, 245, 165) : new Color(115, 105, 145));
+                selected ? new Color(135, 245, 165) : gradeCol * 0.85f);
 
             var dispName = hud.Content.Glossary.Resolve(ind.NameKey);
             if (dispName.Length > 34) dispName = dispName[..34] + "...";
             var prefix = selected ? "[ON] " : "[  ] ";
-            font.DrawOutlined(sb, prefix + dispName, rect.X + 10, rect.Y + 8, selected ? new Color(190, 255, 205) : Color.White, scale: 1);
-            font.DrawOutlined(sb, ind.Id, rect.X + 10, rect.Y + 24, new Color(160, 165, 190), scale: 1);
+            font.DrawOutlined(sb, prefix + dispName, rect.X + 10, rect.Y + 6, selected ? new Color(190, 255, 205) : Color.White, scale: 1);
+            font.DrawOutlined(sb, $"{gradeLabel}  |  {ind.Id}", rect.X + 10, rect.Y + 24, gradeCol, scale: 1);
         }
+    }
+
+    private static Color GetIndividualityGradeColor(PowerGrade grade, ImmutableWorldContent content)
+    {
+        if (content.IndividualityGradeRarities.TryGetValue(grade, out var rule))
+            return NpcShopModalController.ParseHexColor(rule.ColorHex, new Color(203, 213, 225));
+        return grade switch
+        {
+            PowerGrade.Anomaly => new Color(250, 204, 21),
+            PowerGrade.SpecialGrade => new Color(244, 63, 94),
+            PowerGrade.SemiSpecial => new Color(251, 146, 60),
+            PowerGrade.Grade1 => new Color(192, 132, 252),
+            PowerGrade.Grade2 => new Color(96, 165, 250),
+            PowerGrade.Grade3 => new Color(74, 222, 128),
+            _ => new Color(203, 213, 225)
+        };
+    }
+
+    private static string FormatIndividualityGradeTag(IndividualityDefinition ind, ImmutableWorldContent content)
+    {
+        var baseName = content.GradeBands.TryGetValue(ind.Grade, out var band)
+            ? content.Glossary.Resolve(band.NameKey)
+            : ind.Grade.ToString();
+        var fixedChance = SixPathTreeEngine.ResolveFixedRollChance(ind, content);
+        if (fixedChance.HasValue)
+            return $"[{baseName} | {fixedChance.Value * 100.0:0.##}%]";
+        return $"[{baseName}]";
     }
 
     private sealed class LayoutTreeItem
@@ -1372,6 +1405,16 @@ public sealed class SkillTreeModalController
                 hud.Content.Skills.TryGetValue(binding.OwnerSkillId!, out previewSkill);
 
             // Título + Categoria (com quebra de linha estrita dentro de maxTextW)
+            var ownerInd = hud.Content.TreeVariants.Values
+                .Where(v => v.Nodes.Any(n => n.NodeId == nodeDef.NodeId))
+                .Select(v => hud.Content.Individualities.GetValueOrDefault(v.IndividualityId))
+                .FirstOrDefault(i => i is not null);
+            if (ownerInd is not null)
+            {
+                var gCol = GetIndividualityGradeColor(ownerInd.Grade, hud.Content);
+                var gTag = $"{hud.Content.Glossary.Resolve(ownerInd.NameKey)} {FormatIndividualityGradeTag(ownerInd, hud.Content)}";
+                DrawWrappedText(sb, font, gTag, x, ref y, maxTextW, gCol, scale: 1, maxY: contentBottomLimit);
+            }
             var isGrantedSkillNode = previewSkill is not null && !string.IsNullOrWhiteSpace(nodeDef.GrantedSkillId);
             var title = isGrantedSkillNode
                 ? hud.Content.Glossary.Resolve(previewSkill!.NameKey)

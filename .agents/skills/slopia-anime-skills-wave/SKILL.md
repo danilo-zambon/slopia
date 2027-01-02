@@ -34,7 +34,17 @@ Siga este procedimento completo sempre que adicionar novos personagens, novas on
      - Área/chuva estacionária que persegue o alvo (ou projétil que deveria ser área fixa por X segundos);
      - Invocação com timer curto quando no anime permanece até morrer;
      - Skill com nome canônico apenas reaproveitando passo genérico de outra obra sem o comportamento próprio.
-6. **Portão Obrigatório de Aprovação ANTES de Codificar:**
+6. **Classificação Obrigatória de Grau & Raridade de Sorteio (Estilo JJK — `data/balance/individuality_grade_weights.json`):**
+   - Toda individualidade nova **DEVE** ser classificada em `data/customization/individualities/catalog.json` com seu `grade` (`PowerGrade`) e `rollWeight` correspondente à sua força real, seguindo a escada de feiticeiros de JJK (quanto mais forte, menor o peso e mais rara no sorteio):
+     - `Grade4` (`rollWeight: 55.0`) — Grau 4
+     - `Grade3` (`rollWeight: 32.0`) — Grau 3
+     - `Grade2` (`rollWeight: 18.0`) — Grau 2
+     - `Grade1` (`rollWeight: 9.0`) — Grau 1
+     - `SemiSpecial` (`rollWeight: 4.0`) — Semi-Grau Especial
+     - `SpecialGrade` (`rollWeight: 1.5`) — Grau Especial
+     - `Anomaly` (`rollWeight: 0.0001`, `fixedRollChance: 0.0001`) — Acima do Grau Especial (**0,01% exato por personagem**, reservado exclusivamente para classes transcendentes absolutas como o Arconte da Origem).
+   - O sorteio de personagens em `SixPathTreeEngine.RollIndividualitiesForCharacter` usa automaticamente essa tabela de raridade; jamais coloque `rollWeight: 1` genérico ou sorteio uniforme.
+7. **Portão Obrigatório de Aprovação ANTES de Codificar:**
    - Antes de alterar código, catálogo ou gerar VFX, apresente ao usuário uma tabela concisa por personagem listando **todas as skills propostas, a mecânica exata 20 Hz de cada uma, quais são Toggle ou Passiva Pura, se há Domínio (e se é Barreira Fechada ou Barreira Aberta `IsOpenBarrier`), se alguma skill exige aba especial ou barra dedicada no HUD, quais sinergias com os 24 atributos terão, se há persistência/SQLite e quais sprites únicas de invocações serão criadas**.
    - **Aguarde a aprovação explícita do usuário** (ou os ajustes solicitados) antes de iniciar a implementação.
 

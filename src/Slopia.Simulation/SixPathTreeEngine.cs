@@ -1490,8 +1490,8 @@ public static class SixPathTreeEngine
             var voc = vocList[rng.NextInt(0, vocList.Count)];
             var indCount = rng.NextInt(rules.MinIndividualities, rules.MaxIndividualities + 1);
 
-            // Sorteia 2..6 individualidades distintas ponderadas por RollWeight
-            var chosenInds = PickWeightedDistinct(indList, indCount, rng);
+            // Sorteia 2..6 individualidades distintas ponderadas por Grau (quanto mais forte, mais rara; Anomaly = 0,1% exato)
+            var chosenInds = RollIndividualitiesForCharacter(content, indCount, rng);
             var treeSeed = DeriveDeterministicTreeSeed($"sim_char_{i}", voc.Id, chosenInds, masterSeed);
             var tree = AssembleCharacterTree(voc.Id, chosenInds, treeSeed, content);
 
@@ -1670,6 +1670,78 @@ public static class SixPathTreeEngine
         }
 
         return allocated;
+    }
+
+    public static double? ResolveFixedRollChance(IndividualityDefinition ind, ImmutableWorldContent content)
+    {
+        if (ind.FixedRollChance is > 0.0)
+            return Math.Clamp(ind.FixedRollChance.Value, 0.0, 1.0);
+        if (content.IndividualityGradeRarities.TryGetValue(ind.Grade, out var rule) && rule.FixedChancePerCharacter is > 0.0)
+            return Math.Clamp(rule.FixedChancePerCharacter.Value, 0.0, 1.0);
+        return null;
+    }
+
+    public static double ResolveEffectiveRollWeight(IndividualityDefinition ind, ImmutableWorldContent content)
+    {
+        if (content.IndividualityGradeRarities.TryGetValue(ind.Grade, out var rule) && rule.DefaultRollWeight > 0.0)
+            return rule.DefaultRollWeight;
+        return Math.Max(0.0001, ind.RollWeight);
+    }
+
+    /// <summary>
+    /// Sorteia N individualidades distintas para um personagem respeitando estritamente a classificação de Grau:
+    /// - Individualidades com chance fixa (ex.: Arconte da Origem / Anomaly = 0,1% exato por personagem) fazem teste independente;
+    /// - Os demais slots são preenchidos sem reposição por sorteio ponderado pelo Grau (Grade4 > Grade3 > Grade2 > Grade1 > SemiSpecial > SpecialGrade).
+    /// </summary>
+    public static List<string> RollIndividualitiesForCharacter(
+        ImmutableWorldContent content,
+        int count,
+        DeterministicRng rng)
+    {
+        var ordered = content.Individualities.Values
+            .OrderBy(i => i.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var result = new List<string>(count);
+        var weightedPool = new List<(IndividualityDefinition Ind, double Weight)>(ordered.Count);
+
+        foreach (var ind in ordered)
+        {
+            var fixedChance = ResolveFixedRollChance(ind, content);
+            if (fixedChance.HasValue)
+            {
+                if (result.Count < count && rng.NextDouble01() < fixedChance.Value)
+                    result.Add(ind.Id);
+            }
+            else
+            {
+                weightedPool.Add((ind, ResolveEffectiveRollWeight(ind, content)));
+            }
+        }
+
+        while (result.Count < count && weightedPool.Count > 0)
+        {
+            var totalWeight = 0.0;
+            for (var j = 0; j < weightedPool.Count; j++)
+                totalWeight += weightedPool[j].Weight;
+
+            var roll = rng.NextDouble01() * totalWeight;
+            var acc = 0.0;
+            var pickedIdx = weightedPool.Count - 1;
+            for (var j = 0; j < weightedPool.Count; j++)
+            {
+                acc += weightedPool[j].Weight;
+                if (roll <= acc)
+                {
+                    pickedIdx = j;
+                    break;
+                }
+            }
+            result.Add(weightedPool[pickedIdx].Ind.Id);
+            weightedPool.RemoveAt(pickedIdx);
+        }
+
+        return result;
     }
 
     private static List<string> PickWeightedDistinct(
