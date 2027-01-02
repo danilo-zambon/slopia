@@ -79,17 +79,17 @@ public sealed class AnimeChoreographyAndHdVfxTests
         var playerSkills = payload.Skills.Where(s => s.Scope == SkillScope.Tree).ToList();
         var monsterSkills = payload.Skills.Where(s => s.Scope == SkillScope.Monster).ToList();
 
-        Assert.Equal(53, playerSkills.Count);
+        Assert.Equal(73, playerSkills.Count);
         Assert.Equal(6, monsterSkills.Count);
-        Assert.Equal(13, payload.Individualities!.Count);
-        Assert.Equal(13, payload.TreeVariants!.Count);
+        Assert.Equal(14, payload.Individualities!.Count);
+        Assert.Equal(14, payload.TreeVariants!.Count);
 
         var manifestPath = Path.Combine(DataDir, "sprites", "vfx", "vfx_manifest.json");
         Assert.True(File.Exists(manifestPath));
         var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
             File.ReadAllText(manifestPath),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        Assert.Equal(74, manifest.Assets.Count);
+        Assert.Equal(96, manifest.Assets.Count);
 
         foreach (var poraoVfx in new[]
                  {

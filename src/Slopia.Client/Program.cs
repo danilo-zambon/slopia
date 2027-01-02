@@ -98,6 +98,7 @@ public sealed class SlopiaRealtimeGame : Game
 
     private KeyboardState _prevKb;
     private MouseState _prevMouse;
+    private Rectangle[] _archonSixPathsRects = [];
 
     public SlopiaRealtimeGame()
     {
@@ -614,7 +615,23 @@ public sealed class SlopiaRealtimeGame : Game
         Keys[] numKeys = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8];
         Keys[] padKeys = [Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8];
         var explicitlyBoundKeys = new HashSet<Keys>(_hud.Hotbar.Where(h => h.BoundKey != Keys.None).Select(h => h.BoundKey));
-        if (!ctrlDown)
+        // Atalhos dedicados Alt+1..9 da Barra Seis Caminhos (Skill 3 do Arconte da Origem)
+        var altHeld = kb.IsKeyDown(Keys.LeftAlt) || kb.IsKeyDown(Keys.RightAlt);
+        var shiftHeld = kb.IsKeyDown(Keys.LeftShift) || kb.IsKeyDown(Keys.RightShift);
+        if (altHeld && _hud.ArchonState?.SelfHasSixPathsActive == true)
+        {
+            Keys[] altNums = [Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9];
+            for (var si = 0; si < altNums.Length; si++)
+            {
+                if (IsNewKeyPress(kb, altNums[si]))
+                {
+                    var act = ArchonVisualRenderer.SixPathsBarButtons[si].Action;
+                    _ = _net.SendAsync(new ArchonSubSkillIntentPacket(act, _hud.LockedTargetId));
+                }
+            }
+        }
+
+        if (!ctrlDown && !altHeld)
         {
             for (var i = 0; i < Math.Min(8, _hud.Hotbar.Count); i++)
             {
@@ -626,9 +643,16 @@ public sealed class SlopiaRealtimeGame : Game
                      (!explicitlyBoundKeys.Contains(padKeys[i]) && IsNewKeyPress(kb, padKeys[i])));
                 if ((primaryKey != Keys.None && IsNewKeyPress(kb, primaryKey)) || secondaryNumPressed)
                 {
-                    var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
-                    if (hotPkt is not null)
-                        _ = _net.SendAsync(hotPkt);
+                    if (shiftHeld && slot.Kind == 0 && string.Equals(slot.TargetId, "arconte_reversao", StringComparison.Ordinal))
+                    {
+                        _ = _net.SendAsync(new ArchonSubSkillIntentPacket(ArchonSubActionKind.TimeReversalWithSelfPosition, 0));
+                    }
+                    else
+                    {
+                        var hotPkt = _hud.TriggerHotbarSlot(i, preferCrosshairOnTileItems: false);
+                        if (hotPkt is not null)
+                            _ = _net.SendAsync(hotPkt);
+                    }
                 }
             }
         }
@@ -644,6 +668,20 @@ public sealed class SlopiaRealtimeGame : Game
         var viewRowsF = mapH / (float)TilePx;
         var self = _hud.Entities.GetValueOrDefault(_hud.SelfEntityId);
         var sideXForDrag = mapW;
+
+        // 4.00 Clique nos botões da Barra Condicional Seis Caminhos (Skill 3 do Arconte da Origem)
+        if (leftClick && _hud.ArchonState?.SelfHasSixPathsActive == true && _archonSixPathsRects.Length > 0)
+        {
+            for (var si = 0; si < Math.Min(_archonSixPathsRects.Length, ArchonVisualRenderer.SixPathsBarButtons.Length); si++)
+            {
+                if (_archonSixPathsRects[si].Contains(mouse.X, mouse.Y))
+                {
+                    var act = ArchonVisualRenderer.SixPathsBarButtons[si].Action;
+                    _ = _net.SendAsync(new ArchonSubSkillIntentPacket(act, _hud.LockedTargetId));
+                    return;
+                }
+            }
+        }
 
         // 4.0 AtualizaÃ§Ã£o de Arrastar e Soltar (InventÃ¡rio <-> ChÃ£o)
         if (_dragKind != DragSourceKind.None)
@@ -1726,6 +1764,8 @@ public sealed class SlopiaRealtimeGame : Game
         var animNowSec = _nowSec < _hud.HitstopUntilSec ? _hud.HitstopUntilSec - 0.09 : _nowSec;
         CinematicAnimeVfxRenderer.DrawDomainsUnderEntities(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
+        ArchonVisualRenderer.DrawUnderEntities(
+            sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
         PoraoPhysicsRenderer.DrawGroundCreepsAndReticles(
             sb, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
 
@@ -1797,7 +1837,10 @@ public sealed class SlopiaRealtimeGame : Game
                 var outfitTex = sprites.GetOutfitTexture(ent.OutfitId, ent.Facing, walkPhase);
                 var drawW = Math.Max(TilePx, (outfitTex.Width / 32) * TilePx);
                 var drawH = Math.Max(TilePx, (outfitTex.Height / 32) * TilePx);
-                sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), Color.White);
+                var entTint = (ent.EntityId == _hud.SelfEntityId && _hud.ArchonState?.SelfIsTrueInvisible == true)
+                    ? new Color(235, 242, 255) * 0.36f
+                    : Color.White;
+                sb.Draw(outfitTex, new Rectangle(sx + footW - drawW, sy + footH - drawH, drawW, drawH), entTint);
             }
 
             // Familiares Visuais do PorÃ£o (Incubus, Psy Fly, Twisted Pair, Orbitais e Seguidores) + Aura do Manto Sagrado!
@@ -2058,8 +2101,12 @@ public sealed class SlopiaRealtimeGame : Game
         sb.End();
         sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp);
 
-        // 5C. PÃ³s-Efeito de Tela (InversÃ£o de Cor FaÃ­sca Negra, Flash ElÃ©trico, Vinhetas de DomÃ­nio)
+        // 5C. PÃ³s-Efeito de Tela (InversÃ£o de Cor FaÃ­sca Negra, Flash ElÃ©trico, Vinhetas de DomÃ­nio) + Visuais do Arconte da Origem
+        ArchonVisualRenderer.DrawOverEntitiesAndWorld(
+            sb, font, sprites, _hud, self.LogicalPos.Z, camLeftPx, camTopPx, mapW, mapH, TilePx, animNowSec);
         CinematicAnimeVfxRenderer.DrawScreenPostFx(sb, sprites, _hud, mapW, mapH, _nowSec);
+        ArchonVisualRenderer.DrawScreenOverlaysAndSixPathsBar(
+            sb, font, sprites, _hud, mapW, mapH, _nowSec, Mouse.GetState(), out _archonSixPathsRects);
 
         // 6. NÃºmeros de Dano/Cura e BalÃµes de Fala Estilo Tibia
         foreach (var sp in _hud.Splats)
@@ -2571,7 +2618,7 @@ public sealed class SlopiaRealtimeGame : Game
         var activeAutoCount = AutoCombatModalController.CountEnabledAutomations(_hud.AutoCombatConfig);
         var autoCfgRect = GetAutoConfigBtnRect(sideX);
         TibiaUiTheme.DrawTibiaButton(sb, font, sprites, autoCfgRect,
-            activeAutoCount > 0 ? $"AUTOMATICO [O] ({activeAutoCount}/6)" : "AUTOMATICO [O]",
+            activeAutoCount > 0 ? $"AUTOMATICO [O] ({activeAutoCount}/7)" : "AUTOMATICO [O]",
             active: activeAutoCount > 0, hovered: autoCfgRect.Contains(curMouse.X, curMouse.Y),
             activeFill: new Color(42, 76, 48),
             textColor: activeAutoCount > 0 ? new Color(175, 250, 185) : TibiaUiTheme.TextGold);

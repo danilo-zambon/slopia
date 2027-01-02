@@ -42,7 +42,27 @@ public enum ChoreographyStepKind : byte
     TenShadowsBorrowAbility = 33,
     StationaryBladeStormZone = 34,
     RapidPalmBarrageWithKnockback = 35,
-    PoraoRerollRelicD6 = 36
+    PoraoRerollRelicD6 = 36,
+    ArchonInfiniteSourceToggle = 37,
+    ArchonSubmissionDecreeToggle = 38,
+    ArchonSixPathsHeritageToggle = 39,
+    ArchonGatesOfCreation = 40,
+    ArchonPrimordialMycelium = 41,
+    ArchonDomainAbsolutePantheon = 42,
+    ArchonHeavensJudgment = 43,
+    ArchonLegionOfReflections = 44,
+    ArchonInviolableExistenceToggle = 45,
+    ArchonCelestialDragonDiveToggle = 46,
+    ArchonRouletteOfDestiny = 47,
+    ArchonVeilOfNonexistenceToggle = 48,
+    ArchonSovereignWill = 49,
+    ArchonAbsoluteSentence = 50,
+    ArchonEventHorizon = 51,
+    ArchonEternalFlameToggle = 52,
+    ArchonAllPantheonsBlessing = 53,
+    ArchonTimeZero = 54,
+    ArchonTimeReversal = 55,
+    ArchonFinalJudgmentBigBang = 56
 }
 
 public sealed record ChoreographyStepSpec(

@@ -117,6 +117,9 @@ public sealed partial class AuthoritativeWorldLoop
     /// </summary>
     public bool IsActorFrozenByTimeStop(LiveActorState actor)
     {
+        if (IsActorFrozenByArchonTimeStop(actor))
+            return true;
+
         if (_timeStopBubbles.Count == 0 || actor.IsBoss)
             return false;
 
@@ -150,6 +153,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (observer.EntityId == subject.EntityId)
             return true;
 
+        // Skill 12 — Véu do Inexistente: invisibilidade REAL no servidor, imune a qualquer revelação/visão verdadeira/Party!
+        if (subject.ArchonTrueInvisibilityActive)
+            return false;
+
         if (subject.IsIsolatedInPocketOrCapsule)
             return false;
 
@@ -157,6 +164,10 @@ public sealed partial class AuthoritativeWorldLoop
         var sBody = _grid.GetEntity(subject.EntityId);
         if (oBody is null || sBody is null || !oBody.Position.IsSameFloor(sBody.Position))
             return false;
+
+        // Skill 3 — Percepção Absoluta (Senjutsu + Visão do Rinnegan): enxerga todos os invisíveis/camuflados (salvo Véu do Inexistente!)
+        if (observer.ArchonSixPathsActive)
+            return true;
 
         var dist = oBody.Position.ChebyshevDistance2D(sBody.Position);
 

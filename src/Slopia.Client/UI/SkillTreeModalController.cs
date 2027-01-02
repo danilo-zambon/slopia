@@ -1598,6 +1598,7 @@ public sealed class SkillTreeModalController
             font.DrawOutlined(sb, rangeTxt, leftRect.Right - rangeW - 16, leftRect.Y + 18, new Color(155, 195, 230), scale: 1);
         }
 
+        var isInfiniteArchon = hud.ArchonState?.SelfHasInfiniteStats == true;
         for (var v = 0; v < visibleCount; v++)
         {
             var i = _attrScrollRow + v;
@@ -1609,8 +1610,16 @@ public sealed class SkillTreeModalController
             var card = new Rectangle(leftRect.X + 14, ry, rowW, rowH - 6);
             DrawPanel(sb, sprites, card.X, card.Y, card.Width, card.Height, new Color(26, 30, 42), new Color(75, 86, 110));
 
-            font.DrawOutlined(sb, $"{item.Name}: {pts}", card.X + 14, card.Y + 7, item.Col, scale: 2);
-            font.DrawOutlined(sb, $"{curTxt}   |   Prox. ponto: {nxtTxt}", card.X + 14, card.Y + 32, new Color(205, 220, 238), scale: 1);
+            if (isInfiniteArchon)
+            {
+                font.DrawOutlined(sb, $"{item.Name}: INF (MAX)", card.X + 14, card.Y + 7, new Color(250, 204, 21), scale: 2);
+                font.DrawOutlined(sb, "Fonte Inesgotavel ATIVA: valor travado no cap maximo do jogo!", card.X + 14, card.Y + 32, new Color(254, 240, 138), scale: 1);
+            }
+            else
+            {
+                font.DrawOutlined(sb, $"{item.Name}: {pts}", card.X + 14, card.Y + 7, item.Col, scale: 2);
+                font.DrawOutlined(sb, $"{curTxt}   |   Prox. ponto: {nxtTxt}", card.X + 14, card.Y + 32, new Color(205, 220, 238), scale: 1);
+            }
 
             var btnY = card.Y + ((card.Height - 32) / 2);
             var btn5 = new Rectangle(card.Right - 60, btnY, 50, 32);

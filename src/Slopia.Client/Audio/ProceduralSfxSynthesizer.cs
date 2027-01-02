@@ -13,7 +13,19 @@ public enum ProceduralSfxArchetype : byte
     FlameWave = 4,
     DomainHum = 5,
     LevelUpFanfare = 6,
-    BossTelegraphAlarm = 7
+    BossTelegraphAlarm = 7,
+    GiantBell = 8,
+    GravityCrush = 9,
+    OrganicSpore = 10,
+    DragonRoar = 11,
+    RouletteTick = 12,
+    PuppetWhisper = 13,
+    ChainsSentence = 14,
+    BlackHoleRumble = 15,
+    CelestialChoir = 16,
+    TimeStopTick = 17,
+    TimeRewind = 18,
+    BigBangBoom = 19
 }
 
 public readonly record struct SpatialAudioMix(float Volume, float Pan, bool IsMuted);
@@ -56,6 +68,18 @@ public static class ProceduralSfxSynthesizer
             ProceduralSfxArchetype.DomainHum => 0.55,
             ProceduralSfxArchetype.LevelUpFanfare => 0.48,
             ProceduralSfxArchetype.BossTelegraphAlarm => 0.38,
+            ProceduralSfxArchetype.GiantBell => 0.72,
+            ProceduralSfxArchetype.GravityCrush => 0.55,
+            ProceduralSfxArchetype.OrganicSpore => 0.42,
+            ProceduralSfxArchetype.DragonRoar => 0.62,
+            ProceduralSfxArchetype.RouletteTick => 0.32,
+            ProceduralSfxArchetype.PuppetWhisper => 0.48,
+            ProceduralSfxArchetype.ChainsSentence => 0.52,
+            ProceduralSfxArchetype.BlackHoleRumble => 0.68,
+            ProceduralSfxArchetype.CelestialChoir => 0.75,
+            ProceduralSfxArchetype.TimeStopTick => 0.50,
+            ProceduralSfxArchetype.TimeRewind => 0.52,
+            ProceduralSfxArchetype.BigBangBoom => 0.90,
             _ => 0.15
         };
 
@@ -110,6 +134,44 @@ public static class ProceduralSfxSynthesizer
 
                 ProceduralSfxArchetype.BossTelegraphAlarm =>
                     Math.Sign(Math.Sin(2.0 * Math.PI * (progress < 0.5 ? 520.0 : 390.0) * t)) * 0.48 * (1.0 - progress * 0.35),
+
+                ProceduralSfxArchetype.GiantBell =>
+                    (Math.Sin(2.0 * Math.PI * 110.0 * t) * 0.55 + Math.Sin(2.0 * Math.PI * 220.5 * t) * 0.30 + Math.Sin(2.0 * Math.PI * 331.2 * t) * 0.15) * Math.Exp(-progress * 3.2),
+
+                ProceduralSfxArchetype.GravityCrush =>
+                    (Math.Sin(2.0 * Math.PI * (54.0 + 18.0 * (1.0 - progress)) * t) * 0.72 + noise * 0.28 * Math.Exp(-progress * 5.0)) * Math.Sin(Math.PI * Math.Pow(progress, 0.5)),
+
+                ProceduralSfxArchetype.OrganicSpore =>
+                    (noise * 0.55 * Math.Sin(40.0 * t) + Math.Sin(2.0 * Math.PI * (95.0 + 30.0 * Math.Sin(12.0 * t)) * t) * 0.45) * Math.Exp(-progress * 2.8),
+
+                ProceduralSfxArchetype.DragonRoar =>
+                    (Math.Sin(2.0 * Math.PI * (185.0 - 95.0 * progress) * t) * 0.58 + noise * 0.48) * Math.Sin(Math.PI * Math.Pow(progress, 0.6)),
+
+                ProceduralSfxArchetype.RouletteTick =>
+                    Math.Sin(2.0 * Math.PI * 1450.0 * t) * (Math.Sin(2.0 * Math.PI * (24.0 - 16.0 * progress) * t) > 0.7 ? 0.85 : 0.05) * (1.0 - progress * 0.3),
+
+                ProceduralSfxArchetype.PuppetWhisper =>
+                    (noise * 0.40 * Math.Sin(22.0 * t) + Math.Sin(2.0 * Math.PI * 290.0 * t) * 0.25 + Math.Sin(2.0 * Math.PI * 435.0 * t) * 0.25) * Math.Sin(Math.PI * progress),
+
+                ProceduralSfxArchetype.ChainsSentence =>
+                    (Math.Sin(2.0 * Math.PI * 980.0 * t) * 0.35 + Math.Sin(2.0 * Math.PI * 1470.0 * t) * 0.25 + Math.Sin(2.0 * Math.PI * 115.0 * t) * 0.45) * Math.Exp(-progress * 3.0),
+
+                ProceduralSfxArchetype.BlackHoleRumble =>
+                    (Math.Sin(2.0 * Math.PI * 44.0 * t) * 0.75 + Math.Sin(2.0 * Math.PI * 88.0 * t) * 0.25 + noise * 0.20) * Math.Sin(Math.PI * Math.Pow(progress, 0.55)),
+
+                ProceduralSfxArchetype.CelestialChoir =>
+                    (Math.Sin(2.0 * Math.PI * 261.63 * t) * 0.35 + Math.Sin(2.0 * Math.PI * 329.63 * t) * 0.30 + Math.Sin(2.0 * Math.PI * 392.0 * t) * 0.25 + Math.Sin(2.0 * Math.PI * 523.25 * t) * 0.20) * Math.Sin(Math.PI * progress),
+
+                ProceduralSfxArchetype.TimeStopTick =>
+                    (progress < 0.25 ? Math.Sin(2.0 * Math.PI * (640.0 - 480.0 * progress * 4.0) * t) * 0.75 : Math.Sin(2.0 * Math.PI * 180.0 * t) * Math.Exp(-((progress - 0.5) * (progress - 0.5)) * 90.0)),
+
+                ProceduralSfxArchetype.TimeRewind =>
+                    StepSweep(ref phaseA, ref phaseB, 240.0 + 780.0 * progress, 480.0 + 1120.0 * progress, 1.0 - progress),
+
+                ProceduralSfxArchetype.BigBangBoom =>
+                    progress < 0.22
+                        ? 0.0 // Silêncio absoluto antes do colapso!
+                        : (Math.Sin(2.0 * Math.PI * (75.0 - 38.0 * progress) * t) * 0.75 + noise * 0.55) * Math.Exp(-(progress - 0.22) * 3.0),
 
                 _ => Math.Sin(2.0 * Math.PI * 440.0 * t) * (1.0 - progress)
             };
@@ -193,6 +255,18 @@ public static class ProceduralSfxSynthesizer
         ProceduralSkillSfxKind.DomainHum or ProceduralSkillSfxKind.GravityPulse => ProceduralSfxArchetype.DomainHum,
         ProceduralSkillSfxKind.ChronoChime => ProceduralSfxArchetype.LevelUpFanfare,
         ProceduralSkillSfxKind.RunicBell => ProceduralSfxArchetype.BossTelegraphAlarm,
+        ProceduralSkillSfxKind.GiantBell => ProceduralSfxArchetype.GiantBell,
+        ProceduralSkillSfxKind.GravityCrush => ProceduralSfxArchetype.GravityCrush,
+        ProceduralSkillSfxKind.OrganicSpore => ProceduralSfxArchetype.OrganicSpore,
+        ProceduralSkillSfxKind.DragonRoar => ProceduralSfxArchetype.DragonRoar,
+        ProceduralSkillSfxKind.RouletteTick => ProceduralSfxArchetype.RouletteTick,
+        ProceduralSkillSfxKind.PuppetWhisper => ProceduralSfxArchetype.PuppetWhisper,
+        ProceduralSkillSfxKind.ChainsSentence => ProceduralSfxArchetype.ChainsSentence,
+        ProceduralSkillSfxKind.BlackHoleRumble => ProceduralSfxArchetype.BlackHoleRumble,
+        ProceduralSkillSfxKind.CelestialChoir => ProceduralSfxArchetype.CelestialChoir,
+        ProceduralSkillSfxKind.TimeStopTick => ProceduralSfxArchetype.TimeStopTick,
+        ProceduralSkillSfxKind.TimeRewind => ProceduralSfxArchetype.TimeRewind,
+        ProceduralSkillSfxKind.BigBangBoom => ProceduralSfxArchetype.BigBangBoom,
         _ => ProceduralSfxArchetype.AstralBeam
     };
 

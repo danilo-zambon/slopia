@@ -1,8 +1,8 @@
-﻿{
+{
     "version":  1,
-    "generatedAt":  "2027-01-01T19:15:10Z",
+    "generatedAt":  "2027-01-02T05:32:42Z",
     "nanoBananaCount":  34,
-    "hdSynthCount":  40,
+    "hdSynthCount":  62,
     "assets":  [
                    {
                        "assetId":  "vfx_infinity_dome",
@@ -817,6 +817,248 @@
                        "blendMode":  "Additive",
                        "keyMode":  "additive_black",
                        "source":  "HdAnime2DSynthesizer_AwaitingNanoBananaQuota"
+                   },
+                   {
+                       "assetId":  "vfx_archon_infinite_source",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_infinite_source.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_submission_decree",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_submission_decree.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_six_paths",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_six_paths.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_creation_portal",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_creation_portal.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_mycelium_spores",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_mycelium_spores.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_pantheon_domain",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_pantheon_domain.png",
+                       "frameWidth":  384,
+                       "frameHeight":  384,
+                       "frameCount":  1,
+                       "fps":  4,
+                       "blendMode":  "AlphaBlend",
+                       "keyMode":  "cosmic_backdrop",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_pantheon_mandala",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_pantheon_mandala.png",
+                       "frameWidth":  384,
+                       "frameHeight":  384,
+                       "frameCount":  1,
+                       "fps":  4,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_heavens_judgment",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_heavens_judgment.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_reflection_clone",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_reflection_clone.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_inviolable_film",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_inviolable_film.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_dragon_dive",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_dragon_dive.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_roulette_wheel",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_roulette_wheel.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_nonexistence_veil",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_nonexistence_veil.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_sovereign_will",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_sovereign_will.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_absolute_sentence",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_absolute_sentence.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_black_hole",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_black_hole.png",
+                       "frameWidth":  320,
+                       "frameHeight":  320,
+                       "frameCount":  1,
+                       "fps":  4,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_eternal_flame",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_eternal_flame.png",
+                       "frameWidth":  224,
+                       "frameHeight":  224,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_pantheon_blessing",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_pantheon_blessing.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_time_zero",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_time_zero.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_time_reversal",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_time_reversal.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_big_bang",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_big_bang.png",
+                       "frameWidth":  320,
+                       "frameHeight":  320,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
+                   },
+                   {
+                       "assetId":  "vfx_archon_chibaku_tensei",
+                       "relativePath":  "data/sprites/vfx/vfx_archon_chibaku_tensei.png",
+                       "frameWidth":  256,
+                       "frameHeight":  256,
+                       "frameCount":  4,
+                       "fps":  12,
+                       "blendMode":  "Additive",
+                       "keyMode":  "additive_black",
+                       "source":  "HdAnime2D_ArchonSynth"
                    }
                ]
 }

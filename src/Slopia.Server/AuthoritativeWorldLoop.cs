@@ -451,6 +451,7 @@ public sealed partial class AuthoritativeWorldLoop
                     SendViewportIfMovedFar(actor, freePos, force: true, outbox);
                     SyncObserverAoi(actor, outbox);
                     SendInventorySync(actor, outbox);
+                    TryAutoEquipBestItems(actor, _contentStore.Current, outbox);
                     EmitCharacterTreeSync(actor, _contentStore.Current, outbox);
                     OnHumanPlayerSpawnedInInfiniteWorldLocked(actor, freePos, outbox);
                     outbox.Add(new OutboundEnvelope(
@@ -676,7 +677,8 @@ public sealed partial class AuthoritativeWorldLoop
             switch (cmd.Intent)
             {
                 case MoveStepIntentPacket move:
-                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
+                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick ||
+                        actor.IsUnderSovereignWill || IsActorKneelingBySubmission(actor) || IsActorFrozenByArchonTimeStop(actor))
                         break;
                     actor.ManualMoveOverrideUntilTick = CurrentTick + 8;
                     var effectiveMoveDir = ResolveEffectiveInputDirection(actor, move.Direction);
@@ -700,7 +702,8 @@ public sealed partial class AuthoritativeWorldLoop
                     break;
 
                 case SetTargetIntentPacket target:
-                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick)
+                    if (CurrentTick < actor.BerserkLossOfControlUntilTick || CurrentTick < actor.PuppeteerUntilTick ||
+                        actor.IsUnderSovereignWill || IsActorKneelingBySubmission(actor) || IsActorFrozenByArchonTimeStop(actor))
                         break;
                     if (target.TargetEntityId != actor.EntityId &&
                         _actors.TryGetValue(target.TargetEntityId, out var lockedTarget) &&
@@ -835,7 +838,13 @@ public sealed partial class AuthoritativeWorldLoop
                     break;
 
                 case TeleportToWaystoneIntentPacket tpWs:
+                    if (actor.IsUnderSovereignWill || IsActorKneelingBySubmission(actor) || IsActorFrozenByArchonTimeStop(actor))
+                        break;
                     HandleTeleportToWaystoneIntentLocked(actor, tpWs, outbox);
+                    break;
+
+                case ArchonSubSkillIntentPacket archonSub:
+                    HandleArchonSubSkillIntent(actor, archonSub, content, outbox);
                     break;
 
                 case SayChatIntentPacket chat when !string.IsNullOrWhiteSpace(chat.Text):
@@ -868,6 +877,7 @@ public sealed partial class AuthoritativeWorldLoop
         StepPlayerChaseMovement(outbox);
         StepComposableRuntimeSystems(content, outbox);
         StepAnimeChoreographies(content, outbox);
+        StepArchonOriginSystems(content, outbox);
         StepPoraoRelicsAndFetuses(content, outbox);
         StepSyncPlayerActiveEffectsHud(content, outbox);
         StepTemporaryConstructsAndDomains(outbox);
@@ -917,7 +927,8 @@ public sealed partial class AuthoritativeWorldLoop
 
     private bool HandleMoveIntent(LiveActorState actor, GridDirection dir, List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor) || IsActorLockedByStationaryChannel(actor))
+        if (CurrentTick < actor.MovementLockedUntilTick || actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor) ||
+            IsActorLockedByStationaryChannel(actor) || IsActorKneelingBySubmission(actor))
             return false;
 
         var bodyBefore = _grid.GetEntity(actor.EntityId);
@@ -1751,7 +1762,7 @@ public sealed partial class AuthoritativeWorldLoop
         ImmutableWorldContent content,
         List<OutboundEnvelope> outbox)
     {
-        if (CurrentTick < actor.NextItemUseAllowedTick)
+        if (CurrentTick < actor.NextItemUseAllowedTick || actor.IsUnderSovereignWill || IsActorKneelingBySubmission(actor) || IsActorFrozenByArchonTimeStop(actor))
             return;
 
         var idx = actor.CarriedItems.FindIndex(i => i.Quantity > 0 && i.InstanceId == req.InstanceOrTemplateId);
@@ -2064,10 +2075,33 @@ public sealed partial class AuthoritativeWorldLoop
         List<OutboundEnvelope> outbox,
         bool bypassCastChannel = false)
     {
-        if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor))
+        if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
             return;
 
-        if (!content.Skills.TryGetValue(cast.SkillId, out var skill))
+        // Skills do Arconte da Origem: 0 custo, 0 cooldown, 0 canalização, instantâneas,
+        // jamais podem ser silenciadas, bloqueadas, anuladas ou roubadas e não quebram Véu do Inexistente!
+        if (CanArchonSkillIgnoreRestrictions(skill))
+        {
+            if (IsHumanPlayer(actor) && !IsSkillAllowedForHumanCast(actor, skill))
+            {
+                outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "Voce precisa desbloquear esta skill na Arvore de Skills [K].")));
+                return;
+            }
+            var archonBody = _grid.GetEntity(actor.EntityId);
+            if (archonBody is null)
+                return;
+            var archonTargetId = cast.TargetEntityId != 0 ? cast.TargetEntityId : actor.LockedTargetEntityId;
+            var archonPrimary = archonTargetId != 0 ? _actors.GetValueOrDefault(archonTargetId) : null;
+            if (skill.Choreography?.Steps is { Count: > 0 } archonSteps)
+            {
+                foreach (var st in archonSteps)
+                    TryExecuteArchonSkillStep(actor, archonBody, skill, cast, archonPrimary, st, content, outbox);
+            }
+            BroadcastActorAuraAndChannelState(actor, archonBody.Position, outbox);
+            return;
+        }
+
+        if (actor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(actor) || IsActorKneelingBySubmission(actor) || actor.HasAbsoluteSentence(CurrentTick))
             return;
 
         var isSelfCleanseSkill = skill.Choreography?.Steps?.Any(s => s.CleanseDebuffs) == true;
@@ -3234,6 +3268,28 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
+    public static bool IsEssentialExplorationItem(ItemTemplateDefinition tmpl) =>
+        tmpl.Id.EndsWith("_key", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tmpl.Id, "explorers_rope", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tmpl.Id, "sturdy_shovel", StringComparison.OrdinalIgnoreCase);
+
+    public static bool ShouldIgnoreItemByLootFilter(LiveActorState actor, ItemTemplateDefinition? tmpl)
+    {
+        var cfg = actor.AutoCombatConfig;
+        if (!cfg.LootRarityFilterEnabled || cfg.IgnoredLootRarityMask == 0 || tmpl is null)
+            return false;
+        if (IsEssentialExplorationItem(tmpl))
+            return false;
+        var bit = 1 << (int)tmpl.Rarity;
+        return (cfg.IgnoredLootRarityMask & bit) != 0;
+    }
+
+    public void RegisterWorldCorpse(WorldCorpseContainer corpse, List<OutboundEnvelope>? outbox = null)
+    {
+        lock (_worldGate)
+            SpawnWorldCorpse(corpse, outbox ?? []);
+    }
+
     public bool TryLootWorldCorpse(
         string corpseId,
         LiveActorState looter,
@@ -3241,10 +3297,26 @@ public sealed partial class AuthoritativeWorldLoop
         out int itemsLooted,
         List<OutboundEnvelope>? outbox = null,
         bool bypassDistanceCheck = false,
-        bool suppressCapFullNotice = false)
+        bool suppressCapFullNotice = false,
+        bool suppressFilterNotice = false)
+    {
+        return TryLootWorldCorpse(corpseId, looter, out goldLooted, out itemsLooted, out _, outbox, bypassDistanceCheck, suppressCapFullNotice, suppressFilterNotice);
+    }
+
+    public bool TryLootWorldCorpse(
+        string corpseId,
+        LiveActorState looter,
+        out int goldLooted,
+        out int itemsLooted,
+        out int itemsSkippedByFilter,
+        List<OutboundEnvelope>? outbox = null,
+        bool bypassDistanceCheck = false,
+        bool suppressCapFullNotice = false,
+        bool suppressFilterNotice = false)
     {
         goldLooted = 0;
         itemsLooted = 0;
+        itemsSkippedByFilter = 0;
 
         if (!_worldCorpses.TryGetValue(corpseId, out var corpse))
             return false;
@@ -3280,9 +3352,18 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         var unlootedDueToWeight = new List<OwnedItemStack>();
+        var skippedByFilter = new List<OwnedItemStack>();
         foreach (var stack in corpse.DroppedItems)
         {
-            var unitOz = content.Items.TryGetValue(stack.TemplateId, out var tmpl) ? Math.Max(1, tmpl.WeightOz) : 10;
+            content.Items.TryGetValue(stack.TemplateId, out var tmpl);
+            if (ShouldIgnoreItemByLootFilter(looter, tmpl))
+            {
+                skippedByFilter.Add(stack);
+                itemsSkippedByFilter++;
+                continue;
+            }
+
+            var unitOz = tmpl is not null ? Math.Max(1, tmpl.WeightOz) : 10;
             var maxAffordableQty = freeCapOz / unitOz;
 
             if (maxAffordableQty <= 0)
@@ -3327,18 +3408,26 @@ public sealed partial class AuthoritativeWorldLoop
         {
             if (unlootedDueToWeight.Count > 0 && !suppressCapFullNotice && outbox is not null && IsHumanPlayer(looter))
                 outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Capacidade (Cap) ou mochila insuficiente para carregar o saque.")));
+            else if (skippedByFilter.Count > 0 && !suppressFilterNotice && outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(0, $"Filtro de Loot: ignorou {skippedByFilter.Count} item(ns) de raridade bloqueada.")));
             return false;
         }
 
-        if (unlootedDueToWeight.Count == 0)
+        var remainingItems = unlootedDueToWeight.Count == 0 && skippedByFilter.Count == 0
+            ? null
+            : unlootedDueToWeight.Concat(skippedByFilter).ToList();
+
+        if (remainingItems is null)
         {
             RemoveWorldCorpse(corpseId, corpse.Position, outbox);
         }
         else
         {
-            _worldCorpses[corpseId] = corpse with { DroppedGold = 0, DroppedItems = unlootedDueToWeight };
-            if (!suppressCapFullNotice && outbox is not null && IsHumanPlayer(looter))
+            _worldCorpses[corpseId] = corpse with { DroppedGold = 0, DroppedItems = remainingItems };
+            if (unlootedDueToWeight.Count > 0 && !suppressCapFullNotice && outbox is not null && IsHumanPlayer(looter))
                 outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(1, "Parte do saque permaneceu no corpo por limite de peso (Cap) ou mochila.")));
+            if (skippedByFilter.Count > 0 && !suppressFilterNotice && outbox is not null && IsHumanPlayer(looter))
+                outbox.Add(new OutboundEnvelope(looter.EntityId, new SystemLogMessagePacket(0, $"Filtro de Loot: ignorou {skippedByFilter.Count} item(ns) de raridade bloqueada.")));
         }
 
         if (outbox is not null && IsHumanPlayer(looter))
@@ -3428,6 +3517,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         SpawnWorldGroundItem(groundItem, outbox);
         SendInventorySync(actor, outbox);
+        if (wasEquipped)
+            TryAutoEquipBestItems(actor, content, outbox);
     }
 
     private void HandlePickupGroundItemIntent(
@@ -3645,6 +3736,8 @@ public sealed partial class AuthoritativeWorldLoop
             actor.Gold += totalGold;
             SendInventorySync(actor, outbox);
             outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Vendeu {sellQty}x {content.Glossary.Resolve(tmpl.NameKey)} por {totalGold}g.")));
+            if (wasEquipped)
+                TryAutoEquipBestItems(actor, content, outbox);
         }
     }
 
@@ -3781,7 +3874,7 @@ public sealed partial class AuthoritativeWorldLoop
         {
             var attacker = _tickActorBuffer[idx];
             if (attacker.Hp <= 0 || attacker.IsNpc || attacker.IsTrainingDummy || !_actors.ContainsKey(attacker.EntityId) || CurrentTick < attacker.MovementLockedUntilTick ||
-                attacker.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(attacker) || CurrentTick < attacker.SkippedTimeActiveUntilTick ||
+                attacker.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(attacker) || IsActorKneelingBySubmission(attacker) || CurrentTick < attacker.SkippedTimeActiveUntilTick ||
                 attacker.LockedTargetEntityId == 0 || CurrentTick < attacker.NextAutoAttackTick)
                 continue;
 
@@ -3872,6 +3965,14 @@ public sealed partial class AuthoritativeWorldLoop
         if (target.Hp <= 0 || target.IsNpc)
             return;
 
+        // PRIORIDADE MÁXIMA ABSOLUTA: Skill 9 ("Existência Inviolável" + Retaliação x7) + Invocações Imortais + Caminho Preta!
+        if (TryHandleArchonInviolableDefense(attacker, target, rawDamage, element, isRetaliationPass: false, outbox))
+            return;
+
+        // Skill 3 — Senjutsu dos Seis Caminhos: todos os ataques do Arconte ignoram imunidades a dano!
+        if (attacker.ArchonSixPathsActive)
+            bypassShieldsOverride = true;
+
         if (TryHandleAnimeDefenseHooks(attacker, target, rawDamage, element, isDomainSureHit, allowAnimeReflect, outbox))
             return;
 
@@ -3905,9 +4006,11 @@ public sealed partial class AuthoritativeWorldLoop
         var effectiveAttacker = attacker.IsSummon && _actors.TryGetValue(attacker.OwnerEntityId, out var sumOwner) ? sumOwner : attacker;
         var effectiveDefender = target.IsSummon && _actors.TryGetValue(target.OwnerEntityId, out var defOwner) ? defOwner : target;
 
-        // Regra de facção: inimigos do mapa NÃO podem se atacar, salvo sob confusão/perda de controle!
+        // Regra de facção: inimigos do mapa NÃO podem se atacar, salvo sob confusão/perda de controle/Vontade Soberana/Micélio!
         if (effectiveAttacker.IsMonster && effectiveDefender.IsMonster &&
-            !IsActorUnderConfusionEffect(attacker) && effectiveAttacker.EntityId != effectiveDefender.EntityId)
+            !IsActorUnderConfusionEffect(attacker) && !attacker.IsUnderSovereignWill &&
+            !attacker.IsMyceliumInfected && !target.IsMyceliumInfected &&
+            effectiveAttacker.EntityId != effectiveDefender.EntityId)
         {
             return;
         }
@@ -4022,6 +4125,13 @@ public sealed partial class AuthoritativeWorldLoop
             isCrit = true;
         var finalDmg = Math.Max(1, (int)Math.Round(rawDamage * mult * defenseMitigationMult));
 
+        // Skill 18 — Tempo Zero: dano em alvos congelados acumula e explode tudo de uma vez ao retomar o tempo!
+        if (IsActorFrozenByArchonTimeStop(target))
+        {
+            AccumulateTimeStopDamage(attacker, target, finalDmg);
+            return;
+        }
+
         // Armadura de Energia (P03/M022) absorve antes do Escudo comum e da Vida
         if (!bypassArmorAndShield && !bypassShieldsOverride && target.EnergyArmorHp > 0 && CurrentTick < target.EnergyArmorUntilTick)
         {
@@ -4122,6 +4232,21 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void HandleActorDeath(LiveActorState killer, LiveActorState victim, List<OutboundEnvelope> outbox)
     {
+        var archonDeathPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
+        OnAbsoluteSentenceVictimDied(victim, archonDeathPos, outbox);
+        OnMyceliumInfectedActorDied(victim, archonDeathPos);
+        if (IsHumanPlayer(victim))
+        {
+            _archonRecentDeadAllies.Add(new ArchonDeadAllyRecord(
+                victim.EntityId,
+                CurrentTick,
+                archonDeathPos,
+                Math.Max(1, victim.MaxHp),
+                victim.MaxPrimaryResource));
+        }
+        victim.EternalFlameOwnerEntityId = 0;
+        victim.SovereignWillControllerEntityId = 0;
+        victim.SovereignWillAssignedTargetId = 0;
         if (killer.IsSummon && killer.ActiveAutonomousArchetype == AutonomousEntityArchetype.CorpseExtractedArmy &&
             _actors.TryGetValue(killer.OwnerEntityId, out var monarchOwner) && killer.SummonArchetypeTag is not null)
         {
@@ -4267,23 +4392,25 @@ public sealed partial class AuthoritativeWorldLoop
                     if (xpOwner is not null && IsHumanPlayer(xpOwner))
                     {
                         var autoLooted = false;
+                        var autoSkipped = 0;
                         if (xpOwner.Hp > 0 && xpOwner.AutoCombatConfig.AutoLootEnabled)
                         {
                             var suppressNotice = CurrentTick < xpOwner.LastAutoLootFullNoticeTick;
-                            autoLooted = TryLootWorldCorpse(mCorpseId, xpOwner, out var autoGold, out var autoItems, outbox, bypassDistanceCheck: true, suppressCapFullNotice: suppressNotice);
+                            autoLooted = TryLootWorldCorpse(mCorpseId, xpOwner, out var autoGold, out var autoItems, out autoSkipped, outbox, bypassDistanceCheck: true, suppressCapFullNotice: suppressNotice);
                             if (autoLooted)
                             {
+                                var skipSuffix = autoSkipped > 0 ? $" ({autoSkipped} ignorado(s))" : string.Empty;
                                 outbox.Add(new OutboundEnvelope(
                                     xpOwner.EntityId,
-                                    new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns).")));
+                                    new SystemLogMessagePacket(0, $"Auto-Loot: +{autoGold} ouro, {autoItems} item(ns){skipSuffix}.")));
                             }
-                            else if (_worldCorpses.ContainsKey(mCorpseId))
+                            else if (autoSkipped == 0 && _worldCorpses.ContainsKey(mCorpseId))
                             {
                                 xpOwner.LastAutoLootFullNoticeTick = CurrentTick + 100;
                             }
                         }
 
-                        if (!autoLooted)
+                        if (!autoLooted && autoSkipped == 0)
                         {
                             outbox.Add(new OutboundEnvelope(
                                 xpOwner.EntityId,
@@ -4406,6 +4533,7 @@ public sealed partial class AuthoritativeWorldLoop
         victim.ForbidSelfHealFromVowUntilTick = 0;
         RecalculateEquipmentBonuses(victim, contentOnDeath);
         ApplyAggregatedVocationAndTreeStats(victim, contentOnDeath);
+        TryAutoEquipBestItems(victim, contentOnDeath, outbox);
 
         if (!dropResult.AmuletConsumedAndProtectedAll && (dropResult.DroppedGold > 0 || dropResult.DroppedItems.Count > 0))
         {
@@ -4551,7 +4679,7 @@ public sealed partial class AuthoritativeWorldLoop
         for (var idx = 0; idx < _tickActorBuffer.Count; idx++)
         {
             var actor = _tickActorBuffer[idx];
-            if (actor.Hp <= 0 || ((actor.EntityId + CurrentTick) % SimClock.TickRateHz) != 0 || !_actors.ContainsKey(actor.EntityId))
+            if (actor.Hp <= 0 || IsActorFrozenByArchonTimeStop(actor) || ((actor.EntityId + CurrentTick) % SimClock.TickRateHz) != 0 || !_actors.ContainsKey(actor.EntityId))
                 continue;
 
             if (actor.IsMonster)
@@ -4605,7 +4733,8 @@ public sealed partial class AuthoritativeWorldLoop
             var aiActor = _tickActorBuffer[idx];
             if ((!aiActor.IsMonster && !aiActor.IsSummon) || aiActor.IsTrainingDummy || aiActor.IsNpc || aiActor.Hp <= 0 || !_actors.ContainsKey(aiActor.EntityId))
                 continue;
-            if (CurrentTick < aiActor.MovementLockedUntilTick || aiActor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(aiActor))
+            if (CurrentTick < aiActor.MovementLockedUntilTick || aiActor.IsIsolatedInPocketOrCapsule || IsActorFrozenByTimeStop(aiActor) ||
+                IsActorKneelingBySubmission(aiActor) || aiActor.IsMyceliumInfected || aiActor.IsUnderSovereignWill)
                 continue;
 
             var mBody = _grid.GetEntity(aiActor.EntityId);
@@ -5351,17 +5480,33 @@ public sealed partial class AuthoritativeWorldLoop
 
     private void BroadcastToAoiPlayers(TileCoord origin, IWirePacket packet, List<OutboundEnvelope> outbox, ulong excludeEntityId = 0)
     {
+        var subjectId = packet switch
+        {
+            EntityStepPacket step => step.EntityId,
+            EntitySpawnPacket sp => sp.EntityId,
+            SpeechBubblePacket sb => sb.SpeakerEntityId,
+            ActorAuraAndChannelSyncPacket au => au.EntityId,
+            _ => 0UL
+        };
+        var subject = subjectId != 0 ? _actors.GetValueOrDefault(subjectId) : null;
+
         foreach (var observerId in _aoi.QueryViewport(origin, halfWidthSqm: AoiHalfWidthSqm, halfHeightSqm: AoiHalfHeightSqm))
         {
             if (observerId != excludeEntityId && _actors.TryGetValue(observerId, out var obs) && IsHumanPlayer(obs))
+            {
+                if (subject is not null && subject.EntityId != obs.EntityId && !CanObserverPerceiveActor(obs, subject))
+                    continue;
                 outbox.Add(new OutboundEnvelope(observerId, packet));
+            }
         }
     }
 
     private bool IsActorUnderConfusionEffect(LiveActorState actor) =>
         CurrentTick < actor.BerserkLossOfControlUntilTick ||
         CurrentTick < actor.PuppeteerUntilTick ||
-        CurrentTick < actor.InvertControlsUntilTick;
+        CurrentTick < actor.InvertControlsUntilTick ||
+        actor.IsUnderSovereignWill ||
+        actor.IsMyceliumInfected;
 
     private bool CanActorOffensivelyTarget(LiveActorState attacker, LiveActorState target)
     {

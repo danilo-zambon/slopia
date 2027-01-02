@@ -548,7 +548,19 @@ public enum ProceduralSkillSfxKind : byte
     CrystalShatter = 8,
     ChronoChime = 9,
     BloodSlash = 10,
-    RunicBell = 11
+    RunicBell = 11,
+    GiantBell = 12,
+    GravityCrush = 13,
+    OrganicSpore = 14,
+    DragonRoar = 15,
+    RouletteTick = 16,
+    PuppetWhisper = 17,
+    ChainsSentence = 18,
+    BlackHoleRumble = 19,
+    CelestialChoir = 20,
+    TimeStopTick = 21,
+    TimeRewind = 22,
+    BigBangBoom = 23
 }
 
 /// <summary>
@@ -599,7 +611,13 @@ public enum ScreenFlashMode : byte
     CosmicVoidVignette = 2,
     CrimsonDomainTint = 3,
     GoldenImpactFlash = 4,
-    ElectricWhiteFlash = 5
+    ElectricWhiteFlash = 5,
+    ArchonWhiteWave = 6,
+    ArchonGravityVignette = 7,
+    ArchonApocalypseSky = 8,
+    ArchonTimeStopMono = 9,
+    ArchonRewindSepia = 10,
+    ArchonBigBangCollapse = 11
 }
 
 /// <summary>

@@ -140,8 +140,8 @@ public static partial class ContentSchemaValidator
             if (needsMask && (string.IsNullOrWhiteSpace(sk.TileMaskId) || !maskIds.Contains(sk.TileMaskId)))
                 errors.Add(new("skills", sk.Id, $"Modo {sk.Targeting} exige TileMaskId válido."));
 
-            if (sk.CooldownMs < 100)
-                errors.Add(new("skills", sk.Id, "CooldownMs deve ser >= 100ms."));
+            if (sk.CooldownMs < 0 || (!sk.IsUnrestrictedZeroCooldown && sk.CooldownMs < 100))
+                errors.Add(new("skills", sk.Id, "CooldownMs deve ser >= 100ms (ou 0 em skills IsUnrestrictedZeroCooldown)."));
             if (sk.CastTimeMs < 0 || sk.ImpactDelayMs is < 0 or > 10000 || sk.ResourceCost < 0 || sk.HpPercentCost is < 0 or >= 1.0)
                 errors.Add(new("skills", sk.Id, "Custos, CastTimeMs ou ImpactDelayMs fora dos limites físicos."));
             if (sk.RangeSqm < 0 || sk.RangeSqm > maxRangeLimit)
@@ -715,8 +715,14 @@ public static partial class ContentSchemaValidator
                             $"Variante possui {localNodeMap.Count - visited.Count} nó(s) inalcançáveis a partir da raiz."));
                 }
 
-                // Validar 6 a 10 pontes além dos 75 nós
-                if (variant.Bridges.Count < rules.MinBridgesPerVariant || variant.Bridges.Count > rules.MaxBridgesPerVariant)
+                // Validar 6 a 10 pontes além dos 75 nós (ou 0 pontes quando IsPureSkillsOnlyTree = true)
+                if (variant.IsPureSkillsOnlyTree)
+                {
+                    if (variant.Nodes.Any(n => string.IsNullOrWhiteSpace(n.GrantedSkillId)))
+                        errors.Add(new("tree_variants", variant.VariantId,
+                            "Variante IsPureSkillsOnlyTree deve conter apenas nós das próprias skills (sem nós de melhoria/passiva extra)."));
+                }
+                else if (variant.Bridges.Count < rules.MinBridgesPerVariant || variant.Bridges.Count > rules.MaxBridgesPerVariant)
                     errors.Add(new("tree_variants", variant.VariantId,
                         $"Variante possui {variant.Bridges.Count} pontes; esperado entre {rules.MinBridgesPerVariant} e {rules.MaxBridgesPerVariant}."));
 

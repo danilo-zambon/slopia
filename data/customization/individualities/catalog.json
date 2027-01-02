@@ -1,4 +1,4 @@
-﻿[
+[
     {
         "id":  "ind_infinito_espacial",
         "nameKey":  "ind.infinito_espacial.name",
@@ -127,6 +127,18 @@
         "rollWeight":  1,
         "variantIds":  [
                            "var_porao_lagrimas_v1"
+                       ]
+    },
+    {
+        "id":  "ind_arconte_origem",
+        "nameKey":  "ind.arconte_origem.name",
+        "fantasySummaryKey":  "ind.arconte_origem.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "rollWeight":  1,
+        "priorityTier":  1,
+        "variantIds":  [
+                           "var_arconte_origem_v1"
                        ]
     }
 ]

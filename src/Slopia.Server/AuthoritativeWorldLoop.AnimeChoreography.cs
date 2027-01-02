@@ -2604,28 +2604,41 @@ public sealed partial class AuthoritativeWorldLoop
         if (CurrentTick < actor.GodspeedUntilTick && !auras.Contains("vfx_godspeed_aura"))
             auras.Add("vfx_godspeed_aura");
 
-        var activeToggles = actor.ActiveSustainedToggles.Count > 0
-            ? actor.ActiveSustainedToggles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()
-            : null;
+        var activeTogglesList = actor.ActiveSustainedToggles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        if (actor.ArchonInfiniteStatsActive) activeTogglesList.Add("arconte_fonte_inesgotavel");
+        if (actor.ArchonSubmissionAuraActive) activeTogglesList.Add("arconte_decreto_submissao");
+        if (actor.ArchonSixPathsActive) activeTogglesList.Add("arconte_heranca_seis_caminhos");
+        if (actor.ArchonInviolableActive) activeTogglesList.Add("arconte_existencia_inviolavel");
+        if (actor.ArchonDragonDiveActive) activeTogglesList.Add("arconte_chuva_dragoes");
+        if (actor.ArchonTrueInvisibilityActive) activeTogglesList.Add("arconte_veu_inexistente");
+        if (actor.ArchonEternalFlameAuraActive) activeTogglesList.Add("arconte_chama_eterna");
+        var activeToggles = activeTogglesList.Count > 0 ? activeTogglesList : null;
 
         var ch = actor.ActiveChannel;
         var prog = 0f;
         if (ch is not null && ch.CompletesAtTick > ch.StartedTick)
             prog = Math.Clamp((float)(CurrentTick - ch.StartedTick) / (ch.CompletesAtTick - ch.StartedTick), 0f, 1f);
 
-        BroadcastToAoiPlayers(
-            pos,
-            new ActorAuraAndChannelSyncPacket(
-                actor.EntityId,
-                ch?.Skill.Id,
-                prog,
-                ch?.ChannelVfxAssetId,
-                auras,
-                HasAfterimageTrail: CurrentTick < actor.GodspeedUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsAfterimageTrail),
-                HasInfinityBarrier: CurrentTick < actor.InfinityBarrierUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsInfinityBarrier),
-                InZoneState: CurrentTick < actor.AnimeZoneUntilTick || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsZoneState),
-                ActiveToggleSkillIds: activeToggles),
-            outbox);
+        var auraPkt = new ActorAuraAndChannelSyncPacket(
+            actor.EntityId,
+            ch?.Skill.Id,
+            prog,
+            ch?.ChannelVfxAssetId,
+            auras,
+            HasAfterimageTrail: CurrentTick < actor.GodspeedUntilTick || actor.ArchonInfiniteStatsActive || actor.ArchonSixPathsActive || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsAfterimageTrail),
+            HasInfinityBarrier: CurrentTick < actor.InfinityBarrierUntilTick || actor.ArchonInviolableActive || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsInfinityBarrier),
+            InZoneState: CurrentTick < actor.AnimeZoneUntilTick || actor.ArchonInfiniteStatsActive || actor.ActiveSustainedToggles.Values.Any(t => t.GrantsZoneState),
+            ActiveToggleSkillIds: activeToggles);
+
+        // Skill 12 — Véu do Inexistente: nunca vaza pacote de aura/estado para outros clientes!
+        if (actor.ArchonTrueInvisibilityActive)
+        {
+            if (IsHumanPlayer(actor))
+                outbox.Add(new OutboundEnvelope(actor.EntityId, auraPkt));
+            return;
+        }
+
+        BroadcastToAoiPlayers(pos, auraPkt, outbox);
     }
 
     private void BroadcastActiveDomainsSnapshot(TileCoord refPos, List<OutboundEnvelope> outbox)

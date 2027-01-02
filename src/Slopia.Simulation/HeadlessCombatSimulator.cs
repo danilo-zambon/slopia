@@ -306,7 +306,7 @@ public static class HeadlessCombatSimulator
             if (measurableImpact <= 0)
                 return new(skill.Id, DefaultHorizonTicks, casts, totalDmg, totalHealShield, totalDisplaced, totalConstructs, lockRatio, false, "Skill executou sem produzir nenhum efeito mensurável.");
 
-            if (lockRatio > MaxAllowedTargetLockRatio)
+            if (!skill.IsUnrestrictedZeroCooldown && lockRatio > MaxAllowedTargetLockRatio)
                 return new(skill.Id, DefaultHorizonTicks, casts, totalDmg, totalHealShield, totalDisplaced, totalConstructs, lockRatio, false, $"Stun-lock degenerado detectado no simulador ({lockRatio:P1} > {MaxAllowedTargetLockRatio:P0}).");
 
             return new(skill.Id, DefaultHorizonTicks, casts, totalDmg, totalHealShield, totalDisplaced, totalConstructs, lockRatio, true, null);

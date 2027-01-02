@@ -95,7 +95,7 @@ public static class PowerIndexCalculator
             : 1.0;
 
         var violations = new List<string>();
-        if (skill.Scope != SkillScope.Monster)
+        if (skill.Scope != SkillScope.Monster && !skill.IsUnrestrictedZeroCooldown)
         {
             if (effectiveIndex < band.MinPowerIndex)
             {

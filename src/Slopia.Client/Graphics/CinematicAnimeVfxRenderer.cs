@@ -322,6 +322,24 @@ public static class CinematicAnimeVfxRenderer
             case ScreenFlashMode.ElectricWhiteFlash:
                 sb.Draw(sprites.WhitePixel, vpRect, new Color(210, 240, 255) * (0.48f * frac));
                 break;
+            case ScreenFlashMode.ArchonWhiteWave:
+                sb.Draw(sprites.WhitePixel, vpRect, Color.White * (0.55f * frac));
+                break;
+            case ScreenFlashMode.ArchonGravityVignette:
+                sb.Draw(sprites.WhitePixel, vpRect, new Color(40, 24, 6) * (0.42f * frac));
+                break;
+            case ScreenFlashMode.ArchonApocalypseSky:
+                sb.Draw(sprites.WhitePixel, vpRect, new Color(165, 32, 48) * (0.36f * frac));
+                break;
+            case ScreenFlashMode.ArchonTimeStopMono:
+                sb.Draw(sprites.WhitePixel, vpRect, new Color(180, 220, 255) * (0.45f * frac));
+                break;
+            case ScreenFlashMode.ArchonRewindSepia:
+                sb.Draw(sprites.WhitePixel, vpRect, new Color(180, 128, 60) * (0.38f * frac));
+                break;
+            case ScreenFlashMode.ArchonBigBangCollapse:
+                sb.Draw(sprites.WhitePixel, vpRect, (frac > 0.65f ? Color.Black : Color.White) * (0.72f * frac));
+                break;
         }
     }
 

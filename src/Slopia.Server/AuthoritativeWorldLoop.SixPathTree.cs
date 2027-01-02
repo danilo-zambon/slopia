@@ -44,6 +44,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         ApplyAggregatedVocationAndTreeStats(actor, content);
+        if (HasArchonIdentity(actor))
+            _archonSystemEverActivated = true;
         return true;
     }
 
@@ -133,6 +135,39 @@ public sealed partial class AuthoritativeWorldLoop
         actor.BaseMagicDefense = stats.Defense + bonuses.MagicResistRawBonus + actor.EquippedBonusDefense + uzuMagicDef;
         actor.EnergyBehavior = stats.EnergyBehavior;
         actor.EnergyGainOnHit = stats.EnergyGainOnHit;
+
+        // Skill 1 — Fonte Inesgotável: trava todos os 24 atributos no cap máximo permitido pelo jogo!
+        if (actor.ArchonInfiniteStatsActive)
+        {
+            actor.MaxHp = ArchonCapMaxHp;
+            actor.Hp = ArchonCapMaxHp;
+            actor.MaxPrimaryResource = ArchonCapMaxResource;
+            actor.PrimaryResource = ArchonCapMaxResource;
+            actor.BaseAttackPower = ArchonCapAttackPower;
+            actor.BaseDefense = ArchonCapDefense;
+            actor.BaseMagicDefense = ArchonCapDefense;
+            actor.Might = ArchonCapMightAgi;
+            actor.Agility = ArchonCapMightAgi;
+            actor.AttributeDamageMultiplierBonus = 10.0;
+            actor.AttributeCooldownReductionRatio = 0.75;
+            actor.AttributeCritChanceBonus = 0.85;
+            actor.AttributeCritDamageBonus = 5.0;
+            actor.AttributeEnergyRegenBonus = ArchonCapRegenPerSec;
+            actor.AttributeHpRegenBonus = ArchonCapRegenPerSec;
+            actor.AttributeAttackSpeedBonus = 3.0;
+            actor.AttributeMoveSpeedBonus = 1.80;
+            actor.AttributeLifestealRatio = 0.45;
+            actor.AttributeTenacityRatio = 0.70;
+            actor.AttributeDefensePenetrationRatio = 0.70;
+            actor.AttributeSummonPowerBonus = 5.0;
+            actor.AttributeEvasionChance = 0.55;
+            actor.AttributeStatusDurationBonus = 1.50;
+            actor.AttributeStatusPotencyBonus = 1.50;
+            actor.AttributeSummonDurationBonus = 2.00;
+            actor.AttributeAreaSizeBonus = 1.25;
+            actor.AttributeSkillResetChance = 0.38;
+            actor.AttributeLuckBonus = 0.65;
+        }
 
         actor.TreeDamageMultiplierBonus = stats.TotalDamageMultiplierBonus;
         actor.TreeCooldownReductionMs = stats.TotalCooldownReductionMs;
@@ -274,25 +309,30 @@ public sealed partial class AuthoritativeWorldLoop
 
     private double GetEffectiveAttackSpeedBonus(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 3.50;
         var bonus = Math.Max(0.0, actor.AttributeAttackSpeedBonus);
         if (HasKanmuruActive(actor)) bonus += 0.85;
         if (HasGonAdultFormActive(actor)) bonus += 0.70;
         if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.25;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 1.50;
         return Math.Min(3.50, bonus);
     }
 
     private double GetEffectiveLuckBonus(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 0.65;
         var bonus = Math.Max(0.0, actor.AttributeLuckBonus);
         if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.15;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.35;
         return Math.Clamp(bonus, 0.0, 0.65);
     }
 
     private double GetEffectiveAreaSizeBonus(LiveActorState actor) =>
-        Math.Clamp(actor.AttributeAreaSizeBonus, 0.0, 1.25);
+        actor.ArchonInfiniteStatsActive ? 1.25 : Math.Clamp(actor.AttributeAreaSizeBonus + (CurrentTick < actor.ArchonPantheonBlessingUntilTick ? 0.50 : 0.0), 0.0, 1.25);
 
     private double GetEffectiveSkillResetChance(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 0.42;
         var baseReset = Math.Max(0.0, actor.AttributeSkillResetChance);
         if (CurrentTick < actor.AnimeZoneUntilTick) baseReset += 0.15;
         var luck = GetEffectiveLuckBonus(actor);
@@ -360,9 +400,11 @@ public sealed partial class AuthoritativeWorldLoop
 
     private double GetEffectiveEvasionChance(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 0.65;
         var bonus = Math.Max(0.0, actor.AttributeEvasionChance);
         if (HasKanmuruActive(actor)) bonus += 0.20;
         if (CurrentTick < actor.TrueStealthUntilTick) bonus += 0.20;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.30;
         var luck = GetEffectiveLuckBonus(actor);
         if (luck > 0.0)
             bonus = (bonus * (1.0 + (luck * 0.20))) + (luck * 0.10);
@@ -371,8 +413,10 @@ public sealed partial class AuthoritativeWorldLoop
 
     private double GetEffectiveCritChance(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 1.0;
         var bonus = 0.10 + actor.AttributeCritChanceBonus + actor.TreeEffects.CritChanceBonus;
         if (CurrentTick < actor.AnimeZoneUntilTick) bonus += 0.20;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.50;
         var luck = GetEffectiveLuckBonus(actor);
         if (luck > 0.0)
             bonus = (bonus * (1.0 + (luck * 0.25))) + (luck * 0.12);
@@ -381,41 +425,51 @@ public sealed partial class AuthoritativeWorldLoop
 
     private double GetEffectiveCritDamageBonus(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 5.0;
         var bonus = Math.Max(0.0, actor.AttributeCritDamageBonus);
         if (HasGonAdultFormActive(actor)) bonus += 0.40;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 1.50;
         return bonus;
     }
 
     private double GetEffectiveDefensePenetration(LiveActorState actor, double skillBonusPen = 0.0)
     {
+        if (actor.ArchonInfiniteStatsActive) return 1.0;
         var bonus = Math.Max(0.0, actor.AttributeDefensePenetrationRatio) + Math.Max(0.0, skillBonusPen);
         if (HasGonAdultFormActive(actor)) bonus += 0.35;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.50;
         return Math.Clamp(bonus, 0.0, 0.85);
     }
 
     private double GetEffectiveStatusDurationBonus(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 1.85;
         var bonus = Math.Max(0.0, actor.AttributeStatusDurationBonus);
         if (HasEmperorTimeActive(actor)) bonus += 0.35;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.80;
         return Math.Min(1.85, bonus);
     }
 
     private double GetEffectiveStatusPotencyBonus(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive) return 1.85;
         var bonus = Math.Max(0.0, actor.AttributeStatusPotencyBonus);
         if (HasEmperorTimeActive(actor)) bonus += 0.35;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.80;
         return Math.Min(1.85, bonus);
     }
 
     private double GetEffectiveTenacityRatio(LiveActorState actor)
     {
+        if (actor.ArchonInfiniteStatsActive || actor.ArchonInviolableActive) return 1.0;
         var bonus = Math.Max(0.0, actor.AttributeTenacityRatio);
         if (HasEmperorTimeActive(actor)) bonus += 0.25;
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick) bonus += 0.50;
         return Math.Clamp(bonus, 0.0, 0.75);
     }
 
     private double GetEffectiveDefenseMultiplier(LiveActorState actor) =>
-        HasEmperorTimeActive(actor) ? 1.25 : 1.0;
+        actor.ArchonInfiniteStatsActive ? 5.0 : (CurrentTick < actor.ArchonPantheonBlessingUntilTick ? 2.5 : (HasEmperorTimeActive(actor) ? 1.25 : 1.0));
 
     private ushort ComputeEffectiveAutoAttackIntervalTicks(LiveActorState actor)
     {
@@ -668,7 +722,9 @@ public sealed partial class AuthoritativeWorldLoop
             (byte)Math.Clamp((int)cfg.MpPotionThresholdPercent, 10, 99),
             cfg.AutoLootEnabled,
             cfg.AutoEquipBestItemsEnabled,
-            cfg.AutoTargetNextEnemyEnabled);
+            cfg.AutoTargetNextEnemyEnabled,
+            cfg.LootRarityFilterEnabled,
+            (byte)(cfg.IgnoredLootRarityMask & 0x1F));
 
         if (actor.AutoCombatConfig.AutoCombatEnabled || actor.AutoCombatConfig.AutoHpPotionEnabled || actor.AutoCombatConfig.AutoMpPotionEnabled ||
             actor.AutoCombatConfig.AutoLootEnabled || actor.AutoCombatConfig.AutoEquipBestItemsEnabled || actor.AutoCombatConfig.AutoTargetNextEnemyEnabled)
@@ -795,7 +851,7 @@ public sealed partial class AuthoritativeWorldLoop
                     foreach (var cid in nearbyCorpseIds)
                     {
                         var suppressNotice = CurrentTick < actor.LastAutoLootFullNoticeTick;
-                        if (TryLootWorldCorpse(cid, actor, out var autoGold, out var autoItems, outbox, bypassDistanceCheck: false, suppressCapFullNotice: suppressNotice))
+                        if (TryLootWorldCorpse(cid, actor, out var autoGold, out var autoItems, outbox, bypassDistanceCheck: false, suppressCapFullNotice: suppressNotice, suppressFilterNotice: true))
                         {
                             outbox.Add(new OutboundEnvelope(
                                 actor.EntityId,
@@ -807,6 +863,12 @@ public sealed partial class AuthoritativeWorldLoop
                         }
                     }
                 }
+            }
+
+            // 2C. Auto-Equip contínuo: reconcilia automaticamente qualquer equipamento melhor na mochila enquanto a opção estiver ligada
+            if (cfg.AutoEquipBestItemsEnabled && (CurrentTick % 4 == 0))
+            {
+                TryAutoEquipBestItems(actor, content, outbox);
             }
 
             // 3. Combate Automático Inteligente com Fila Prioritária de Skills

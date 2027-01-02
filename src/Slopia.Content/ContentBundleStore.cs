@@ -54,6 +54,8 @@ public sealed class ImmutableWorldContent
     public AttributeScalingRulesDefinition AttributeRules { get; }
     public IReadOnlyDictionary<string, PoraoRelicDefinition> PoraoRelics { get; }
     public IReadOnlyList<PoraoRelicDefinition> PoraoRelicCatalog { get; }
+    public IReadOnlyDictionary<string, ArchonCreationCreatureDefinition> ArchonCreationCreatures { get; }
+    public IReadOnlyList<ArchonCreationCreatureDefinition> ArchonCreationCreatureCatalog { get; }
 
     public ImmutableWorldContent(
         string contentHash,
@@ -96,7 +98,8 @@ public sealed class ImmutableWorldContent
         AttributeScalingRulesDefinition? attributeRules = null,
         IReadOnlyList<PoraoRelicDefinition>? poraoRelics = null,
         WorldGenV3RulesDefinition? worldGenV3 = null,
-        IReadOnlyList<DungeonRoomLayoutDefinition>? dungeonRoomLayouts = null)
+        IReadOnlyList<DungeonRoomLayoutDefinition>? dungeonRoomLayouts = null,
+        IReadOnlyList<ArchonCreationCreatureDefinition>? archonCreationCreatures = null)
     {
         ContentHash = contentHash;
         Revision = revision;
@@ -140,6 +143,8 @@ public sealed class ImmutableWorldContent
         AttributeRules = attributeRules ?? new AttributeScalingRulesDefinition();
         PoraoRelicCatalog = poraoRelics ?? [];
         PoraoRelics = PoraoRelicCatalog.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        ArchonCreationCreatureCatalog = archonCreationCreatures ?? [];
+        ArchonCreationCreatures = ArchonCreationCreatureCatalog.ToDictionary(c => c.Id, StringComparer.Ordinal);
     }
 }
 
@@ -183,7 +188,8 @@ public sealed record PackedBundlePayload(
     AttributeScalingRulesDefinition? AttributeRules = null,
     List<PoraoRelicDefinition>? PoraoRelics = null,
     WorldGenV3RulesDefinition? WorldGenV3 = null,
-    List<DungeonRoomLayoutDefinition>? DungeonRoomLayouts = null);
+    List<DungeonRoomLayoutDefinition>? DungeonRoomLayouts = null,
+    List<ArchonCreationCreatureDefinition>? ArchonCreationCreatures = null);
 
 public static class ContentBundleCompiler
 {
@@ -312,6 +318,8 @@ public static class ContentBundleCompiler
             : WorldGenV3RulesDefinition.CreateDefault();
         var dungeonRoomLayouts = ReadOptionalJsonList<DungeonRoomLayoutDefinition>(
             Path.Combine(dataRootDir, "world", "dungeon_room_layouts.json"));
+        var archonCreationCreatures = ReadOptionalJsonList<ArchonCreationCreatureDefinition>(
+            Path.Combine(dataRootDir, "balance", "archon_creation_creatures.json"));
 
         return new PackedBundlePayload(
             locale,
@@ -353,7 +361,8 @@ public static class ContentBundleCompiler
             attributeRules,
             poraoRelics,
             wg3Rules,
-            dungeonRoomLayouts);
+            dungeonRoomLayouts,
+            archonCreationCreatures);
     }
 
     public static (byte[] PakBytes, string Sha256Hex) CompileBundleBytes(PackedBundlePayload payload)
@@ -529,7 +538,8 @@ public static class ContentBundleCompiler
             payload.AttributeRules,
             payload.PoraoRelics,
             payload.WorldGenV3,
-            payload.DungeonRoomLayouts);
+            payload.DungeonRoomLayouts,
+            payload.ArchonCreationCreatures);
     }
 
     private static T ReadJsonRequired<T>(string path)

@@ -1,0 +1,425 @@
+using System.Text.Json;
+using ApprovalStudio;
+using Slopia.Content;
+using Slopia.Contracts;
+using Slopia.Server;
+using Slopia.Simulation;
+using Xunit;
+
+namespace Slopia.Tests;
+
+public sealed class ArchonOfOriginTests
+{
+    private static string RepoRoot => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+    private static string DataDir => Path.Combine(RepoRoot, "data");
+
+    private static (AuthoritativeWorldLoop Loop, LiveActorState Archon, LiveActorState EnemyA, LiveActorState EnemyB, LiveActorState EnemyC) CreateArchonArena()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var store = new HotReloadContentStore(ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1));
+        var grid = new WorldGrid3D();
+        for (var y = -18; y <= 18; y++)
+        {
+            for (var x = -18; x <= 18; x++)
+                grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.Grass);
+        }
+
+        var loop = new AuthoritativeWorldLoop(store, grid)
+        {
+            EnforceTreeSkillUnlock = false,
+            PvpFeatureFlagOverride = true
+        };
+
+        var archon = new LiveActorState
+        {
+            EntityId = 100,
+            CharacterId = "archon_hero",
+            Name = "Arconte",
+            Level = 100,
+            Hp = 5000,
+            MaxHp = 5000,
+            PrimaryResource = 500,
+            MaxPrimaryResource = 500,
+            BaseAttackPower = 150
+        };
+        var enemyA = new LiveActorState
+        {
+            EntityId = 200,
+            CharacterId = "boss_alpha",
+            Name = "Chefe Alfa",
+            IsMonster = true,
+            IsBoss = true,
+            Level = 80,
+            Hp = 250_000,
+            MaxHp = 250_000,
+            BaseAttackPower = 400
+        };
+        var enemyB = new LiveActorState
+        {
+            EntityId = 201,
+            CharacterId = "mob_beta",
+            Name = "Inimigo Beta",
+            IsMonster = true,
+            Level = 60,
+            Hp = 60_000,
+            MaxHp = 60_000,
+            BaseAttackPower = 120
+        };
+        var enemyC = new LiveActorState
+        {
+            EntityId = 202,
+            CharacterId = "mob_gamma",
+            Name = "Inimigo Gamma",
+            IsMonster = true,
+            Level = 60,
+            Hp = 60_000,
+            MaxHp = 60_000,
+            BaseAttackPower = 120
+        };
+
+        loop.TrySpawnActor(archon, new TileCoord(0, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(enemyA, new TileCoord(3, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(enemyB, new TileCoord(5, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(enemyC, new TileCoord(6, 1, 0), baseStepTicks: 4);
+
+        loop.InitializeCharacterVocationAndTree(
+            archon,
+            "guerreiro",
+            ["ind_arconte_origem", "ind_infinito_espacial", "ind_santuario_cortes", "ind_punho_divergente", "ind_triade_punho", "ind_relampago_veloz"],
+            treeSeed: 9999UL);
+
+        return (loop, archon, enemyA, enemyB, enemyC);
+    }
+
+    private static List<OutboundEnvelope> Cast(AuthoritativeWorldLoop loop, LiveActorState caster, string skillId, ulong targetId = 0, TileCoord? tile = null)
+    {
+        loop.EnqueueIntent(caster.EntityId, new UseSkillIntentPacket(skillId, GridDirection.East, targetId, tile));
+        return loop.StepSingleTick().ToList();
+    }
+
+    [Fact]
+    public void Catalog_TreeVariant_AndAssets_AreComplete_Pure20SkillsOnly_ZeroUpgrades_ZeroIpLeaks()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var report = ApprovalPipeline.AuditPayload(payload);
+        Assert.True(report.IsApproved, $"Approval failed: Schema={report.SchemaErrors.Count}, IP={report.IpLeaks.Count}");
+        Assert.Empty(report.IpLeaks);
+
+        // 20 skills do Arconte: todas 0 custo, 0 CD, 0 castTime, IsUnrestrictedZeroCooldown = true
+        var archonSkills = payload.Skills.Where(s => s.Id.StartsWith("arconte_", StringComparison.Ordinal)).ToList();
+        Assert.Equal(20, archonSkills.Count);
+        Assert.All(archonSkills, s =>
+        {
+            Assert.Equal(0, s.CooldownMs);
+            Assert.Equal(0, s.CastTimeMs);
+            Assert.Equal(0, s.ResourceCost);
+            Assert.True(s.IsUnrestrictedZeroCooldown);
+        });
+
+        // Árvore pura de 20 nós sem melhorias e sem pontes
+        var variant = payload.TreeVariants!.Single(v => v.VariantId == "var_arconte_origem_v1");
+        Assert.True(variant.IsPureSkillsOnlyTree);
+        Assert.Equal(20, variant.Nodes.Count);
+        Assert.Empty(variant.Bridges);
+        Assert.All(variant.Nodes, n => Assert.False(string.IsNullOrWhiteSpace(n.GrantedSkillId)));
+
+        // 25 criaturas colossais + 25 sprites únicas + 25 strips 4F presentes no disco
+        Assert.Equal(25, payload.ArchonCreationCreatures!.Count);
+        foreach (var c in payload.ArchonCreationCreatures)
+        {
+            Assert.True(File.Exists(Path.Combine(DataDir, "sprites", "summons", $"outfit_{c.OutfitId}.png")));
+            Assert.True(File.Exists(Path.Combine(DataDir, "sprites", "summons", $"outfit_{c.OutfitId}_walk.png")));
+        }
+
+        // 22 folhas VFX do Arconte registradas e presentes
+        var manifest = JsonSerializer.Deserialize<VfxManifestDocument>(
+            File.ReadAllText(Path.Combine(DataDir, "sprites", "vfx", "vfx_manifest.json")),
+            ContentBundleCompiler.JsonOptions)!;
+        var archonVfx = manifest.Assets.Where(a => a.AssetId.StartsWith("vfx_archon_", StringComparison.Ordinal)).ToList();
+        Assert.Equal(22, archonVfx.Count);
+        foreach (var v in archonVfx)
+            Assert.True(File.Exists(Path.Combine(RepoRoot, v.RelativePath.Replace('/', Path.DirectorySeparatorChar))));
+    }
+
+    [Fact]
+    public void Skill1_InfiniteSource_And_Skill2_SubmissionDecree_ForceBossToKneelAndMaxStats()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+
+        // Skill 1: Fonte Inesgotável
+        Cast(loop, archon, "arconte_fonte_inesgotavel");
+        Assert.True(archon.ArchonInfiniteStatsActive);
+        Assert.Equal(9_999_999, archon.MaxHp);
+        Assert.Equal(9_999_999, archon.BaseAttackPower);
+
+        // Skill 2: Decreto de Submissão (força inclusive Boss a se ajoelhar; desligar solta imediatamente!)
+        Cast(loop, archon, "arconte_decreto_submissao");
+        Assert.True(archon.ArchonSubmissionAuraActive);
+        Assert.True(loop.IsActorKneelingBySubmission(boss));
+
+        Cast(loop, archon, "arconte_decreto_submissao");
+        Assert.False(archon.ArchonSubmissionAuraActive);
+        Assert.False(loop.IsActorKneelingBySubmission(boss));
+    }
+
+    [Fact]
+    public void Skill3_SixPathsHeritage_Gudodama_Amenotejikara_And_ChibakuTensei_KillBoss()
+    {
+        var (loop, archon, boss, enemyB, _) = CreateArchonArena();
+        Cast(loop, archon, "arconte_heranca_seis_caminhos");
+        Assert.True(archon.ArchonSixPathsActive);
+
+        // Amenotejikara: troca instantânea entre Arconte e Inimigo B
+        var archonPosBefore = loop.Grid.GetEntity(archon.EntityId)!.Position;
+        var enemyBPosBefore = loop.Grid.GetEntity(enemyB.EntityId)!.Position;
+        loop.EnqueueIntent(archon.EntityId, new ArchonSubSkillIntentPacket(ArchonSubActionKind.SixPathsAmenotejikaraSwap, enemyB.EntityId));
+        loop.StepSingleTick();
+        Assert.Equal(enemyBPosBefore, loop.Grid.GetEntity(archon.EntityId)!.Position);
+        Assert.Equal(archonPosBefore, loop.Grid.GetEntity(enemyB.EntityId)!.Position);
+
+        // Chibaku Tensei dos Seis Caminhos: derrota instantaneamente inclusive chefes!
+        loop.EnqueueIntent(archon.EntityId, new ArchonSubSkillIntentPacket(ArchonSubActionKind.SixPathsChibakuTensei, boss.EntityId));
+        loop.StepSingleTick();
+        Assert.True(boss.Hp <= 0);
+    }
+
+    [Fact]
+    public void Skill4_GatesOfCreation_Stacks5DistinctCreaturesPerCast_And_Skill8_Creates5DistinctClassClones()
+    {
+        var (loop, archon, _, _, _) = CreateArchonArena();
+
+        // Skill 4: 2 usos consecutivos sem CD = 10 criaturas colossais (5 distintas por cast!)
+        Cast(loop, archon, "arconte_portoes_criacao");
+        var firstWave = loop.GetActorsSnapshot().Where(a => a.IsArchonCreationCreature && a.OwnerEntityId == archon.EntityId).ToList();
+        Assert.Equal(5, firstWave.Count);
+        Assert.Equal(5, firstWave.Select(c => c.ArchonCreatureAbility).Distinct().Count());
+
+        Cast(loop, archon, "arconte_portoes_criacao");
+        var twoWaves = loop.GetActorsSnapshot().Where(a => a.IsArchonCreationCreature && a.OwnerEntityId == archon.EntityId).ToList();
+        Assert.Equal(10, twoWaves.Count);
+
+        // Skill 8: Legião dos Reflexos — 5 clones com 5 individualidades diferentes (excluindo Arconte)
+        Cast(loop, archon, "arconte_legiao_reflexos");
+        var clones = loop.GetActorsSnapshot().Where(a => a.IsArchonReflectionClone && a.OwnerEntityId == archon.EntityId).ToList();
+        Assert.Equal(5, clones.Count);
+        Assert.Equal(5, clones.Select(c => c.ArchonCloneIndividualityId).Distinct().Count());
+        Assert.DoesNotContain(clones, c => c.ArchonCloneIndividualityId == "ind_arconte_origem");
+    }
+
+    [Fact]
+    public void Skill5_PrimordialMycelium_InfectsCreatesNestsAndCancelsAllOnSecondCast()
+    {
+        var (loop, archon, _, enemyB, _) = CreateArchonArena();
+
+        Cast(loop, archon, "arconte_micelio_primordial", enemyB.EntityId);
+        Assert.True(enemyB.IsMyceliumInfected);
+        Assert.True(loop.ActiveArchonMyceliumNests.Count >= 1);
+
+        // Segundo uso enquanto existe criatura/ninho contaminado CANCELA TUDO!
+        Cast(loop, archon, "arconte_micelio_primordial", enemyB.EntityId);
+        Assert.Empty(loop.ActiveArchonMyceliumNests);
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.MyceliumOwnerEntityId == archon.EntityId);
+    }
+
+    [Fact]
+    public void Skill6_DomainPantheon_Skill7_HeavensJudgment_Skill10_DragonDive_Skill11_Roulette_Skill17_Blessing()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        var bossHp0 = boss.Hp;
+
+        Cast(loop, archon, "arconte_dominio_panteao");
+        Assert.Contains(loop.ActiveAnimeDomains, d => d.SkillId == "arconte_dominio_panteao" && !d.IsOpenBarrier);
+
+        Cast(loop, archon, "arconte_juizo_ceus");
+        Cast(loop, archon, "arconte_juizo_ceus"); // empilhável!
+        Assert.Equal(2, loop.ActiveArchonHeavensJudgments.Count);
+
+        Cast(loop, archon, "arconte_chuva_dragoes");
+        Assert.True(archon.ArchonDragonDiveActive);
+
+        Cast(loop, archon, "arconte_roleta_destino", boss.EntityId);
+        Assert.False(string.IsNullOrWhiteSpace(archon.ArchonRouletteSkillName));
+
+        Cast(loop, archon, "arconte_bencao_panteoes");
+        Assert.True(archon.ArchonPantheonBlessingUntilTick > loop.CurrentTick + 5900);
+
+        for (var t = 0; t < 30; t++)
+            loop.StepSingleTick();
+
+        Assert.True(boss.Hp < bossHp0);
+    }
+
+    [Fact]
+    public void Skill9_InviolableExistence_IsAbsolutelyImmortal_And_Retaliates7x()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        var hpBefore = archon.Hp;
+        Cast(loop, archon, "arconte_existencia_inviolavel");
+        Assert.True(archon.ArchonInviolableActive);
+
+        // Coloca o boss adjacente e faz o boss bater no Arconte
+        loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(1, 0, 0));
+        boss.LockedTargetEntityId = archon.EntityId;
+        var bossHpBefore = boss.Hp;
+        for (var t = 0; t < 25; t++)
+            loop.StepSingleTick();
+
+        // Arconte não perde 1 único ponto de vida e o boss sofre Retaliação x7!
+        Assert.Equal(hpBefore, archon.Hp);
+        Assert.True(boss.Hp < bossHpBefore, "Boss deveria ter sofrido Retaliacao x7 ao golpear Existencia Inviolavel!");
+    }
+
+    [Fact]
+    public void Skill12_VeilOfNonexistence_IsTrueServerSideInvisible_EvenWithTrueSightAndAttacking()
+    {
+        var (loop, archon, _, _, _) = CreateArchonArena();
+        var observer = new LiveActorState
+        {
+            EntityId = 101,
+            CharacterId = "observer_player",
+            Name = "Observador",
+            Level = 80,
+            Hp = 3000,
+            MaxHp = 3000,
+            DetectionSenseUntilTick = 99999, // visão verdadeira ativa!
+            DetectionRadiusSqm = 20
+        };
+        loop.TrySpawnActor(observer, new TileCoord(1, 1, 0), baseStepTicks: 4);
+
+        Assert.True(loop.CanObserverPerceiveActor(observer, archon));
+        Cast(loop, archon, "arconte_veu_inexistente");
+        Assert.True(archon.ArchonTrueInvisibilityActive);
+        Assert.False(loop.CanObserverPerceiveActor(observer, archon));
+
+        // Usar skill ofensiva NÃO quebra o Véu do Inexistente!
+        Cast(loop, archon, "arconte_juizo_ceus");
+        Assert.True(archon.ArchonTrueInvisibilityActive);
+        Assert.False(loop.CanObserverPerceiveActor(observer, archon));
+    }
+
+    [Fact]
+    public void Skill13_SovereignWill_ControlsAllEnemiesOnScreenIntoFightingEachOther()
+    {
+        var (loop, archon, boss, enemyB, _) = CreateArchonArena();
+
+        Cast(loop, archon, "arconte_vontade_soberana");
+        Assert.True(boss.IsUnderSovereignWill);
+        Assert.True(enemyB.IsUnderSovereignWill);
+        Assert.NotEqual(archon.EntityId, boss.SovereignWillAssignedTargetId);
+    }
+
+    [Fact]
+    public void Skill14_AbsoluteSentence_PropagatesTo2NearestEnemiesOnDeath_AndCancelsAllOnRecast()
+    {
+        var (loop, archon, boss, enemyB, enemyC) = CreateArchonArena();
+        enemyB.Hp = 50;
+
+        Cast(loop, archon, "arconte_sentenca_absoluta", enemyB.EntityId);
+        Assert.True(enemyB.HasAbsoluteSentence(loop.CurrentTick));
+
+        // Ao morrer enemyB, a Sentença se propaga na hora para os 2 inimigos mais próximos (boss e enemyC)!
+        for (var t = 0; t < 15; t++)
+            loop.StepSingleTick();
+        Assert.True(enemyB.Hp <= 0);
+        Assert.True(boss.HasAbsoluteSentence(loop.CurrentTick));
+        Assert.True(enemyC.HasAbsoluteSentence(loop.CurrentTick));
+
+        // Usar de novo cancela toda a cadeia instantaneamente!
+        Cast(loop, archon, "arconte_sentenca_absoluta");
+        Assert.False(boss.HasAbsoluteSentence(loop.CurrentTick));
+        Assert.False(enemyC.HasAbsoluteSentence(loop.CurrentTick));
+    }
+
+    [Fact]
+    public void Skill15_EventHorizon_PullsAndInstantlyKillsBossOnContact()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+
+        Cast(loop, archon, "arconte_horizonte_eventos", boss.EntityId, new TileCoord(3, 0, 0));
+        Assert.Single(loop.ActiveArchonBlackHoles);
+        loop.StepSingleTick();
+        Assert.True(boss.Hp <= 0);
+    }
+
+    [Fact]
+    public void Skill16_EternalFlame_PersistsAfterToggleOff_AndGrowsExponentially()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        Cast(loop, archon, "arconte_chama_eterna");
+        Assert.True(boss.HasEternalFlame);
+        var dps0 = boss.EternalFlameCurrentDps;
+
+        // Desliga a aura — o fogo no alvo NÃO se apaga e continua crescendo +15%/s!
+        Cast(loop, archon, "arconte_chama_eterna");
+        Assert.False(archon.ArchonEternalFlameAuraActive);
+        for (var t = 0; t < 45; t++)
+            loop.StepSingleTick();
+
+        Assert.True(boss.HasEternalFlame);
+        Assert.True(boss.EternalFlameCurrentDps > dps0 * 1.25);
+    }
+
+    [Fact]
+    public void Skill18_TimeZero_Skill19_Reversal_And_Skill20_BigBang_WorkFaithfully()
+    {
+        var (loop, archon, boss, enemyB, enemyC) = CreateArchonArena();
+
+        // Grava histórico para Skill 19 (Reversão)
+        for (var t = 0; t < 10; t++)
+            loop.StepSingleTick();
+        var oldBossPos = loop.Grid.GetEntity(boss.EntityId)!.Position;
+        boss.Hp = 100_000;
+        loop.StepSingleTick();
+        // Boss "se cura" e foge para longe
+        boss.Hp = 240_000;
+        loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(12, 0, 0));
+
+        // Skill 19: Reversão desfaz a cura e a fuga do boss (volta para a posição gravada 10s atrás)!
+        Cast(loop, archon, "arconte_reversao");
+        var rewoundPos = loop.Grid.GetEntity(boss.EntityId)!.Position;
+        Assert.True(rewoundPos.ChebyshevDistance2D(oldBossPos) <= 2, $"Boss deveria ter voltado da fuga (X=12) para perto de {oldBossPos}, mas ficou em {rewoundPos}");
+
+        // Skill 18: Tempo Zero congela o mundo e acumula dano que explode no final!
+        Cast(loop, archon, "arconte_tempo_zero");
+        Assert.True(loop.IsWorldArchonTimeStopActive);
+        Assert.True(loop.IsActorFrozenByTimeStop(boss));
+        Assert.False(loop.IsActorFrozenByTimeStop(archon));
+
+        // Skill 20: Big Bang (encerra Tempo Zero primeiro para testar morte instantânea imediata do mapa inteiro)
+        for (var t = 0; t < 305; t++)
+            loop.StepSingleTick();
+        Assert.False(loop.IsWorldArchonTimeStopActive);
+
+        Cast(loop, archon, "arconte_juizo_final_big_bang");
+        Assert.True(boss.Hp <= 0);
+        Assert.True(enemyB.Hp <= 0);
+        Assert.True(enemyC.Hp <= 0);
+        Assert.True(archon.Hp > 0);
+    }
+
+    [Fact]
+    public void WireCodec_RoundTrips_ArchonSubSkillIntent_And_ArchonWorldStateSync()
+    {
+        var sub = new ArchonSubSkillIntentPacket(ArchonSubActionKind.SixPathsChibakuTensei, 200, 201, new TileCoord(4, 5, 0), 1);
+        var subDec = (ArchonSubSkillIntentPacket)PacketCodec.DecodeFrame(PacketCodec.Encode(sub));
+        Assert.Equal(sub.SubAction, subDec.SubAction);
+        Assert.Equal(sub.TargetEntityId, subDec.TargetEntityId);
+        Assert.Equal(sub.TargetTile, subDec.TargetTile);
+
+        var sync = new ArchonWorldStateSyncPacket(
+            true, true, true, true, true, true, true, true,
+            290_000, 14_000, 100, true, 200, "Vazio Roxo", "Gojo", 300, 1800, 400,
+            [new ArchonBlackHoleWireEntry(1, new TileCoord(2, 3, 0), 14, 55_000)],
+            [new ArchonMyceliumNestWireEntry(new TileCoord(1, 2, 0), 2)],
+            [new ArchonEntityMarkWireEntry(200, (ushort)ArchonEntityMarkFlags.Kneeling, 201, 4, 58, 12345, "Dragao Solar", "#FACC15")],
+            [new ArchonCalamityPulseWireEntry(10, new TileCoord(0, 0, 0), new TileCoord(3, 0, 0), 0.5f, "#FACC15")]);
+        var syncDec = (ArchonWorldStateSyncPacket)PacketCodec.DecodeFrame(PacketCodec.Encode(sync));
+        Assert.True(syncDec.SelfHasInfiniteStats);
+        Assert.True(syncDec.SelfIsTrueInvisible);
+        Assert.Single(syncDec.BlackHoles);
+        Assert.Single(syncDec.MyceliumNests);
+        Assert.Single(syncDec.MarkedEntities);
+        Assert.Single(syncDec.ActivePulses);
+    }
+}

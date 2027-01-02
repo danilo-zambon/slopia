@@ -816,6 +816,90 @@ public static class PacketCodec
                 break;
             }
 
+            case ArchonSubSkillIntentPacket p:
+            {
+                WriteByte(w, (byte)p.SubAction);
+                WriteUInt64(w, p.TargetEntityId);
+                WriteUInt64(w, p.SecondaryTargetEntityId);
+                WriteBool(w, p.TargetTile.HasValue);
+                if (p.TargetTile.HasValue)
+                    WriteCoord(w, p.TargetTile.Value);
+                WriteByte(w, p.ModifierFlags);
+                break;
+            }
+
+            case ArchonWorldStateSyncPacket p:
+            {
+                byte flags = 0;
+                if (p.SelfHasArchonIdentity) flags |= 1 << 0;
+                if (p.SelfHasInfiniteStats) flags |= 1 << 1;
+                if (p.SelfIsTrueInvisible) flags |= 1 << 2;
+                if (p.SelfHasSixPathsActive) flags |= 1 << 3;
+                if (p.SelfHasInviolableActive) flags |= 1 << 4;
+                if (p.SelfHasSubmissionAuraActive) flags |= 1 << 5;
+                if (p.SelfHasDragonDiveActive) flags |= 1 << 6;
+                if (p.SelfHasEternalFlameAuraActive) flags |= 1 << 7;
+                WriteByte(w, flags);
+                WriteUInt32(w, p.SelfPantheonBlessingRemainingMs);
+                WriteUInt32(w, p.WorldTimeStopRemainingMs);
+                WriteUInt64(w, p.TimeStopOwnerEntityId);
+                WriteBool(w, p.SelfIsUnderSovereignWill);
+                WriteUInt64(w, p.SelfSovereignWillTargetId);
+                WriteString(w, p.RouletteSkillName ?? string.Empty);
+                WriteString(w, p.RouletteClassName ?? string.Empty);
+                WriteUInt32(w, p.RouletteRemainingMs);
+                WriteUInt32(w, p.BigBangFxRemainingMs);
+                WriteUInt32(w, p.RewindFxRemainingMs);
+
+                var bhCount = Math.Min(32, p.BlackHoles.Count);
+                WriteInt32(w, bhCount);
+                for (var i = 0; i < bhCount; i++)
+                {
+                    var bh = p.BlackHoles[i];
+                    WriteUInt64(w, bh.HoleId);
+                    WriteCoord(w, bh.Center);
+                    WriteByte(w, bh.RadiusSqm);
+                    WriteUInt32(w, bh.RemainingMs);
+                }
+
+                var mnCount = Math.Min(256, p.MyceliumNests.Count);
+                WriteInt32(w, mnCount);
+                for (var i = 0; i < mnCount; i++)
+                {
+                    var mn = p.MyceliumNests[i];
+                    WriteCoord(w, mn.Position);
+                    WriteByte(w, mn.Stage);
+                }
+
+                var emCount = Math.Min(256, p.MarkedEntities.Count);
+                WriteInt32(w, emCount);
+                for (var i = 0; i < emCount; i++)
+                {
+                    var em = p.MarkedEntities[i];
+                    WriteUInt64(w, em.EntityId);
+                    WriteUInt16(w, em.Flags);
+                    WriteUInt64(w, em.SovereignTargetEntityId);
+                    WriteByte(w, em.EternalFlameStage);
+                    WriteUInt16(w, em.SentenceRemainingSec);
+                    WriteInt32(w, em.TimeStopAccumulatedDamage);
+                    WriteString(w, em.EmblemLabel ?? string.Empty);
+                    WriteString(w, em.AccentHex ?? string.Empty);
+                }
+
+                var apCount = Math.Min(128, p.ActivePulses.Count);
+                WriteInt32(w, apCount);
+                for (var i = 0; i < apCount; i++)
+                {
+                    var ap = p.ActivePulses[i];
+                    WriteByte(w, ap.Kind);
+                    WriteCoord(w, ap.Origin);
+                    WriteCoord(w, ap.Target);
+                    WriteInt32(w, BitConverter.SingleToInt32Bits(ap.Progress01));
+                    WriteString(w, ap.ColorHex ?? string.Empty);
+                }
+                break;
+            }
+
             default:
                 throw new NotSupportedException($"Tipo de pacote não suportado para escrita: {packet.GetType().Name}");
         }
@@ -1669,6 +1753,103 @@ public static class PacketCodec
                 return new WorldLandmarksSyncPacket(regName, lvlMin, lvlMax, seed, list);
             }
 
+            case PacketOpcode.ArchonSubSkillIntent:
+            {
+                var sub = (ArchonSubActionKind)r.ReadByte();
+                var tid = r.ReadUInt64();
+                var tid2 = r.ReadUInt64();
+                TileCoord? tile = r.ReadBool() ? r.ReadCoord() : null;
+                var mods = r.ReadByte();
+                return new ArchonSubSkillIntentPacket(sub, tid, tid2, tile, mods);
+            }
+
+            case PacketOpcode.ArchonWorldStateSync:
+            {
+                var flags = r.ReadByte();
+                var blessMs = r.ReadUInt32();
+                var tsMs = r.ReadUInt32();
+                var tsOwner = r.ReadUInt64();
+                var underWill = r.ReadBool();
+                var willTarget = r.ReadUInt64();
+                var rSk = r.ReadString();
+                var rCl = r.ReadString();
+                var rMs = r.ReadUInt32();
+                var bbMs = r.ReadUInt32();
+                var rwMs = r.ReadUInt32();
+
+                var bhCount = r.ReadInt32();
+                if (bhCount < 0 || bhCount > 64)
+                    throw new InvalidDataException($"Quantidade inválida de buracos negros: {bhCount}");
+                var bhs = new List<ArchonBlackHoleWireEntry>(bhCount);
+                for (var i = 0; i < bhCount; i++)
+                    bhs.Add(new ArchonBlackHoleWireEntry(r.ReadUInt64(), r.ReadCoord(), r.ReadByte(), r.ReadUInt32()));
+
+                var mnCount = r.ReadInt32();
+                if (mnCount < 0 || mnCount > 512)
+                    throw new InvalidDataException($"Quantidade inválida de ninhos de micélio: {mnCount}");
+                var mns = new List<ArchonMyceliumNestWireEntry>(mnCount);
+                for (var i = 0; i < mnCount; i++)
+                    mns.Add(new ArchonMyceliumNestWireEntry(r.ReadCoord(), r.ReadByte()));
+
+                var emCount = r.ReadInt32();
+                if (emCount < 0 || emCount > 512)
+                    throw new InvalidDataException($"Quantidade inválida de marcas do Arconte: {emCount}");
+                var ems = new List<ArchonEntityMarkWireEntry>(emCount);
+                for (var i = 0; i < emCount; i++)
+                {
+                    var eid = r.ReadUInt64();
+                    var ef = r.ReadUInt16();
+                    var st = r.ReadUInt64();
+                    var flame = r.ReadByte();
+                    var sentSec = r.ReadUInt16();
+                    var tsDmg = r.ReadInt32();
+                    var emb = r.ReadString();
+                    var hex = r.ReadString();
+                    ems.Add(new ArchonEntityMarkWireEntry(
+                        eid, ef, st, flame, sentSec, tsDmg,
+                        string.IsNullOrEmpty(emb) ? null : emb,
+                        string.IsNullOrEmpty(hex) ? null : hex));
+                }
+
+                var apCount = r.ReadInt32();
+                if (apCount < 0 || apCount > 256)
+                    throw new InvalidDataException($"Quantidade inválida de pulsos do Arconte: {apCount}");
+                var aps = new List<ArchonCalamityPulseWireEntry>(apCount);
+                for (var i = 0; i < apCount; i++)
+                {
+                    var k = r.ReadByte();
+                    var o = r.ReadCoord();
+                    var t = r.ReadCoord();
+                    var pr = BitConverter.Int32BitsToSingle(r.ReadInt32());
+                    var hex = r.ReadString();
+                    aps.Add(new ArchonCalamityPulseWireEntry(k, o, t, pr, string.IsNullOrEmpty(hex) ? null : hex));
+                }
+
+                return new ArchonWorldStateSyncPacket(
+                    (flags & (1 << 0)) != 0,
+                    (flags & (1 << 1)) != 0,
+                    (flags & (1 << 2)) != 0,
+                    (flags & (1 << 3)) != 0,
+                    (flags & (1 << 4)) != 0,
+                    (flags & (1 << 5)) != 0,
+                    (flags & (1 << 6)) != 0,
+                    (flags & (1 << 7)) != 0,
+                    blessMs,
+                    tsMs,
+                    tsOwner,
+                    underWill,
+                    willTarget,
+                    string.IsNullOrEmpty(rSk) ? null : rSk,
+                    string.IsNullOrEmpty(rCl) ? null : rCl,
+                    rMs,
+                    bbMs,
+                    rwMs,
+                    bhs,
+                    mns,
+                    ems,
+                    aps);
+            }
+
             default:
                 throw new InvalidDataException($"Opcode desconhecido no protocolo binário: 0x{(byte)opcode:X2}");
         }
@@ -1714,6 +1895,8 @@ public static class PacketCodec
         WriteBool(w, cfg.AutoLootEnabled);
         WriteBool(w, cfg.AutoEquipBestItemsEnabled);
         WriteBool(w, cfg.AutoTargetNextEnemyEnabled);
+        WriteBool(w, cfg.LootRarityFilterEnabled);
+        WriteByte(w, (byte)(cfg.IgnoredLootRarityMask & 0x1F));
     }
 
     private static AutoCombatConfigWireData ReadAutoCombatConfig(ref SpanReader r)
@@ -1732,7 +1915,9 @@ public static class PacketCodec
         var autoLoot = r.ReadBool();
         var autoEquip = r.ReadBool();
         var autoNextTarget = r.ReadBool();
-        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct, autoLoot, autoEquip, autoNextTarget);
+        var lootFilter = r.ReadBool();
+        var ignoredMask = (byte)(r.ReadByte() & 0x1F);
+        return new AutoCombatConfigWireData(enabled, order, autoHp, hpPct, autoMp, mpPct, autoLoot, autoEquip, autoNextTarget, lootFilter, ignoredMask);
     }
 
     private static void WriteVisualSpec(IBufferWriter<byte> w, SkillVisualSpec v)

@@ -1240,6 +1240,14 @@ public sealed class TibiaSidebarWindowManager
                 label = label[..^1];
             font.DrawOutlined(sb, label, c.X + 6, ry, new Color(195, 208, 226), scale: 1);
 
+            if (hud.ArchonState?.SelfHasInfiniteStats == true)
+            {
+                const string infStr = "INF (MAX)";
+                var infX = totalRightX - font.MeasureWidth(infStr, 1);
+                font.DrawOutlined(sb, infStr, infX, ry, TibiaUiTheme.TextGold, scale: 1);
+                continue;
+            }
+
             var baseStr = FormatLiveStatValue(s.BaseValue, s.UnitKind);
             var baseX = Math.Max(c.X + 6 + maxLabelW + 4, baseRightX - font.MeasureWidth(baseStr, 1));
             font.DrawOutlined(sb, baseStr, baseX, ry, s.BuffDelta == 0 ? Color.White : new Color(215, 220, 230), scale: 1);

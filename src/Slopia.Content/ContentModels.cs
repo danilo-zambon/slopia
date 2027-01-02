@@ -205,7 +205,8 @@ public sealed record SpatialSkillDefinition(
     IReadOnlyList<string>? RequestedMechanics = null,
     SkillScope Scope = SkillScope.Tree,
     ItemRarity? TargetItemRarity = null,
-    SkillChoreographySpec? Choreography = null)
+    SkillChoreographySpec? Choreography = null,
+    bool IsUnrestrictedZeroCooldown = false)
 {
     public SkillTriggerKind GetPrimaryTriggerKind()
     {

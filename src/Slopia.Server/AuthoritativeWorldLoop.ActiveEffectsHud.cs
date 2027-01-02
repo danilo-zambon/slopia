@@ -143,6 +143,28 @@ public sealed partial class AuthoritativeWorldLoop
                 0));
         }
 
+        // 2B. Toggles Absolutos do Arconte da Origem (Skills 1, 2, 3, 9, 10, 12, 16) + Bênção dos Panteões (Skill 17)
+        if (actor.ArchonInfiniteStatsActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t1", 2, "Fonte Inesgotavel", "Todos os 24 atributos travados no infinito (∞) | Imune a reducoes.", "arconte_fonte_inesgotavel", "#FFFBEB", 0, 0));
+        if (actor.ArchonSubmissionAuraActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t2", 2, "Decreto de Submissao", "Aura absoluta: todos os hostis e chefes na tela ajoelhados + projeteis anulados.", "arconte_decreto_submissao", "#FDE047", 0, 0));
+        if (actor.ArchonSixPathsActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t3", 2, "Heranca dos Seis Caminhos", "Sol + Lua ativos (9 Esferas, Voo, Percepcao Absoluta, Barra Alt+1..9).", "arconte_heranca_seis_caminhos", "#FB923C", 0, 0));
+        if (actor.ArchonInviolableActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t9", 2, "Existencia Inviolavel", "Prioridade Maxima: IMORTAL a todo dano/CC/OHKO + Retaliacao x7!", "arconte_existencia_inviolavel", "#FEF08A", 0, 0));
+        if (actor.ArchonDragonDiveActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t10", 2, "Chuva de Dragoes Celestiais", "Dragoes dourados chovem sem parar ignorando defesas e imunidades.", "arconte_chuva_dragoes", "#FACC15", 0, 0));
+        if (actor.ArchonTrueInvisibilityActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t12", 2, "Veu do Inexistente", "Invisibilidade REAL server-side: ninguem te ve ou detecta; atacar nao quebra.", "arconte_veu_inexistente", "#E2E8F0", 0, 0));
+        if (actor.ArchonEternalFlameAuraActive)
+            entries.Add(new ActiveEffectWireEntry("archon_t16", 2, "Chama Eterna", "Aura de calor: inimigos pegam fogo inextinguivel (+15%/s sem teto).", "arconte_chama_eterna", "#F97316", 0, 0));
+        if (CurrentTick < actor.ArchonPantheonBlessingUntilTick)
+        {
+            var remMs = TicksRemainingToMs(actor.ArchonPantheonBlessingUntilTick);
+            var totMs = ResolveTrackedTotalMs("archon_bencao_panteoes", remMs, 300_000);
+            entries.Add(new ActiveEffectWireEntry("archon_bencao_panteoes", 0, "Bencao de Todos os Panteoes", "Todos os buffs do jogo no maximo em voce e todas as suas invocacoes (5:00).", "arconte_bencao_panteoes", "#FEF08A", remMs, totMs));
+        }
+
         // 3. Buffs Temporários (com barra perimetral decrescente de 100% -> 0%)
 
         // 3A. Domínio Espacial próprio ativo

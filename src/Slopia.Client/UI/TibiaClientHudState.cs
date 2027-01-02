@@ -199,6 +199,7 @@ public sealed class TibiaClientHudState
     public Dictionary<string, ClientGroundItemView> GroundItems { get; } = new(StringComparer.Ordinal);
     public NpcShopCatalogSyncPacket? ActiveNpcShop { get; private set; }
     public ulong WorldSeed { get; private set; }
+    public ArchonWorldStateSyncPacket? ArchonState { get; private set; }
     public string ActiveRegionName { get; private set; } = "Capital Aurelia";
     public int ActiveRegionLevelMin { get; private set; } = 1;
     public int ActiveRegionLevelMax { get; private set; } = 25;
@@ -648,6 +649,35 @@ public sealed class TibiaClientHudState
     public UpdateAutoCombatConfigIntentPacket ToggleAutoTargetNextEnemy()
     {
         AutoCombatConfig = AutoCombatConfig with { AutoTargetNextEnemyEnabled = !AutoCombatConfig.AutoTargetNextEnemyEnabled };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleLootRarityFilter()
+    {
+        var nextEnabled = !AutoCombatConfig.LootRarityFilterEnabled;
+        var nextMask = AutoCombatConfig.IgnoredLootRarityMask;
+        // Ao ligar pela primeira vez sem nenhuma raridade marcada, marca Comum por padrão para ter efeito imediato
+        if (nextEnabled && nextMask == 0)
+            nextMask = (byte)(1 << (int)ItemRarity.Common);
+        AutoCombatConfig = AutoCombatConfig with
+        {
+            LootRarityFilterEnabled = nextEnabled,
+            IgnoredLootRarityMask = nextMask
+        };
+        return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
+    }
+
+    public UpdateAutoCombatConfigIntentPacket ToggleIgnoredLootRarity(ItemRarity rarity)
+    {
+        var bit = (byte)(1 << (int)rarity);
+        var nextMask = (byte)((AutoCombatConfig.IgnoredLootRarityMask ^ bit) & 0x1F);
+        // Ao marcar uma raridade para ignorar, liga o filtro automaticamente
+        var nextEnabled = (nextMask & bit) != 0 ? true : AutoCombatConfig.LootRarityFilterEnabled;
+        AutoCombatConfig = AutoCombatConfig with
+        {
+            LootRarityFilterEnabled = nextEnabled,
+            IgnoredLootRarityMask = nextMask
+        };
         return new UpdateAutoCombatConfigIntentPacket(AutoCombatConfig);
     }
 
@@ -1425,6 +1455,10 @@ public sealed class TibiaClientHudState
                 ActiveRegionLevelMax = lm.ActiveRegionLevelMax;
                 WorldBanners.Clear();
                 WorldBanners.AddRange(lm.Banners);
+                break;
+
+            case ArchonWorldStateSyncPacket archon:
+                ArchonState = archon;
                 break;
 
             case PerceptualProjectionDeltaPacket ppd:

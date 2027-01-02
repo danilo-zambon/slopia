@@ -79,7 +79,9 @@ public enum PacketOpcode : byte
     PhysicsWorldEntitiesSync = 0xAA,
     WaystoneListSync = 0xAB,
     TeleportToWaystoneIntent = 0xAC,
-    WorldLandmarksSync = 0xAD
+    WorldLandmarksSync = 0xAD,
+    ArchonSubSkillIntent = 0xAE,
+    ArchonWorldStateSync = 0xAF
 }
 
 public interface IWirePacket
@@ -492,7 +494,9 @@ public sealed record AutoCombatConfigWireData(
     byte MpPotionThresholdPercent,
     bool AutoLootEnabled = false,
     bool AutoEquipBestItemsEnabled = false,
-    bool AutoTargetNextEnemyEnabled = false);
+    bool AutoTargetNextEnemyEnabled = false,
+    bool LootRarityFilterEnabled = false,
+    byte IgnoredLootRarityMask = 0);
 
 public sealed record AllocateAttributePointIntentPacket(
     byte AttributeCode,
@@ -956,4 +960,103 @@ public sealed record WorldLandmarksSyncPacket(
     IReadOnlyList<WorldBannerWireEntry> Banners) : IWirePacket
 {
     public PacketOpcode Opcode => PacketOpcode.WorldLandmarksSync;
+}
+
+// --- Arconte da Origem (Soberano Primordial) — Sub-skills Seis Caminhos & Estado Visual Completo (0xAE..0xAF) ---
+
+public enum ArchonSubActionKind : byte
+{
+    None = 0,
+    SixPathsYangHealTouch = 1,
+    SixPathsAmenotejikaraSwap = 2,
+    SixPathsRinneganGenjutsu = 3,
+    SixPathsDevaShinraTensei = 4,
+    SixPathsDevaBanshoTenin = 5,
+    SixPathsPretaAbsorb = 6,
+    SixPathsFourPathsPulse = 7,
+    SixPathsSusanooIndraArrow = 8,
+    SixPathsChibakuTensei = 9,
+    TimeReversalWithSelfPosition = 10
+}
+
+[Flags]
+public enum ArchonEntityMarkFlags : ushort
+{
+    None = 0,
+    Kneeling = 1 << 0,
+    MyceliumInfected = 1 << 1,
+    SovereignWillControlled = 1 << 2,
+    AbsoluteSentence = 1 << 3,
+    HostileIntentOutline = 1 << 4,
+    ArchonIdentityActive = 1 << 5,
+    CreationCreature = 1 << 6,
+    ReflectionClone = 1 << 7,
+    InviolableFilm = 1 << 8,
+    SixPathsActive = 1 << 9,
+    InfiniteSourceActive = 1 << 10,
+    PantheonBlessed = 1 << 11
+}
+
+public sealed record ArchonSubSkillIntentPacket(
+    ArchonSubActionKind SubAction,
+    ulong TargetEntityId,
+    ulong SecondaryTargetEntityId = 0,
+    TileCoord? TargetTile = null,
+    byte ModifierFlags = 0) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ArchonSubSkillIntent;
+}
+
+public sealed record ArchonBlackHoleWireEntry(
+    ulong HoleId,
+    TileCoord Center,
+    byte RadiusSqm,
+    uint RemainingMs);
+
+public sealed record ArchonMyceliumNestWireEntry(
+    TileCoord Position,
+    byte Stage);
+
+public sealed record ArchonEntityMarkWireEntry(
+    ulong EntityId,
+    ushort Flags,
+    ulong SovereignTargetEntityId,
+    byte EternalFlameStage,
+    ushort SentenceRemainingSec,
+    int TimeStopAccumulatedDamage,
+    string? EmblemLabel,
+    string? AccentHex);
+
+public sealed record ArchonCalamityPulseWireEntry(
+    byte Kind, // 0..9 = 10 calamidades, 10 = DragonDive, 11 = RetaliationBeam, 12 = BiomassOrb
+    TileCoord Origin,
+    TileCoord Target,
+    float Progress01,
+    string? ColorHex);
+
+public sealed record ArchonWorldStateSyncPacket(
+    bool SelfHasArchonIdentity,
+    bool SelfHasInfiniteStats,
+    bool SelfIsTrueInvisible,
+    bool SelfHasSixPathsActive,
+    bool SelfHasInviolableActive,
+    bool SelfHasSubmissionAuraActive,
+    bool SelfHasDragonDiveActive,
+    bool SelfHasEternalFlameAuraActive,
+    uint SelfPantheonBlessingRemainingMs,
+    uint WorldTimeStopRemainingMs,
+    ulong TimeStopOwnerEntityId,
+    bool SelfIsUnderSovereignWill,
+    ulong SelfSovereignWillTargetId,
+    string? RouletteSkillName,
+    string? RouletteClassName,
+    uint RouletteRemainingMs,
+    uint BigBangFxRemainingMs,
+    uint RewindFxRemainingMs,
+    IReadOnlyList<ArchonBlackHoleWireEntry> BlackHoles,
+    IReadOnlyList<ArchonMyceliumNestWireEntry> MyceliumNests,
+    IReadOnlyList<ArchonEntityMarkWireEntry> MarkedEntities,
+    IReadOnlyList<ArchonCalamityPulseWireEntry> ActivePulses) : IWirePacket
+{
+    public PacketOpcode Opcode => PacketOpcode.ArchonWorldStateSync;
 }

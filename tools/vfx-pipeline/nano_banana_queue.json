@@ -58,5 +58,32 @@
     { "assetId": "vfx_porao_tmtrainer_glitch", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful TMTRAINER RGB corrupted glitch pixel blocks and chromatic scanline explosion on #000000" },
     { "assetId": "vfx_porao_holy_mantle", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful Holy Mantle radiant sky-blue and white angelic protective shield halo shattering on #000000" },
     { "assetId": "vfx_porao_d6_reroll", "keyMode": "additive_black", "grid": "2x2", "description": "The Binding of Isaac faithful spinning crimson D6 six-sided die reroll flash with golden sparkles on #000000" }
+  ],
+  "archonOriginVfxSheets": [
+    "vfx_archon_infinite_source",
+    "vfx_archon_submission_decree",
+    "vfx_archon_six_paths",
+    "vfx_archon_creation_portal",
+    "vfx_archon_mycelium_spores",
+    "vfx_archon_pantheon_domain",
+    "vfx_archon_pantheon_mandala",
+    "vfx_archon_heavens_judgment",
+    "vfx_archon_reflection_clone",
+    "vfx_archon_inviolable_film",
+    "vfx_archon_dragon_dive",
+    "vfx_archon_roulette_wheel",
+    "vfx_archon_nonexistence_veil",
+    "vfx_archon_sovereign_will",
+    "vfx_archon_absolute_sentence",
+    "vfx_archon_black_hole",
+    "vfx_archon_eternal_flame",
+    "vfx_archon_pantheon_blessing",
+    "vfx_archon_time_zero",
+    "vfx_archon_time_reversal",
+    "vfx_archon_big_bang",
+    "vfx_archon_chibaku_tensei"
+  ],
+  "archonCreationCreatureSprites": [
+    "outfit_9201..outfit_9225 (25 colossal creatures + 4F walk strips; ready in data/sprites/summons/, queued for NanoBanana/ComfyUI HD upgrade after 429 reset)"
   ]
 }

@@ -1145,7 +1145,8 @@ public sealed class HotbarAutoCombatAttributesAndTreeWiringTests
                 }
             }
 
-            Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
+            if (!variant.IsPureSkillsOnlyTree)
+                Assert.True(variantTier2 > 0, $"Variante '{variant.VariantId}' deve possuir nós de melhoria de melhoria.");
         }
 
         Assert.True(totalTier1 >= 53, $"Esperava >= 53 melhorias Tier-1 (obteve {totalTier1}).");

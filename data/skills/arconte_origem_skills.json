@@ -1,0 +1,1680 @@
+[
+    {
+        "id":  "arconte_fonte_inesgotavel",
+        "nameKey":  "skill.arconte_fonte_inesgotavel.name",
+        "descriptionKey":  "skill.arconte_fonte_inesgotavel.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "SpeedModifier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  2,
+                            "element":  "Radiant",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  1,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "AuraPulse",
+                       "primaryColorHex":  "#FFFDF5",
+                       "secondaryColorHex":  "#FACC15",
+                       "accentColorHex":  "#60A5FA",
+                       "seed":  95001,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1E1B4B",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "GiantBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  95001
+                                 },
+                       "vfxAssetId":  "vfx_archon_infinite_source",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonInfiniteSourceToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  4,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  2,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_infinite_source",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  3
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_infinite_source",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  true,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  true,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_decreto_submissao",
+        "nameKey":  "skill.arconte_decreto_submissao.name",
+        "descriptionKey":  "skill.arconte_decreto_submissao.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "MovementControl",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  1.5,
+                            "element":  "Astral",
+                            "durationMs":  2000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "GravityVortex",
+                       "primaryColorHex":  "#FDE047",
+                       "secondaryColorHex":  "#B45309",
+                       "accentColorHex":  "#FEF9C3",
+                       "seed":  95002,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#291807",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "GravityCrush",
+                                     "pitchSemitones":  0,
+                                     "seed":  95002
+                                 },
+                       "vfxAssetId":  "vfx_archon_submission_decree",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonSubmissionDecreeToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  2000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  1.5,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_submission_decree",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  5,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  5
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_submission_decree",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  false,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_heranca_seis_caminhos",
+        "nameKey":  "skill.arconte_heranca_seis_caminhos.name",
+        "descriptionKey":  "skill.arconte_heranca_seis_caminhos.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectHeal",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3,
+                            "element":  "Radiant",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#FB923C",
+                       "secondaryColorHex":  "#A855F7",
+                       "accentColorHex":  "#FEF08A",
+                       "seed":  95003,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1F102E",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "RunicBell",
+                                     "pitchSemitones":  0,
+                                     "seed":  95003
+                                 },
+                       "vfxAssetId":  "vfx_archon_six_paths",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonSixPathsHeritageToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_six_paths",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.4,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  3.4
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_six_paths",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  true,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_portoes_criacao",
+        "nameKey":  "skill.arconte_portoes_criacao.name",
+        "descriptionKey":  "skill.arconte_portoes_criacao.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  10,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "SummonEntity",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4,
+                            "element":  "Astral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  10,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "DomainBarrier",
+                       "primaryColorHex":  "#FBBF24",
+                       "secondaryColorHex":  "#6366F1",
+                       "accentColorHex":  "#FFFBEB",
+                       "seed":  95004,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#111827",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  95004
+                                 },
+                       "vfxAssetId":  "vfx_archon_creation_portal",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.6
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonGatesOfCreation",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  10,
+                                               "distanceSqm":  10,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_creation_portal",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.6,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_micelio_primordial",
+        "nameKey":  "skill.arconte_micelio_primordial.name",
+        "descriptionKey":  "skill.arconte_micelio_primordial.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "PeriodicDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  2.5,
+                            "element":  "Corrosive",
+                            "durationMs":  30000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#4ADE80",
+                       "secondaryColorHex":  "#9333EA",
+                       "accentColorHex":  "#D9F99D",
+                       "seed":  95005,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#14261B",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "OrganicSpore",
+                                     "pitchSemitones":  0,
+                                     "seed":  95005
+                                 },
+                       "vfxAssetId":  "vfx_archon_mycelium_spores",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonPrimordialMycelium",
+                                               "delayMs":  0,
+                                               "durationMs":  30000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  2.5,
+                                               "element":  "Corrosive",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_mycelium_spores",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.8,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_dominio_panteao",
+        "nameKey":  "skill.arconte_dominio_panteao.name",
+        "descriptionKey":  "skill.arconte_dominio_panteao.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "SpatialDomain",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ExpandSpatialDomain",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4,
+                            "element":  "Astral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "DomainBarrier",
+                       "primaryColorHex":  "#FDE047",
+                       "secondaryColorHex":  "#312E81",
+                       "accentColorHex":  "#E0E7FF",
+                       "seed":  95006,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#0B0A1F",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "DomainHum",
+                                     "pitchSemitones":  0,
+                                     "seed":  95006
+                                 },
+                       "vfxAssetId":  "vfx_archon_pantheon_domain",
+                       "anchorMode":  "FullDomainOverlay",
+                       "blendMode":  "AlphaBlend",
+                       "worldScaleTiles":  6
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonDomainAbsolutePantheon",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_pantheon_domain",
+                                               "anchorMode":  "FullDomainOverlay",
+                                               "blendMode":  "AlphaBlend",
+                                               "worldScaleTiles":  6,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "domainBehavior":  {
+                                                    "domainThemeId":  "ArchonAbsolutePantheon",
+                                                    "centerpieceAssetId":  "vfx_archon_pantheon_mandala",
+                                                    "backdropAssetId":  "vfx_archon_pantheon_domain",
+                                                    "primaryColorHex":  "#FDE047",
+                                                    "radiusSqm":  12,
+                                                    "durationMs":  60000,
+                                                    "tickIntervalMs":  500,
+                                                    "paralyzesNonImmuneEnemies":  false,
+                                                    "rainOfSlashesPerTick":  false,
+                                                    "tickPotencyMultiplier":  2,
+                                                    "tickElement":  "Astral"
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_juizo_ceus",
+        "nameKey":  "skill.arconte_juizo_ceus.name",
+        "descriptionKey":  "skill.arconte_juizo_ceus.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4.5,
+                            "element":  "Thermal",
+                            "durationMs":  30000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#EF4444",
+                       "secondaryColorHex":  "#F97316",
+                       "accentColorHex":  "#A855F7",
+                       "seed":  95007,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#260808",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "FlameWave",
+                                     "pitchSemitones":  0,
+                                     "seed":  95007
+                                 },
+                       "vfxAssetId":  "vfx_archon_heavens_judgment",
+                       "anchorMode":  "SkyToGround",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonHeavensJudgment",
+                                               "delayMs":  0,
+                                               "durationMs":  30000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4.5,
+                                               "element":  "Thermal",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_heavens_judgment",
+                                               "anchorMode":  "SkyToGround",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.5,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_legiao_reflexos",
+        "nameKey":  "skill.arconte_legiao_reflexos.name",
+        "descriptionKey":  "skill.arconte_legiao_reflexos.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  10,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "SummonEntity",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3.8,
+                            "element":  "Astral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  10,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "PiercingLance",
+                       "primaryColorHex":  "#38BDF8",
+                       "secondaryColorHex":  "#F472B6",
+                       "accentColorHex":  "#FEF08A",
+                       "seed":  95008,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#11162B",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "AstralBeam",
+                                     "pitchSemitones":  0,
+                                     "seed":  95008
+                                 },
+                       "vfxAssetId":  "vfx_archon_reflection_clone",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonLegionOfReflections",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  10,
+                                               "distanceSqm":  10,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3.8,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_reflection_clone",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_existencia_inviolavel",
+        "nameKey":  "skill.arconte_existencia_inviolavel.name",
+        "descriptionKey":  "skill.arconte_existencia_inviolavel.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ShieldBarrier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  5,
+                            "element":  "Radiant",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  1,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "CrystalShards",
+                       "primaryColorHex":  "#FFFBEB",
+                       "secondaryColorHex":  "#FDE68A",
+                       "accentColorHex":  "#EF4444",
+                       "seed":  95009,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#2B1D08",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "CrystalShatter",
+                                     "pitchSemitones":  0,
+                                     "seed":  95009
+                                 },
+                       "vfxAssetId":  "vfx_archon_inviolable_film",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonInviolableExistenceToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  4,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  5,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_inviolable_film",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.8,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  2.8
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_inviolable_film",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  false,
+                                                    "grantsInfinityBarrier":  true,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_chuva_dragoes",
+        "nameKey":  "skill.arconte_chuva_dragoes.name",
+        "descriptionKey":  "skill.arconte_chuva_dragoes.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3.5,
+                            "element":  "Radiant",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#FACC15",
+                       "secondaryColorHex":  "#F59E0B",
+                       "accentColorHex":  "#FFFBEB",
+                       "seed":  95010,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#2E1C04",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "DragonRoar",
+                                     "pitchSemitones":  0,
+                                     "seed":  95010
+                                 },
+                       "vfxAssetId":  "vfx_archon_dragon_dive",
+                       "anchorMode":  "SkyToGround",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonCelestialDragonDiveToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3.5,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_dragon_dive",
+                                               "anchorMode":  "SkyToGround",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.2,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  4.2
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_dragon_dive",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  false,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_roleta_destino",
+        "nameKey":  "skill.arconte_roleta_destino.name",
+        "descriptionKey":  "skill.arconte_roleta_destino.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3.2,
+                            "element":  "Astral",
+                            "durationMs":  1000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#FDE047",
+                       "secondaryColorHex":  "#EC4899",
+                       "accentColorHex":  "#22D3EE",
+                       "seed":  95011,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#21112B",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "RouletteTick",
+                                     "pitchSemitones":  0,
+                                     "seed":  95011
+                                 },
+                       "vfxAssetId":  "vfx_archon_roulette_wheel",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonRouletteOfDestiny",
+                                               "delayMs":  0,
+                                               "durationMs":  1000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3.2,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_roulette_wheel",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.2,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_veu_inexistente",
+        "nameKey":  "skill.arconte_veu_inexistente.name",
+        "descriptionKey":  "skill.arconte_veu_inexistente.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ApplyMark",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  2,
+                            "element":  "Umbral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  1,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#E2E8F0",
+                       "secondaryColorHex":  "#94A3B8",
+                       "accentColorHex":  "#FEF08A",
+                       "seed":  95012,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#0F172A",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "ShadowWhisper",
+                                     "pitchSemitones":  0,
+                                     "seed":  95012
+                                 },
+                       "vfxAssetId":  "vfx_archon_nonexistence_veil",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  2.6
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonVeilOfNonexistenceToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  4,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  2,
+                                               "element":  "Umbral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_nonexistence_veil",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  2.6,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  2.6
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_nonexistence_veil",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  false,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_vontade_soberana",
+        "nameKey":  "skill.arconte_vontade_soberana.name",
+        "descriptionKey":  "skill.arconte_vontade_soberana.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "MovementControl",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3,
+                            "element":  "Umbral",
+                            "durationMs":  15000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "SlashArc",
+                       "primaryColorHex":  "#C084FC",
+                       "secondaryColorHex":  "#7E22CE",
+                       "accentColorHex":  "#EF4444",
+                       "seed":  95013,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1B072E",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "PuppetWhisper",
+                                     "pitchSemitones":  0,
+                                     "seed":  95013
+                                 },
+                       "vfxAssetId":  "vfx_archon_sovereign_will",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonSovereignWill",
+                                               "delayMs":  0,
+                                               "durationMs":  15000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3,
+                                               "element":  "Umbral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_sovereign_will",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.2,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_sentenca_absoluta",
+        "nameKey":  "skill.arconte_sentenca_absoluta.name",
+        "descriptionKey":  "skill.arconte_sentenca_absoluta.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "TargetLock",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "PeriodicDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4,
+                            "element":  "Umbral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ShadowTendrils",
+                       "primaryColorHex":  "#DC2626",
+                       "secondaryColorHex":  "#111827",
+                       "accentColorHex":  "#FACC15",
+                       "seed":  95014,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#190505",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "ChainsSentence",
+                                     "pitchSemitones":  0,
+                                     "seed":  95014
+                                 },
+                       "vfxAssetId":  "vfx_archon_absolute_sentence",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "DualCoreAndGlow",
+                       "worldScaleTiles":  3.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonAbsoluteSentence",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4,
+                                               "element":  "Umbral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_absolute_sentence",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "DualCoreAndGlow",
+                                               "worldScaleTiles":  3.4,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_horizonte_eventos",
+        "nameKey":  "skill.arconte_horizonte_eventos.name",
+        "descriptionKey":  "skill.arconte_horizonte_eventos.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "CrosshairTileMask",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  "adjacent_ring_3x3",
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "Displacement",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  5,
+                            "element":  "Astral",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "GravityVortex",
+                       "primaryColorHex":  "#F97316",
+                       "secondaryColorHex":  "#09090B",
+                       "accentColorHex":  "#C084FC",
+                       "seed":  95015,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#050507",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "BlackHoleRumble",
+                                     "pitchSemitones":  0,
+                                     "seed":  95015
+                                 },
+                       "vfxAssetId":  "vfx_archon_black_hole",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "DualCoreAndGlow",
+                       "worldScaleTiles":  4.4
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonEventHorizon",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  5,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_black_hole",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "DualCoreAndGlow",
+                                               "worldScaleTiles":  4.4,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_chama_eterna",
+        "nameKey":  "skill.arconte_chama_eterna.name",
+        "descriptionKey":  "skill.arconte_chama_eterna.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  12,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "PeriodicDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  3,
+                            "element":  "Thermal",
+                            "durationMs":  60000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  12,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "FlameBurst",
+                       "primaryColorHex":  "#F97316",
+                       "secondaryColorHex":  "#38BDF8",
+                       "accentColorHex":  "#FACC15",
+                       "seed":  95016,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#120906",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "FlameWave",
+                                     "pitchSemitones":  0,
+                                     "seed":  95016
+                                 },
+                       "vfxAssetId":  "vfx_archon_eternal_flame",
+                       "anchorMode":  "AttachedToActor",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  3.8
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonEternalFlameToggle",
+                                               "delayMs":  0,
+                                               "durationMs":  60000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  12,
+                                               "distanceSqm":  12,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  3,
+                                               "element":  "Thermal",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_eternal_flame",
+                                               "anchorMode":  "AttachedToActor",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  3.8,
+                                               "bypassesShields":  true
+                                           }
+                                       ],
+                             "sustainedToggle":  {
+                                                     "resourceDrainPerSecond":  0,
+                                                     "hpDrainPerSecond":  0,
+                                                     "toggleOffCooldownMs":  0,
+                                                     "auraWorldScaleTiles":  3.8
+                                                 },
+                             "persistentAura":  {
+                                                    "auraAssetId":  "vfx_archon_eternal_flame",
+                                                    "durationMs":  60000,
+                                                    "grantsAfterimageTrail":  false,
+                                                    "grantsInfinityBarrier":  false,
+                                                    "grantsZoneState":  false,
+                                                    "speedMultiplier":  1,
+                                                    "outputDamageMultiplier":  1
+                                                }
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_bencao_panteoes",
+        "nameKey":  "skill.arconte_bencao_panteoes.name",
+        "descriptionKey":  "skill.arconte_bencao_panteoes.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  0,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "ShieldBarrier",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4.5,
+                            "element":  "Radiant",
+                            "durationMs":  300000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  1,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "LightningChain",
+                       "primaryColorHex":  "#FEF08A",
+                       "secondaryColorHex":  "#38BDF8",
+                       "accentColorHex":  "#4ADE80",
+                       "seed":  95017,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1A1E36",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "CelestialChoir",
+                                     "pitchSemitones":  0,
+                                     "seed":  95017
+                                 },
+                       "vfxAssetId":  "vfx_archon_pantheon_blessing",
+                       "anchorMode":  "SkyToGround",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.2
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonAllPantheonsBlessing",
+                                               "delayMs":  0,
+                                               "durationMs":  300000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  1,
+                                               "distanceSqm":  4,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4.5,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_pantheon_blessing",
+                                               "anchorMode":  "SkyToGround",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.2,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_tempo_zero",
+        "nameKey":  "skill.arconte_tempo_zero.name",
+        "descriptionKey":  "skill.arconte_tempo_zero.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "MovementControl",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4,
+                            "element":  "Cryo",
+                            "durationMs":  15000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "ExpandingWave",
+                       "primaryColorHex":  "#93C5FD",
+                       "secondaryColorHex":  "#1E293B",
+                       "accentColorHex":  "#F8FAFC",
+                       "seed":  95018,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#0B1120",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "TimeStopTick",
+                                     "pitchSemitones":  0,
+                                     "seed":  95018
+                                 },
+                       "vfxAssetId":  "vfx_archon_time_zero",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonTimeZero",
+                                               "delayMs":  0,
+                                               "durationMs":  15000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4,
+                                               "element":  "Cryo",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_time_zero",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  5,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_reversao",
+        "nameKey":  "skill.arconte_reversao.name",
+        "descriptionKey":  "skill.arconte_reversao.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  14,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectHeal",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  4,
+                            "element":  "Astral",
+                            "durationMs":  1000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  14,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "RunicSeal",
+                       "primaryColorHex":  "#F59E0B",
+                       "secondaryColorHex":  "#78350F",
+                       "accentColorHex":  "#FEF3C7",
+                       "seed":  95019,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#1F1206",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "TimeRewind",
+                                     "pitchSemitones":  0,
+                                     "seed":  95019
+                                 },
+                       "vfxAssetId":  "vfx_archon_time_reversal",
+                       "anchorMode":  "CenterpieceWorld",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  4.6
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonTimeReversal",
+                                               "delayMs":  0,
+                                               "durationMs":  1000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  14,
+                                               "distanceSqm":  14,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  4,
+                                               "element":  "Astral",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_time_reversal",
+                                               "anchorMode":  "CenterpieceWorld",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  4.6,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    },
+    {
+        "id":  "arconte_juizo_final_big_bang",
+        "nameKey":  "skill.arconte_juizo_final_big_bang.name",
+        "descriptionKey":  "skill.arconte_juizo_final_big_bang.desc",
+        "powerSourceId":  "astral_lexicon",
+        "grade":  "Anomaly",
+        "targeting":  "Self",
+        "exhaustGroupId":  "support",
+        "tileMaskId":  null,
+        "rangeSqm":  18,
+        "requiresLineOfSight":  false,
+        "cooldownMs":  0,
+        "castTimeMs":  0,
+        "resourceCost":  0,
+        "hpPercentCost":  0,
+        "conditions":  [
+
+                       ],
+        "bindingVow":  null,
+        "effects":  [
+                        {
+                            "op":  "DirectDamage",
+                            "scalingStat":  "Focus",
+                            "potencyMultiplier":  10,
+                            "element":  "Radiant",
+                            "durationMs":  2000,
+                            "tickIntervalMs":  500,
+                            "radiusSqm":  18,
+                            "displacementSqm":  3,
+                            "sureHitInsideDomain":  true
+                        }
+                    ],
+        "visual":  {
+                       "archetype":  "EnergyBeam",
+                       "primaryColorHex":  "#FFFFFF",
+                       "secondaryColorHex":  "#A855F7",
+                       "accentColorHex":  "#FACC15",
+                       "seed":  95020,
+                       "frameCount":  4,
+                       "scale":  1,
+                       "outlineColorHex":  "#090414",
+                       "frameDurationMs":  70,
+                       "sound":  {
+                                     "primarySfx":  "BigBangBoom",
+                                     "pitchSemitones":  0,
+                                     "seed":  95020
+                                 },
+                       "vfxAssetId":  "vfx_archon_big_bang",
+                       "anchorMode":  "FullDomainOverlay",
+                       "blendMode":  "Additive",
+                       "worldScaleTiles":  6.5
+                   },
+        "scope":  "Tree",
+        "choreography":  {
+                             "canMoveWhileChanneling":  true,
+                             "interruptibleByHardCc":  false,
+                             "steps":  [
+                                           {
+                                               "kind":  "ArchonFinalJudgmentBigBang",
+                                               "delayMs":  0,
+                                               "durationMs":  2000,
+                                               "intervalMs":  500,
+                                               "radiusSqm":  18,
+                                               "distanceSqm":  18,
+                                               "hitCount":  1,
+                                               "potencyMultiplier":  10,
+                                               "element":  "Radiant",
+                                               "scalingStat":  "Focus",
+                                               "vfxAssetId":  "vfx_archon_big_bang",
+                                               "anchorMode":  "FullDomainOverlay",
+                                               "blendMode":  "Additive",
+                                               "worldScaleTiles":  6.5,
+                                               "bypassesShields":  true
+                                           }
+                                       ]
+                         },
+        "isUnrestrictedZeroCooldown":  true
+    }
+]

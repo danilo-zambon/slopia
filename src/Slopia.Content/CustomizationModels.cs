@@ -194,7 +194,8 @@ public sealed record TreeVariantDefinition(
     bool IsApproved,
     IReadOnlyList<string> SignatureMarkers,
     IReadOnlyList<VariantTreeNodeDefinition> Nodes,
-    IReadOnlyList<BridgeNodeDefinition> Bridges);
+    IReadOnlyList<BridgeNodeDefinition> Bridges,
+    bool IsPureSkillsOnlyTree = false);
 
 /// <summary>
 /// Individualidade: conjunto de poderes com identidade própria e até 3 variantes de árvore distintas.
