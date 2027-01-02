@@ -898,6 +898,18 @@ public sealed partial class AuthoritativeWorldLoop
         return outbox;
     }
 
+    private void DespawnSummonsBoundToDomain(ulong ownerEntityId, string domainSkillId, List<OutboundEnvelope> outbox)
+    {
+        var toDespawn = _actors.Values
+            .Where(a => a.IsSummon &&
+                        a.BoundDomainOwnerEntityId == ownerEntityId &&
+                        string.Equals(a.BoundDomainSkillId, domainSkillId, StringComparison.Ordinal))
+            .Select(a => a.EntityId)
+            .ToList();
+        for (var i = 0; i < toDespawn.Count; i++)
+            DespawnActor(toDespawn[i], outbox);
+    }
+
     private void StepPendingCombatLogouts(List<OutboundEnvelope> outbox)
     {
         if (_pendingCombatLogoutEntities.Count == 0)
@@ -4297,7 +4309,17 @@ public sealed partial class AuthoritativeWorldLoop
         if (victim.IsMonster)
         {
             var mDeathPos = _grid.GetEntity(victim.EntityId)?.Position ?? victim.HomeSpawn;
-            var xpOwner = killer.IsSummon ? _actors.GetValueOrDefault(killer.OwnerEntityId) : killer;
+            LiveActorState? xpOwner = killer;
+            if (killer.IsSummon && killer.OwnerEntityId != 0)
+                xpOwner = _actors.GetValueOrDefault(killer.OwnerEntityId);
+            else if (killer.IsMyceliumInfected && killer.MyceliumOwnerEntityId != 0)
+                xpOwner = _actors.GetValueOrDefault(killer.MyceliumOwnerEntityId);
+            else if (killer.IsUnderSovereignWill && killer.SovereignWillControllerEntityId != 0)
+                xpOwner = _actors.GetValueOrDefault(killer.SovereignWillControllerEntityId);
+            else if (!IsHumanPlayer(killer) && victim.HasEternalFlame && victim.EternalFlameOwnerEntityId != 0)
+                xpOwner = _actors.GetValueOrDefault(victim.EternalFlameOwnerEntityId);
+            else if (!IsHumanPlayer(killer) && victim.AbsoluteSentenceOwnerEntityId != 0)
+                xpOwner = _actors.GetValueOrDefault(victim.AbsoluteSentenceOwnerEntityId);
             var xpGain = 25 + (victim.Level * 20);
             var mTmpl = victim.MonsterTemplateId is not null
                 ? _contentStore.Current.Monsters.GetValueOrDefault(victim.MonsterTemplateId)

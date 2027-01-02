@@ -1016,7 +1016,10 @@ public sealed partial class AuthoritativeWorldLoop
                         PotencyAmplifier = potencyAmplifier
                     });
                     if (string.Equals(domSpec.DomainThemeId, "ChimeraShadowGarden", StringComparison.Ordinal))
-                        SummonAllTenShadowsForDomain(actor, casterBody.Position, domSpec.DurationMs, outbox);
+                    {
+                        DespawnSummonsBoundToDomain(actor.EntityId, skill.Id, outbox);
+                        SummonAllTenShadowsForDomain(actor, casterBody.Position, domSpec.DurationMs, CurrentTick + durTicks, skill.Id, outbox);
+                    }
                     BroadcastActiveDomainsSnapshot(casterBody.Position, outbox);
                     break;
                 }
@@ -2092,9 +2095,13 @@ public sealed partial class AuthoritativeWorldLoop
             if (CurrentTick >= dom.ExpiresAtTick || !_actors.TryGetValue(dom.OwnerEntityId, out var owner) || owner.Hp <= 0)
             {
                 _animeDomains.RemoveAt(i);
+                DespawnSummonsBoundToDomain(dom.OwnerEntityId, dom.SkillId, outbox);
                 domainListChanged = true;
                 continue;
             }
+
+            if (string.Equals(dom.Spec.DomainThemeId, "ArchonAbsolutePantheon", StringComparison.Ordinal))
+                continue;
 
             if (CurrentTick < dom.NextBehaviorTick)
                 continue;

@@ -10,7 +10,22 @@ namespace Slopia.Tests;
 
 public sealed class ArchonOfOriginTests
 {
-    private static string RepoRoot => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+    private static string RepoRoot
+    {
+        get
+        {
+            foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+            {
+                var dir = new DirectoryInfo(start);
+                for (var i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
+                {
+                    if (File.Exists(Path.Combine(dir.FullName, "Slopia.sln")))
+                        return dir.FullName;
+                }
+            }
+            return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        }
+    }
     private static string DataDir => Path.Combine(RepoRoot, "data");
 
     private static (AuthoritativeWorldLoop Loop, LiveActorState Archon, LiveActorState EnemyA, LiveActorState EnemyB, LiveActorState EnemyC) CreateArchonArena()
@@ -480,5 +495,59 @@ public sealed class ArchonOfOriginTests
         Assert.True(rG1 > rSemi, $"Esperado Grade1 ({rG1:P2}) > SemiSpecial ({rSemi:P2})");
         Assert.True(rSemi > rSpec, $"Esperado SemiSpecial ({rSemi:P2}) > SpecialGrade ({rSpec:P2})");
         Assert.True(rSpec > rAnom * 20.0, $"Esperado SpecialGrade ({rSpec:P2}) >> Anomaly ({rAnom:P3})");
+    }
+
+    [Fact]
+    public void PlaytestFixes_MyceliumGrantsXp_OwnSummonsNeverBodyBlockOwner_AndDomainSummonsDespawnWithDomain()
+    {
+        var (loop, archon, _, enemyB, enemyC) = CreateArchonArena();
+
+        // 1. Micélio Primordial: criatura contaminada mata inimigo -> Arconte ganha XP!
+        var xpBefore = archon.Xp;
+        var levelBefore = archon.Level;
+        enemyC.Hp = 100;
+        loop.Grid.TryTeleportEntity(enemyB.EntityId, new TileCoord(4, 0, 0));
+        loop.Grid.TryTeleportEntity(enemyC.EntityId, new TileCoord(5, 0, 0));
+
+        Cast(loop, archon, "arconte_micelio_primordial", enemyB.EntityId);
+        Assert.True(enemyB.IsMyceliumInfected);
+        // Criatura contaminada também não bloqueia passagem do dono!
+        Assert.Equal(archon.EntityId, loop.Grid.GetEntity(enemyB.EntityId)!.OwnerEntityId);
+
+        // Cancelar o Micélio desfaz o monstro original contaminado e também concede XP ao Arconte!
+        Cast(loop, archon, "arconte_micelio_primordial", enemyB.EntityId);
+        Assert.True(archon.Xp > xpBefore || archon.Level > levelBefore, "Cancelar Micelio em monstro contaminado deve conceder XP ao Arconte!");
+
+        // 2. Invocações da Skill 4 (Portões da Criação) não bloqueiam o Arconte de caminhar por cima delas!
+        Cast(loop, archon, "arconte_portoes_criacao");
+        var creature = loop.GetActorsSnapshot().First(a => a.IsArchonCreationCreature && a.OwnerEntityId == archon.EntityId);
+        var creatureBody = loop.Grid.GetEntity(creature.EntityId)!;
+        Assert.Equal(archon.EntityId, creatureBody.OwnerEntityId);
+        // Coloca a criatura exatamente à direita do Arconte e faz o Arconte andar para cima do tile dela!
+        var archonPos = loop.Grid.GetEntity(archon.EntityId)!.Position;
+        var adjTile = new TileCoord(archonPos.X + 1, archonPos.Y, archonPos.Z);
+        Assert.True(loop.Grid.TryTeleportEntity(creature.EntityId, adjTile));
+        loop.EnqueueIntent(archon.EntityId, new MoveStepIntentPacket(GridDirection.East, 1));
+        loop.StepSingleTick();
+        Assert.Equal(adjTile, loop.Grid.GetEntity(archon.EntityId)!.Position);
+
+        // 3. Invocações criadas pelo Domínio (Skill 6 — Panteão Absoluto) somem EXATAMENTE quando o Domínio acaba!
+        Cast(loop, archon, "arconte_dominio_panteao");
+        for (var t = 0; t < 115; t++) // > 5s para disparar ao menos 1 invocação do Domínio
+            loop.StepSingleTick();
+        var domainSummonsDuring = loop.GetActorsSnapshot()
+            .Where(a => a.IsSummon && a.BoundDomainOwnerEntityId == archon.EntityId && a.BoundDomainSkillId == "arconte_dominio_panteao")
+            .ToList();
+        Assert.NotEmpty(domainSummonsDuring);
+        Assert.All(domainSummonsDuring, s => Assert.Equal(archon.EntityId, loop.Grid.GetEntity(s.EntityId)!.OwnerEntityId));
+
+        // Avança até o fim exato do Domínio (60s = 1200 ticks) -> todas as invocações do Domínio devem sumir juntas!
+        for (var t = 0; t < 1120; t++)
+            loop.StepSingleTick();
+        Assert.DoesNotContain(loop.ActiveAnimeDomains, d => d.OwnerEntityId == archon.EntityId && d.SkillId == "arconte_dominio_panteao");
+        var domainSummonsAfter = loop.GetActorsSnapshot()
+            .Where(a => a.IsSummon && a.BoundDomainOwnerEntityId == archon.EntityId && a.BoundDomainSkillId == "arconte_dominio_panteao")
+            .ToList();
+        Assert.Empty(domainSummonsAfter);
     }
 }

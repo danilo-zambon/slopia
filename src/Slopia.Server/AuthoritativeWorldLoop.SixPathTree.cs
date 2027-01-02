@@ -592,10 +592,11 @@ public sealed partial class AuthoritativeWorldLoop
             summon.BaseAttackPower = Math.Max(1, (int)Math.Round(summon.BaseAttackPower * mult));
         }
 
-        // Tempo de Invocação: estende automaticamente toda invocação TEMPORÁRIA; permanentes (ulong.MaxValue) permanecem inalteradas!
+        // Tempo de Invocação: estende automaticamente toda invocação TEMPORÁRIA; permanentes e invocações vinculadas a Domínio permanecem inalteradas!
         if (owner.AttributeSummonDurationBonus > 0.0 &&
             summon.SummonExpiresAtTick > CurrentTick &&
-            summon.SummonExpiresAtTick != ulong.MaxValue)
+            summon.SummonExpiresAtTick != ulong.MaxValue &&
+            string.IsNullOrEmpty(summon.BoundDomainSkillId))
         {
             var baseRemaining = summon.SummonExpiresAtTick - CurrentTick;
             summon.SummonExpiresAtTick = CurrentTick + ComputeSummonDurationTicks(owner, baseRemaining);

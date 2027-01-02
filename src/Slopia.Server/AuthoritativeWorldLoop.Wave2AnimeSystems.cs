@@ -552,25 +552,31 @@ public sealed partial class AuthoritativeWorldLoop
         return score;
     }
 
+    private static readonly EquipmentSlotKind[] AutoEquipSimpleSlots =
+    [
+        EquipmentSlotKind.Helmet,
+        EquipmentSlotKind.Amulet,
+        EquipmentSlotKind.Armor,
+        EquipmentSlotKind.Pants,
+        EquipmentSlotKind.Boots
+    ];
+
+    private static readonly EquipmentSlotKind[] AutoEquipRingSlots =
+    [
+        EquipmentSlotKind.Ring1,
+        EquipmentSlotKind.Ring2
+    ];
+
     private void TryAutoEquipBestItems(LiveActorState actor, ImmutableWorldContent content, List<OutboundEnvelope> outbox)
     {
         if (!IsHumanPlayer(actor) || !actor.AutoCombatConfig.AutoEquipBestItemsEnabled || actor.CarriedItems.Count == 0)
             return;
 
         var changed = false;
-        var equippedNames = new List<string>();
+        List<string>? equippedNames = null;
 
         // 1. Slots unitários padrão
-        EquipmentSlotKind[] simpleSlots =
-        [
-            EquipmentSlotKind.Helmet,
-            EquipmentSlotKind.Amulet,
-            EquipmentSlotKind.Armor,
-            EquipmentSlotKind.Pants,
-            EquipmentSlotKind.Boots
-        ];
-
-        foreach (var slot in simpleSlots)
+        foreach (var slot in AutoEquipSimpleSlots)
         {
             var curIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == slot);
             var curScore = (curIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curIdx].TemplateId, out var curTmpl))
@@ -600,14 +606,13 @@ public sealed partial class AuthoritativeWorldLoop
                     actor.CarriedItems[curIdx] = actor.CarriedItems[curIdx] with { EquippedSlot = null };
                 actor.CarriedItems[bestIdx] = actor.CarriedItems[bestIdx] with { EquippedSlot = slot };
                 if (content.Items.TryGetValue(actor.CarriedItems[bestIdx].TemplateId, out var eqTmpl))
-                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                    (equippedNames ??= []).Add(content.Glossary.Resolve(eqTmpl.NameKey));
                 changed = true;
             }
         }
 
         // 2. Anéis (Ring1 & Ring2): equipa os 2 melhores anéis disponíveis
-        EquipmentSlotKind[] ringSlots = [EquipmentSlotKind.Ring1, EquipmentSlotKind.Ring2];
-        foreach (var rSlot in ringSlots)
+        foreach (var rSlot in AutoEquipRingSlots)
         {
             var curIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == rSlot);
             var curScore = (curIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curIdx].TemplateId, out var curTmpl))
@@ -637,7 +642,7 @@ public sealed partial class AuthoritativeWorldLoop
                     actor.CarriedItems[curIdx] = actor.CarriedItems[curIdx] with { EquippedSlot = null };
                 actor.CarriedItems[bestIdx] = actor.CarriedItems[bestIdx] with { EquippedSlot = rSlot };
                 if (content.Items.TryGetValue(actor.CarriedItems[bestIdx].TemplateId, out var eqTmpl))
-                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                    (equippedNames ??= []).Add(content.Glossary.Resolve(eqTmpl.NameKey));
                 changed = true;
             }
         }
@@ -645,9 +650,13 @@ public sealed partial class AuthoritativeWorldLoop
         // 3. Mãos: compara melhor 2H vs melhor (1H + OffHand)
         var curMhIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == EquipmentSlotKind.MainHand);
         var curOhIdx = actor.CarriedItems.FindIndex(i => i.EquippedSlot == EquipmentSlotKind.OffHand);
-        var curHandScore = 0;
+        var curMhIsTwoHanded = false;
+        var curHandScore = (curMhIdx >= 0 || curOhIdx >= 0) ? 0 : -1;
         if (curMhIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curMhIdx].TemplateId, out var curMhT))
+        {
             curHandScore += ComputeAutoEquipItemScore(actor.CarriedItems[curMhIdx], curMhT);
+            curMhIsTwoHanded = curMhT.IsTwoHanded;
+        }
         if (curOhIdx >= 0 && content.Items.TryGetValue(actor.CarriedItems[curOhIdx].TemplateId, out var curOhT))
             curHandScore += ComputeAutoEquipItemScore(actor.CarriedItems[curOhIdx], curOhT);
 
@@ -676,7 +685,10 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
 
-        var combo1HScore = (best1H >= 0 ? best1HScore : 0) + (bestOh >= 0 ? bestOhScore : 0);
+        var hasAny1HOrOh = best1H >= 0 || bestOh >= 0;
+        var combo1HScore = hasAny1HOrOh
+            ? (best1H >= 0 ? best1HScore : 0) + (bestOh >= 0 ? bestOhScore : 0)
+            : -1;
         if (best2H >= 0 && best2HScore > combo1HScore && best2HScore > curHandScore)
         {
             if (curMhIdx >= 0 && curMhIdx != best2H)
@@ -685,10 +697,10 @@ public sealed partial class AuthoritativeWorldLoop
                 actor.CarriedItems[curOhIdx] = actor.CarriedItems[curOhIdx] with { EquippedSlot = null };
             actor.CarriedItems[best2H] = actor.CarriedItems[best2H] with { EquippedSlot = EquipmentSlotKind.MainHand };
             if (content.Items.TryGetValue(actor.CarriedItems[best2H].TemplateId, out var eqTmpl))
-                equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                (equippedNames ??= []).Add(content.Glossary.Resolve(eqTmpl.NameKey));
             changed = true;
         }
-        else if (combo1HScore > curHandScore)
+        else if (hasAny1HOrOh && combo1HScore > curHandScore)
         {
             if (best1H >= 0 && best1H != curMhIdx)
             {
@@ -696,7 +708,13 @@ public sealed partial class AuthoritativeWorldLoop
                     actor.CarriedItems[curMhIdx] = actor.CarriedItems[curMhIdx] with { EquippedSlot = null };
                 actor.CarriedItems[best1H] = actor.CarriedItems[best1H] with { EquippedSlot = EquipmentSlotKind.MainHand };
                 if (content.Items.TryGetValue(actor.CarriedItems[best1H].TemplateId, out var eqTmpl))
-                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                    (equippedNames ??= []).Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                changed = true;
+            }
+            else if (best1H < 0 && curMhIdx >= 0 && curMhIsTwoHanded)
+            {
+                // Desequipa arma 2H antes de equipar escudo/OffHand melhor para jamais coexistirem 2H + OffHand
+                actor.CarriedItems[curMhIdx] = actor.CarriedItems[curMhIdx] with { EquippedSlot = null };
                 changed = true;
             }
             if (bestOh >= 0 && bestOh != curOhIdx)
@@ -705,7 +723,7 @@ public sealed partial class AuthoritativeWorldLoop
                     actor.CarriedItems[curOhIdx] = actor.CarriedItems[curOhIdx] with { EquippedSlot = null };
                 actor.CarriedItems[bestOh] = actor.CarriedItems[bestOh] with { EquippedSlot = EquipmentSlotKind.OffHand };
                 if (content.Items.TryGetValue(actor.CarriedItems[bestOh].TemplateId, out var eqTmpl))
-                    equippedNames.Add(content.Glossary.Resolve(eqTmpl.NameKey));
+                    (equippedNames ??= []).Add(content.Glossary.Resolve(eqTmpl.NameKey));
                 changed = true;
             }
         }
@@ -718,7 +736,7 @@ public sealed partial class AuthoritativeWorldLoop
             outbox.Add(new OutboundEnvelope(
                 actor.EntityId,
                 new VitalsAndCooldownDeltaPacket(actor.EntityId, actor.Hp, actor.MaxHp, actor.PrimaryResource, actor.MaxPrimaryResource, null, 0, null, 0)));
-            if (equippedNames.Count > 0)
+            if (equippedNames is { Count: > 0 })
                 outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(0, $"Auto-Equip: equipou {string.Join(", ", equippedNames)}!")));
         }
     }
@@ -1146,7 +1164,9 @@ public sealed partial class AuthoritativeWorldLoop
         TileCoord origin,
         int durationMs,
         bool isSingleSlot,
-        List<OutboundEnvelope> outbox)
+        List<OutboundEnvelope> outbox,
+        ulong exactExpiresAtTick = 0,
+        string? boundDomainSkillId = null)
     {
         var tmpl = CanonicalTenShadows[(int)kind];
         var durTicks = SimClock.MsToTicks(Math.Max(5000, durationMs));
@@ -1178,7 +1198,9 @@ public sealed partial class AuthoritativeWorldLoop
                 IsTenShadowSingleSlot = isSingleSlot,
                 IsAdaptiveGuardianSummon = kind == TenShadowKind.Mahoraga,
                 OwnerEntityId = owner.EntityId,
-                SummonExpiresAtTick = CurrentTick + durTicks,
+                SummonExpiresAtTick = exactExpiresAtTick > 0 ? exactExpiresAtTick : CurrentTick + durTicks,
+                BoundDomainOwnerEntityId = !string.IsNullOrEmpty(boundDomainSkillId) ? owner.EntityId : 0UL,
+                BoundDomainSkillId = boundDomainSkillId,
                 OutfitId = outfit,
                 Hp = Math.Max(60, (int)Math.Round(owner.MaxHp * tmpl.HpScale)),
                 MaxHp = Math.Max(60, (int)Math.Round(owner.MaxHp * tmpl.HpScale)),
@@ -1258,7 +1280,13 @@ public sealed partial class AuthoritativeWorldLoop
         }
     }
 
-    private void SummonAllTenShadowsForDomain(LiveActorState owner, TileCoord center, int durationMs, List<OutboundEnvelope> outbox)
+    private void SummonAllTenShadowsForDomain(
+        LiveActorState owner,
+        TileCoord center,
+        int durationMs,
+        ulong domainExpiresAtTick,
+        string domainSkillId,
+        List<OutboundEnvelope> outbox)
     {
         for (var i = 0; i < CanonicalTenShadows.Length; i++)
         {
@@ -1266,7 +1294,7 @@ public sealed partial class AuthoritativeWorldLoop
             var ox = (int)Math.Round(Math.Cos(ang) * 2.6);
             var oy = (int)Math.Round(Math.Sin(ang) * 2.6);
             var pos = new TileCoord(center.X + ox, center.Y + oy, center.Z);
-            SpawnCanonicalTenShadow(owner, (TenShadowKind)i, pos, durationMs, isSingleSlot: false, outbox);
+            SpawnCanonicalTenShadow(owner, (TenShadowKind)i, pos, durationMs, isSingleSlot: false, outbox, exactExpiresAtTick: domainExpiresAtTick, boundDomainSkillId: domainSkillId);
         }
         if (IsHumanPlayer(owner))
             outbox.Add(new OutboundEnvelope(owner.EntityId, new SystemLogMessagePacket(0, "Jardim das Sombras Quimericas: TODAS as 10 Sombras invocadas simultaneamente!")));

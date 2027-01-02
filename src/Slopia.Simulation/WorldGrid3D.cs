@@ -24,7 +24,7 @@ public sealed class SpatialEntityBody
     public double SpeedMultiplier { get; set; } = 1.0; // Modificador combinado de atributos + efeitos (Haste/Slow)
     public ulong NextStepAllowedTick { get; set; }
     public bool BlocksMovement { get; set; } = true;
-    public ulong OwnerEntityId { get; init; }
+    public ulong OwnerEntityId { get; set; }
     public bool AllowWaterWalk { get; set; }
     public bool AllowSolidPermeation { get; set; }
     public bool IgnoreTerrainStepPenalty { get; set; }

@@ -93,9 +93,14 @@ public sealed partial class LiveActorState
 
     // Skill 5: Micélio Primordial
     public ulong MyceliumOwnerEntityId { get; set; }
+    public bool IsMyceliumReproducedClone { get; set; }
     public ulong MyceliumNextRegenTick { get; set; }
     public ulong MyceliumNextSpreadTick { get; set; }
     public bool IsMyceliumInfected => MyceliumOwnerEntityId != 0;
+
+    // Vínculo estrito de invocação criada dentro de um Domínio (some junto quando o Domínio acaba!)
+    public ulong BoundDomainOwnerEntityId { get; set; }
+    public string? BoundDomainSkillId { get; set; }
 
     // Skill 4 & 8: Criaturas Colossais da Criação e Clones da Legião
     public bool IsArchonCreationCreature { get; set; }
@@ -791,7 +796,7 @@ public sealed partial class AuthoritativeWorldLoop
             ArchonEmblemLabel = "Caminho Animal",
             ArchonAccentHex = "#A855F7"
         };
-        var sBody = new SpatialEntityBody { EntityId = summon.EntityId, Position = spawnTile, Facing = GridDirection.South, BaseOrthogonalStepTicks = 3 };
+        var sBody = new SpatialEntityBody { EntityId = summon.EntityId, Position = spawnTile, Facing = GridDirection.South, BaseOrthogonalStepTicks = 3, OwnerEntityId = owner.EntityId };
         if (_grid.TrySpawnEntity(sBody))
         {
             _actors[summon.EntityId] = summon;
@@ -854,7 +859,7 @@ public sealed partial class AuthoritativeWorldLoop
             if (CurrentTick < actor.ArchonPantheonBlessingUntilTick)
                 creature.ArchonPantheonBlessingUntilTick = actor.ArchonPantheonBlessingUntilTick;
 
-            var cBody = new SpatialEntityBody { EntityId = creature.EntityId, Position = spawnTile, Facing = body.Facing, BaseOrthogonalStepTicks = 3 };
+            var cBody = new SpatialEntityBody { EntityId = creature.EntityId, Position = spawnTile, Facing = body.Facing, BaseOrthogonalStepTicks = 3, OwnerEntityId = actor.EntityId };
             if (_grid.TrySpawnEntity(cBody))
             {
                 _actors[creature.EntityId] = creature;
@@ -973,8 +978,20 @@ public sealed partial class AuthoritativeWorldLoop
             BroadcastToAoiPlayers(pos, new SkillCinematicVfxPacket(
                 "arconte_micelio_primordial", "vfx_archon_mycelium_spores", null,
                 VfxAnchorMode.CenterpieceWorld, VfxBlendMode.Additive, pos, pos, 0, 2.5f, 14), outbox);
-            DespawnActor(inf.EntityId, outbox);
+
+            // Monstros originais contaminados concedem XP/loot ao Arconte ao se desfazerem em esporos!
+            if (inf.IsMonster && !inf.IsMyceliumReproducedClone && inf.Hp > 0)
+            {
+                inf.MyceliumOwnerEntityId = 0;
+                inf.Hp = 0;
+                HandleActorDeath(owner, inf, outbox);
+            }
+            else
+            {
+                DespawnActor(inf.EntityId, outbox);
+            }
         }
+        _archonInfectedCount = _actors.Values.Count(a => a.IsMyceliumInfected && a.Hp > 0);
 
         var nestsToRemove = _archonMyceliumNests.Where(kv => kv.Value.OwnerEntityId == owner.EntityId).Select(kv => kv.Key).ToList();
         foreach (var k in nestsToRemove)
@@ -1002,6 +1019,8 @@ public sealed partial class AuthoritativeWorldLoop
 
         if (_grid.GetEntity(victim.EntityId) is { } vBody)
         {
+            // Criatura convertida pelo Micélio não dá body-block no Arconte!
+            vBody.OwnerEntityId = owner.EntityId;
             BroadcastToAoiPlayers(vBody.Position, new SkillCinematicVfxPacket(
                 "arconte_micelio_primordial", "vfx_archon_mycelium_spores", null,
                 VfxAnchorMode.AttachedToActor, VfxBlendMode.Additive, vBody.Position, vBody.Position, victim.EntityId, 2.8f, 16), outbox);
@@ -1165,10 +1184,11 @@ public sealed partial class AuthoritativeWorldLoop
                             HomeSpawn = spawnPos.Value,
                             LeashRadiusSqm = 100,
                             MyceliumOwnerEntityId = owner.EntityId,
+                            IsMyceliumReproducedClone = true,
                             MyceliumNextRegenTick = CurrentTick + 20,
                             MyceliumNextSpreadTick = CurrentTick + 12
                         };
-                        var sb = new SpatialEntityBody { EntityId = spawned.EntityId, Position = spawnPos.Value, Facing = GridDirection.South, BaseOrthogonalStepTicks = 4 };
+                        var sb = new SpatialEntityBody { EntityId = spawned.EntityId, Position = spawnPos.Value, Facing = GridDirection.South, BaseOrthogonalStepTicks = 4, OwnerEntityId = owner.EntityId };
                         if (_grid.TrySpawnEntity(sb))
                         {
                             _actors[spawned.EntityId] = spawned;
@@ -1191,10 +1211,15 @@ public sealed partial class AuthoritativeWorldLoop
         const int radius = 12;
         const ulong durationTicks = 1200; // 60s
 
-        // Reusar renova duração para 60s!
+        // Reusar renova duração para 60s (e renova a duração das invocações vinculadas a este domínio)!
         if (_archonPantheonDomains.TryGetValue(actor.EntityId, out var existing))
         {
             existing.ExpiresAtTick = CurrentTick + durationTicks;
+            foreach (var s in _actors.Values)
+            {
+                if (s.IsSummon && s.BoundDomainOwnerEntityId == actor.EntityId && s.BoundDomainSkillId == "arconte_dominio_panteao")
+                    s.SummonExpiresAtTick = existing.ExpiresAtTick;
+            }
         }
         else
         {
@@ -1311,7 +1336,10 @@ public sealed partial class AuthoritativeWorldLoop
         if (expired is not null)
         {
             foreach (var eid in expired)
+            {
                 _archonPantheonDomains.Remove(eid);
+                DespawnSummonsBoundToDomain(eid, "arconte_dominio_panteao", outbox);
+            }
         }
     }
 
@@ -1392,6 +1420,8 @@ public sealed partial class AuthoritativeWorldLoop
             HomeSpawn = spawnPos,
             SummonExpiresAtTick = dom.ExpiresAtTick,
             SummonCreatedAtTick = CurrentTick,
+            BoundDomainOwnerEntityId = owner.EntityId,
+            BoundDomainSkillId = "arconte_dominio_panteao",
             IsArchonImmortalSummon = true,
             ArchonEmblemLabel = label,
             ArchonAccentHex = hex
@@ -1399,7 +1429,7 @@ public sealed partial class AuthoritativeWorldLoop
         if (CurrentTick < owner.ArchonPantheonBlessingUntilTick)
             sum.ArchonPantheonBlessingUntilTick = owner.ArchonPantheonBlessingUntilTick;
 
-        var sBody = new SpatialEntityBody { EntityId = sum.EntityId, Position = spawnPos, Facing = GridDirection.South, BaseOrthogonalStepTicks = 3 };
+        var sBody = new SpatialEntityBody { EntityId = sum.EntityId, Position = spawnPos, Facing = GridDirection.South, BaseOrthogonalStepTicks = 3, OwnerEntityId = owner.EntityId };
         if (_grid.TrySpawnEntity(sBody))
         {
             _actors[sum.EntityId] = sum;
@@ -1563,7 +1593,7 @@ public sealed partial class AuthoritativeWorldLoop
             if (CurrentTick < actor.ArchonPantheonBlessingUntilTick)
                 clone.ArchonPantheonBlessingUntilTick = actor.ArchonPantheonBlessingUntilTick;
 
-            var cBody = new SpatialEntityBody { EntityId = clone.EntityId, Position = spawnTile, Facing = body.Facing, BaseOrthogonalStepTicks = 3 };
+            var cBody = new SpatialEntityBody { EntityId = clone.EntityId, Position = spawnTile, Facing = body.Facing, BaseOrthogonalStepTicks = 3, OwnerEntityId = actor.EntityId };
             if (_grid.TrySpawnEntity(cBody))
             {
                 _actors[clone.EntityId] = clone;
@@ -1797,12 +1827,8 @@ public sealed partial class AuthoritativeWorldLoop
             else if (CurrentTick >= ctrl.NextAutoAttackTick)
             {
                 ctrl.NextAutoAttackTick = CurrentTick + Math.Max(6UL, (ulong)ComputeEffectiveAutoAttackIntervalTicks(ctrl));
-                var killerCredit = _actors.GetValueOrDefault(ctrl.SovereignWillControllerEntityId) ?? ctrl;
                 var raw = Math.Max(20, ctrl.BaseAttackPower);
                 ApplyDamage(ctrl, target, raw, DamageElement.Physical, outbox);
-                // Se o alvo morreu sob Vontade Soberana, o abate conta para o Arconte!
-                if (target.Hp <= 0 && killerCredit.EntityId != ctrl.EntityId && IsHumanPlayer(killerCredit))
-                    GrantPlayerXp(killerCredit, 25 + (target.Level * 20), outbox);
             }
         }
     }
