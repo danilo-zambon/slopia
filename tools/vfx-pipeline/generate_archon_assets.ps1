@@ -30,41 +30,175 @@ public static class ArchonAssetGenerator
         return Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), r, g, b);
     }
 
-    public static void ProcessRawAdditive2x2ToStrip(string rawPath, string outPath, int frameSize, int frames)
+    public static void ProcessRawVfxToStrip(string rawPath, string outPath, int frameSize, int frames, string keyMode)
     {
         using (var src = new Bitmap(rawPath))
         using (var dst = new Bitmap(frameSize * frames, frameSize, PixelFormat.Format32bppArgb))
-        using (var g = Graphics.FromImage(dst))
+        using (var gDst = Graphics.FromImage(dst))
         {
-            g.Clear(Color.Transparent);
-            g.SmoothingMode = SmoothingMode.HighQuality;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            gDst.Clear(Color.Transparent);
+            gDst.SmoothingMode = SmoothingMode.None;
+            gDst.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
             int cols = frames == 1 ? 1 : 2;
             int rows = frames == 1 ? 1 : 2;
             int cellW = src.Width / cols;
             int cellH = src.Height / rows;
+            bool isCosmic = string.Equals(keyMode, "cosmic_backdrop", StringComparison.OrdinalIgnoreCase);
 
             for (int f = 0; f < frames; f++)
             {
                 int col = f % cols;
                 int row = f / cols;
-                using (var cell = new Bitmap(cellW, cellH, PixelFormat.Format32bppArgb))
+                int trimX = cols > 1 ? Math.Max(4, (int)(cellW * 0.025)) : 0;
+                int trimY = rows > 1 ? Math.Max(4, (int)(cellH * 0.025)) : 0;
+                int cw = Math.Max(1, cellW - trimX * 2);
+                int ch = Math.Max(1, cellH - trimY * 2);
+
+                using (var cell = new Bitmap(cw, ch, PixelFormat.Format32bppArgb))
                 {
-                    for (int y = 0; y < cellH; y++)
+                    float cx = cw * 0.5f;
+                    float cy = ch * 0.5f;
+                    float maxRad = Math.Min(cw, ch) * 0.49f;
+                    int minX = cw, minY = ch, maxX = -1, maxY = -1;
+
+                    for (int y = 0; y < ch; y++)
                     {
-                        for (int x = 0; x < cellW; x++)
+                        for (int x = 0; x < cw; x++)
                         {
-                            var c = src.GetPixel(col * cellW + x, row * cellH + y);
-                            int maxC = Math.Max(c.R, Math.Max(c.G, c.B));
-                            int a = maxC < 14 ? 0 : Math.Min(255, (maxC - 14) * 255 / 241);
+                            var c = src.GetPixel(col * cellW + trimX + x, row * cellH + trimY + y);
+                            int a;
+                            if (isCosmic)
+                            {
+                                float dx = x - cx;
+                                float dy = y - cy;
+                                float norm = (float)Math.Sqrt(dx * dx + dy * dy) / Math.Max(1f, maxRad);
+                                a = norm >= 1.0f ? 0 : (norm <= 0.78f ? 255 : (int)Math.Round((1.0f - (norm - 0.78f) / 0.22f) * 255f));
+                            }
+                            else
+                            {
+                                int maxC = Math.Max(c.R, Math.Max(c.G, c.B));
+                                if (maxC <= 26) a = 0;
+                                else
+                                {
+                                    float t = Math.Min(1f, (maxC - 26f) / 40f);
+                                    a = Math.Max(0, Math.Min(255, (int)Math.Round(Math.Pow(t, 0.85) * 255f)));
+                                }
+                            }
                             cell.SetPixel(x, y, Color.FromArgb(a, c.R, c.G, c.B));
+                            if (a > 16)
+                            {
+                                if (x < minX) minX = x;
+                                if (y < minY) minY = y;
+                                if (x > maxX) maxX = x;
+                                if (y > maxY) maxY = y;
+                            }
                         }
                     }
-                    g.DrawImage(cell, new Rectangle(f * frameSize, 0, frameSize, frameSize));
+
+                    // Quantiza suavemente para pixel art nítida (frameSize / 2 -> NearestNeighbor para frameSize) preservando clusters de pixel!
+                    int pxGrid = Math.Max(64, frameSize / 2);
+                    using (var pxSmall = new Bitmap(pxGrid, pxGrid, PixelFormat.Format32bppArgb))
+                    using (var gSmall = Graphics.FromImage(pxSmall))
+                    {
+                        gSmall.Clear(Color.Transparent);
+                        gSmall.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        if (maxX > minX + 6 && maxY > minY + 6)
+                        {
+                            var bounds = new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
+                            float maxW = pxGrid * 0.92f;
+                            float maxH = pxGrid * 0.92f;
+                            float scale = Math.Min(maxW / bounds.Width, maxH / bounds.Height);
+                            int dw = Math.Max(1, (int)Math.Round(bounds.Width * scale));
+                            int dh = Math.Max(1, (int)Math.Round(bounds.Height * scale));
+                            gSmall.DrawImage(cell, new Rectangle((pxGrid - dw) / 2, (pxGrid - dh) / 2, dw, dh), bounds, GraphicsUnit.Pixel);
+                        }
+                        else
+                        {
+                            gSmall.DrawImage(cell, new Rectangle(0, 0, pxGrid, pxGrid));
+                        }
+
+                        gDst.InterpolationMode = InterpolationMode.NearestNeighbor;
+                        gDst.PixelOffsetMode = PixelOffsetMode.Half;
+                        gDst.DrawImage(pxSmall, new Rectangle(f * frameSize, 0, frameSize, frameSize));
+                    }
                 }
             }
             dst.Save(outPath, ImageFormat.Png);
+        }
+    }
+
+    public static void ProcessRawChromaCreatureToSprites(string rawPath, string outBasePath, string outWalkPath, int size)
+    {
+        using (var src = new Bitmap(rawPath))
+        using (var keyed = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
+        {
+            int minX = src.Width, minY = src.Height, maxX = -1, maxY = -1;
+            for (int y = 0; y < src.Height; y++)
+            {
+                for (int x = 0; x < src.Width; x++)
+                {
+                    var c = src.GetPixel(x, y);
+                    int greenExcess = c.G - Math.Max(c.R, c.B);
+                    int a = 255;
+                    int r = c.R, g = c.G, b = c.B;
+                    if (c.G > 110 && greenExcess > 38)
+                        a = 0;
+                    else if (c.G > 90 && greenExcess > 18)
+                    {
+                        a = Math.Max(0, Math.Min(255, (38 - greenExcess) * 255 / 20));
+                        g = Math.Min(g, Math.Max(r, b));
+                    }
+                    keyed.SetPixel(x, y, Color.FromArgb(a, r, g, b));
+                    if (a > 24)
+                    {
+                        if (x < minX) minX = x;
+                        if (y < minY) minY = y;
+                        if (x > maxX) maxX = x;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            var bounds = (maxX > minX + 8 && maxY > minY + 8)
+                ? new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1)
+                : new Rectangle(0, 0, src.Width, src.Height);
+
+            int pxGrid = Math.Max(48, size / 2);
+            using (var small = new Bitmap(pxGrid, pxGrid, PixelFormat.Format32bppArgb))
+            using (var gs = Graphics.FromImage(small))
+            {
+                gs.Clear(Color.Transparent);
+                gs.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                float scale = Math.Min((pxGrid * 0.88f) / bounds.Width, (pxGrid * 0.88f) / bounds.Height);
+                int dw = Math.Max(1, (int)Math.Round(bounds.Width * scale));
+                int dh = Math.Max(1, (int)Math.Round(bounds.Height * scale));
+                gs.DrawImage(keyed, new Rectangle((pxGrid - dw) / 2, (pxGrid - dh) - 2, dw, dh), bounds, GraphicsUnit.Pixel);
+
+                using (var baseBmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+                using (var gb = Graphics.FromImage(baseBmp))
+                {
+                    gb.Clear(Color.Transparent);
+                    gb.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    gb.PixelOffsetMode = PixelOffsetMode.Half;
+                    gb.DrawImage(small, new Rectangle(0, 0, size, size));
+                    baseBmp.Save(outBasePath, ImageFormat.Png);
+                }
+
+                // Gera strip 4F animada (bob/stride/squash-stretch nítido em pixel art)
+                using (var walkBmp = new Bitmap(size * 4, size, PixelFormat.Format32bppArgb))
+                using (var gw = Graphics.FromImage(walkBmp))
+                {
+                    gw.Clear(Color.Transparent);
+                    gw.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    gw.PixelOffsetMode = PixelOffsetMode.Half;
+                    int[] dyOffsets = new[] { 0, -4, 0, -2 };
+                    int[] dxOffsets = new[] { 0, 2, 0, -2 };
+                    for (int f = 0; f < 4; f++)
+                        gw.DrawImage(small, new Rectangle(f * size + dxOffsets[f], dyOffsets[f], size, size));
+                    walkBmp.Save(outWalkPath, ImageFormat.Png);
+                }
+            }
         }
     }
 
@@ -280,11 +414,13 @@ $nanoUsed = 0
 
 foreach ($v in $vfxSpecs) {
     $outPng = Join-Path $vfxDir "$($v.id).png"
+    $rawJpg = Join-Path $vfxRawDir "$($v.id)_raw.jpg"
     $rawPng = Join-Path $vfxRawDir "$($v.id)_raw.png"
+    $rawFile = if (Test-Path $rawJpg) { $rawJpg } elseif (Test-Path $rawPng) { $rawPng } else { $null }
     $sourceTag = "HdAnime2D_ArchonSynth"
-    if (Test-Path $rawPng) {
-        [ArchonAssetGenerator]::ProcessRawAdditive2x2ToStrip($rawPng, $outPng, $v.sz, $v.fr)
-        $sourceTag = "NanoBanana_Offline_Anime2DHD"
+    if ($null -ne $rawFile) {
+        [ArchonAssetGenerator]::ProcessRawVfxToStrip($rawFile, $outPng, $v.sz, $v.fr, $v.key)
+        $sourceTag = "LocalComfyUI_QwenEdit_HdPixelArt"
         $nanoUsed++
     }
     else {
@@ -304,7 +440,7 @@ foreach ($v in $vfxSpecs) {
     }
 }
 
-$nbCount = @($existingAssets | Where-Object { $_.source -like "NanoBanana*" }).Count
+$nbCount = @($existingAssets | Where-Object { $_.source -like "NanoBanana*" -or $_.source -like "LocalComfyUI*" }).Count
 $synthCount = $existingAssets.Count - $nbCount
 $newManifest = [ordered]@{
     version = 1
@@ -314,15 +450,24 @@ $newManifest = [ordered]@{
     assets = $existingAssets
 }
 [System.IO.File]::WriteAllText($manifestPath, ($newManifest | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "[ArchonAssets] VFX processados: $($vfxSpecs.Count) folhas ($nanoUsed NanoBanana + $($vfxSpecs.Count - $nanoUsed) HD Synth). Total manifesto: $($existingAssets.Count)"
+Write-Host "[ArchonAssets] VFX processados: $($vfxSpecs.Count) folhas ($nanoUsed LocalComfyUI/AI + $($vfxSpecs.Count - $nanoUsed) HD Synth). Total manifesto: $($existingAssets.Count)"
 
 # ==============================================================================
-# 2. GERAR AS 25 SPRITES UNICAS + 25 STRIPS DE ANDAR 4F (outfit_9101..9125)
+# 2. GERAR AS 25 SPRITES UNICAS + 25 STRIPS DE ANDAR 4F (outfit_9201..9225)
 # ==============================================================================
+$summonRawDir = Join-Path $summonDir "raw"
 $creatures = Get-Content $creaturesPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$localCreatures = 0
 foreach ($c in $creatures) {
     $outBase = Join-Path $summonDir "outfit_$($c.outfitId).png"
     $outWalk = Join-Path $summonDir "outfit_$($c.outfitId)_walk.png"
-    [ArchonAssetGenerator]::SynthColossalCreatureSprite($outBase, $outWalk, $c.primaryColorHex, $c.secondaryColorHex, [int]$c.index, 128)
+    $rawCreatureJpg = Join-Path $summonRawDir "archon_creature_$($c.outfitId)_raw.jpg"
+    if (Test-Path $rawCreatureJpg) {
+        [ArchonAssetGenerator]::ProcessRawChromaCreatureToSprites($rawCreatureJpg, $outBase, $outWalk, 128)
+        $localCreatures++
+    }
+    else {
+        [ArchonAssetGenerator]::SynthColossalCreatureSprite($outBase, $outWalk, $c.primaryColorHex, $c.secondaryColorHex, [int]$c.index, 128)
+    }
 }
-Write-Host "[ArchonAssets] 25 sprites unicas + 25 strips 4F geradas em $summonDir (outfit_9201..9225)"
+Write-Host "[ArchonAssets] 25 sprites unicas + 25 strips 4F geradas em $summonDir ($localCreatures LocalComfyUI + $(25 - $localCreatures) Synth)"

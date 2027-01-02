@@ -110,7 +110,30 @@ public sealed partial class AuthoritativeWorldLoop
             TrimActiveDebuffsOnTenacityIncrease(actor, prevTenacity, actor.AttributeTenacityRatio);
 
         if (actor.AssembledTree is null || !content.Vocations.ContainsKey(actor.VocationId))
+        {
+            if (actor.ArchonInfiniteStatsActive)
+            {
+                actor.MaxHp = ArchonCapMaxHp;
+                actor.Hp = ArchonCapMaxHp;
+                actor.MaxPrimaryResource = ArchonCapMaxResource;
+                actor.PrimaryResource = ArchonCapMaxResource;
+                actor.BaseAttackPower = ArchonCapAttackPower;
+                actor.BaseDefense = ArchonCapDefense;
+                actor.BaseMagicDefense = ArchonCapDefense;
+            }
+            else if (actor.BaseAttackPower >= ArchonCapAttackPower || actor.MaxHp >= ArchonCapMaxHp)
+            {
+                var lvl = Math.Max(1, actor.Level);
+                actor.MaxHp = 150 + (lvl * 25) + bonuses.MaxHpBonus + actor.EquippedBonusMaxHp + uzuHp;
+                actor.Hp = Math.Clamp(actor.Hp, 1, actor.MaxHp);
+                actor.MaxPrimaryResource = 100 + (lvl * 12) + bonuses.MaxEnergyBonus + uzuMp;
+                actor.PrimaryResource = Math.Clamp(actor.PrimaryResource, 0, actor.MaxPrimaryResource);
+                actor.BaseAttackPower = 22 + (lvl * 3) + bonuses.AttackBonus + actor.EquippedBonusAttack + uzuAtk;
+                actor.BaseDefense = 6 + lvl + bonuses.PhysicalDefenseRawBonus + actor.EquippedBonusDefense + uzuDef;
+                actor.BaseMagicDefense = 6 + lvl + bonuses.MagicResistRawBonus + actor.EquippedBonusDefense + uzuMagicDef;
+            }
             return;
+        }
 
         var stats = SixPathTreeEngine.AggregateCharacterStats(
             actor.AssembledTree,

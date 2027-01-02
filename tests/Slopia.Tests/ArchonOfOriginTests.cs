@@ -550,4 +550,347 @@ public sealed class ArchonOfOriginTests
             .ToList();
         Assert.Empty(domainSummonsAfter);
     }
+
+    [Fact]
+    public void Skill5_PrimordialMycelium_InfectedCreaturesDescendAndAscendStairsAcrossFloorsToHuntAndInfect()
+    {
+        var payload = ContentBundleCompiler.ReadDirectoryPayload(DataDir);
+        var (pak, _, _) = ApprovalPipeline.ApproveAndCompile(payload);
+        var store = new HotReloadContentStore(ContentBundleCompiler.LoadFromBundleBytes(pak, revision: 1));
+        var grid = new WorldGrid3D();
+
+        // Constrói 3 andares: Z=-1 (subterrâneo), Z=0 (térreo), Z=+1 (torre)
+        for (var y = -12; y <= 12; y++)
+        {
+            for (var x = -12; x <= 12; x++)
+            {
+                grid.SetTerrain(new TileCoord(x, y, 0), TerrainTileKind.Grass);
+                grid.SetTerrain(new TileCoord(x, y, -1), TerrainTileKind.DungeonFloor);
+                grid.SetTerrain(new TileCoord(x, y, 1), TerrainTileKind.WoodFloor);
+            }
+        }
+        // Escada Z=0 -> Z=-1 e volta Z=-1 -> Z=0 em (6, 0)
+        grid.SetTerrain(new TileCoord(6, 0, 0), TerrainTileKind.StairsDown);
+        grid.SetTerrain(new TileCoord(6, 0, -1), TerrainTileKind.StairsUp);
+        // Escada Z=0 -> Z=+1 em (-5, 0)
+        grid.SetTerrain(new TileCoord(-5, 0, 0), TerrainTileKind.StairsUp);
+        grid.SetTerrain(new TileCoord(-5, 0, 1), TerrainTileKind.StairsDown);
+
+        var loop = new AuthoritativeWorldLoop(store, grid) { EnforceTreeSkillUnlock = false };
+        var archon = new LiveActorState
+        {
+            EntityId = 100, CharacterId = "archon_stairs", Name = "Arconte", Level = 100,
+            Hp = 5000, MaxHp = 5000, PrimaryResource = 500, MaxPrimaryResource = 500, BaseAttackPower = 150
+        };
+        var hostZero = new LiveActorState
+        {
+            EntityId = 200, CharacterId = "host_z0", Name = "Hospedeiro Z0", IsMonster = true, Level = 50,
+            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(2, 0, 0)
+        };
+        var undergroundEnemy = new LiveActorState
+        {
+            EntityId = 201, CharacterId = "mob_z_minus1", Name = "Criatura Subterranea", IsMonster = true, Level = 50,
+            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(7, 4, -1)
+        };
+        var towerEnemy = new LiveActorState
+        {
+            EntityId = 202, CharacterId = "mob_z_plus1", Name = "Guardiao da Torre", IsMonster = true, Level = 50,
+            Hp = 80_000, MaxHp = 80_000, BaseAttackPower = 100, HomeSpawn = new TileCoord(-6, 4, 1)
+        };
+
+        loop.TrySpawnActor(archon, new TileCoord(0, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(hostZero, new TileCoord(2, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(undergroundEnemy, new TileCoord(7, 4, -1), baseStepTicks: 4);
+        loop.TrySpawnActor(towerEnemy, new TileCoord(-6, 4, 1), baseStepTicks: 4);
+        loop.InitializeCharacterVocationAndTree(archon, "guerreiro", ["ind_arconte_origem"], treeSeed: 1234UL);
+
+        // Contamina o único monstro do andar Z=0 -> deve ir até a escada, DESCER para Z=-1 e infectar undergroundEnemy!
+        Cast(loop, archon, "arconte_micelio_primordial", hostZero.EntityId);
+        Assert.True(hostZero.IsMyceliumInfected);
+
+        var descendedToSub = false;
+        for (var t = 0; t < 160; t++)
+        {
+            loop.StepSingleTick();
+            if (loop.Grid.GetEntity(hostZero.EntityId)?.Position.Z == -1)
+                descendedToSub = true;
+            if (undergroundEnemy.IsMyceliumInfected)
+                break;
+        }
+        Assert.True(descendedToSub, "Criatura infectada deveria ter descido a escada para Z=-1!");
+        Assert.True(undergroundEnemy.IsMyceliumInfected, "Criatura infectada em Z=-1 deveria ter caçado e contaminado o inimigo subterraneo!");
+
+        // Agora que Z=-1 está 100% contaminado e só resta towerEnemy em Z=+1, os infectados devem SUBIR Z=-1 -> Z=0 -> Z=+1 e contaminar towerEnemy!
+        for (var t = 0; t < 400; t++)
+        {
+            loop.StepSingleTick();
+            if (towerEnemy.IsMyceliumInfected)
+                break;
+        }
+        Assert.True(towerEnemy.IsMyceliumInfected, "Criaturas infectadas deveriam subir as escadas de Z=-1 -> Z=0 -> Z=+1 e contaminar o Guardiao da Torre!");
+    }
+
+    [Fact]
+    public void Skill9_InviolableExistence_Retaliates7xOnEnemySummonAndOwner_BlocksOhko_AndReturnsFromLava()
+    {
+        var (loop, archon, _, _, _) = CreateArchonArena();
+        var rival = new LiveActorState
+        {
+            EntityId = 150, CharacterId = "rival_archon", Name = "Rival", Level = 100,
+            Hp = 500_000, MaxHp = 500_000, PrimaryResource = 5000, MaxPrimaryResource = 5000, BaseAttackPower = 1_000
+        };
+        var rivalSummon = new LiveActorState
+        {
+            EntityId = 151, CharacterId = "rival_sum", Name = "Invocacao Rival", IsSummon = true, OwnerEntityId = rival.EntityId,
+            Level = 100, Hp = 500_000, MaxHp = 500_000, BaseAttackPower = 2_000, SummonExpiresAtTick = 99_999
+        };
+        loop.TrySpawnActor(rival, new TileCoord(0, 4, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(rivalSummon, new TileCoord(1, 0, 0), baseStepTicks: 4);
+        loop.InitializeCharacterVocationAndTree(rival, "guerreiro", ["ind_arconte_origem"], treeSeed: 4321UL);
+
+        Cast(loop, archon, "arconte_existencia_inviolavel");
+        var archonHp0 = archon.Hp;
+        var rivalHp0 = rival.Hp;
+        var summonHp0 = rivalSummon.Hp;
+
+        // Invocação inimiga ataca o Arconte com Existência Inviolável -> Arconte 0 dano, TANTO a invocação QUANTO o dono sofrem Retaliação x7!
+        rivalSummon.LockedTargetEntityId = archon.EntityId;
+        for (var t = 0; t < 25; t++)
+            loop.StepSingleTick();
+
+        Assert.Equal(archonHp0, archon.Hp);
+        Assert.True(rivalSummon.Hp < summonHp0, "Invocacao atacante deveria sofrer Retaliacao x7!");
+        Assert.True(rival.Hp < rivalHp0, "Dono da invocacao atacante TAMBEM deveria sofrer Retaliacao x7!");
+
+        // Rival tenta OHKOs máximos (Chibaku Tensei, Horizonte de Eventos, Sentença Absoluta, Big Bang) contra Skill 9 -> NADA passa!
+        Cast(loop, rival, "arconte_heranca_seis_caminhos");
+        loop.EnqueueIntent(rival.EntityId, new ArchonSubSkillIntentPacket(ArchonSubActionKind.SixPathsChibakuTensei, archon.EntityId));
+        loop.StepSingleTick();
+        Cast(loop, rival, "arconte_horizonte_eventos", archon.EntityId, new TileCoord(0, 0, 0));
+        Cast(loop, rival, "arconte_sentenca_absoluta", archon.EntityId);
+        Cast(loop, rival, "arconte_juizo_final_big_bang");
+        for (var t = 0; t < 5; t++)
+            loop.StepSingleTick();
+
+        Assert.Equal(archonHp0, archon.Hp);
+        Assert.False(archon.HasAbsoluteSentence(loop.CurrentTick));
+
+        // Pisar/cair em zona letal (Lava) com Skill 9 devolve o Arconte ao último ponto seguro sem perder HP!
+        var safePos = loop.Grid.GetEntity(archon.EntityId)!.Position;
+        var hazardTile = new TileCoord(-10, -10, 0);
+        Assert.True(loop.Grid.TryTeleportEntity(archon.EntityId, hazardTile));
+        loop.Grid.SetTerrain(hazardTile, TerrainTileKind.Lava);
+        loop.StepSingleTick();
+        Assert.Equal(safePos, loop.Grid.GetEntity(archon.EntityId)!.Position);
+        Assert.Equal(archonHp0, archon.Hp);
+    }
+
+    [Fact]
+    public void Skill14_AbsoluteSentence_CannotBeCleansed_ByPurificationSkills()
+    {
+        var (loop, archon, _, _, _) = CreateArchonArena();
+        var rival = new LiveActorState
+        {
+            EntityId = 160, CharacterId = "rival_healer", Name = "Curandeiro Rival", Level = 100,
+            Hp = 200_000, MaxHp = 200_000, PrimaryResource = 5000, MaxPrimaryResource = 5000, BaseAttackPower = 200
+        };
+        loop.TrySpawnActor(rival, new TileCoord(2, 0, 0), baseStepTicks: 4);
+        loop.InitializeCharacterVocationAndTree(rival, "mago", ["ind_correntes_escarlate"], treeSeed: 555UL);
+
+        Cast(loop, archon, "arconte_sentenca_absoluta", rival.EntityId);
+        Assert.True(rival.HasAbsoluteSentence(loop.CurrentTick));
+
+        // Tenta purificar com Corrente Curativa (CleanseDebuffs = true) — mesmo removendo silêncio manualmente para testar o passo de cleanse!
+        rival.ZetsuSilencedUntilTick = 0;
+        Cast(loop, rival, "escarlate_corrente_cura", rival.EntityId);
+        Assert.True(rival.HasAbsoluteSentence(loop.CurrentTick), "Sentenca Absoluta NAO pode ser purificada por skills de cleanse!");
+    }
+
+    [Fact]
+    public void Skill12_VeilOfNonexistence_LeaksZeroAoiPacketsToOtherPlayers_AndPreventsMonsterAggro()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        var observer = new LiveActorState
+        {
+            EntityId = 170, CharacterId = "obs_stealth", Name = "Observador Stealth", Level = 80,
+            Hp = 10_000, MaxHp = 10_000, DetectionSenseUntilTick = 99_999, DetectionRadiusSqm = 20
+        };
+        loop.TrySpawnActor(observer, new TileCoord(0, 2, 0), baseStepTicks: 4);
+        loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(1, 0, 0));
+
+        // Ativa Véu do Inexistente
+        Cast(loop, archon, "arconte_veu_inexistente");
+        Assert.True(archon.ArchonTrueInvisibilityActive);
+
+        // Move o Arconte e checa que ZERO pacotes de movimento/spawn do Arconte são enviados ao observador e boss não dá aggro!
+        boss.LockedTargetEntityId = 0;
+        var leakedPackets = new List<IWirePacket>();
+        for (var s = 0; s < 5; s++)
+        {
+            loop.EnqueueIntent(archon.EntityId, new MoveStepIntentPacket(GridDirection.West, (uint)(s + 1)));
+            var outbox = loop.StepSingleTick();
+            foreach (var env in outbox)
+            {
+                if (env.TargetEntityId != observer.EntityId) continue;
+                if ((env.Packet is EntityStepPacket st && st.EntityId == archon.EntityId) ||
+                    (env.Packet is EntitySpawnPacket sp && sp.EntityId == archon.EntityId) ||
+                    (env.Packet is ActorAuraAndChannelSyncPacket au && au.EntityId == archon.EntityId))
+                {
+                    leakedPackets.Add(env.Packet);
+                }
+            }
+        }
+        Assert.Empty(leakedPackets);
+        Assert.NotEqual(archon.EntityId, boss.LockedTargetEntityId);
+    }
+
+    [Fact]
+    public void Skill13_SovereignWill_LocksHumanPlayerInputs_AndFreesWhenAssignedTargetDies()
+    {
+        var (loop, archon, boss, enemyB, enemyC) = CreateArchonArena();
+        // Remove monstros para controlar exclusivamente os 2 players rivais
+        loop.DespawnActor(boss.EntityId, []);
+        loop.DespawnActor(enemyB.EntityId, []);
+        loop.DespawnActor(enemyC.EntityId, []);
+
+        var p1 = new LiveActorState
+        {
+            EntityId = 180, CharacterId = "pvp_p1", Name = "Player 1", Level = 80,
+            Hp = 50_000, MaxHp = 50_000, BaseAttackPower = 300
+        };
+        var p2 = new LiveActorState
+        {
+            EntityId = 181, CharacterId = "pvp_p2", Name = "Player 2", Level = 80,
+            Hp = 50_000, MaxHp = 50_000, BaseAttackPower = 300
+        };
+        loop.TrySpawnActor(p1, new TileCoord(2, 0, 0), baseStepTicks: 4);
+        loop.TrySpawnActor(p2, new TileCoord(4, 0, 0), baseStepTicks: 4);
+
+        Cast(loop, archon, "arconte_vontade_soberana");
+        Assert.True(p1.IsUnderSovereignWill);
+        Assert.Equal(p2.EntityId, p1.SovereignWillAssignedTargetId);
+
+        // Player controlado tenta trocar mira para o Arconte e fugir para Oeste -> bloqueado!
+        var p1PosBefore = loop.Grid.GetEntity(p1.EntityId)!.Position;
+        loop.EnqueueIntent(p1.EntityId, new SetTargetIntentPacket(archon.EntityId));
+        loop.EnqueueIntent(p1.EntityId, new MoveStepIntentPacket(GridDirection.West, 1));
+        loop.StepSingleTick();
+
+        Assert.Equal(p2.EntityId, p1.LockedTargetEntityId);
+        Assert.True(loop.Grid.GetEntity(p1.EntityId)!.Position.X >= p1PosBefore.X, "Player sob Vontade Soberana nao pode fugir para longe do alvo designado!");
+
+        // Quando o alvo designado (p2) morre, p1 é libertado imediatamente no tick seguinte!
+        p2.Hp = 0;
+        loop.StepSingleTick();
+        Assert.False(p1.IsUnderSovereignWill);
+    }
+
+    [Fact]
+    public void Skill18_TimeZero_AccumulatesDamageWhileFrozen_AndDetonatesAllAtOnceOnExpiry()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        var hpBefore = boss.Hp;
+
+        Cast(loop, archon, "arconte_tempo_zero");
+        Assert.True(loop.IsWorldArchonTimeStopActive);
+
+        // Ataca o boss durante Tempo Zero com Chuva de Dragões
+        Cast(loop, archon, "arconte_chuva_dragoes");
+        for (var t = 0; t < 30; t++)
+            loop.StepSingleTick();
+
+        // Enquanto o tempo está parado, HP NÃO desce, mas dano fica acumulado!
+        Assert.Equal(hpBefore, boss.Hp);
+        Assert.True(boss.TimeStopAccumulatedDamage > 0, "Dano durante Tempo Zero deveria acumular em TimeStopAccumulatedDamage!");
+
+        // Desliga Chuva de Dragões antes do fim e avança até o fim dos 15s (300 ticks)
+        Cast(loop, archon, "arconte_chuva_dragoes");
+        var accumulated = boss.TimeStopAccumulatedDamage;
+        for (var t = 0; t < 280; t++)
+            loop.StepSingleTick();
+
+        Assert.False(loop.IsWorldArchonTimeStopActive);
+        Assert.Equal(0, boss.TimeStopAccumulatedDamage);
+        Assert.True(boss.Hp <= Math.Max(0, hpBefore - accumulated), "Dano acumulado deveria detonar de uma vez ao terminar Tempo Zero!");
+    }
+
+    [Fact]
+    public void Skill19_Reversal_RevivesDeadAlly_DespawnsEnemySummon_AndShiftRewindsSelfPosition()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+        archon.PartyId = "party_origin";
+        var ally = new LiveActorState
+        {
+            EntityId = 190, CharacterId = "ally_hero", Name = "Aliado", PartyId = "party_origin", Level = 80,
+            Hp = 5000, MaxHp = 5000, PrimaryResource = 500, MaxPrimaryResource = 500, HomeSpawn = new TileCoord(-10, -10, 0)
+        };
+        var enemySummon = new LiveActorState
+        {
+            EntityId = 191, CharacterId = "enemy_sum", Name = "Invocacao Inimiga", IsSummon = true, OwnerEntityId = boss.EntityId,
+            Level = 60, Hp = 10_000, MaxHp = 10_000, SummonExpiresAtTick = 99_999
+        };
+        loop.TrySpawnActor(ally, new TileCoord(2, 2, 0), baseStepTicks: 4);
+
+        // Grava histórico por 10 ticks
+        for (var t = 0; t < 10; t++)
+            loop.StepSingleTick();
+        var archonInitialPos = loop.Grid.GetEntity(archon.EntityId)!.Position;
+        var allyDeathPos = loop.Grid.GetEntity(ally.EntityId)!.Position;
+
+        // Invocação inimiga nasce agora (<10s), aliado morre e vai para o templo, e Arconte se move para (8, 0, 0)
+        enemySummon.SummonCreatedAtTick = loop.CurrentTick;
+        loop.TrySpawnActor(enemySummon, new TileCoord(4, 2, 0), baseStepTicks: 4);
+        // Mata o aliado usando dano do boss (dispara HandleActorDeath + respawn no templo!)
+        ally.Hp = 1;
+        loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(2, 1, 0));
+        boss.LockedTargetEntityId = ally.EntityId;
+        for (var t = 0; t < 15 && loop.Grid.GetEntity(ally.EntityId)!.Position == allyDeathPos; t++)
+            loop.StepSingleTick();
+
+        var movedArchonPos = new TileCoord(8, 0, 0);
+        Assert.True(loop.Grid.TryTeleportEntity(archon.EntityId, movedArchonPos));
+
+        // Reversão normal (sem Shift): revive aliado na posição de batalha, desfaz invocação inimiga, MAS mantém posição do Arconte!
+        Cast(loop, archon, "arconte_reversao");
+        Assert.DoesNotContain(loop.GetActorsSnapshot(), a => a.EntityId == enemySummon.EntityId);
+        Assert.True(loop.Grid.GetEntity(ally.EntityId)!.Position.ChebyshevDistance2D(allyDeathPos) <= 2);
+        Assert.Equal(movedArchonPos, loop.Grid.GetEntity(archon.EntityId)!.Position);
+
+        // Reversão com Shift (TimeReversalWithSelfPosition): volta também a posição do próprio Arconte!
+        loop.EnqueueIntent(archon.EntityId, new ArchonSubSkillIntentPacket(ArchonSubActionKind.TimeReversalWithSelfPosition, 0));
+        loop.StepSingleTick();
+        Assert.Equal(archonInitialPos, loop.Grid.GetEntity(archon.EntityId)!.Position);
+    }
+
+    [Fact]
+    public void Skill1_WorksWithoutAssembledTree_RestoresStatsOnToggleOff_And_Skill8ClonesCastSkills_And_DomainTrapsEnemies()
+    {
+        var (loop, archon, boss, _, _) = CreateArchonArena();
+
+        // Skill 1 funciona mesmo sem AssembledTree e desliga limpamente restaurando stats normais
+        archon.AssembledTree = null;
+        Cast(loop, archon, "arconte_fonte_inesgotavel");
+        Assert.True(archon.ArchonInfiniteStatsActive);
+        Assert.Equal(9_999_999, archon.MaxHp);
+        Assert.Equal(9_999_999, archon.BaseAttackPower);
+
+        Cast(loop, archon, "arconte_fonte_inesgotavel");
+        Assert.False(archon.ArchonInfiniteStatsActive);
+        Assert.True(archon.BaseAttackPower < 9_999_999, "Desligar Fonte Inesgotavel deve restaurar BaseAttackPower abaixo do cap!");
+
+        // Skill 8: Clones atacam/usam skills em combate sem custo
+        var bossHp0 = boss.Hp;
+        Cast(loop, archon, "arconte_legiao_reflexos");
+        for (var t = 0; t < 40; t++)
+            loop.StepSingleTick();
+        Assert.True(boss.Hp < bossHp0, "Clones da Legiao dos Reflexos deveriam causar dano/skills no boss!");
+
+        // Skill 6: Barreira fechada impede inimigo dentro do domínio de sair caminhando para fora do perímetro
+        Cast(loop, archon, "arconte_dominio_panteao");
+        loop.Grid.TryTeleportEntity(boss.EntityId, new TileCoord(12, 0, 0)); // exatamente na borda interna do raio 12
+        var posInside = loop.Grid.GetEntity(boss.EntityId)!.Position;
+        loop.EnqueueIntent(boss.EntityId, new MoveStepIntentPacket(GridDirection.East, 1)); // tenta sair para X=13 (fora da barreira)
+        loop.StepSingleTick();
+        Assert.Equal(posInside, loop.Grid.GetEntity(boss.EntityId)!.Position);
+    }
 }

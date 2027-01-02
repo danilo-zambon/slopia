@@ -771,13 +771,21 @@ public sealed partial class AuthoritativeWorldLoop
                 }
                 if (step.CleanseDebuffs)
                 {
-                    actor.MovementLockedUntilTick = 0;
-                    if (actor.ActiveSpeedEffectMultiplier < 1.0)
+                    if (actor.HasAbsoluteSentence(CurrentTick))
                     {
-                        actor.ActiveSpeedEffectMultiplier = 1.0;
-                        actor.ActiveSpeedEffectUntilTick = 0;
+                        if (IsHumanPlayer(actor))
+                            outbox.Add(new OutboundEnvelope(actor.EntityId, new SystemLogMessagePacket(1, "INCURAVEL! A Sentenca Absoluta nao pode ser purificada.")));
                     }
-                    actor.ActiveDots.Clear();
+                    else
+                    {
+                        actor.MovementLockedUntilTick = 0;
+                        if (actor.ActiveSpeedEffectMultiplier < 1.0)
+                        {
+                            actor.ActiveSpeedEffectMultiplier = 1.0;
+                            actor.ActiveSpeedEffectUntilTick = 0;
+                        }
+                        actor.ActiveDots.Clear();
+                    }
                 }
                 if (IsHumanPlayer(actor))
                 {

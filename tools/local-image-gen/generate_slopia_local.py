@@ -359,9 +359,9 @@ def build_walk_prompt(item: dict, use_layout_ref: bool = False) -> str:
     )
 
 
-def build_vfx_prompt(asset_id: str, description: str, key_mode: str, grid: str) -> str:
+def build_vfx_prompt(asset_id: str, description: str, key_mode: str, grid: str, style: str = "anime_hd") -> str:
     if grid == "1x1":
-        layout = "Single centered full-frame 1x1 HD 2D anime VFX centerpiece illustration with generous margin from all edges."
+        layout = "Single centered full-frame 1x1 centerpiece illustration with generous margin from all edges."
     else:
         layout = (
             "Clean 2x2 grid 4-frame sequential animation sprite sheet (4 equal quadrants: "
@@ -377,6 +377,16 @@ def build_vfx_prompt(asset_id: str, description: str, key_mode: str, grid: str) 
     else:
         bg = "100% pure solid pitch-black #000000 background designed for Additive Glow blending, with ZERO gray fog, ZERO grid lines, ZERO borders, ZERO floor."
 
+    if style == "hd_pixelart":
+        return (
+            f"Crisp high-definition 16-bit / 32-bit HD Pixel Art combat VFX sprite sheet for a top-down 2D oblique RPG (Tibia / Octopath / Hyper Light Drifter / Blasphemous pixel art quality). "
+            f"Effect: {description}. "
+            f"{layout} "
+            f"{bg} "
+            f"Sharp visible square pixel clusters, hand-pixelated energy silhouettes, vibrant high-contrast pixel-art glow dithering, bold clean cores, NO smooth airbrushed gradients, NO photorealism, NO 3D render, "
+            f"ZERO characters, ZERO people, ZERO hands/bodies (unless explicitly part of the spell effect), ZERO UI, ZERO text, ZERO watermarks."
+        )
+
     return (
         f"High-definition 2D Japanese sakuga anime combat VFX sprite sheet for a 2D action RPG. "
         f"Effect: {description}. "
@@ -384,6 +394,19 @@ def build_vfx_prompt(asset_id: str, description: str, key_mode: str, grid: str) 
         f"{bg} "
         f"Vibrant high-contrast anime energy rendering, razor-sharp cel-shaded cores, glowing additive bloom, dynamic motion streaks, "
         f"ZERO characters, ZERO people, ZERO hands/bodies (unless explicitly part of the spell effect), ZERO UI, ZERO text, ZERO watermarks."
+    )
+
+
+def build_archon_creature_prompt(creature: dict) -> str:
+    cid = creature["id"].replace("_", " ")
+    ability = creature.get("ability", "")
+    c1 = creature.get("primaryColorHex", "#FACC15")
+    c2 = creature.get("secondaryColorHex", "#6366F1")
+    return (
+        f"Single centered full-frame 1x1 high-definition 32-bit HD Pixel Art RPG boss creature sprite in classic 2D oblique 3/4 top-down perspective (facing bottom-left, Tibia / Ragnarok / Octopath boss pixel art quality). "
+        f"Creature: colossal mythic divine entity '{cid}' (primary color {c1}, secondary color {c2}, signature power theme: {ability}). "
+        f"Sharp visible pixel art clusters, crisp dark pixel outlines, dramatic high-contrast shading, generous empty green margin around the creature. "
+        f"100% flat pure solid bright chroma-key green #00FF00 background with ZERO ground shadows, ZERO floor tiles, ZERO borders, ZERO text, ZERO labels."
     )
 
 
@@ -424,8 +447,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Slopia local Qwen-Image-Edit-2511 generator via ComfyUI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8188)
-    parser.add_argument("--category", choices=["walk", "summon_vfx", "wave2_vfx", "porao_vfx", "custom"], required=True)
+    parser.add_argument("--category", choices=["walk", "summon_vfx", "wave2_vfx", "porao_vfx", "archon_vfx", "archon_creatures", "custom"], required=True)
     parser.add_argument("--only", nargs="*", help="Filter specific outfitIds (e.g. 9001 9003) or assetIds")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip items whose output raw file already exists")
     parser.add_argument("--limit", type=int, default=0, help="Max items to generate in this run (0 = all)")
     parser.add_argument("--seed", type=int, default=0, help="Fixed seed (0 = random)")
     parser.add_argument("--hq", action="store_true", help="Disable 8-step Lightning LoRA and run 24 steps CFG 4.0")
@@ -514,16 +538,53 @@ def main() -> int:
                 if args.limit and done >= args.limit:
                     break
 
+        elif args.category == "archon_creatures":
+            creatures_path = REPO_ROOT / "data" / "balance" / "archon_creation_creatures.json"
+            creatures = json.loads(creatures_path.read_text(encoding="utf-8"))
+            for c in creatures:
+                oid = str(c["outfitId"])
+                if only_set and oid not in only_set and c["id"] not in only_set:
+                    continue
+                out_path = REPO_ROOT / "data" / "sprites" / "summons" / "raw" / f"archon_creature_{oid}_raw.jpg"
+                if args.skip_existing and out_path.exists():
+                    print(f"[SKIP] {out_path.name} already exists", flush=True)
+                    continue
+                seed = args.seed or random.randint(1, 2**31 - 1)
+                prompt = build_archon_creature_prompt(c)
+                t0 = time.time()
+                print(f"[GEN ARCHON CREATURE] outfit_{oid} ({c['id']}, seed={seed})...", flush=True)
+                wf = build_qwen_edit_workflow(
+                    prompt=prompt,
+                    negative_prompt=neg,
+                    seed=seed,
+                    hq_mode=args.hq,
+                    steps_override=args.steps,
+                    cfg_override=args.cfg,
+                    filename_prefix=f"archon_creature_{oid}",
+                )
+                img = run_workflow_and_fetch_image(base_url, wf)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                img.save(out_path, format="JPEG", quality=95)
+                print(f"[OK] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)
+                done += 1
+                if args.limit and done >= args.limit:
+                    break
+
         else:
             if args.category == "summon_vfx":
                 items = [
-                    (x["assetId"], x["grid"], x["keyMode"], x["description"])
+                    (x["assetId"], x["grid"], x["keyMode"], x["description"], x.get("style", "anime_hd"))
                     for x in queue.get("summonAttackVfxSheets", [])
                 ]
             elif args.category == "porao_vfx":
                 items = [
-                    (x["assetId"], x["grid"], x["keyMode"], x["description"])
+                    (x["assetId"], x["grid"], x["keyMode"], x["description"], x.get("style", "anime_hd"))
                     for x in queue.get("poraoIsaacVfxSheets", [])
+                ]
+            elif args.category == "archon_vfx":
+                items = [
+                    (x["assetId"], x["grid"], x["keyMode"], x["description"], x.get("style", "hd_pixelart"))
+                    for x in queue.get("archonOriginVfxSheets", [])
                 ]
             else:
                 items = []
@@ -531,15 +592,19 @@ def main() -> int:
                     grid, key_mode, desc = WAVE2_VFX_DESCRIPTIONS.get(
                         aid, ("2x2", "additive_black", aid.replace("_", " "))
                     )
-                    items.append((aid, grid, key_mode, desc))
+                    items.append((aid, grid, key_mode, desc, "anime_hd"))
 
-            for asset_id, grid, key_mode, desc in items:
+            for asset_id, grid, key_mode, desc, style in items:
                 if only_set and asset_id not in only_set:
                     continue
+                out_path = REPO_ROOT / "data" / "sprites" / "vfx" / "raw" / f"{asset_id}_raw.jpg"
+                if args.skip_existing and out_path.exists():
+                    print(f"[SKIP] {out_path.name} already exists", flush=True)
+                    continue
                 seed = args.seed or random.randint(1, 2**31 - 1)
-                prompt = build_vfx_prompt(asset_id, desc, key_mode, grid)
+                prompt = build_vfx_prompt(asset_id, desc, key_mode, grid, style=style)
                 t0 = time.time()
-                print(f"[GEN VFX] {asset_id} ({grid}, {key_mode}, seed={seed}, hq={args.hq})...", flush=True)
+                print(f"[GEN VFX] {asset_id} ({grid}, {key_mode}, {style}, seed={seed}, hq={args.hq})...", flush=True)
                 wf = build_qwen_edit_workflow(
                     prompt=prompt,
                     negative_prompt=neg,
@@ -550,7 +615,6 @@ def main() -> int:
                     filename_prefix=asset_id,
                 )
                 img = run_workflow_and_fetch_image(base_url, wf)
-                out_path = REPO_ROOT / "data" / "sprites" / "vfx" / "raw" / f"{asset_id}_raw.jpg"
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 img.save(out_path, format="JPEG", quality=95)
                 print(f"[OK] Saved {out_path} ({time.time() - t0:.1f}s)", flush=True)

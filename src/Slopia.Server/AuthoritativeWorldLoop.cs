@@ -952,8 +952,8 @@ public sealed partial class AuthoritativeWorldLoop
         var (dx, dy) = dir.ToDelta();
         var intended = new TileCoord(bodyBefore.Position.X + dx, bodyBefore.Position.Y + dy, bodyBefore.Position.Z);
 
-        // Monstros nunca pisam em escadas ou portais de teleporte (evita bloqueio e sumiço acidental de inimigos)
-        if (actor.IsMonster && !actor.IsSummon)
+        // Monstros comuns nunca pisam em escadas ou portais de teleporte (exceto criaturas do Micélio Primordial, que sobem/descem escadas para caçar!)
+        if (actor.IsMonster && !actor.IsSummon && !actor.IsMyceliumInfected)
         {
             for (var fy = 0; fy < bodyBefore.FootprintH; fy++)
             {
@@ -1395,8 +1395,8 @@ public sealed partial class AuthoritativeWorldLoop
         }
 
         // 2. A* Determinístico limitado com custo real do Tibia (ortogonal = 10*terreno, diagonal = 20*terreno)
-        var maxExpansions = IsHumanPlayer(actor) ? 260 : 64;
-        var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : 16);
+        var maxExpansions = IsHumanPlayer(actor) ? 260 : (actor.IsMyceliumInfected ? 180 : 64);
+        var maxSearchRadius = Math.Clamp(initialDist + 14, 14, IsHumanPlayer(actor) ? 26 : (actor.IsMyceliumInfected ? 36 : 16));
         if (TryComputeBoundedAStarPath(actor, body, start, targetPos, stopRangeSqm, requireLosAtStop, maxExpansions, maxSearchRadius, actor.CachedChasePath, goalPredicate))
         {
             actor.CachedChaseTargetPos = targetPos;
@@ -1460,7 +1460,7 @@ public sealed partial class AuthoritativeWorldLoop
         int stopRangeSqm)
     {
         // Evita pisar acidentalmente em escadas ou portais de teleporte durante perseguição automática
-        var allowExactPortalTarget = stopRangeSqm == 0 && to == targetPos && IsHumanPlayer(actor);
+        var allowExactPortalTarget = stopRangeSqm == 0 && to == targetPos && (IsHumanPlayer(actor) || actor.IsMyceliumInfected);
         if (!allowExactPortalTarget)
         {
             for (var fy = 0; fy < body.FootprintH; fy++)
@@ -4471,7 +4471,7 @@ public sealed partial class AuthoritativeWorldLoop
 
         // Penalidade de Morte Estilo Tibia (PvP e PvE): verifica antes Vidas Extras do Porão (Dead Cat / 1Up! / Guppy's Collar)!
         var contentOnDeath = _contentStore.Current;
-        if (TryConsumePoraoExtraLifeOnLethal(victim, contentOnDeath, outbox))
+        if (!_bypassResurrectionOnDeath && TryConsumePoraoExtraLifeOnLethal(victim, contentOnDeath, outbox))
             return;
 
         var rulesOnDeath = contentOnDeath.CombatRules;
@@ -5230,13 +5230,16 @@ public sealed partial class AuthoritativeWorldLoop
         SpatialSkillDefinition? bestSkill = null;
         var bestScore = double.MinValue;
 
+        if (summon.IsArchonReflectionClone)
+            summon.PrimaryResource = summon.MaxPrimaryResource;
+
         foreach (var skId in skillPool)
         {
             if (!content.Skills.TryGetValue(skId, out var sk))
                 continue;
-            if (sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.SummonEntity))
-                continue; // Invocações não invocam em cascata infinita
-            if (summon.PrimaryResource < sk.ResourceCost)
+            if (!summon.IsArchonReflectionClone && sk.Effects.Any(e => e.Op == RealtimeEffectOpKind.SummonEntity))
+                continue; // Invocações comuns não invocam em cascata infinita
+            if (!summon.IsArchonReflectionClone && summon.PrimaryResource < sk.ResourceCost)
                 continue;
             if (summon.SkillCooldownUntilTick.TryGetValue(skId, out var skCd) && CurrentTick < skCd)
                 continue;

@@ -3,7 +3,8 @@ name: slopia-anime-skills-wave
 description: >-
   Use this skill whenever the user asks to create new anime-faithful skills,
   add new characters/individualities, run Wave 2+ content expansions, or
-  generate/replace HD 2D anime VFX sprite sheets with Nano Banana in Slopia.
+  generate/replace HD 2D anime or pixel-art VFX and summon sprite sheets using
+  the local offline generator (default) in Slopia.
 ---
 
 # Slopia — Fluxo Padrão de Skills Fiéis aos Animes (Onda 2+)
@@ -67,22 +68,23 @@ Toda skill nova já deve nascer integrada aos subsistemas modernos do motor (evi
    - Invocações devem usar seleção inteligente de skills na IA, passagem livre para o dono (`AreEntitiesPassThrough`, nunca dando body-block no conjurador), zero fogo amigo e herança automática de `SummonPower`/`SummonDuration` (nunca alterando invocações permanentes `ulong.MaxValue`).
    - Novas skills de cura, purificação, buff ou toggle devem ser compatíveis com o Auto-Combat inteligente e respeitar o escalonamento de `SkillResetChance` por cooldown (`<15s: 100%`, `15–30s: 65%`, `>30s: 40%`, máx. 2 consecutivos, nunca em toggles/passivas/0s CD).
 
-## 2. Geração de VFX 2D HD & Sprites Únicas de Invocações (Nano Banana)
-1. **VFX de Skills (`data/sprites/vfx/`) + Sprites Únicas de Invocações (`data/sprites/summons/outfit_90xx.png`):**
-   - Toda skill deve ter VFX 2D HD fiel ao anime.
-   - **Toda invocação icônica** (shikigami, guardião, quimera, clone especial, demônio, etc.) deve ter:
-     - **sprite própria fiel ao anime** em `data/sprites/summons/outfit_90xx.png`,
-     - **animação de andar 4 frames** em `data/sprites/summons/outfit_90xx_walk.png` (2×2 `chroma_green` via Nano Banana + fallback animado imediato em `generate_summon_sprites.ps1`), e
+## 2. Geração de VFX 2D HD / HD Pixel Art & Sprites Únicas de Invocações (Gerador Local Padrão)
+1. **Regra Padrão de Geração de Sprites no Projeto:**
+   - **TODA geração de sprites** (VFX de skills em `data/sprites/vfx/`, sprites base e animações 4 frames de invocações/criaturas em `data/sprites/summons/` e `data/sprites/creatures/`, itens, etc.) deve usar **por padrão o Gerador Local Offline em `tools/local-image-gen/generate_slopia_local.py` (ComfyUI + Qwen-Image-Edit-2511 Q4_K_M + Lightning 8-steps LoRA na GPU local — zero tokens, sem cota)**.
+   - **Exceções somente sob pedido explícito do usuário:** ferramentas em nuvem (como o subagente `image-generator` / Nano Banana) **NÃO** devem ser acionadas por padrão; use-as apenas quando o usuário solicitar explicitamente.
+2. **VFX de Skills (`data/sprites/vfx/`) + Sprites Únicas de Invocações (`data/sprites/summons/outfit_90xx.png` / `92xx.png`):**
+   - Toda skill deve ter VFX próprio fiel ao anime/classe (em 2D HD estilo anime ou HD Pixel Art quando especificado).
+   - **Toda invocação icônica** (shikigami, guardião, quimera, clone especial, criatura colossal, etc.) deve ter:
+     - **sprite própria** em `data/sprites/summons/outfit_XXXX.png`,
+     - **animação de andar 4 frames** em `data/sprites/summons/outfit_XXXX_walk.png` (2×2 `chroma_green` via gerador local usando a sprite base como referência `image1`), e
      - **VFX próprio e exclusivo de ataque** em `data/sprites/vfx/` (nunca reutilizar VFX de ataque de outro personagem ou sprite genérica de monstro do Tibia).
-2. Lance o subagente `image-generator` em **lotes de no máximo 5 paralelos** (evita `503` transitórios).
-3. Regras dos prompts de sprite sheet:
+3. **Regras dos prompts de sprite sheet (Gerador Local ComfyUI):**
    - `additive_black` (VFX luminosos): fundo preto puro `#000000`, grade `2x2` sem linhas/bordas/texto/personagens, margem preta generosa em cada quadrante.
    - `chroma_green` (núcleos negros/estruturas opacas/pilares escuros **e todas as sprites de invocações/criaturas**): fundo verde chroma-key plano `#00FF00` sem sombras/gradientes.
-   - Centerpieces/domínios/pilares verticais/criaturas: quadro único (`1x1`).
-4. **Fila Persistente em Caso de `HTTP 429 RESOURCE_EXHAUSTED`:**
-   - **Não faça retries em loop.** Processe o que já foi gerado, mantenha o fallback HD 2D do script para os restantes e **registre obrigatoriamente todos os VFX e sprites de invocações pendentes em `tools/vfx-pipeline/nano_banana_queue.json`** (e remova cada item da fila assim que for substituído pelo Nano Banana em sessões futuras), informando ao usuário o que ficou na fila e o tempo de reset.
-5. Adicione os novos assets em `tools/vfx-pipeline/process_vfx_sheets.ps1` (VFX) e/ou `tools/vfx-pipeline/generate_summon_sprites.ps1` (invocações) e execute os scripts correspondentes.
-6. Audite visualmente os PNGs gerados em `data/sprites/vfx/` e `data/sprites/summons/` com `read_file` para confirmar transparência limpa, fidelidade ao anime e centralização.
+   - Centerpieces/domínios/pilares verticais/criaturas base: quadro único (`1x1`).
+   - Sempre registrar novos itens em `tools/vfx-pipeline/nano_banana_queue.json` (fila central de geração local) e rodar `tools\local-image-gen\.venv\Scripts\python.exe tools\local-image-gen\generate_slopia_local.py --category <categoria>` (fora do sandbox apenas se o servidor local precisar abrir porta HTTP `127.0.0.1:8188`).
+4. Adicione os novos assets em `tools/vfx-pipeline/process_vfx_sheets.ps1` (VFX), `tools/vfx-pipeline/generate_archon_assets.ps1` (Arconte) e/ou `tools/vfx-pipeline/generate_summon_sprites.ps1` (invocações) e execute os scripts correspondentes para gerar os PNGs RGBA 32-bit finais e atualizar o `vfx_manifest.json`.
+5. Audite visualmente os PNGs gerados em `data/sprites/vfx/` e `data/sprites/summons/` com `read_file` para confirmar transparência limpa, fidelidade visual e centralização.
 
 ## 3. Catálogo, Coreografia 20 Hz & Anti-IP + Overlay Local
 1. Modele cada skill em `data/skills/` usando `SkillChoreographySpec` (canalização `castTimeMs`, orbes móveis, vórtices, wall-slam, domínios, tethers, hitstop, inversão cromática, etc.). Se algum novo comportamento canônico não existir no motor, implemente a primitiva genérica (nunca hardcoded por personagem) em `AuthoritativeWorldLoop.AnimeChoreography.cs` / `AuthoritativeWorldLoop.Wave2AnimeSystems.cs` (ou arquivo modular equivalente).

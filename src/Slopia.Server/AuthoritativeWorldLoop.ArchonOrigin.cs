@@ -85,7 +85,7 @@ public sealed partial class LiveActorState
     public ulong ArchonPretaAbsorbUntilTick { get; set; }
     public ulong ArchonGudodamaNextTick { get; set; }
     public ulong ArchonDragonDiveNextTick { get; set; }
-    public TileCoord ArchonLastSafePosition { get; set; }
+    public TileCoord? ArchonLastSafePosition { get; set; }
 
     // --- Efeitos sofridos por alvos do Arconte ---
     public ulong ForcedKneelUntilTick { get; set; }
@@ -160,6 +160,7 @@ public sealed partial class AuthoritativeWorldLoop
     private bool _archonSystemEverActivated;
     private int _archonInfectedCount;
     private int _archonSovereignControlledCount;
+    private bool _bypassResurrectionOnDeath;
 
     // Skill 18 — Tempo Zero global (nenhum inimigo ou boss é imune!)
     public ulong WorldArchonTimeStopOwnerEntityId { get; private set; }
@@ -359,7 +360,22 @@ public sealed partial class AuthoritativeWorldLoop
             vPos,
             new CombatHitEventPacket(killer.EntityId, victim.EntityId, vPos, dealt, IsHeal: false, IsCritical: true, (byte)DamageElement.Radiant, 0, victim.MaxHp),
             outbox);
-        HandleActorDeath(killer, victim, outbox);
+        if (ignoreResurrection)
+        {
+            _bypassResurrectionOnDeath = true;
+            try
+            {
+                HandleActorDeath(killer, victim, outbox);
+            }
+            finally
+            {
+                _bypassResurrectionOnDeath = false;
+            }
+        }
+        else
+        {
+            HandleActorDeath(killer, victim, outbox);
+        }
     }
 
     /// <summary>
@@ -538,6 +554,17 @@ public sealed partial class AuthoritativeWorldLoop
                 _animeMovingOrbs.RemoveAt(i);
             }
         }
+        for (var i = _poraoProjectiles.Count - 1; i >= 0; i--)
+        {
+            var pr = _poraoProjectiles[i];
+            if (pr.OwnerEntityId != archon.EntityId &&
+                pr.Z == body.Position.Z &&
+                MathF.Abs(pr.X - body.Position.X) <= screenRadius &&
+                MathF.Abs(pr.Y - body.Position.Y) <= screenRadius)
+            {
+                _poraoProjectiles.RemoveAt(i);
+            }
+        }
     }
 
     // =========================================================================
@@ -577,7 +604,7 @@ public sealed partial class AuthoritativeWorldLoop
         // Reversão com Shift (Skill 19 voltando também a posição do próprio Arconte)
         if (intent.SubAction == ArchonSubActionKind.TimeReversalWithSelfPosition)
         {
-            if (actor.UnlockedTreeSkillIds.Contains("arconte_reversao"))
+            if (!EnforceTreeSkillUnlock || actor.UnlockedTreeSkillIds.Contains("arconte_reversao"))
                 ExecuteArchonSkill19TimeReversal(actor, body, rewindSelfPosition: true, outbox);
             return;
         }
@@ -1107,17 +1134,46 @@ public sealed partial class AuthoritativeWorldLoop
 
                     InfectActorWithMycelium(owner, near, outbox);
                 }
+            }
 
-                // Move ativamente procurando alvos não-contaminados (IA autônoma de propagação)
-                var huntTarget = FindNearestNonInfectedTarget(owner, iBody.Position, 20);
+            // Move ativamente no ritmo normal de combate procurando alvos não-contaminados (inclusive subindo/descendo escadas entre andares Z!)
+            if (CurrentTick >= iBody.NextStepAllowedTick)
+            {
+                var huntTarget = FindNearestNonInfectedTarget(owner, iBody.Position, 28);
                 if (huntTarget is not null && _grid.GetEntity(huntTarget.EntityId) is { } hBody)
                 {
                     inf.LockedTargetEntityId = huntTarget.EntityId;
                     var dist = iBody.Position.ChebyshevDistance2D(hBody.Position);
                     if (dist > 1)
+                    {
                         TryStepToward(inf, hBody.Position, outbox);
-                    else
+                    }
+                    else if (CurrentTick >= inf.NextAutoAttackTick)
+                    {
+                        inf.NextAutoAttackTick = CurrentTick + 12;
                         ApplyDamage(inf, huntTarget, Math.Max(100, inf.BaseAttackPower), DamageElement.Corrosive, outbox);
+                    }
+                }
+                else
+                {
+                    // Procura inimigos não-contaminados em OUTROS andares Z e usa escadas/buracos/cordas para subir ou descer até eles!
+                    var crossFloorTarget = FindNearestNonInfectedTargetAnyFloor(owner, iBody.Position, 96);
+                    if (crossFloorTarget is not null && _grid.GetEntity(crossFloorTarget.EntityId) is { } cfBody)
+                    {
+                        var wantUp = cfBody.Position.Z > iBody.Position.Z;
+                        var stairTile = FindNearestStairTile(iBody.Position, wantUp, 48);
+                        if (stairTile.HasValue)
+                        {
+                            if (iBody.Position.ChebyshevDistance2D(stairTile.Value) <= 1)
+                            {
+                                TryTransitMyceliumAcrossFloor(inf, iBody, stairTile.Value, wantUp, outbox);
+                            }
+                            else
+                            {
+                                TryStepToward(inf, stairTile.Value, outbox, stopRangeSqm: 1);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1796,6 +1852,7 @@ public sealed partial class AuthoritativeWorldLoop
             {
                 ctrl.SovereignWillControllerEntityId = 0;
                 ctrl.SovereignWillAssignedTargetId = 0;
+                _archonSovereignControlledCount = Math.Max(0, _archonSovereignControlledCount - 1);
                 continue;
             }
 
@@ -1804,6 +1861,7 @@ public sealed partial class AuthoritativeWorldLoop
                 // Alvo morreu -> controlado fica livre!
                 ctrl.SovereignWillControllerEntityId = 0;
                 ctrl.SovereignWillAssignedTargetId = 0;
+                _archonSovereignControlledCount = Math.Max(0, _archonSovereignControlledCount - 1);
                 if (IsHumanPlayer(ctrl))
                     outbox.Add(new OutboundEnvelope(ctrl.EntityId, new SystemLogMessagePacket(0, "Os fios da Vontade Soberana se romperam: voce esta livre.")));
                 continue;
@@ -1971,6 +2029,17 @@ public sealed partial class AuthoritativeWorldLoop
                     orb.CurrentTile.ChebyshevDistance2D(bh.Center) <= bh.RadiusSqm)
                 {
                     _animeMovingOrbs.RemoveAt(o);
+                }
+            }
+            for (var p = _poraoProjectiles.Count - 1; p >= 0; p--)
+            {
+                var pr = _poraoProjectiles[p];
+                if (pr.OwnerEntityId != owner.EntityId &&
+                    pr.Z == bh.Center.Z &&
+                    MathF.Abs(pr.X - bh.Center.X) <= bh.RadiusSqm &&
+                    MathF.Abs(pr.Y - bh.Center.Y) <= bh.RadiusSqm)
+                {
+                    _poraoProjectiles.RemoveAt(p);
                 }
             }
 
@@ -2168,7 +2237,8 @@ public sealed partial class AuthoritativeWorldLoop
         var targetTick = CurrentTick > 200 ? CurrentTick - 200 : 0UL;
         actor.ArchonRewindFxUntilTick = CurrentTick + 12; // ~0.6s filtro sépia visual sem travar nada
 
-        // 1. Revive aliados mortos nos últimos 10 segundos!
+        // 1. Revive aliados mortos nos últimos 10 segundos (mesmo que já tenham feito respawn automático no templo)!
+        HashSet<ulong>? revivedAllyIds = null;
         for (var i = _archonRecentDeadAllies.Count - 1; i >= 0; i--)
         {
             var dead = _archonRecentDeadAllies[i];
@@ -2177,14 +2247,27 @@ public sealed partial class AuthoritativeWorldLoop
                 _archonRecentDeadAllies.RemoveAt(i);
                 continue;
             }
-            if (_actors.TryGetValue(dead.EntityId, out var ally) && ally.Hp <= 0)
+            if (_actors.TryGetValue(dead.EntityId, out var ally) && ally.EntityId != actor.EntityId && !IsHostileToArchon(actor, ally))
             {
-                ally.Hp = Math.Max(1, dead.HpBeforeDeath);
-                ally.PrimaryResource = Math.Max(0, dead.ResourceBeforeDeath);
+                ally.Hp = Math.Min(ally.MaxHp, Math.Max(1, dead.HpBeforeDeath));
+                ally.PrimaryResource = Math.Min(ally.MaxPrimaryResource, Math.Max(0, dead.ResourceBeforeDeath));
                 CleanseAllDebuffsOnActor(ally);
                 var oldAllyPos = _grid.GetEntity(ally.EntityId)?.Position ?? dead.Position;
-                _grid.TryTeleportEntity(ally.EntityId, dead.Position);
-                BroadcastEntityTeleportSync(ally, oldAllyPos, dead.Position, outbox);
+                var destPos = _grid.TryTeleportEntity(ally.EntityId, dead.Position)
+                    ? dead.Position
+                    : (FindNearestFreeTileAround(dead.Position, 2) is { } altPos && _grid.TryTeleportEntity(ally.EntityId, altPos) ? altPos : oldAllyPos);
+                if (destPos != oldAllyPos)
+                {
+                    _aoi.Upsert(ally.EntityId, destPos);
+                    BroadcastEntityTeleportSync(ally, oldAllyPos, destPos, outbox);
+                }
+                if (IsHumanPlayer(ally))
+                {
+                    outbox.Add(new OutboundEnvelope(ally.EntityId, new VitalsAndCooldownDeltaPacket(ally.EntityId, ally.Hp, ally.MaxHp, ally.PrimaryResource, ally.MaxPrimaryResource, null, 0, null, 0)));
+                    outbox.Add(new OutboundEnvelope(ally.EntityId, new SystemLogMessagePacket(0, "Reversao do Arconte trouxe voce de volta ao campo de batalha!")));
+                }
+                revivedAllyIds ??= [];
+                revivedAllyIds.Add(ally.EntityId);
                 _archonRecentDeadAllies.RemoveAt(i);
             }
         }
@@ -2202,6 +2285,8 @@ public sealed partial class AuthoritativeWorldLoop
         {
             var other = _tickActorBuffer[i];
             if (other.Hp <= 0 || other.IsNpc || !_actors.ContainsKey(other.EntityId))
+                continue;
+            if (revivedAllyIds is not null && revivedAllyIds.Contains(other.EntityId))
                 continue;
 
             var snap = FindClosestRewindSnapshot(other, targetTick);
@@ -2357,11 +2442,11 @@ public sealed partial class AuthoritativeWorldLoop
             if (actor.ArchonInviolableActive)
             {
                 var terr = _grid.GetTerrain(body.Position);
-                if (terr == TerrainTileKind.Lava && actor.ArchonLastSafePosition != default && _grid.IsWalkableTerrain(actor.ArchonLastSafePosition))
+                if (terr == TerrainTileKind.Lava && actor.ArchonLastSafePosition is { } safePos && _grid.IsWalkableTerrain(safePos))
                 {
                     var oldLavaPos = body.Position;
-                    if (_grid.TryTeleportEntity(actor.EntityId, actor.ArchonLastSafePosition))
-                        BroadcastEntityTeleportSync(actor, oldLavaPos, actor.ArchonLastSafePosition, outbox);
+                    if (_grid.TryTeleportEntity(actor.EntityId, safePos))
+                        BroadcastEntityTeleportSync(actor, oldLavaPos, safePos, outbox);
                 }
                 else if (terr != TerrainTileKind.Lava && _grid.IsWalkableTerrain(body.Position))
                 {
@@ -2386,6 +2471,17 @@ public sealed partial class AuthoritativeWorldLoop
                         _animeMovingOrbs[o].CurrentTile.ChebyshevDistance2D(body.Position) <= 4)
                     {
                         _animeMovingOrbs.RemoveAt(o);
+                    }
+                }
+                for (var p = _poraoProjectiles.Count - 1; p >= 0; p--)
+                {
+                    var pr = _poraoProjectiles[p];
+                    if (pr.OwnerEntityId != actor.EntityId &&
+                        pr.Z == body.Position.Z &&
+                        MathF.Abs(pr.X - body.Position.X) <= 4 &&
+                        MathF.Abs(pr.Y - body.Position.Y) <= 4)
+                    {
+                        _poraoProjectiles.RemoveAt(p);
                     }
                 }
                 // Ataca inimigos próximos com as 9 esferas negras
@@ -2656,6 +2752,93 @@ public sealed partial class AuthoritativeWorldLoop
             }
         }
         return best;
+    }
+
+    private LiveActorState? FindNearestNonInfectedTargetAnyFloor(LiveActorState owner, TileCoord origin, int maxDist2D)
+    {
+        LiveActorState? best = null;
+        var bestScore = int.MaxValue;
+        foreach (var cand in _actors.Values)
+        {
+            if (cand.IsMyceliumInfected || !IsHostileToArchon(owner, cand) || cand.IsTrainingDummy) continue;
+            var cb = _grid.GetEntity(cand.EntityId);
+            if (cb is null || cb.Position.IsSameFloor(origin)) continue;
+            var d = cb.Position.ChebyshevDistance2D(origin);
+            var dz = Math.Abs(cb.Position.Z - origin.Z);
+            if (d <= maxDist2D && (d + dz * 8) < bestScore)
+            {
+                bestScore = d + dz * 8;
+                best = cand;
+            }
+        }
+        return best;
+    }
+
+    private TileCoord? FindNearestStairTile(TileCoord origin, bool wantUp, int maxRadius)
+    {
+        TileCoord? best = null;
+        var bestDist = int.MaxValue;
+        for (var r = 0; r <= maxRadius; r++)
+        {
+            for (var dx = -r; dx <= r; dx++)
+            {
+                for (var dy = -r; dy <= r; dy++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
+                    var tc = new TileCoord(origin.X + dx, origin.Y + dy, origin.Z);
+                    var terr = _grid.GetTerrain(tc);
+                    var matches = wantUp
+                        ? terr is TerrainTileKind.StairsUp or TerrainTileKind.RopeSpotUp or TerrainTileKind.RampNorth or TerrainTileKind.RampEast or TerrainTileKind.RampSouth or TerrainTileKind.RampWest
+                        : terr is TerrainTileKind.StairsDown or TerrainTileKind.CaveHoleDown;
+                    if (!matches) continue;
+                    var d = tc.ChebyshevDistance2D(origin);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        best = tc;
+                    }
+                }
+            }
+            if (best.HasValue)
+                return best;
+        }
+        return best;
+    }
+
+    private void TryTransitMyceliumAcrossFloor(LiveActorState inf, SpatialEntityBody iBody, TileCoord stairTile, bool goingUp, List<OutboundEnvelope> outbox)
+    {
+        var rawNextZ = goingUp ? iBody.Position.Z + 1 : iBody.Position.Z - 1;
+        if (rawNextZ < WorldGrid3D.MinZ || rawNextZ > WorldGrid3D.MaxZ)
+            return;
+
+        var nextZ = (sbyte)rawNextZ;
+        var preferredLanding = new TileCoord(stairTile.X, stairTile.Y + 1, nextZ);
+        if (IsInfiniteWorldV3Enabled)
+            EnsureRegionsAroundTileLoadedLocked(preferredLanding, outbox);
+
+        TileCoord? freeDest = null;
+        if (_grid.IsWalkableTerrain(preferredLanding) && !_grid.GetOccupyingEntityId(preferredLanding).HasValue)
+            freeDest = preferredLanding;
+        else
+            freeDest = FindNearestFreeTileAround(new TileCoord(stairTile.X, stairTile.Y, nextZ), 3);
+
+        if (!freeDest.HasValue)
+            return;
+
+        if (!_grid.TryTeleportEntity(inf.EntityId, freeDest.Value))
+            return;
+
+        iBody.NextStepAllowedTick = CurrentTick + 4;
+        inf.CachedChasePath.Clear();
+        inf.CachedChasePathIndex = 0;
+        _aoi.Upsert(inf.EntityId, freeDest.Value);
+        // Remove da visão dos jogadores do andar antigo e exibe para quem está no novo andar!
+        foreach (var obs in _actors.Values)
+        {
+            if (IsHumanPlayer(obs) && obs.KnownAoiEntities.Remove(inf.EntityId))
+                outbox.Add(new OutboundEnvelope(obs.EntityId, new EntityDespawnPacket(inf.EntityId)));
+        }
+        BroadcastSpawnToNearbyPlayers(inf, freeDest.Value, outbox);
     }
 
     private List<LiveActorState> CollectHostilesInRadius(LiveActorState archon, TileCoord center, int radiusSqm)
